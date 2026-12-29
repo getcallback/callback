@@ -43,24 +43,16 @@ try {
     else fail(`replaceUserFile left temp files: ${leftovers.join(', ')}`);
   }
 
-  // A rename needs only a writable folder, so a read-only file must be checked for.
-  {
-    const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
-    if (IS_WINDOWS || isRoot) {
-      warn('skipping the read-only case (Windows or root: mode bits do not deny the write)');
-    } else {
-      const file = join(tmp, 'read-only-cv.md');
-      writeFileSync(file, '# Locked\n');
-      chmodSync(file, 0o444);
-      let threw = null;
-      try { replaceUserFile(file, '# Changed\n'); } catch (e) { threw = e; }
-      if (threw && ['EACCES', 'EPERM'].includes(threw.code) && readFileSync(file, 'utf8') === '# Locked\n') {
-        pass('replaceUserFile refuses a read-only file and leaves it unchanged');
-      } else {
-        fail(`replaceUserFile on a read-only file: threw=${threw?.code}, content=${JSON.stringify(readFileSync(file, 'utf8'))}`);
-      }
-      chmodSync(file, 0o644);
-    }
+  // The app and the agent do the same: they asked for the change, and it stays read-only for every other program.
+  if (IS_WINDOWS) {
+    warn('skipping the read-only case on Windows');
+  } else {
+    const file = join(tmp, 'read-only.yml');
+    writeFileSync(file, 'before\n');
+    chmodSync(file, 0o444);
+    replaceUserFile(file, 'after\n');
+    if (readFileSync(file, 'utf8') === 'after\n' && (statSync(file).mode & 0o777) === 0o444) pass('replaceUserFile changes a read-only file and keeps it read-only');
+    else fail(`replaceUserFile on a read-only file: ${JSON.stringify(readFileSync(file, 'utf8'))}, mode ${(statSync(file).mode & 0o777).toString(8)}`);
   }
 
   // A dangling symlink (article-digest.md before its first entry): the link stays, the target is created.

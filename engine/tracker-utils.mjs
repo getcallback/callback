@@ -3,7 +3,7 @@
  * and the names of companies.
  */
 
-import { readFileSync, writeFileSync, rmSync, statSync, lstatSync, existsSync, realpathSync, readlinkSync, accessSync, constants as fsConstants, chmodSync, appendFileSync, openSync, fstatSync, readSync, closeSync, copyFileSync, truncateSync } from 'fs';
+import { readFileSync, writeFileSync, rmSync, statSync, lstatSync, existsSync, realpathSync, readlinkSync, chmodSync, appendFileSync, openSync, fstatSync, readSync, closeSync, copyFileSync, truncateSync } from 'fs';
 import { join, dirname, basename, resolve, relative, isAbsolute, sep } from 'path';
 import { createHash, randomUUID } from 'crypto';
 import { tmpdir } from 'os';
@@ -463,15 +463,12 @@ export function backupFileAtomically(filePath) {
 }
 
 /**
- * Replaces a file that the person edits, such as cv.md, in one step. A link stays a link, and the permissions stay.
+ * Replaces a file that the person edits, such as portals.yml, in one step. A link stays a link, and the permissions stay.
+ * A read-only file is replaced too, as in the app and the agent: they asked for the change. What is locked in Finder is not.
  */
 export function replaceUserFile(path, content) {
   const target = userFileWriteTarget(path);
-  const exists = existsSync(target);
-  // A rename asks only the folder, so it would replace a file that the person made read-only. This throws instead.
-  if (exists) accessSync(target, fsConstants.W_OK);
-  const mode = exists ? statSync(target).mode & 0o777 : undefined;
-  writeFileAtomic(target, content, { mode });
+  writeFileAtomic(target, content, { mode: existsSync(target) ? statSync(target).mode & 0o777 : undefined });
 }
 
 // The file behind a link, also when it does not exist yet: realpath fails there.
