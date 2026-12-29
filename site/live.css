@@ -147,7 +147,7 @@
   --live-teal: #007272; --live-air: 0.13em;
   position: absolute; inset: 1.25rem 0 auto; width: calc(var(--live-row) + 5.5em); max-width: calc(100% - 1.5rem); min-height: 100%; margin-inline: auto; padding: 1.5rem 2.75em; background: #fff; color: #111318; border-radius: 3px 3px 0 0; box-shadow: var(--live-paper);
   /* A row has the same number of letters at every width, as on paper, so every line ends where it ends. */
-  --live-row: 40em; font: 400 clamp(0.625rem, calc((100cqw - 2.5rem) / 45.5), 0.8125rem)/1.36 Barlow, "Helvetica Neue", Arial, sans-serif; letter-spacing: 0;
+  --live-row: 40em; text-rendering: geometricPrecision; font: 400 clamp(0.625rem, calc((100cqw - 2.5rem) / 45.5), 0.8125rem)/1.36 Barlow, "Helvetica Neue", Arial, sans-serif; letter-spacing: 0;
   & b { font-weight: 600; }
   & .live-name { font-size: 2.1em; font-weight: 600; line-height: 1.1; letter-spacing: -0.01em; }
   & .live-role { color: var(--live-teal); font-weight: 600; font-size: 1.08em; }
@@ -168,7 +168,7 @@
   & u { text-decoration: none; &::after { content: ""; position: absolute; inset: auto 0 -0.05em; height: 2px; background: #ad3528; opacity: 0; transition: opacity var(--quick, 160ms); } }
   & .live-false u { color: #ad3528; &::after { opacity: 1; } }
 }
-.live-strip { position: relative; z-index: 1; display: block; width: fit-content; padding: 0.3em 0.7em; border-radius: 2px; background: #fff; color: #111318; box-shadow: var(--live-strip); font: 400 0.8125rem/1.36 Barlow, "Helvetica Neue", Arial, sans-serif; letter-spacing: 0; & b { font-weight: 600; } }
+.live-strip { text-rendering: geometricPrecision; position: relative; z-index: 1; display: block; width: fit-content; padding: 0.3em 0.7em; border-radius: 2px; background: #fff; color: #111318; box-shadow: var(--live-strip); font: 400 0.8125rem/1.36 Barlow, "Helvetica Neue", Arial, sans-serif; letter-spacing: 0; & b { font-weight: 600; } }
 .live-aside { display: flex; flex-direction: column; gap: 1.25rem; padding: 1.25rem 1.5rem 1.5rem; & section { margin: 0; } }
 .live-aside-h { font-size: 1.0625rem; }
 .live-small-p { font-size: 0.8125rem; color: var(--quiet); }
