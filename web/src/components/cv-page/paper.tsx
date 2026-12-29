@@ -796,7 +796,7 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
     <div className="flex min-h-0 min-w-0 flex-col">
       <div className="sticky top-0 z-20 border-b border-line bg-page px-5 py-1 md:top-2 lg:static">
         <Toolbar now={look} canUndo={canUndo} canRedo={canRedo} canBullet={/^(?:experience|projects|more)\./.test(active ?? "")} hasSummary={onPage(cv, "summary")} canUp={those === undefined ? Boolean(place && place.at > 0) : Boolean(many?.up)} canDown={those === undefined ? Boolean(place && place.at < count - 1) : Boolean(many?.down)} canRemove={those !== undefined ? Boolean(those) : Boolean(item) && !(place?.list === "order" && orderOf(cv)[place.at] === "experience")} zoom={zoom} onUndo={onUndo} onRedo={onRedo} onFormat={act} onStep={step} onRemove={() => { if (those) removeThose(those); else if (item) remove(item); }} onAdd={add} off={off} onBack={bringBack} onZoom={setZoom} />
-        <div className="flex items-center justify-between gap-x-6">
+        <div className="flex flex-wrap items-center justify-between gap-x-6">
         <p className="flex min-h-8 min-w-24 flex-1 finger:min-h-11 flex-wrap items-center gap-x-4 text-sm">
           <span className={cn("inline-flex items-center gap-2", fit?.over && !main ? "font-semibold text-problem" : "text-ink")}>{Boolean(fit?.over) && !main && <TriangleAlert aria-hidden className="size-4" />}<span>{fits}</span></span>
           {Boolean(fit?.over) && (stuck === cv ? <span className="text-quiet">Closer together it does not fit either. Take a line out</span> : <Button size="sm" variant="secondary" onClick={makeFit}>Make it fit</Button>)}

@@ -121,7 +121,7 @@ function Row({ person, company, n, onSent }: { person: Known; company: string; n
           <span className="block">{title}</span>
           <span className="block text-xs text-quiet">{[can && CAN[can], since && `Connected since ${month(since)}`].filter(Boolean).join(". ")}</span>
         </span>
-        <span className="flex shrink-0 items-center gap-6">
+        <span className="flex max-w-full shrink-0 flex-wrap items-center gap-6">
           {link && <a href={link} target="_blank" rel="noreferrer" aria-label={`${name}’s profile`} className="link-alone">Profile</a>}
           {busy ? <Button size="sm" variant="secondary" aria-disabled>Writing</Button>
             : !draft && !open && <Button size="sm" variant="secondary" aria-label={`Write to ${name}`} onClick={() => { if (!how) setHow(person.how ?? ""); setOpen("how"); }}>Write to them</Button>}

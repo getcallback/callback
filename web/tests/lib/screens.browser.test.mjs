@@ -120,6 +120,23 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     });
   }
 
+  const tooWide = (page) => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+
+  await t.test("with letters twice as large, a phone still shows every page and the whole menu", { timeout: 90_000 }, async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    const bad = [];
+    for (const screen of screens) {
+      await page.goto(new URL(screen, url).href, { waitUntil: "load" });
+      await page.locator("h1").first().waitFor({ state: "attached", timeout: 15_000 });
+      await page.locator(".skeleton").first().waitFor({ state: "detached", timeout: 15_000 });
+      await page.evaluate(() => { document.documentElement.style.fontSize = "32px"; });
+      const over = await tooWide(page);
+      if (over > 0) bad.push(`${screen}: ${over}px too wide`);
+    }
+    assert.deepEqual(bad, []);
+    await page.close();
+  });
+
   await t.test("for somebody who wants less movement the page turns dark at once, with every text", { timeout: 30_000 }, async () => {
     const page = await browser.newPage({ colorScheme: "light", reducedMotion: "reduce" });
     await page.goto(url, { waitUntil: "networkidle" });

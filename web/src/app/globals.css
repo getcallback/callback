@@ -246,6 +246,9 @@ h1, h2, h3 { text-wrap: balance; }
 @media screen and (width < 48rem) { body { background: var(--page); } }
 /* The menu of a phone, as high as `--floor`. */
 .bar { height: var(--floor); padding-bottom: env(safe-area-inset-bottom); }
+/* With larger letters all five places still fit beside each other, and the mark on the last one stays inside. */
+nav.bar { overflow-x: clip; }
+nav.bar > * { font-size: min(var(--text-xs), 4.1vw); }
 @layer base {
   /* What opens: a mark at the left edge, and its words after it. */
   summary { position: relative; list-style: none; padding-block: 0.5rem; padding-left: 1.25rem; align-content: center; }
