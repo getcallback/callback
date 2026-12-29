@@ -257,6 +257,11 @@ test('a line from what they said claims no more than that, keeps what the old li
   assert.equal(hardened('- Used by 1,200 people', 'It has 1200 users. Before, around 1200 calls came in.'), null, 'they gave it as exact once');
   const now = '- Helped build the order screens in React for the shop, used by about 40 people';
   assert.deepEqual(onPage(firstCv(cv), cv, placeEntry(cv, { section: 'Work Experience', role: null, title: 'x', entry: now, instead: old })).experience[0].bullets, [now.slice(2)]);
+  const bold = CV.replace('- Wrote tests', '- Wrote **tests every week**: they find what breaks');
+  const page = firstCv(CV);
+  page.experience[1].bullets = ['Wrote **tests every week**: they find what breaks'];
+  const shorter = placeEntry(bold, { section: 'Work Experience', role: null, title: 'x', entry: '- Wrote tests', instead: '- Wrote **tests every week**: they find what breaks' });
+  assert.deepEqual(onPage(page, bold, shorter).experience[1].bullets, ['Wrote tests'], 'bold right before a colon is the same line');
 });
 
 test('faults in some lines are all named at once, and in the end cost only those lines', async () => {

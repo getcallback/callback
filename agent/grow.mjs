@@ -303,7 +303,7 @@ export function onPage(page, was, now) {
   const [old, fresh] = [firstCv(was), firstCv(now)];
   if (!fresh) return page;
   // By its words alone: an older page can hold the same line of a school cut in other places.
-  const words = (a) => flat(leaves(a).filter(Boolean).join(' ').replace(/\*\*|[(),]/g, ' '));
+  const words = (a) => flat(leaves(a).filter(Boolean).join(' ').replaceAll('**', '').replace(/[(),]/g, ' '));
   const same = (a, b) => words(a) === words(b);
   // On a page with bold words, a new line keeps its own.
   const lines = JSON.stringify(page).includes('**') ? now.split('\n').map((line) => line.replace(/^[-*] (?:\*\*[^*]+\*\*\s*(?:\([^)]*\))?\s*(?:--|\u2014)\s*)?/, '')) : [];
