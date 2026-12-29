@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useId } from "react";
+import { createContext, useContext, useEffect, useImperativeHandle, useId } from "react";
 import { ChevronDown, Search as SearchIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Microphone } from "./microphone";
@@ -40,10 +40,11 @@ export function Input({ className, ...props }: React.ComponentProps<"input">) {
 }
 
 /** They can speak in it. `mic` is off where text is pasted, and where the page has a larger button for it. */
-export function Textarea({ className, mic = true, onBlur, ...props }: React.ComponentProps<"textarea"> & { mic?: boolean }) {
+export function Textarea({ ref, className, mic = true, onBlur, ...props }: React.ComponentProps<"textarea"> & { mic?: boolean }) {
   const around = useContext(Around);
-  const dictation = useDictation();
+  const dictation = useDictation({ atPress: true });
   const { finish } = dictation;
+  useImperativeHandle(ref, () => dictation.box.current!); // a page that wants the box gets it from here, because the microphone needs it too
   const shut = Boolean(props.readOnly || props.disabled);
   // The button goes away then, so the microphone must not stay open.
   useEffect(() => { if (shut) finish(); }, [shut, finish]);
