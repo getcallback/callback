@@ -34,3 +34,13 @@ for (const [theme, selector] of [["light", ":root"], ["dark", "\\.dark"]]) {
     assert.ok(contrast(color.edge, color.page) >= 3, "a field's edge has to be visible");
   });
 }
+
+test("with more contrast asked for, quiet words reach 7:1 on every ground, in light and dark", () => {
+  const more = css.slice(css.indexOf("@media (prefers-contrast: more)"));
+  const asked = (selector) => Object.fromEntries([...more.match(new RegExp(`^\\s*${selector} \\{([^}]*)\\}`, "m"))[1].matchAll(/--([\w-]+):\s*(#[0-9a-f]{6})/gi)].map(([, name, hex]) => [name, hex]));
+  for (const selector of [":root", "\\.dark"]) {
+    const color = { ...tokens(selector), ...asked(selector) };
+    assert.deepEqual(["quiet", "ink"].flatMap((text) => READ_ON.quiet.map((ground) => [selector, text, ground, contrast(color[text], color[ground])])).filter(([, , , ratio]) => ratio < 7), []);
+    assert.ok(contrast(color.edge, color.page) >= 4.5);
+  }
+});

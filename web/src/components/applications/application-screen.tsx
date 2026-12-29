@@ -6,7 +6,7 @@ import { landed, useRouter } from "@/lib/use-router";
 import { ArrowUpRight } from "lucide-react";
 import { askAgent, refresh } from "@/components/job-list/use-work";
 import { Button } from "@/components/ui/button";
-import { Filter } from "@/components/ui/field";
+import { Filter, noLetters } from "@/components/ui/field";
 import { Head } from "@/components/ui/head";
 import { ClientNote, Note } from "@/components/ui/note";
 import { Press } from "@/components/ui/press";
@@ -234,7 +234,7 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
       <Head back={{ href: "/applications", label: "Applications" }} tile={company} title={title} titleRef={top} under={unnamed(company)} {...(before && !ready ? { score: application.score, words: application.words } : {})} facts={<>
         <label className={before || stage === "closed" ? "-ml-3 min-w-0" : "min-w-0"}>
           <span className="sr-only">Where this stands</span>
-          <Filter on={!before && stage !== "closed"} value={status} disabled={saving} onChange={(e) => setStatus(e.target.value)}>
+          <Filter on={!before && stage !== "closed"} value={status} disabled={saving} onKeyDown={noLetters} onChange={(e) => setStatus(e.target.value)}>
             {!STATUSES.some(([id]) => id === status) && <option value={status}>{status}</option>}
             {STATUSES.map(([id]) => <option key={id} value={id}>{id === status && application.no_answer ? "No answer" : statusName(id, keeps)}</option>)}
           </Filter>

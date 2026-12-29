@@ -30,7 +30,7 @@ body { position: relative; width: var(--sheet); padding: var(--page-margin); ove
 [data-path] { white-space: pre-wrap; cursor: text; outline: none; }
 .contact-row [data-path], .job-period, .edu-year, .project-badge { white-space: pre; }
 [data-path]:hover { background: rgb(15 95 71 / 0.07); border-radius: 2px; }
-[data-path]:focus { background: rgb(15 95 71 / 0.12); box-shadow: -3px 0 0 rgb(15 95 71 / 0.12), 3px 0 0 rgb(15 95 71 / 0.12); }
+[data-path]:focus { background: rgb(15 95 71 / 0.12); box-shadow: -3px 0 0 #0f5f47, 3px 0 0 rgb(15 95 71 / 0.12); }
 [data-path]:empty::before { content: attr(data-hint); font-weight: 400; color: #5c6662; }
 .award-item:not(:hover):not(:focus-within) .award-org:empty::before { content: ""; }
 [data-fact] { cursor: default; }

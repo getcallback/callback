@@ -229,6 +229,37 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await page.close();
   });
 
+  await t.test("a letter never moves an application on, the keys scroll what a row opened, and Escape closes the box for what a company wrote", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 600 } });
+    const saves = [];
+    page.on("request", (request) => { if (request.method() !== "GET") saves.push(request.url()); });
+    await page.goto(new URL("/applications/5", url).href, { waitUntil: "networkidle" });
+    const stage = page.getByRole("combobox", { name: "Where this stands" });
+    const was = await stage.inputValue();
+    await stage.focus();
+    for (const letter of "ions") await page.keyboard.press(letter);
+    await page.waitForTimeout(500);
+    assert.deepEqual([await stage.inputValue(), saves], [was, []]);
+
+    await page.goto(new URL("/interviews", url).href, { waitUntil: "networkidle" });
+    await page.locator('[data-row^="job-"]').first().press("Enter");
+    await page.waitForFunction(() => document.activeElement.tagName === "H2");
+    await page.keyboard.press("PageDown");
+    await page.waitForFunction(() => document.activeElement.closest("article").scrollTop > 0);
+    assert.ok(await page.evaluate(() => document.activeElement.getBoundingClientRect().top) >= 0, "and the title stays in sight");
+
+    await page.goto(new URL("/applications", url).href, { waitUntil: "networkidle" });
+    const paste = page.getByRole("button", { name: "Paste what a company wrote" });
+    await paste.press("Enter");
+    await page.locator("textarea:focus").pressSequentially("We would like to meet you");
+    await page.keyboard.press("Escape");
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), "Paste what a company wrote");
+    await paste.press("Enter");
+    assert.equal(await page.locator("textarea:focus").inputValue(), "We would like to meet you", "what they typed is still there");
+    await page.locator("textarea:focus").fill("");
+    await page.close();
+  });
+
   await t.test("when feedback comes is chosen with the keyboard before the first answer, and kept", async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await page.goto(new URL(`/interviews/${practice}`, url).href);
@@ -564,6 +595,8 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     const edge = (name) => page.getByRole("button", { name, exact: true }).evaluate((el) => parseFloat(getComputedStyle(el).borderTopWidth));
     assert.ok(await edge("Past") >= 1);
     assert.ok(await edge("Practise") > await edge("Past"), "the one that is chosen");
+    await page.goto(new URL("/applications", url).href, { waitUntil: "networkidle" });
+    assert.ok(await page.getByRole("link", { name: "A recruiter is calling" }).last().evaluate((el) => parseFloat(getComputedStyle(el).borderTopWidth)) >= 1, "and a link that is a button");
     await page.goto(new URL("/settings", url).href, { waitUntil: "networkidle" });
     assert.equal(await page.locator("input[type=checkbox]").first().evaluate((el) => getComputedStyle(el).appearance), "auto");
     await page.close();

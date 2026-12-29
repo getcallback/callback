@@ -164,6 +164,7 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
   const save = useEffectEvent(async (vouch?: string[]) => {
     if (saving || (!dirty && saved.hasPdf)) return;
     setSaving(true);
+    say("Checking the facts.");
     if (!vouch) setFailure(null);
     setStays(null);
     setNotice(null);
@@ -238,7 +239,7 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
   const saveButton = (size?: "sm") => (
     <>
       {dirty && !saving && <span className="whitespace-nowrap text-sm text-careful max-sm:sr-only">Not saved yet</span>}
-      <Button size={size} variant={upToDate ? "ghost" : "primary"} className={cn(upToDate && "aria-disabled:opacity-100")} aria-disabled={saving || upToDate} onClick={() => askSave()} title={mac ? "⌘S" : "Ctrl+S"}>{saving ? "Checking the facts" : upToDate ? "Saved" : "Save"}</Button>
+      <Button size={size} variant={upToDate ? "ghost" : "primary"} className={cn((upToDate || saving) && "aria-disabled:opacity-100")} aria-disabled={saving || upToDate} onClick={() => askSave()} title={mac ? "⌘S" : "Ctrl+S"}>{saving ? "Checking the facts" : upToDate ? "Saved" : "Save"}</Button>
     </>
   );
   const copy = useMemo(() => <Copy text={paperText(calm)} label="Copy as text" />, [calm]);

@@ -2,14 +2,17 @@ import { cn } from "@/lib/cn";
 import { Head } from "@/components/ui/head";
 import { Skeleton } from "@/components/ui/skeleton";
 
+/** What stands beside the list. It scrolls as one, so the keys scroll it from its title on, and its top stays in sight. */
+export const Beside = ({ name, head, children }: { name: string; head: React.ReactNode; children: React.ReactNode }) => (
+  <article aria-label={name} className="lg:h-full lg:scroll-pt-40 lg:overflow-y-auto">
+    <div className="bg-page lg:sticky lg:top-0 lg:z-10 lg:after:pointer-events-none lg:after:absolute lg:after:inset-x-0 lg:after:top-full lg:after:h-4 lg:after:bg-linear-to-b lg:after:from-page lg:after:to-transparent">{head}</div>
+    <div className="page-edge pb-24 pt-6"><div className="max-w-reading space-y-10">{children}</div></div>
+  </article>
+);
+
 /** The header and the reading area under it, as on the Jobs screen. */
 export function Pane({ title, tile, facts, actions, children }: { title: string; tile?: string; facts?: React.ReactNode; actions?: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <article className="flex h-full min-h-0 flex-col">
-      <Head level="h2" tile={tile} title={title} facts={facts}>{actions}</Head>
-      <div className="reading page-edge"><div className="max-w-reading space-y-10">{children}</div></div>
-    </article>
-  );
+  return <Beside name={title} head={<Head level="h2" tile={tile} title={title} facts={facts}>{actions}</Head>}>{children}</Beside>;
 }
 
 export const PaneLoading = () => (
