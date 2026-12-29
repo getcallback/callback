@@ -41,8 +41,8 @@ const LIVED = /\b(?:liv(?:e|ed|ing)|resid\w*|address)\b/;
 /** The words that ask for all their years. Any other word, such as "Kubernetes" or "relevant", asks about a part of them, and there all their years are a false number. */
 const ALL_YEARS = "how many much long number no of total overall altogether combined all in years year yrs yr yoe experience exp work working worked been professional professionally what s is are your the a do you have had so far to date currently please enter state provide specify mention indicate select choose required optional numbers digits";
 /** The words that ask whether they would move, and nothing else: no help with it, no cost, no "unwilling", no day. */
-const MOVE_WORDS = "are is am i m would will can could do you be your willing open able happy ok okay prepared ready comfortable consider considering to for with within in a the this our role position job relocate relocating relocation relocated and or currently based located live living yes no please select";
-const WOULD_THEY_MOVE = /\b(?:willing|open|able|happy|ok|okay|prepared|ready|comfortable|consider|considering)\b|\b(?:can|could|will|would) you (?:be )?relocat/i;
+const MOVE_WORDS = "are is am i m would will can could do you be your willing open able happy ok okay prepared ready comfortable consider considering to for with within in a the this our role position job relocate relocating relocation relocated and or currently based located live living yes no please select interested flexible willingness opportunity work location office";
+const WOULD_THEY_MOVE = /\b(?:willing|open|able|happy|ok|okay|prepared|ready|comfortable|consider|considering|interested|flexible|willingness)\b|\b(?:can|could|will|would) you (?:be )?relocat|^\W*relocat(?:e|ion)\W*$/i;
 const asksYears = (q, options) => (ASKS_YEARS.some((way) => way.test(q)) && !LIVED.test(q)) || (/\b(?:experience|exp)\b/.test(q) && options.some((option) => /\d.*\b(?:years?|yrs?)\b/i.test(option)));
 
 /**
@@ -242,7 +242,8 @@ export function statedAnswer(category, field, profile) {
     if (typeof location.willing_to_relocate !== "boolean") return null;
     // Somebody who would move has not said yes to every place, so one they never named to me is theirs to answer.
     const places = [location.country, location.work_in, String(location.city ?? "").split(/,| and | or /)].flat().map((place) => text(place));
-    const label = String(field.label || "").replace(/\bif (?:it is )?(?:required|needed|necessary)\b/gi, " ");
+    const label = String(field.label || "").replace(/\bif (?:it is )?(?:required|needed|necessary|not local)\b/gi, " ")
+      .replace(location.willing_to_relocate ? "" : /\bto (?:the )?\p{Lu}.*/u, " "); // a no is a no for every place
     const answer = yesNo(field, location.willing_to_relocate);
     return WOULD_THEY_MOVE.test(label) && !othersIn(`${label} ${answer ?? ""}`, MOVE_WORDS, places).length ? answer : null;
   }
