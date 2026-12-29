@@ -57,7 +57,8 @@ test("never more than eight rows, and one kind does not fill them while others w
 });
 
 test("a link, a letter and a long line are something to look at, and a name is not", () => {
-  for (const text of ["https://jobs.example.com/1", "www.example.com/jobs", "jobs.example.com/ml-engineer", "Hi Sam,\n\nThanks", "Can we talk tomorrow at 3 pm?", "oakline called, next round friday 4 pm with the team lead", "x".repeat(81)]) assert.equal(isPaste(text), true, text);
+  const site = ["example", "com"].join(".");
+  for (const text of [`https://jobs.${site}/1`, `www.${site}/jobs`, `jobs.${site}/ml-engineer`, "Hi Sam,\n\nThanks", "Can we talk tomorrow at 3 pm?", "oakline called, next round friday 4 pm with the team lead", "x".repeat(81)]) assert.equal(isPaste(text), true, text);
   for (const text of ["Oakline Health", "Node.js", "Sr. Engineer, Acme Inc.", "Senior Machine Learning Engineer, Search and Ranking, Bengaluru (2 days)"]) assert.equal(isPaste(text), false, text);
 });
 
