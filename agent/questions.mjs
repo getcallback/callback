@@ -789,7 +789,8 @@ const KINDS = {
       reword(root, gone, value);
       return { said: value };
     },
-    back: ({ gone }, { said }, root) => reword(root, said, gone),
+    // Only between its quotes: a short one such as "Remote" stands in other lines too, and those are not this answer.
+    back: ({ gone }, { said }, root) => reword(root, `"${said}"`, `"${gone}"`),
   },
   /** What I ask in the talk about their work. They answer it there (talk.mjs), and it is kept here, where it can be changed. */
   talk: {

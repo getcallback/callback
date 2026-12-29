@@ -14,7 +14,7 @@ const { loadKit, saveKit } = await import('../../agent/kits.mjs');
 const { localToday } = await import('../../engine/lib/local-today.mjs');
 const { idOf, keepAsk } = await import('../../agent/network.mjs');
 const { history, houseRules, profileSections, readProfile } = await import('../../agent/person.mjs');
-const { answerQuestion, choose, dayNamed, linesToAsk, openQuestions, putRight, questionsNow, studyQuestion, takeBack, told, toldOnForm } = await import('../../agent/questions.mjs');
+const { answerQuestion, choose, dayNamed, keepMeeting, linesToAsk, openQuestions, putRight, questionsNow, studyQuestion, takeBack, told, toldOnForm } = await import('../../agent/questions.mjs');
 const { bringBack, setStatus } = await import('../../agent/status.mjs');
 const { permitDay } = await import('../../agent/sponsor.mjs');
 const { startFields } = await import('../../web/src/lib/you/notes.mjs');
@@ -814,4 +814,18 @@ test('a star is asked for on one day only, from the day after their first applic
   assert.equal(openQuestions({ applications: sent(1), jobs: [], quiet: true }, folder).some(({ kind }) => kind === 'star'), false, 'a day off stays a day off');
   assert.deepEqual([onToday(1), onToday(1), onToday(2, day(1)), onToday(9, day(8))], [true, true, false, false], 'left alone, it stays for that day and does not come back');
   rmSync(folder, { recursive: true, force: true });
+});
+
+test('a short answer from the first meeting changes only where it stands in quotes, and not every line with that word', async () => {
+  const own = mkdtempSync(path.join(root, 'met-'));
+  const lines = (words) => `# Notes\n\n| **Backend Engineer** | Services |\n\n- Remote, open to people living in India: score **5.0**.\n\nSaid by them on 2026-12-01: "${words}"\n`;
+  mkdirSync(path.join(own, 'modes'));
+  for (const name of ['_profile.md', '_brief.md']) writeFileSync(path.join(own, 'modes', name), lines('Remote'));
+  keepMeeting([{ ask: 'Where do you want to work?', words: 'Remote' }], own);
+  const notes = () => ['_profile.md', '_brief.md'].map((name) => readFileSync(path.join(own, 'modes', name), 'utf8'));
+  const id = 'met:where-do-you-want-to-work';
+  await answerQuestion(id, { value: '', words: 'Remote, or two days in Pune' }, own);
+  assert.deepEqual(notes(), Array(2).fill(lines('Remote, or two days in Pune')));
+  await takeBack(id, own);
+  assert.deepEqual(notes(), Array(2).fill(lines('[taken back: Where do you want to work?]')));
 });
