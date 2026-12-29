@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
@@ -8,11 +8,12 @@ import { writeAsk } from '../../agent/ask.mjs';
 import { onPage, plainSkills, toSettle, untrue } from '../../agent/claims.mjs';
 import { emptyCompany } from '../../agent/companies.mjs';
 import { firstCv } from '../../agent/grow.mjs';
+import { unknownName } from '../../agent/grounding.mjs';
 import { claimsWithoutProof } from '../../agent/letter.mjs';
 import { writeMessage } from '../../agent/message.mjs';
 import { loadAsks, saveConnections } from '../../agent/network.mjs';
 import { readOffer } from '../../agent/offer.mjs';
-import { privatePay } from '../../agent/person.mjs';
+import { noticeWords, privatePay } from '../../agent/person.mjs';
 import { writePitch } from '../../agent/pitch.mjs';
 import { aboutThem, theirWords } from '../../agent/told.mjs';
 import { inDigits } from '../../web/src/lib/money.mjs';
@@ -221,6 +222,7 @@ test('a long text without a full stop does not hold the queue', () => {
 
 test('what they keep out proves nothing', () => {
   assert.equal(theirWords('## Claims To Keep Out\n\n- Led a team of 12\n\n## What they told me\n\n- Built the export').trim(), '## What they told me\n\n- Built the export');
+  for (const notice of [{ notice_period_days: 60 }, { notice_period_days: 0 }, { start_from: '1 March' }].map((letter) => noticeWords({ cover_letter: letter }))) assert.equal(theirWords(`## Claims To Keep Out\n\n- Led a team of 12\n\n${notice} Based in Pune.`).trim(), `${notice} Based in Pune.`);
 });
 
 test('the lines of a CV are held to the same', () => {
@@ -229,6 +231,55 @@ test('the lines of a CV are held to the same', () => {
   assert.deepEqual(onPage(cv.experience.flatMap((job) => job.bullets), own, cv), { wrong: null, unsure: [] });
   assert.match(onPage(['Promoted to lead the front end after one year'], own, cv).wrong, /speaks of a promotion/);
   assert.deepEqual(onPage(['Built the timetable screen in react and kafka', 'Built the timetable screen, which won the company new customers'], own, cv).unsure.length, 2);
+});
+
+test('a change is theirs only as their history gives it: the same way round, in the same money and of the same thing', async () => {
+  put('cv.md', '# CV -- Nikhil Rao\n\n## Work Experience\n\n### Zorvex Pay -- Pune\n\n**Software Engineer**\nJul 2022 - Present\n\n- Cut the time to settle a refund from 3 days to 4 hours\n- Reduced AWS spend by 40%, about ₹18 lakh a year\n- Raised test coverage from 35% to 82%\n');
+  put('article-digest.md', '');
+  put('config/profile.yml', 'candidate:\n  years_of_experience: 4\n');
+  put('data/cv-approved.json', JSON.stringify(firstCv(readFileSync(path.join(root, 'cv.md'), 'utf8'))));
+  const own = theirWords(aboutThem());
+  const post = 'We cut fraud by half for 1,200 shops.';
+  const about = { own, given: `${own}\n${post}\nQuarrystone`, figures: own, secret: [], company: 'Quarrystone', to: 'Engineer' };
+  const inLetter = (said) => claimsWithoutProof(said, { kit: { company: 'Quarrystone', title: 'Engineer', place: 'Pune' }, post });
+  for (const said of ['I cut the time to settle a refund from 4 hours to 3 days.', 'Test coverage went from 82% to 35%.']) assert.match(untrue(said, about) ?? '', /turns the change round/, said);
+  for (const said of ['I cut the time to settle a refund to 3 days', 'I reduced AWS spend by half', 'I reduced AWS spend by three fifths', 'I closed two thirds of the tickets', 'I reduced AWS spend by $18 lakh a year', 'I raised test coverage by 82%', 'I reduced AWS spend by 40% and the time of a refund by 40%']) {
+    assert.deepEqual(toSettle(`${said}.`, about), [said]);
+    assert.deepEqual(await inLetter(`${said}.`), [said]);
+  }
+  for (const said of ['A refund took 3 days, and now it takes 4 hours.', 'I cut the AWS bill by two fifths, about ₹18,00,000 a year.', 'I more than doubled test coverage, from 35% to 82%.', 'You cut fraud by half, and I would like to work on that.', 'I would like to cut your bill by half.']) {
+    assert.equal(untrue(said, about), null, said);
+    assert.deepEqual([toSettle(said, about), await inLetter(said)], [[], []], said);
+  }
+});
+
+test('a name without its accents, a degree with a dot and a notice in months are still theirs', async () => {
+  put('cv.md', '# CV -- Nikhil Rao\n\n## Work Experience\n\n### Café Fédéral -- Pune\n\n**Software Engineer**\nJul 2022 - Present\n\n- Built the tracking API with the São Paulo office\n\n## Education\n\n- BTech in Information Technology, Example Institute (2020)\n');
+  put('article-digest.md', '# What they told me\n\n- My notice period is 60 days.\n');
+  put('config/profile.yml', 'candidate:\n  years_of_experience: 4\n');
+  put('data/cv-approved.json', JSON.stringify(firstCv(readFileSync(path.join(root, 'cv.md'), 'utf8'))));
+  const own = theirWords(aboutThem());
+  const about = { own, given: own, figures: own, secret: [], company: 'Quarrystone', to: 'Engineer' };
+  const both = async (said) => [toSettle(said, about), await claimsWithoutProof(said, { kit: { company: 'Quarrystone', title: 'Engineer', place: 'Pune' } })];
+  for (const said of ['I am at Cafe Federal now, and I work with the Sao Paulo office.', 'I hold a B.Tech in Information Technology.', 'My notice period is two months.']) assert.deepEqual(await both(said), [[], []], said);
+  assert.deepEqual(await both('I work with the Lyon office.'), [['Lyon'], ['Lyon']]);
+  assert.deepEqual((await both('My notice period is three months.'))[1], ['3 months']);
+  assert.equal(unknownName(['Built the tracking API with the Sao Paulo office'], own), null, 'on a CV that was refused');
+});
+
+test('a tool of another job, and being the first one there, are shown to them, in a letter and on a CV', async () => {
+  const text = '# CV -- Nikhil Rao\n\n## Work Experience\n\n### Zorvex Pay -- Pune\n\n**Software Engineer**\nJul 2022 - Present\n\n- Built the refunds service in Go and PostgreSQL\n- Moved the nightly reports to Kafka\n\n### Tarn Freight -- Pune\n\n**Junior Engineer**\nAug 2020 - Jun 2022\n\n- Wrote the route planner in Python and Django\n\n## Skills\n\n- **Languages:** Go, Python\n';
+  put('cv.md', text);
+  put('article-digest.md', '');
+  put('config/profile.yml', 'candidate:\n  years_of_experience: 6\n');
+  const cv = firstCv(text);
+  put('data/cv-approved.json', JSON.stringify(cv));
+  const own = theirWords(aboutThem());
+  const about = { own, given: own, figures: own, secret: [], company: 'Quarrystone', to: 'Engineer' };
+  for (const said of ['I wrote the route planner in Go', 'I built the refunds service with Python and Django', 'I was the first engineer at Zorvex Pay']) assert.deepEqual(toSettle(`${said}.`, about), [said]);
+  for (const said of ['I wrote the route planner in Python.', 'I built the refunds service on PostgreSQL, with Kafka for the nightly reports.', 'I know Python from the route planner, and I built the refunds service in Go.', 'My first engineering job was at Tarn Freight.']) assert.deepEqual(toSettle(said, about), [], said);
+  const page = ['Wrote the route planner in Go', 'Built the refunds service as the first engineer', 'Built the refunds service in Go'];
+  assert.deepEqual(onPage(page, own, cv).unsure, page.slice(0, 2));
 });
 
 test('every text that goes out is held to it', async () => {

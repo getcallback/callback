@@ -148,6 +148,8 @@ test('an answer in words of its own is asked for again, also when it speaks of a
   const seen = [];
   assert.ok(await ask([{ is_error: false, result: 'The post asks for OAuth and network knowledge.' }, good({ letter: 'Fine.' })], {}, seen));
   assert.equal(seen.length, 2);
+  // So can half of an answer, in words from their own CV.
+  for (const said of ['I built the OAuth login and answered every 401', 'I made the network connection hold', 'I found out who had reached your daily limit']) assert.ok(await ask([`{"type":"result","structured_output":{"letter":"${said}`, good({ letter: 'Fine.' })]), said);
 });
 
 test('a used-up account stops at once and says when it comes back', async () => {

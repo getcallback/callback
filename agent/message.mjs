@@ -6,7 +6,7 @@ import { localToday } from '../engine/lib/local-today.mjs';
 import { toSettle, untrue } from './claims.mjs';
 import { askClaude } from './claude.mjs';
 import { whoHires } from './companies.mjs';
-import { asksLess, bannedPhrase, employerLinks, flat, guessedPronoun, leakedPay, nameIn, otherPay, plainPauses, problems, sharedWords, withoutGaps, within } from './grounding.mjs';
+import { asksLess, bannedPhrase, employerLinks, flat, guessedPronoun, isBlank, leakedPay, nameIn, otherPay, plainPauses, problems, sharedWords, withoutGaps, within } from './grounding.mjs';
 import { marketRules } from './market.mjs';
 import { plainName } from './jobs.mjs';
 import { currentEmployers, firstName } from './network.mjs';
@@ -140,6 +140,7 @@ export async function writeMessage({ job, post = '', purpose, channel, person = 
   const written = await ask({
     task: 'message', schema: MESSAGE_SCHEMA, prompt, system: `${readFileSync(PROMPT, 'utf8')}\n\n<their_voice>\n${voice()}\n</their_voice>\n\n<engineer>\n${about}\n</engineer>${purpose === 'reply' ? `\n\n${marketRules('reply')}` : ''}${neverSay(TEMPLATE)}`,
     check: ({ subject, note: invitation, body }) => problems(
+      isBlank(body) && 'the message is empty. Write it.',
       invites !== Boolean(invitation) && (invites ? 'on LinkedIn, `note` holds the line that goes with the invitation.' : '`note` is only for a first message on LinkedIn, so it must be null.'),
       ['follow_up', 'chase', 'withdraw', 'after_no', 'more_time', 'sooner'].includes(purpose) && /\[[^\]]+\]/.test(body) && 'it has a gap in brackets, and they send this one as it stands. Write it without.',
       purpose === 'reply' && asksLess(body, job.asks, `${before}\n${theirs}`),

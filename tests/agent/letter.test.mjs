@@ -154,6 +154,17 @@ test('a choice made for them is doubted when no line of theirs backs it', () => 
   assert.deepEqual([choiceWithoutProof({ question: 'Years of experience with Kafka' }, '2', told), choiceWithoutProof({ question: 'Years of experience with Go' }, '2', told)], [[], ['Years of experience with Go 2']]);
 });
 
+test('a degree, a certificate, a language or a field that is not in their history is doubted on a form', () => {
+  const own = '- Built the refunds service in Go on AWS\n- Worked with the São Paulo office\n- BTech in Information Technology, Example Institute of Technology (2020)\n- German (B2)\n- Certified Kubernetes Administrator';
+  const yesNo = ['Yes', 'No'];
+  const degrees = ["Bachelor's", "Master's", 'PhD'];
+  const left = (answer, question, options = yesNo) => choiceWithoutProof({ question, options }, answer, own).length;
+  for (const [question, options] of [['Highest degree', degrees], ['What is your highest level of education?', degrees]]) assert.deepEqual([left("Bachelor's", question, options), left("Master's", question, options), left('PhD', question, options)], [0, 1, 1], question);
+  for (const question of ["Do you have a Bachelor's degree?", "Do you have a Bachelor's or a Master's degree?", 'Do you speak German?', 'Do you speak English?', 'Are you a Certified Kubernetes Administrator?', 'Have you worked on refunds?']) assert.equal(left('Yes', question), 0, question);
+  for (const question of ["Do you have a Master's degree?", 'Are you AWS certified?', 'Do you have a driving licence?', 'Do you speak French?', 'Have you worked in healthcare before?', 'Have you worked at a bank?']) assert.equal(left('Yes', question), 1, question);
+  assert.equal(left('No', "Do you have a Master's degree?"), 0);
+});
+
 test('work they shared and take alone is shown beside every text that goes out, and the true sentence is not', async (t) => {
   const root = mkdtempSync(path.join(tmpdir(), 'cb-credit-'));
   const before = process.env.CALLBACK_ROOT;

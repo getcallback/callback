@@ -9,7 +9,7 @@ import { untrue } from './claims.mjs';
 import { askClaude } from './claude.mjs';
 import { sameCompany, whoHires } from './companies.mjs';
 import { formQuestions } from './form.mjs';
-import { bannedPhrase, employerLinks, flat, leakedPay, plainPauses, problems, repeatedRun, within } from './grounding.mjs';
+import { bannedPhrase, employerLinks, flat, isBlank, leakedPay, plainPauses, problems, repeatedRun, within } from './grounding.mjs';
 import { pageText } from './cv-text.mjs';
 import { allKits, cvOf, openAnswers, sameQuestion, saveKit } from './kits.mjs';
 import { asksFigure } from '../web/src/lib/apply/told-once.mjs';
@@ -30,6 +30,17 @@ import { deniedWords } from './untrue.mjs';
 const PROMPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'prompts', 'application.md');
 const TELLS = ['I am excited', 'passionate', 'thrilled', 'leverage', 'delve', 'proven track record', 'fast-paced', 'at the intersection of'];
 const LETTER_WORDS = 240;
+/** The greeting and the sign-off, which `letterHtml` puts around a letter. */
+const GREETS = /^\s*(?:dear|hi|hello|to whom)\b[^\n]{0,60}?(?:[,:!]|\n)/i;
+const SIGNS = /\n\s*(?:(?:kind(?:est)?|best|warm(?:est)?) (?:regards|wishes)|regards|best|sincerely|yours (?:sincerely|faithfully|truly)|thank you|thanks|cheers)\b,?\s*(?:\n[^\n]{0,60})?\s*$/i;
+/** "[Hiring Manager]" is left to fill in, and "rows[i]" is not. */
+const GAP = /(?<![\p{L}\p{N}_)\]])\[\p{L}[^\]\n]*\]/u;
+/** What is wrong with a letter as a letter. `before`: the one a change started from, where a greeting of theirs stays. */
+const notALetter = (letter, before) => {
+  if (isBlank(letter)) return 'the letter is empty. Write it.';
+  const around = [GREETS, SIGNS].map((part) => letter.match(part)?.[0].trim()).find((part) => part && !before.includes(part));
+  return around && `the letter has "${around}". The greeting and the sign-off are added for you, so leave them out.`;
+};
 
 const ANSWERS = { type: 'array', items: shape({ question: { type: 'string' }, answer: { type: 'string' }, needs_you: { type: 'boolean' } }) };
 const APPLICATION_SCHEMA = shape({ letter: { type: 'string' }, answers: ANSWERS });
@@ -57,6 +68,7 @@ export function checkApplication(data, { questions, sources, own = sources, comp
   const written = [data.letter, ...data.answers.map((a) => a.answer)].join('\n\n');
   const inMyWords = [data.letter, ...data.answers.filter((_, i) => !questions[i].options.length).map((a) => a.answer)].join('\n'); // a choice is in the words of the form
   const words = data.letter.split(/\s+/).length;
+  const gap = inMyWords.match(GAP)?.[0];
   const daysKnown = GIVES_DAYS.test(`${own}\n${theirs}`);
   const open = openAnswers(data).map((a) => a.answer).join('\n');
   return problems(
@@ -70,6 +82,7 @@ export function checkApplication(data, { questions, sources, own = sources, comp
         aboutPay(question) && leakedPay(answer, secretPay, 0),
       ];
     }),
+    gap && !theirs.includes(gap) && !/\bbrackets?\b/i.test(theirs) && `it leaves "${gap}" to fill in, and nobody fills that in. In the letter, say it without that. In an answer, set \`needs_you\` and leave the answer empty.`,
     words > LETTER_WORDS && `the letter is ${words} words. Cut it to 220 or fewer.`,
     needsSponsor && permitTold(data.letter) && !permitTold(theirs) && `the letter speaks of a work permit or a sponsor: "${permitTold(data.letter)}". When to tell them is the engineer's to decide, so leave it out.`,
     bannedPhrase(inMyWords, [...forbidden, ...TELLS]),
@@ -162,7 +175,7 @@ async function asSaved(answers, questions, { evaluation, company, said }, about)
     const answer = options.length ? a.answer : plainPauses(a.answer);
     const claims = answer && !options.length ? await claimsWithoutProof(answer, about) : [];
     const doubts = answer && !claims.length ? choiceWithoutProof(questions[i], answer, facts) : claims;
-    saved.push({ ...a, answer, question, options, ...(doubts.length && { doubts }) });
+    saved.push({ ...a, answer, needs_you: a.needs_you || !answer.trim(), question, options, ...(doubts.length && { doubts }) });
   }
   return saved;
 }
@@ -209,10 +222,11 @@ export async function writeApplication({ job, post, evaluation, research, page =
   const permit = () => permitWords(evaluation.where, readProfile().location);
   const given = `<post>\n${post}\n</post>\n\n${forWriter(evaluation, research)}${withPage(page)}${toWriters(job.company, getCallbackRoot(), { n: job.n ? String(Number(job.n)) : null, ids: job.ids ?? [job.id ?? job.job_id] })}`;
   const task = `${now ? `<application_now>\n${JSON.stringify(now)}\n</application_now>\n\n` : ''}Write the application for ${job.title} at ${whoHires(job.company)}, ${job.place}.\n\n<questions>\n${listed(questions, own)}\n</questions>${noLetter ? '\n\nThis form has no place for a letter, so the employer reads only the answers.' : ''}${wish ? `\n\nThe engineer asked for this change: ${wish}${now ? '\nStart from <application_now>, which holds their own edits. Change only what they asked for.' : ''}` : ''}`;
+  const checks = checkEach(own, { questions, sources: `${facts} ${wishes()} ${given} ${task}`, own: facts, company: job.company, title: job.title, forbidden: forbiddenPhrases(), secretPay: privatePay(), ...(now ? {} : { used }), theirs: said, needsSponsor: Boolean(permit().note) && !permitTold((evaluation.to_answer ?? []).join('\n')) }, 3);
   const written = await ask({
     task: 'write', schema: wish ? REWRITE_SCHEMA : APPLICATION_SCHEMA, prompt: `${given}${now ? '' : used.text}\n\n${task}${underThem(questions)}`, retries: 3,
     system: systemWith(about),
-    check: checkEach(own, { questions, sources: `${facts} ${wishes()} ${given} ${task}`, own: facts, company: job.company, title: job.title, forbidden: forbiddenPhrases(), secretPay: privatePay(), ...(now ? {} : { used }), theirs: said, needsSponsor: Boolean(permit().note) && !permitTold((evaluation.to_answer ?? []).join('\n')) }, 3),
+    check: (data, attempt) => problems(!noLetter && notALetter(data.letter, now?.letter ?? ''), checks(data, attempt)),
   });
   const known = { kit: { ...job, research, evaluation }, post, said: wish ?? '' };
   const letter = plainPauses(written.letter);

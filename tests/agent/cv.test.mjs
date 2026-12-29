@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { awardsForRoom, buildCv, changesWork, countedThere, cvPayload, cvSchema, factFixes, headlineProblem, isMade, joined, largerType, longHeadline, lookOf, mixed, notProven, overTwoLines, publishCv, roomFor, roomForMore, saidTwice, sameNeeds, sameOpening, toldAfter, unheldTitles, unproven, unprovenVerbs, whyNoCv, withAwards, withoutLines, withoutLong, withTold, workLeft, writeCv, yearsOfTools } from '../../agent/cv.mjs';
+import { awardsForRoom, buildCv, changesWork, countedThere, cvPayload, cvSchema, draftFiles, factFixes, headlineProblem, isMade, joined, largerType, longHeadline, lookOf, mixed, notProven, overTwoLines, publishCv, roomFor, roomForMore, saidTwice, sameNeeds, sameOpening, toldAfter, unheldTitles, unproven, unprovenVerbs, whyNoCv, withAwards, withoutLines, withoutLong, withTold, workLeft, writeCv, yearsOfTools } from '../../agent/cv.mjs';
 import { firstCv, sectionOrder, withDates } from '../../agent/grow.mjs';
 import { approvedCv, pagesFor, pagesOf } from '../../agent/person.mjs';
 import { goesOn, jobsOf, pageText } from '../../agent/cv-text.mjs';
@@ -175,6 +175,16 @@ test('the reviewer reads the page as a person would, without its markup', () => 
   assert.equal(pageText({ candidate: { title: 'Engineer' }, experience: [{ role: 'Engineer', company: 'Lumen', dates: '', bullets: [] }], projects: [{ name: 'Orbit', description: '' }], skills: [{ category: '', items: 'Go' }] }), 'Engineer\nEngineer, Lumen\nOrbit\nGo');
 });
 
+test('a draft that was stopped in the middle is cleared a day later, and one of today is not', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'cb-draft-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const name of ['.draft-old', '.draft-now', 'cv-old']) mkdirSync(path.join(root, 'output', name), { recursive: true });
+  for (const name of ['.draft-old', 'cv-old']) utimesSync(path.join(root, 'output', name), new Date(Date.now() - 2 * 864e5), new Date(Date.now() - 2 * 864e5));
+  const { dir } = draftFiles(root);
+  assert.deepEqual(['.draft-old', '.draft-now', 'cv-old'].map((name) => existsSync(path.join(root, 'output', name))), [false, true, true]);
+  assert.ok(existsSync(dir));
+});
+
 test('a finished CV replaces its draft in the index, under its report number', async (t) => {
   const root = mkdtempSync(path.join(tmpdir(), 'cv-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -247,6 +257,23 @@ test('an A/B test in their history says that they measured, and nothing else doe
   const theirs = ['- A/B test on 10% traffic: wrong orders down 23%, rolled out to all', '- Wrong orders down 23% after the new form'];
   const left = (line, i, verb) => unprovenVerbs({ line, sourceLine: theirs[i].slice(2), added: [verb] }, theirs);
   assert.deepEqual([left('Measured wrong orders down 23% in an **A/B test** on 10% of traffic', 0, 'measured'), left('Measured wrong orders down 23%', 1, 'measured'), left('Measured wrong orders down 23% in an A/B test', 1, 'measured'), left('Led an A/B test on 10% of traffic', 0, 'led')], [[], ['measured'], ['measured'], ['led']]);
+});
+
+test('a line of one employer under another one is refused, in its own words or in new ones', () => {
+  const jobs = [{ role: 'Software Engineer II', company: 'Zorvex Pay', dates: '2022 - Present', bullets: ['Built the refunds service in Go and PostgreSQL, which handles **1.2M requests a day**'] }, { role: 'Software Engineer', company: 'Tarn Freight', dates: '2020 - 2022', bullets: ['Wrote the route planner in Python and Django that 300 drivers use every day', 'Built the billing service in Go'] }];
+  const theirs = { ...approved, experience: jobs };
+  const facts = jobs.flatMap((job) => [`### ${job.company}`, `**${job.role}**`, ...job.bullets.map((line) => `- ${line}`)]).join('\n\n');
+  const wrong = (company, line, more = '') => unproven({ ...theirs, projects: [], awards: [], certifications: [], experience: jobs.map((job) => ({ ...job, bullets: job.company === company ? [line] : job.bullets })) }, theirs, facts + more).wrong ?? '';
+  for (const line of ['Built the refunds service in Go and PostgreSQL, which handles **1.2M requests a day**', 'Built the refunds service in Go, handling 1.2 million requests a day']) assert.match(wrong('Tarn Freight', line), /stands under Tarn Freight, and their history has it at Zorvex Pay/);
+  assert.match(wrong('Zorvex Pay', 'Wrote the route planner in Python and Django for 300 drivers'), /has it at Tarn Freight/);
+  for (const line of ['Built the refunds service in Go and PostgreSQL', 'Built a service in Go']) assert.doesNotMatch(wrong('Zorvex Pay', line), /stands under/, line);
+  assert.doesNotMatch(wrong('Zorvex Pay', 'Wrote the route planner in Python and Django', '\n\n- At Zorvex I also wrote the route planner in Python again'), /stands under/, 'what they told me can be of any job');
+});
+
+test('"built" is their "wrote" when it is of the same thing', () => {
+  const theirs = ['- Wrote the route planner in Python that 300 drivers use every day', '- Wrote tests for the payment service', '- Wrote the specification for the service'];
+  const left = (line, i) => unprovenVerbs({ line, sourceLine: theirs[i].slice(2), added: ['built'] }, theirs);
+  assert.deepEqual([left('Built a route planner in Python that 300 drivers use daily', 0), left('Built the payment service with tests', 1), left('Built the service', 2)], [[], ['built'], ['built']]);
 });
 
 test('"brought down by 60%" is their "cut by 60%", and never the other way', () => {

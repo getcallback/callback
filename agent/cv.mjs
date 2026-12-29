@@ -1,5 +1,5 @@
 /** The one-page CV for one job: Opus chooses and words it, the engine's own checks decide if it passes. */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { renameSyncWithRetry } from '../engine/lib/rename-retry.mjs';
@@ -247,6 +247,20 @@ function newSkills(skills, approved, own) {
   ) };
 }
 
+/** A line of one employer under another one. It is wrong for sure only when it is nearly all that line, and nothing they told me comes half as near to it for this employer. */
+function underAnother({ experience }, approved, facts) {
+  const plain = (line) => flat(unlinked(line).replaceAll('**', '').replace(/^[-*]\s+/, ''));
+  const theirs = approved.experience.flatMap(({ company, context, bullets }) => [context, ...bullets].filter(Boolean).map((line) => ({ company, line: plain(line) })));
+  // What stands only in their notes can be of any job.
+  const all = [...theirs, ...historyLines(facts).map((line) => ({ company: null, line: plain(line) })).filter(({ line }) => !theirs.some((one) => one.line === line))];
+  return experience.flatMap(({ company, bullets }) => bullets.flatMap((bullet) => {
+    const near = all.map((one) => ({ ...one, shared: sharedWords(bullet, one.line) }));
+    const nearest = (some) => near.filter(some).reduce((best, one) => (one.shared > (best?.shared ?? 0) ? one : best), null);
+    const [other, here] = [nearest((one) => one.company && one.company !== company), nearest((one) => !one.company || one.company === company)];
+    return other && other.shared > 2 && other.shared >= 0.75 * sharedWords(bullet, bullet) && 2 * (here?.shared ?? 0) <= other.shared ? [`"${bullet}" stands under ${company}, and their history has it at ${other.company}. Put it under that job, or leave it out.`] : [];
+  })).join(' ') || null;
+}
+
 /** What only their history can settle, before the page is built. `fresh` are the lines a rule cannot settle, for them to check. */
 export function unproven(payload, approved, facts, post = '') {
   const { experience, projects = [], awards = [], certifications = [] } = approved;
@@ -257,12 +271,12 @@ export function unproven(payload, approved, facts, post = '') {
   const figures = wrongFigures(lines, all, own);
   const skills = newSkills(payload.skills, approved, own);
   const parts = togetherIn(facts, approved);
-  const claims = onPage([...lines, ...(payload.projects ?? []).filter((project) => project.badge).map((project) => project.badge)], own.join('\n\n'), approved);
+  const claims = onPage([...lines, ...(payload.projects ?? []).filter((project) => project.badge).map((project) => project.badge)], own.join('\n\n'), approved, facts);
   return {
     wrong: problems(
       title !== (approved.candidate.title ?? '') && headlineProblem(title, approved, facts), // the one on their own CV is theirs
       foreignName([...payload.projects.map((p) => p.name), ...payload.awards.map((a) => a.title), ...payload.certifications.map((c) => c.title)], own),
-      unknownName([namesOnly(title, post), ...lines], all), droppedCredit(lines, own), figures.wrong, ledNobody(lines, own), claims.wrong, plainSkills(payload.skills ?? [], facts), skills.wrong,
+      unknownName([namesOnly(title, post), ...lines], all), droppedCredit(lines, own), underAnother(payload, approved, facts), figures.wrong, ledNobody(lines, own), claims.wrong, plainSkills(payload.skills ?? [], facts), skills.wrong,
     ),
     fresh: [...newWording(lines, own).filter((sentence) => !inOnePart(sentence, parts)), ...figures.unsure, ...claims.unsure, ...skills.fresh, ...(newNames(title, all).length ? [title] : [])],
   };
@@ -444,6 +458,8 @@ const NOT_ALONE = new RegExp(String.raw`\b(?:involved|participated|helped|assist
 /** "Allows the hospital claims team to ask, and improved the productivity of the team" names who it is for, and no team they made it with. */
 const FOR_A_TEAM = /\b(?:allow(?:s|ed|ing)?|lets?|letting|enabl(?:e[sd]|ing)|(?<!\b(?:responsible|work(?:s|ed|ing)?|intern(?:ed|ing|ship)?|engineers?|developers?|analysts?|leads?|led|consult(?:s|ed|ing|ants?)?|contract(?:s|ed|ing|ors?)?|freelanc(?:e[ds]?|ers?|ing)) )for) (?:an?|the|our|their) (?:\p{L}+ ){1,3}teams?\b/gu;
 /** Only of what they made themselves: who tested a search for a team did not make it faster. */
+/** What was made: the "route planner" of "wrote the route planner in Python". */
+const whatWas = (verbs, line) => line.match(new RegExp(`^[-*\\s]*(?:i )?(?:${verbs}) (?:(?:an?|the|our|their) )?([\\p{L}\\d -]+?)(?= (?:in|on|for|that|which|with|using|to|of|and|from|by)\\b|[.,;:(]|$)`, 'u'))?.[1];
 const MADE_FOR = /^[-*\s]*(?:i )?(?:built|developed|created|made|implemented|wrote|rewrote|designed|automated|shipped|launched)\b/;
 const withoutUsers = (line) => { if (!MADE_FOR.test(line)) return line; const rest = line.replace(FOR_A_TEAM, ' '); return rest === line ? line : rest.replace(/(?<!\b(?:part|members?|one|rest) )\bof the team\b/gu, ' '); };
 
@@ -521,7 +537,7 @@ export function unprovenVerbs({ line = '', sourceLine = '', added = [] }, own) {
   // "The exercise done with the SRE team", or held with them, is their "exercise with the SRE team".
   const withWhom = plain(line).match(/\b(?:done|held) (with (?:\p{L}+ ){1,2}\p{L}+)/u)?.[1];
   // "Doubled" and "halved" are figures, and stand when their history gives them for the same thing.
-  const proven = (verb) => (/^(?:doubl|tripl|quadrupl|halv)/.test(verb) && !wrongFigures([line], own.join('\n'), own).wrong) || (/^(?:done|held)$/.test(verb) && withWhom && from.includes(withWhom)) || (MOVES[verb] === 0 && (way || (moved && from.includes(moved)) || (new RegExp(`\\b${verb} [^.;]*\\bdown (?:by|to)\\b`).test(plain(line)) && CUT.test(from)))) || (way && MOVES[verb] === way) || (MOVES[verb] && Object.keys(MOVES).some((other) => MOVES[other] === MOVES[verb] && new RegExp(`\\b${other}\\b`).test(from))) || named(verb) || from.includes(`-${verb}`) || (MADE.test(verb) && [from, plain(sourceLine)].some((said) => MADE.test(said)))
+  const proven = (verb) => (/^(?:doubl|tripl|quadrupl|halv)/.test(verb) && !wrongFigures([line], own.join('\n'), own).wrong) || (/^(?:done|held)$/.test(verb) && withWhom && from.includes(withWhom)) || (MOVES[verb] === 0 && (way || (moved && from.includes(moved)) || (new RegExp(`\\b${verb} [^.;]*\\bdown (?:by|to)\\b`).test(plain(line)) && CUT.test(from)))) || (way && MOVES[verb] === way) || (MOVES[verb] && Object.keys(MOVES).some((other) => MOVES[other] === MOVES[verb] && new RegExp(`\\b${other}\\b`).test(from))) || named(verb) || from.includes(`-${verb}`) || (MADE.test(verb) && [from, plain(sourceLine)].some((said) => MADE.test(said) || (whatWas('wrote|coded', said) ?? '-') === whatWas(verb, plain(line))))
     || (MADE.test(from) && tookItsPlace(verb, plain(line), from)) || (ENDED.test(verb) && THEN_IT_ENDED.test(from)) || (TRIED.test(verb) && AB_TEST.test(from) && AB_TEST.test(plain(line)))
     || [...from.matchAll(/\bi (\p{L}+)\b([^.;]*)/gu)].some(([, did, what]) => did === verb && sharedWords(line, what) > 0);
   return added.filter((verb) => !(tookPart && /^t(?:ook|ake)$/.test(verb)) && !(verb === 'helped' && next ? inHistory([next], from) || [next, `${next}d`, `${next}ed`].some(proven) : proven(verb)));
@@ -689,7 +705,10 @@ export async function publishCv(from, to, { root = getCallbackRoot(), format = '
 }
 
 export function draftFiles(root = getCallbackRoot()) {
-  const dir = mkdtempSync(path.join(root, 'output', '.draft-'));
+  const output = path.join(root, 'output');
+  // Work that was stopped in the middle could not clear its own. No draft takes a day.
+  for (const left of readdirSync(output).filter((name) => name.startsWith('.draft-')).map((name) => path.join(output, name))) if (Date.now() - (statSync(left, { throwIfNoEntry: false })?.mtimeMs ?? Date.now()) > 864e5) rmSync(left, { recursive: true, force: true, maxRetries: 5 });
+  const dir = mkdtempSync(path.join(output, '.draft-'));
   return { dir, json: path.join(dir, 'cv.json'), html: path.join(dir, 'cv.html'), pdf: path.join(dir, 'cv.pdf'), clear: () => rmSync(dir, { recursive: true, force: true, maxRetries: 5 }) };
 }
 

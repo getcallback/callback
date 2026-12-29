@@ -6,10 +6,10 @@ import { fileURLToPath } from 'node:url';
 import { kebab } from '../engine/lib/output-names.mjs';
 import { PAGE_WIDTHS } from '../engine/lib/page-format.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
-import { byDates, toSettle } from './claims.mjs';
+import { byDates, noSuchDegree, toSettle } from './claims.mjs';
 import { factProblems, theirFiles } from './cv.mjs';
-import { stillInvented, wrongFigures } from './figures.mjs';
-import { flat, historyLines, inventedPay, isTheirTool, leakedPay, numbers, sameCount, saysMore, sentences, thingsIn, yearsGiven, yearsIn } from './grounding.mjs';
+import { changeCheck, stillInvented, wrongFigures } from './figures.mjs';
+import { flat, historyLines, inventedPay, isTheirTool, leakedPay, numbers, sameCount, saysMore, saysTheyDid, sentences, sharedWords, thingsIn, yearsGiven, yearsIn } from './grounding.mjs';
 import { loadKit } from './kits.mjs';
 import { approvedCv, paperFor, privatePay, readProfile } from './person.mjs';
 import { run } from './run.mjs';
@@ -63,7 +63,7 @@ export async function claimsWithoutProof(text, { kit, post = '', said = '' }, ro
   };
   // "The work I want to do at Snowflake" names the company. "I built it in Snowflake" names the tool.
   const theCompany = (claim) => flat(kit.company ?? '').split(' ').includes(flat(claim)) && flat(text).split(flat(claim)).slice(0, -1).every((before) => /\b(?:at|join|joining|for)\s$/.test(before));
-  const found = toSettle(text, { own, given, company: kit.company, to: `${kit.title} ${kit.place}`, root }).filter((claim) => typeof claim !== 'string' || (!isTheirs(claim) && !theCompany(claim)));
+  const found = toSettle(text, { own, given, company: kit.company, to: `${kit.title} ${kit.place}`, root }).filter((claim) => typeof claim !== 'string' || ((saysTheyDid(claim) || !isTheirs(claim)) && !theCompany(claim)));
   if (!/\d/.test(inDigits(text))) return found;
   const folder = mkdtempSync(path.join(tmpdir(), 'callback-words-'));
   try {
@@ -81,13 +81,19 @@ export async function claimsWithoutProof(text, { kit, post = '', said = '' }, ro
     const counted = claims.filter((claim) => !isTheirs(claim) && !proven(claim) && !sameCount(claim, inDigits(text), inDigits(own)) && !byDates(claim, text, root));
     // The fact check says "₹90l" for "₹90 lakh". They see their own words.
     const asWritten = (claim) => { const [sum] = moneyIn(claim); return (sum && !sum.bare && moneyIn(text).find(({ low, high }) => low === sum.low && high === sum.high)?.said) || claim; };
-    return [...new Set([...counted.map(asWritten), ...unsupportedFacts.filter((fact) => !isTheirTool(fact, own)).map((fact) => fact.value), ...found.filter((claim) => !counted.some((said) => Number.parseFloat(said) === Number.parseFloat(claim)))])];
+    // One doubt for one figure, also when its whole sentence is in doubt for it.
+    const once = changeCheck(history);
+    const twice = (claim) => counted.some((said) => Number.parseFloat(said) === Number.parseFloat(claim) || (typeof claim === 'string' && inDigits(claim).includes(said) && once(claim)));
+    return [...new Set([...counted.map(asWritten), ...unsupportedFacts.filter((fact) => !isTheirTool(fact, own)).map((fact) => fact.value), ...found.filter((claim) => !twice(claim))])];
   } finally {
     rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
   }
 }
 
-const ASKS_WORK = /\bexperience\b|\bhave you\b|\b(?:proficien|familiar|skill|expert|hands-on)/i;
+const ASKS_WORK = /\bexperience\b|\bhave you\b|\b(?:proficien|familiar|skill|expert|hands-on|certif|licen[cs]e|(?:speak|fluen)(?!.*\benglish\b))/i; // whoever has an English CV is not asked about English
+const PAPER = /\b(?:certif|licen[cs]e)/i;
+/** What a question can share with any line. */
+const ANY_LINE = ['work worked working before currently ever your'];
 /** What they would do is theirs to wish. */
 const ASKS_WISH = /\b(?:would you(?! rate| describe)|interested|willing|want|open to|happy to|like to)\b/i;
 /** Words of a question that claim nothing. */
@@ -106,8 +112,9 @@ export function choiceWithoutProof({ question, options = [] }, answer, own) {
   if (isSensitiveQuestion(question) || ASKS_WISH.test(question) || /^\W*(?:no|none|not|never|0)\b/i.test(answer)) return [];
   const said = `${question.replace(/[\s*:]+$/, '')} ${answer}`;
   const kind = classifyApplyQuestion({ label: question, options });
+  if (noSuchDegree(said, own)) return [said];
   const [things, lines, number] = [thingsIn(question), historyLines(own).flatMap(sentences), inDigits(answer).match(/\d+(?:\.\d+)?/g) ?? []];
-  const backs = (line) => !saysMore(`${claimOf(question)} ${answer}`, line);
+  const backs = (line) => !saysMore(`${claimOf(question)} ${answer}`, line) && (!PAPER.test(question) || (PAPER.test(line) && things.every((thing) => thingsIn(line).includes(thing))));
   let shown;
   if (kind === 'years-specific') {
     // After "Yes" the years are those of the question: "5+ years of experience with Kafka?"
@@ -117,7 +124,7 @@ export function choiceWithoutProof({ question, options = [] }, answer, own) {
   } else {
     if (kind === 'years' || !(options.length || answer.split(/\s+/).length < 5) || !(things.length || ASKS_WORK.test(question))) return [];
     const known = thingsIn(own);
-    shown = things.every((thing) => known.includes(thing)) && lines.some((line) => backs(line) && number.every((n) => (inDigits(line).match(/\d+(?:\.\d+)?/g) ?? []).includes(n)));
+    shown = things.every((thing) => known.includes(thing)) && lines.some((line) => backs(line) && (things.length || sharedWords(claimOf(question), line, ANY_LINE)) && number.every((n) => (inDigits(line).match(/\d+(?:\.\d+)?/g) ?? []).includes(n)));
   }
   return shown ? [] : [said];
 }

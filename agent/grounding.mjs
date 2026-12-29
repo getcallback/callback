@@ -1,4 +1,5 @@
 /** Checks that what a model wrote is backed by what it was given. Each returns a sentence the model can act on, or null. */
+import { foldDiacritics } from '../engine/lib/cv-section-aliases.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { unmarked } from '../engine/posting-guard.mjs';
 import { extractSkills } from '../engine/skill-extract.mjs';
@@ -78,7 +79,8 @@ export const nameIn = (name) => new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[
 /** With https or without it. "Node.js/Express" is no address, so a bare one needs an ending that sites have. */
 const ADDRESS = /https?:\/\/[^\s)"'<>\]]+|(?<![@\w./-])(?:[a-z\d-]+\.)+(?:com|org|net|dev|ai|app|me|in|co|edu|page|site|xyz|tech|info|eu|uk|de|fr|github\.io)\b(?:\/[^\s)"'<>\]]*)?/gi;
 const bareLink = (link) => link.toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/[.,;:!?/]+$/, '');
-const addresses = (text, page) => (String(text).match(ADDRESS) ?? []).filter((link) => bareLink(link).includes('/') === page || (page && /^https?:/i.test(link)));
+const DEGREE = /^[BM]\.(?:tech|com)$/i; // "B.Tech" and "B.Com" end like a site
+const addresses = (text, page) => (String(text).match(ADDRESS) ?? []).filter((link) => !DEGREE.test(link) && bareLink(link).includes('/') === page || (page && /^https?:/i.test(link)));
 
 export function inventedLink(text, source) {
   // A PDF breaks a long address over two lines, after a hyphen, a slash or a dot.
@@ -377,11 +379,14 @@ function inOneLine(value, own) {
 /** Is this tool theirs in other letters? The engine's fact check compares them letter by letter. */
 export const isTheirTool = ({ kind, value }, own) => kind === 'tool' && ((value === 'node.js' && usesNode(own)) || inOneLine(value, own));
 /** Tools, employers and degrees are written with capitals. These are the ones a text has and their history does not. */
+/** "São Paulo" is Sao Paulo, and "B.Tech" is BTech. */
+const plainly = (word) => foldDiacritics(word).replaceAll('.', '');
 export function newNames(line, own) {
-  const known = new Set([...words(own.replace(/[-/]/g, ' ')), ...(usesNode(own) ? ['node.js'] : []), ...monthsIn(own)]);
+  const theirs = [...words(own.replace(/[-/]/g, ' ')), ...(usesNode(own) ? ['node.js'] : []), ...monthsIn(own)];
+  const known = new Set([...theirs, ...theirs.map(plainly)]);
   const named = unlinked(line).replace(/\*\*/g, '').replace(/\b[A-Z]{1,3}\$(?=\d)/g, ' ').replace(/\s(?:--|—|–)\s/g, ' | ').replace(/[-/]/g, ' ').split(/(?<=[.:!?;|]["'”’]?)\s+/).flatMap((part) => (part.match(TOKEN) ?? [])
     .filter((word, i) => (i ? /^\p{L}/u.test(word) && /\p{Lu}/u.test(word) : /^\p{L}.*\p{Lu}/u.test(word))));  // the first word of a sentence has a capital anyway
-  return [...new Set(named.filter((word) => !TRADE.test(flat(word)) && !isKnown(known, flat(word))))];
+  return [...new Set(named.filter((word) => !TRADE.test(flat(word)) && !isKnown(known, flat(word)) && !isKnown(known, plainly(flat(word)))))];
 }
 
 /** One their history never names was made up, or came from the post. "PostgreSQL" is their "Postgres". */
@@ -420,7 +425,7 @@ const withoutShort = (text) => straight(text).replace(/(?<![\p{L}\d])"(?=\S)([^\
 /** The passages in quotes that nobody gave us. The name of a thing that stands in what we were given is none. */
 export const madeUpQuotes = (text, known) => [...withoutShort(text).matchAll(PASSAGE)].map((match) => match[2]).filter((passage) => ![known, withoutShort(known)].some((given) => flat(given).includes(flat(passage).replace(/[.,!?]$/, ''))) && !copiedFrom(passage, known));
 export const DAY = /^(?:mon|tues|wednes|thurs|fri|satur|sun)days?$/i;
-const I_AM = /^I(?:['’]\w+)?$/;
+const I_AM = /^(?:I(?:['’]\w+)?|LPA|CTC)$/; // "LPA" is a unit of pay
 
 /** What stands in square brackets is for them to fill in, so it claims nothing. */
 export const withoutGaps = (text) => String(text).replace(/\[[^\]\n]*\]/g, '[]');
@@ -437,7 +442,7 @@ export function toCheck(draft, own, given = null) {
   const told = about.flatMap((sentence) => [
     ...[...extractSkills(sentence)].filter((skill) => !skills.has(skill) && !(skill === 'Node.js' && usesNode(own))),
     ...newNames(sentence, all).filter((word) => !I_AM.test(word) && !DAY.test(word) && !extractSkills(word).size),
-    ...(inDigits(given === null ? sentence : partsOf(sentence).join(', ')).match(/\d[\d,.]*(?:%|\s+\p{L}+)?/gu) ?? []).filter((said) => !sentence.includes(said) && !/^1\b/.test(said) && !numbered.has(plainNumber(numbers(said)[0]))), // "one of" counts nothing
+    ...(inDigits(given === null ? sentence : partsOf(sentence).join(', ')).match(/\d[\d,.]*(?:%|\s+\p{L}+)?/gu) ?? []).filter((said) => !sentence.includes(said) && !/^1\b|^\d (?:thirds|quarters|fifths)$/.test(said) && !numbered.has(plainNumber(numbers(said)[0])) && !(/^\d+ months?$/.test(said) && new RegExp(`\\b${Number.parseInt(said, 10) * 30} days\\b`).test(own))), // "one of" counts nothing, a part is for `changeCheck`, and two months are 60 days
   ]);
   return [...new Set([
     ...told, ...about.flatMap(sentences).filter((sentence) => yearsUnproven(sentence, own)).map((sentence) => plainPauses(sentence).replace(/[.!?]+$/, '')), ...(String(text).match(CLOCK) ?? []).filter((hour) => !seen.includes(flat(hour))), ...addresses(text, false).filter((site) => !seen.includes(bareLink(site))),
@@ -446,7 +451,7 @@ export function toCheck(draft, own, given = null) {
 }
 
 /** "The cutover was done by me" says that they did it. */
-const SAME_VERB = { did: 'do', done: 'do', wrote: 'writ', written: 'writ', ran: 'run', took: 'tak', taken: 'tak', gave: 'giv', given: 'giv', drove: 'driv', driven: 'driv', grew: 'grow', grown: 'grow', began: 'begin', begun: 'begin' };
+const SAME_VERB = { did: 'do', done: 'do', wrote: 'writ', written: 'writ', ran: 'run', took: 'tak', taken: 'tak', gave: 'giv', given: 'giv', drove: 'driv', driven: 'driv', grew: 'grow', grown: 'grow', began: 'begin', begun: 'begin', chose: 'choos', spoke: 'speak', oversaw: 'overse', undertook: 'undertak' };
 const stem = (word) => SAME_VERB[word] ?? word.replace(/(?:ing|ed|es|s|e)$/, '');
 /** Whether every one of these words is in their history, in this form or another: "removed" is in "by removing a lock". */
 export const inHistory = (some, own) => { const known = new Set(words(own).map(stem)); return some.every((word) => known.has(stem(flat(word)))); };
@@ -505,7 +510,7 @@ export function copiedFrom(quote, source) {
   return parts.length > 0 && parts.every((part) => standsIn(part, source) || standsIn(inOneWay(part), inOneWay(source)) || flat(source).includes(flat(part))); // Japanese has no spaces between words
 }
 /** Whether a sentence says what they did: "I built", "we had", "I will show how I built". Not "I would build", and not "the README will say how I built". */
-export const saysTheyDid = (sentence) => [...sentence.replace(/(?<!\b(?:I|[Ww]e) )(\bwill\b.*?\b(?:how|what|why|where)) I\b/g, '$1 it').matchAll(/\b(?:I|[Ww]e)\s+((?:\p{L}+\s+){0,2}\p{L}+)/gu)].some(([, next]) => { const all = next.toLowerCase().split(/\s+/); return all.some(isPast) && !all.some((word) => /^(?:would|will|could|should|might|may|can|do)$/.test(word)); });
+export const saysTheyDid = (sentence) => [...sentence.replace(/(?<!\b(?:I|[Ww]e) )(\bwill\b.*?\b(?:how|what|why|where)) I\b/g, '$1 it').matchAll(/\b(?:I|[Ww]e)\s+((?:\p{L}+\s+){0,2}\p{L}+)/gu)].some(([, next]) => { const all = next.toLowerCase().split(/\s+/); return all.some(isDone) && !all.some((word) => /^(?:would|will|could|should|might|may|can|do)$/.test(word)); });
 
 /** Punctuation is code's job: a dash used as a pause becomes a comma. Ranges such as 2022–2024 stay. */
 export const plainPauses = (text) => String(text).replace(/(?<=\d)\s+–\s+(?=[₹$€£]?\d|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? \d{4}|[Pp]resent\b)/g, '–').replace(/\s+[—–]\s+|—/g, ', ');
@@ -554,6 +559,8 @@ export function emptied(answer, schema, exact = []) {
 /** What somebody else wrote, between marks that nothing inside it can close. */
 export const within = (mark, text) => `<${mark}>\n${unmarked(mark, text)}\n</${mark}>`;
 
+/** Nothing in it that a person can read. */
+export const isBlank = (text) => !/\p{L}/u.test(text ?? '');
 /** Every problem at once, so one retry can fix them all. */
 export const problems = (...found) => [...new Set(found.filter(Boolean))].join(' Also: ') || null;
 
