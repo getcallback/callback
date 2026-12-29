@@ -121,7 +121,7 @@ function asOneJob(copies, cityNames, outOf) {
   const cities = [...new Set(copies.flatMap((copy) => citiesOf(copy.city, cityNames)))];
   const seats = new Set(copies.filter((copy) => copy.trust.verdict !== 'closed' && hostOf(copy.url) === hostOf(kept.url)).map((copy) => numberInUrl(copy.url) || copy.id));
   return {
-    ...kept, tracked, score, words: score === null ? null : fitWords(score), ids: [...new Set([kept.id, ...copies.flatMap((copy) => copy.ids)])], copies: copies.length, seats: Math.max(1, seats.size),
+    ...kept, tracked, score, words: score === null ? null : fitWords(score), ids: [...new Set([kept.id, ...copies.flatMap((copy) => copy.ids)])], copies: copies.length, listings: [...new Set(copies.map((copy) => copy.listing))], seats: Math.max(1, seats.size),
     cities, listed_in: [...new Set(copies.map((copy) => copy.listed_in).filter(Boolean))].join('; '),
     place: cities.length > 1 && !/^remote$/i.test(kept.place) ? `${/^remote/i.test(kept.place) ? 'Remote, ' : ''}${anyOf.format(cities.slice(0, 3))}` : kept.place,
     posted: own.ageDays === null ? null : own.posted, ageDays: own.ageDays, trust,

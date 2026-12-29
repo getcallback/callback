@@ -91,16 +91,16 @@ function candidateLines(lines) {
 }
 
 /**
- * Flip `- [ ]` ↔ `- [x]` on Pending rows whose job URL equals `url`.
+ * Flip `- [ ]` ↔ `- [x]` on Pending rows whose job URL equals `url`, or one of them: a job can be on the list under several.
  *
  * @param {string} text pipeline.md contents
- * @param {string} url posting URL or `local:jds/` reference (inboxRowTarget)
+ * @param {string | string[]} url posting URL or `local:jds/` reference (inboxRowTarget)
  * @param {boolean} done true = Skip (`[x]`), false = undo (`[ ]`)
  * @returns {{ ok: true, text: string, matched: number, changed: number } | { ok: false, error: string }}
  */
 export function applyInboxSkip(text, url, done) {
-  const parsed = inboxRowTarget(url);
-  if (!parsed) return { ok: false, error: "invalid-url" };
+  const wanted = new Set([url].flat().map(inboxRowTarget).filter((target) => target !== null));
+  if (!wanted.size) return { ok: false, error: "invalid-url" };
 
   // Each line keeps its own ending, because a file can hold both kinds.
   const parts = text.split(/(\r?\n)/);
@@ -119,7 +119,7 @@ export function applyInboxSkip(text, url, done) {
     if (!m) continue;
     const rest = m[3];
     const target = inboxRowTarget(rest.split("|")[0]);
-    if (target !== parsed) continue;
+    if (target === null || !wanted.has(target)) continue;
     matched += 1;
     const currentlyDone = m[2].toLowerCase() === "x";
     if (currentlyDone === done) continue;
@@ -138,14 +138,14 @@ export function applyInboxSkip(text, url, done) {
 
 /**
  * @param {string} pipelinePath absolute path to pipeline.md
- * @param {string} url posting URL or `local:jds/` reference
+ * @param {string | string[]} url posting URL or `local:jds/` reference
  * @param {boolean} done true = Skip (`[x]`), false = undo (`[ ]`)
  * @param {{ lockModule?: string }} [options] for the tests
  * @returns {Promise<{ ok: true, text: string, matched: number, changed: number }
  *   | { ok: false, error: "invalid-url" | "unmatched" | "not-found" | "busy" }>}
  */
 export async function setInboxSkip(pipelinePath, url, done, { lockModule = rootFile("engine/pipeline-lock") } = {}) {
-  if (!inboxRowTarget(url)) return { ok: false, error: "invalid-url" };
+  if (![url].flat().some(inboxRowTarget)) return { ok: false, error: "invalid-url" };
 
   const run = () => {
     let md;
