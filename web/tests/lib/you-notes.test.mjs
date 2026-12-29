@@ -100,6 +100,18 @@ test("new years of experience reach the notes, and a line they say out loud is l
   assert.match(changeNote({ profile, notes, brief }, "years", 6).files.brief, /Years of experience:\*\* 6\./);
 });
 
+test("a new pay or new years change no word they said, and not what they earn now or would accept", () => {
+  const quoted = 'Asked "Why would you leave?" Said by them on 2026-12-01: "I spent 5 years at Globex, and earn 40 LPA"';
+  const more = "- **Current pay:** 40 LPA. Private: never tell an employer.\n- **They would happily accept 40 LPA.** Never tell an employer that.\n";
+  const files = { profile: profile.replace("40+ LPA fixed", "40 LPA"), notes: `# Me\n\n5 years of experience.\n\n${quoted}\n\n## Your Comp Targets\n\n- **Target:** 40 LPA.\n${more}`, brief };
+  const asked = changeNote(files, "goal", "50 LPA").files.notes;
+  assert.ok(asked.includes(quoted) && asked.includes(more), asked);
+  assert.match(asked, /Target:\*\* 50 LPA\./);
+  const older = changeNote(files, "years", 6).files.notes;
+  assert.ok(older.includes(quoted), older);
+  assert.match(older, /^6 years of experience\./m);
+});
+
 test("the notice period is kept in days, and said in days", () => {
   const { files } = changeNote({ profile: "candidate:\n  full_name: Tara Quill\n", notes: "", brief: "" }, "notice", 60);
   assert.match(files.profile, /cover_letter:\n\s+notice_period_days: 60/);

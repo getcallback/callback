@@ -207,6 +207,10 @@ function setRules(notes, rules) {
 
 // A figure can be both the goal and the lowest: each change stays on the lines about its own.
 const LOWEST = /walk-?\s?away|never (?:go )?below|at least|minimum|floor|lowest/i;
+/** What they earn, or would accept, can be the same figure as the goal. */
+const OTHER_PAY = /\b(?:current|present|last|previous) (?:ctc|pay|salary|package|compensation)\b/i;
+/** A change of a line that leaves the words in quotes alone: they said those on a day, and they stay as they were said. @param {string} line @param {(part: string) => string} edit */
+const besideQuotes = (line, edit) => line.split(/("[^"]*")/).map((part, i) => (i % 2 ? part : edit(part))).join("");
 
 /** Where the notes repeat a pay figure, say the new one. A bare number may mean something else, so it is left, and `old` says that one was. */
 function movePay(text, from, to, isAbout) {
@@ -220,8 +224,10 @@ function movePay(text, from, to, isAbout) {
   let old = false;
   const lines = text.split("\n").map((line) => {
     if (!isAbout(line)) return line;
-    let next = was.bare ? line : line.replaceAll(from, to);
-    if (next === line) next = moneyIn(line).filter(same).reduceRight((all, one) => all.slice(0, one.at) + now.said + all.slice(one.at + one.said.length), line);
+    const next = besideQuotes(line, (part) => {
+      const whole = was.bare ? part : part.replaceAll(from, to);
+      return whole !== part ? whole : moneyIn(part).filter(same).reduceRight((all, one) => all.slice(0, one.at) + now.said + all.slice(one.at + one.said.length), part);
+    });
     if (next !== line) moved += 1;
     old ||= bare.test(next.replaceAll(to, "").replaceAll(now.said, ""));
     return next;
@@ -269,7 +275,7 @@ export function changeNote(files, key, value) {
     if (brief) brief = setLine(brief, "Hard DQ Criteria", NEVER, `${NEVER} ${/** @type {string[]} */ (value).map((words) => words.replace(/\.$/, "")).join("; ")}.`);
   }
   if (key === "goal" || key === "floor") {
-    const isAbout = (line) => LOWEST.test(line) === (key === "floor");
+    const isAbout = (line) => (key === "floor" ? LOWEST.test(line) : ![LOWEST, OTHER_PAY, HAPPY].some((other) => other.test(line)));
     const inNotes = movePay(notes, before[key], String(value), isAbout);
     const inBrief = movePay(brief, before[key], String(value), isAbout);
     ({ text: notes } = inNotes);
@@ -282,9 +288,10 @@ export function changeNote(files, key, value) {
   if (key === "years" && before.years !== value) {
     const said = new RegExp(`(?<![\\d.])${String(before.years).replaceAll(".", "\\.")}(?=\\+? years\\b)`, "g");
     const move = (text) => text.split("\n").map((line) => {
-      if (before.years === null || line.search(said) < 0 || line.startsWith(">")) return line; // ">" is a script they say out loud, perhaps about one job only
-      moved += 1;
-      return line.replace(said, String(value));
+      if (before.years === null || line.startsWith(">")) return line; // ">" is a script they say out loud, perhaps about one job only
+      const next = besideQuotes(line, (part) => part.replace(said, String(value)));
+      if (next !== line) moved += 1;
+      return next;
     }).join("\n");
     [notes, brief] = [move(notes), move(brief)];
     if (!moved) both(ROLES, "Target Archetypes", YEARS, `${YEARS} ${value}.`);
