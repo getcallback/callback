@@ -342,7 +342,7 @@ export async function readAnswers(frame: Frame): Promise<Record<string, string>>
   const found = await frame.evaluate(() => {
     const flat = (text: string | null | undefined) => (text ?? "").replace(/\s+/g, " ").trim();
     const found: Record<string, string> = {};
-    for (const el of Array.from(document.querySelectorAll("[data-co-field]"))) {
+    for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-co-field]"))) {
       const id = el.getAttribute("data-co-field")!;
       const field = el as HTMLInputElement;
       const choice = flat(el.getAttribute("data-co-option")) || "yes";
@@ -356,7 +356,7 @@ export async function readAnswers(frame: Frame): Promise<Record<string, string>>
         const text = flat(list.selectedOptions[0]?.textContent);
         says = list.value && (list.selectedIndex > 0 || list.selectedOptions[0].defaultSelected) && !/^(select|choose|please|--)/i.test(text) ? text : "";
       } else if (el.getAttribute("role") === "combobox") says = flat(el.closest('[class*="select-shell" i], [class*="select__control" i]')?.querySelector('[class*="single-value" i], [class*="singleValue" i], [class*="multi-value" i]')?.textContent) || field.value.trim();
-      else says = field.value.trim();
+      else says = (el.isContentEditable ? el.innerText : field.value).trim();
       if (says) found[id] = found[id] ? `${found[id]}, ${says}` : says;
     }
     return found;
@@ -465,7 +465,7 @@ export async function verifyFill(frame: Frame, fields: ApplyField[], answers: Re
             } else if (f.required && (blankish(value) || texts.length === 0)) requiredEmpty.push(f.id);
             continue;
           }
-          texts.push({ id: f.id, intended: intended ?? "", actual: (el as HTMLInputElement).value || "", required: f.required });
+          texts.push({ id: f.id, intended: intended ?? "", actual: (el.isContentEditable ? el.innerText : (el as HTMLInputElement).value) || "", required: f.required });
         }
         const errSel = '[aria-invalid="true"], [role="alert"], [class*="error" i]:not([class*="clear" i]):not([class*="error-free" i])';
         const flagged = (Array.from(document.querySelectorAll(errSel)) as HTMLElement[]).some((e) => {

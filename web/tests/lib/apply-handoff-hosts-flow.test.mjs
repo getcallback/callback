@@ -359,7 +359,7 @@ function careerPageEmbedding(frameUrl, closed, { pageFields = [], frameFields = 
     frameUrl = href;
   };
   let current = "about:blank";
-  const counting = (fn) => String(fn).includes("contenteditable");
+  const counting = (fn) => String(fn).includes('[contenteditable="true"]');
   const main = {
     url: () => current,
     evaluate: async (fn) => {

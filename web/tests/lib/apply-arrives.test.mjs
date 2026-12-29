@@ -134,3 +134,10 @@ chrome("a choice of many words is chosen in a list, and 'Please select' is none"
   const { fields, inForm, issues } = await fill(t, `<form>${NAME}<label>How well do you know it? <select name="know"><option value="">Please select</option><option value="a">Not at all</option><option value="b">${long("I can teach it.")}</option></select></label></form>`, {}, { also: ([, know]) => ({ [know.id]: know.options.at(-1) }) });
   assert.deepEqual([fields[1].options.length, inForm.know, issues], [2, "b", []]);
 });
+
+chrome("a rich text box is a question like any other, and what stands in it stays", async (t) => {
+  const box = (id, label, text = "") => `<div class="field"><p id="${id}">${label}</p><div id="${id}-box" contenteditable="true" role="textbox" aria-labelledby="${id}" style="min-height: 60px"><p>${text || "<br>"}</p></div></div>`;
+  const { page, fields, said } = await fill(t, `<form>${NAME}${box("why", "Why this work? *")}${box("more", "Anything else?", "I am theirs.")}</form><div contenteditable="true" style="height: 40px"></div>`, { "Why this": "Forms.\n\nAnd more forms.", "Anything else": "No." });
+  assert.deepEqual(fields.map(({ label, type, required }) => [label, type, required]), [["Full name", "text", false], ["Why this work? *", "textarea", true], ["Anything else?", "textarea", false]]);
+  assert.deepEqual([(await page.locator("#why-box").innerText()).split(/\n+/), await page.locator("#more-box").innerText(), said], [["Forms.", "And more forms."], "I am theirs.", { "fill-mismatch": ["Anything else?"] }]);
+});

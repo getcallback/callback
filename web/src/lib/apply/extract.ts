@@ -154,7 +154,7 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
       let words = "";
       for (let node = walk.previousNode(); node; node = walk.previousNode()) {
         const at = node.nodeType === Node.TEXT_NODE ? node.parentElement! : node as Element;
-        if (at.closest("label, h1, h2, button, select, textarea, script, style") || (node === at && at.matches("input, form, table"))) break;
+        if (at.closest("label, h1, h2, button, select, textarea, script, style, [contenteditable]") || (node === at && at.matches("input, form, table"))) break;
         if (node !== at && isVisibleNode(at)) words = node.textContent + words;
         else if (/[\p{L}\p{N}]/u.test(words) && getComputedStyle(at).display !== "inline") break;
       }
@@ -273,7 +273,9 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
     const fields: Array<Record<string, unknown>> = [];
     const seenRadio = new Set<Element>();
     const seenCheckbox = new Set<Element>();
-    const els = Array.from(document.querySelectorAll("input, textarea, select"));
+    // A box for text with its own bold and lists is no textarea. One without a name can be a chat window, so it is passed over.
+    const rich = (el: Element) => (el as HTMLElement).isContentEditable && !el.parentElement?.isContentEditable;
+    const els = Array.from(document.querySelectorAll("input, textarea, select, [contenteditable]")).filter((el) => !el.hasAttribute("contenteditable") || (rich(el) && labelFor(el)));
     let n = 0;
 
     for (const el of els) {
@@ -424,7 +426,7 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
         fields.push({ id: fid, type: "select", label: selectLabel, required: requiredFor(selectRaw), options, nativeId, nativeName });
         continue;
       }
-      const type = tag === "textarea" ? "textarea" : ["email", "tel", "url", "number", "date", "checkbox", "file", "password"].includes(itype) ? itype : "text";
+      const type = tag === "textarea" || rich(el) ? "textarea" : ["email", "tel", "url", "number", "date", "checkbox", "file", "password"].includes(itype) ? itype : "text";
       const ml = (el as HTMLInputElement).maxLength;
       const labelRaw = labelFor(el);
       const label = title(labelRaw);

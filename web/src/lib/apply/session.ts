@@ -721,7 +721,7 @@ export async function fillSession(
       } else {
         const liveType = ((await loc.getAttribute("type").catch(() => "")) || "").toLowerCase();
         if (liveType === "password") continue;
-        const current = (await loc.inputValue().catch(() => "")).trim();
+        const current = (await loc.inputValue().catch(async () => ((await loc.getAttribute("contenteditable")) === null ? "" : loc.innerText()))).trim();
         // Replace only a value that this session or the site wrote. Another value on the form was typed there by the person, so it stays.
         // A country code is replaced only by a number with one.
         // Both sides are trimmed, so a padded answer still matches on the next run.
