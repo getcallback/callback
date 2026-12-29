@@ -155,7 +155,7 @@ const REMOTE_LOCAL = 'remoto|trabajo remoto|trabalho remoto|home ?office|telearb
 // Partly remote is hybrid work ("télétravail partiel", "teilweise Homeoffice"), so it counts as an office.
 const OFFICE_LOCAL = 'hybride|hibrido|ibrido|hybrydowa|hybrydowo|hybridarbete|teilweise home ?office|teletravail partiel|teletrabajo parcial|teletrabalho parcial|lavoro parziale da remoto|thuiswerk deels|delvis distansarbete|vor ort|presencial|sur site|sur place|presentiel|in sede|in presenza|op locatie|pa plats|stacjonarnie';
 // "Home based - Worldwide" is how some Greenhouse boards (Canonical) name a remote job. "Office based" stays an office.
-const REMOTE_WORDS = `remote|work from (?:home|anywhere)|home[ -]?based|distributed|${REMOTE_LOCAL}`;
+const REMOTE_WORDS = `remote(?:[ -]first)?|wfh|telecommut(?:e|ing)|work from (?:home|anywhere)|home[ -]?based|distributed|${REMOTE_LOCAL}`;
 const OFFICE_WORDS = `hybrid|on[ -]?site|in[ -]?office|office[ -]?based|${OFFICE_LOCAL}`;
 const REMOTE = new RegExp(String.raw`\b(?:${REMOTE_WORDS})\b`);
 // The words of a work mode can read as a country code: "på distans" folds to "pa distans", and PA is Panama.
@@ -554,7 +554,7 @@ const REGION_COUNTRIES = new Map(Object.entries({
 export function isRemoteAtHome(label, home) {
   const text = fold(label);
   if (!text || OFFICE.test(text) || NOT_REMOTE.test(text)) return false;
-  const parts = stripWorkMode(text).replace(/asia-pacific/g, 'asia pacific').split(/[()[\],;:|/·&\u2013\u2014-]+|\s(?:or|and)\s|\b(?:only|fully|anywhere(?: in the world)?)\b|100%/).map(part => part.trim()).filter(Boolean);
+  const parts = stripWorkMode(text).replace(/asia-pacific/g, 'asia pacific').split(/[()[\],;:|/·&\u2013\u2014-]+|\s(?:or|and)\s|\b(?:only|fully|flexible|(?:within|across|from|the) |in (?=eu\b|[a-z]{3})|anywhere(?: in the world)?)\b|100%/).map(part => part.trim()).filter(Boolean);
   if (!parts.length) return REMOTE.test(text) || /\banywhere\b/.test(text);
   return parts.every(part => REGION_COUNTRIES.has(part)) && parts.some(part => [...home].some(code => REGION_COUNTRIES.get(part).has(code)));
 }
