@@ -262,6 +262,10 @@ const nearly = (sentence, secret) => moneyIn(sentence).some(({ at, low, bare }) 
 /** What they earn now, or the least they would take, as a share of a figure that is known, or rounded. */
 const payInOtherWords = (text, secret, typed) => (secret.length && !THEIR_PAY.test(typed) && sentences(inDigits(text)).some((sentence) => THEIR_PAY.test(sentence) && (PART_OF.test(sentence) || nearly(sentence, secret))) ? 'it gives what they earn now, or the least they would take, as a share or a round figure. Leave that out.' : null);
 
+/** Marks that a web page turns into bold words or a link, and that an employer reads as they stand. */
+const MARKS = /\*\*[^\s*][^*\n]*\*\*|^#{1,6} \S.*|```|<\/(?:p|div|span|b|i|u|a|em|strong|ul|ol|li|h\d)>|<br ?\/?>|&(?:nbsp|amp|lt|gt|quot|#\d+);|\[[^\]\n]+\]\(https?:[^)\s]*\)|\\n\\n/im;
+const inMarks = (text, typed) => { const [mark] = String(text).match(MARKS) ?? []; return mark && !typed.includes(mark) && `it has marks that the reader sees as they stand, such as "${mark}". Write plain text without any.`; };
+
 const unsaid = (text, known, why) => { const quotes = madeUpQuotes(text, known).map((quote) => `"${quote}"`).join(' and '); return quotes && `${quotes} stands in quotes, and ${why}`; };
 /**
  * What is wrong for sure in a text that goes out under their name, for whoever wrote it, or null. Beside what `claimed` takes: `figures`, where a number about them may come from,
@@ -271,6 +275,7 @@ export function untrue(text, about) {
   const { own, said = own, figures = said, given, links = figures, typed = '', secret = [], root } = about;
   const words = withoutTimes(withoutGaps(text), root);
   return problems(
+    given !== null && inMarks(text, typed), // a page such as their GitHub profile is made of them
     // Each paragraph on its own: "30 days" of notice under an answer about pay is no pay.
     String(text).split(/\n\s*\n/).map((part) => leakedPay(part, secret)).find(Boolean), payInOtherWords(text, secret, typed), inventedNumber({ 'the text': words }, given ?? figures), given !== null && borrowedNumber(words, figures), inventedLink(text, links), given !== null && inventedMotive(text, typed, own),
     unsaid(text, `${said}\n${given ?? ''}`, "nobody said it in what you were given. Say it without the quotes and as no one's words, or leave it out."),

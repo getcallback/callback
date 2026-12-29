@@ -554,6 +554,8 @@ export function emptied(answer, schema, exact = []) {
 /** What somebody else wrote, between marks that nothing inside it can close. */
 export const within = (mark, text) => `<${mark}>\n${unmarked(mark, text)}\n</${mark}>`;
 
+/** Nothing in it that a person can read. */
+export const isBlank = (text) => !/\p{L}/u.test(text ?? '');
 /** Every problem at once, so one retry can fix them all. */
 export const problems = (...found) => [...new Set(found.filter(Boolean))].join(' Also: ') || null;
 

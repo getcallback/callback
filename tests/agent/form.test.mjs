@@ -140,6 +140,25 @@ test('an answer that cannot pass is left to them, and takes neither the letter n
   await assert.rejects(writeApplication({ job, post: '', evaluation, research: {}, ask: asks(4, { letter: 'A fast-paced place.', answers: usual.map(() => ({ answer: '', needs_you: true })) }) }), /fast-paced/, 'a letter that cannot pass is no letter');
 });
 
+test('a letter goes out as plain text, never empty, with one greeting and nothing left to fill in', async () => {
+  const { writeApplication } = await import('../../agent/application.mjs');
+  const { writeMessage } = await import('../../agent/message.mjs');
+  const job = { url: 'https://wellfound.com/jobs/1', title: 'Engineer', company: 'Acme', place: 'Pune' };
+  const { questions: usual } = await formQuestions(job.url);
+  let wrong;
+  const write = (letter, more = {}, answer = '') => writeApplication({ job, post: '', evaluation: { needs: [], gaps: [], strengths: [] }, research: {}, ...more,
+    ask: async ({ check }) => { const made = { letter, answers: usual.map(() => ({ answer, needs_you: false })), left_out: [] }; wrong = check(made, 0); return made; } });
+  for (const [letter, why] of [['', /letter is empty/], ['I build **search tools**.', /marks/], ['# Letter\n\nI build tools.', /marks/], ['<p>I build tools.</p>', /marks/], ['I build tools.\\n\\nYou do too.', /marks/],
+    ['Dear Hiring Manager,\n\nI build tools.', /added for you/], ['I build tools.\n\nKind regards,\nTara Quill', /added for you/], ['I build tools. [Say why you want this job]', /fills that in/]]) { await write(letter); assert.match(wrong ?? '', why, letter); }
+  for (const letter of ['I build tools.\n\nThank you for reading this.', 'I read rows[i] twice, and 2 ** 10 is 1,024.']) { await write(letter); assert.doesNotMatch(wrong ?? '', /marks|added for you|fills/, letter); }
+  await write('Dear Asha,\n\nI build tools.', { wish: 'Shorter', now: { letter: 'Dear Asha,\n\nI build many tools.', answers: [] } });
+  assert.doesNotMatch(wrong ?? '', /added for you/, 'a greeting that they typed stays');
+  assert.deepEqual((await write('I build tools.')).answers.map((a) => a.needs_you), usual.map(() => true), 'an answer that is empty is theirs to give');
+  const message = (body) => writeMessage({ job, purpose: 'intro', channel: 'Email', ask: async ({ check }) => { const made = { subject: 'Hello', note: null, body }; wrong = check(made); return made; } });
+  await message(''); assert.match(wrong, /message is empty/);
+  await message('**Hello**, I build tools.'); assert.match(wrong, /marks/);
+});
+
 test('the writer hears what they want of a job, without the reason at home, the pay or the question I asked', async (t) => {
   const { writeAnswers } = await import('../../agent/application.mjs');
   const root = mkdtempSync(path.join(tmpdir(), 'wishes-'));

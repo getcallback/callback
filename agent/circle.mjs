@@ -7,7 +7,7 @@ import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { soFar } from './ask.mjs';
 import { toSettle, untrue } from './claims.mjs';
 import { askClaude } from './claude.mjs';
-import { bannedPhrase, flat, guessedPronoun, plainPauses, problems } from './grounding.mjs';
+import { bannedPhrase, flat, guessedPronoun, isBlank, plainPauses, problems } from './grounding.mjs';
 import { asOneStep, writeWhole } from './kits.mjs';
 import { circleFile, currentEmployers, firstName, loadCircle, oneOf, personKey, STILL_FRESH } from './network.mjs';
 import { forbiddenPhrases, hidePrivatePay, neverSay, privatePay, profileSections, readProfile, TEMPLATE, voice, whyLooking } from './person.mjs';
@@ -145,6 +145,7 @@ export async function writeNote({ name, said = '', remind = false }, root = getC
       const all = `${subject}\n${message}\n\n${forward ?? ''}`;
       const words = message.split(/\s+/).length;
       return problems(
+        isBlank(message) && 'the message is empty. Write it.',
         (!before || remind) && (message.match(/[?？؟]/g) ?? []).length > 1 && 'it asks more than one thing. Keep the one question that is easiest to answer.',
         !before && /\brefer(?:ral|red|ring)?\b/i.test(all) && 'the first note asks for no referral. That waits until they have answered.',
         !before && words > FIRST_WORDS && `it has ${words} words. A first note fits on one screen, in ${FIRST_WORDS} words at most.`,
