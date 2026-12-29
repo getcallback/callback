@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -93,6 +93,7 @@ test('a detail they save in the moment I begin to print is not put back to the o
   const cv = JSON.parse(readFileSync(main, 'utf8'));
   const save = (phone) => writeFileSync(main, JSON.stringify({ ...cv, candidate: { ...cv.candidate, phone } }));
   save('+91 90000 00001');
+  utimesSync(path.join(home, 'output', 'approved-cv.pdf'), 1, 1); // printed long before, or both files can have the same time
   const numbers = ['+91 90000 00002'];
   await refreshCvs(() => { if (numbers.length) save(numbers.pop()); }, home);
   assert.equal(JSON.parse(readFileSync(main, 'utf8')).candidate.phone, '+91 90000 00002');
