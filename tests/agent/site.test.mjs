@@ -105,8 +105,8 @@ test('the website has one address, and the old one leads to it', () => {
   assert.equal(`${JSON.parse(read('package.json')).homepage}/`, home);
   assert.deepEqual([...read('site/sitemap.xml').matchAll(/<loc>(.+?)<\/loc>/g)].map(([, url]) => url), [home]);
   assert.ok(read('site/robots.txt').includes(`Sitemap: ${home}sitemap.xml`));
-  const [{ has: [{ type, value }], destination, permanent }, ...more] = JSON.parse(read('site/vercel.json')).redirects;
-  assert.deepEqual([more.length, type, destination, permanent], [0, 'host', `${home}:path*`, true]);
+  const [{ source, has: [{ type, value }], destination, permanent }, ...more] = JSON.parse(read('site/vercel.json')).redirects;
+  assert.deepEqual([more.length, source, type, destination, permanent], [0, '/(.*)', 'host', `${home}$1`, true]); // "/:path*" leaves out the start page
   const host = new RegExp(`^${value}$`);
   assert.deepEqual(['getcallback-app.vercel.app', 'getcallback.xyz', 'www.getcallback.xyz'].map((name) => host.test(name)), [true, false, false], 'no loop');
 });
