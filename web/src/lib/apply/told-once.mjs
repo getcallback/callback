@@ -13,13 +13,15 @@ export const namesPlace = (text, place) => new RegExp(`(?<![\\p{L}\\d])${String(
 /** A capital letter inside a question is most likely the name of a place, and then not of the place I had in mind. Their own name is none. */
 export const namesAnother = (label, company) => /[^\s.?!:]\s+\(?(?!I\b)\p{Lu}/u.test(company ? label.replaceAll(company, "they") : label);
 
+const PLAIN = /** @type {Map<string, Set<string>>} */ (new Map()); // a page asks this of every answer on every form
 /**
  * The words of a question that are not among the plain ones it can be asked with. One is enough to leave the question to them:
  * a list of wordings to refuse is never complete, and a wrong answer goes to an employer.
  * @param {string} label @param {string} plain words, with spaces between them @param {(string | undefined)[]} [names] what it may name besides
  */
 export const othersIn = (label, plain, names = []) => {
-  const known = new Set(plain.split(/\s+/));
+  const known = PLAIN.get(plain) ?? new Set(plain.split(/\s+/));
+  PLAIN.set(plain, known);
   return names.filter(Boolean).reduce((left, name) => left.replaceAll(name, " "), label).match(/[\p{L}\d]+/gu)?.filter((word) => word === "US" || !known.has(word.toLowerCase())) ?? []; // "US" is a country, and "us" is them
 };
 

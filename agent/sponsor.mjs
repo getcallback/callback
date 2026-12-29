@@ -34,7 +34,11 @@ export const countryOf = (place) => {
   const found = Object.values(COUNTRIES).filter((country) => country.place.test(place));
   return found.length === 1 ? found[0] : null;
 };
-const bareCountry = (name) => { const bare = String(name ?? '').trim().replace(/^the /i, ''); return (canonicalCountryName(bare) || bare).toLowerCase(); };
+const bareNames = new Map(); // thousands of jobs are in the same few countries
+function bareCountry(name) {
+  if (!bareNames.has(name)) { const bare = String(name ?? '').trim().replace(/^the /i, ''); bareNames.set(name, (canonicalCountryName(bare) || bare).toLowerCase()); }
+  return bareNames.get(name);
+}
 /** "UAE" and "the United Arab Emirates" are one country, and so are "England" and "UK". */
 export const sameCountry = (a, b) => bareCountry(a) === bareCountry(b) || (countryOf(a) !== null && countryOf(a) === countryOf(b));
 /** The country at the end of the place they live in, by its usual name. Null when it names none for sure, as "Berlin", "Atlanta, GA" and "Tbilisi, Georgia" do not: the last can be a state. */
