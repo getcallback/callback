@@ -234,6 +234,11 @@ export async function openSession(url: string, onPageOpen?: () => void): Promise
   await installApplyEgressGuard(context);
   context.setDefaultTimeout(8000); // no single action hangs the whole open/fill
   const page = await context.newPage();
+  // Without this Playwright closes every one with "no", also the "Send it now?" they asked for themselves.
+  page.on("dialog", (dialog) => {
+    const theirs = [...SESSIONS.values()].some((s) => s.page === page && s.handedOff && !s.wall);
+    if (!theirs) void (dialog.type() === "beforeunload" ? dialog.accept() : dialog.dismiss()).catch(() => {});
+  });
   const abort = async (code: string): Promise<never> => {
     await context.close().catch(() => {});
     if (SESSIONS.size === 0) scheduleIdleClose();

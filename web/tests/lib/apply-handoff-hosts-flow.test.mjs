@@ -78,6 +78,7 @@ function pageWithApplyLink(href) {
       url: () => "https://careers.acme.test/jobs/1",
       context: () => ({ pages: () => [] }),
       evaluate: async () => undefined,
+      on() {},
       goto: async (to) => {
         gotos.push(to);
       },
@@ -174,6 +175,7 @@ function careerPageLandingOn(landsOn, closed, onGoto) {
     url: () => current,
     isClosed: () => false,
     context: () => context,
+    on() {},
     goto: async () => {
       onGoto();
       current = landsOn;
@@ -262,6 +264,7 @@ function careerPageMovingOnScroll(movesTo, closed, fields = APPLICATION_FIELDS, 
     url: () => current,
     isClosed: () => false,
     context: () => context,
+    on() {},
     goto: async (href) => {
       current = href;
       return { status: () => 200, headers: () => ({}) };
@@ -386,6 +389,7 @@ function careerPageEmbedding(frameUrl, closed, { pageFields = [], frameFields = 
     url: () => current,
     isClosed: () => false,
     context: () => context,
+    on() {},
     goto: async (href) => {
       current = href;
       return { status: () => 200, headers: () => ({}) };

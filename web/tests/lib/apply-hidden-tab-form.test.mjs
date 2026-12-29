@@ -259,6 +259,7 @@ test("tryApplyTrigger reads the candidate links in one pass", async () => {
     url: () => "https://careers.acme.test/jobs/1",
     context: () => ({ pages: () => [] }),
     evaluate: async () => undefined,
+    on() {},
     goto: async (href) => { gotos.push(href); },
     locator: () => links,
     getByRole: () => ({ or: () => ({ first: () => ({ count: async () => 0 }) }) }),
