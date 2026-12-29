@@ -8,6 +8,7 @@ import { extractCellUrl } from '../engine/tracker-parse.mjs';
 import { searchFor } from '../web/src/lib/search.mjs';
 import { readNotes } from '../web/src/lib/you/notes.mjs';
 import { readSearch } from '../web/src/lib/you/search.mjs';
+import { loadNameBook } from './companies.mjs';
 import { jobId, loadReads } from './job-reads.mjs';
 import { avoider, passedIds } from './jobs.mjs';
 import { readJson, readText, writeWhole } from './kits.mjs';
@@ -21,8 +22,9 @@ const AGAIN_DAYS = 30;
 function everyOne(root) {
   const known = passedIds(readText(path.join(root, 'data', 'pipeline.md')));
   for (const { url } of loadTrackerRows(root).rows) known.add(jobId(extractCellUrl(url) || ''));
-  const avoids = avoider(readText(path.join(root, 'data', 'blacklist.md')));
-  return [...loadReads(root).values()].filter((job) => job.state === 'dropped' && !job.to && !known.has(job.id) && !avoids(job.company, job.url)).sort((a, b) => b.at.localeCompare(a.at));
+  const reads = [...loadReads(root).values()];
+  const avoids = avoider(readText(path.join(root, 'data', 'blacklist.md')), loadNameBook(root, reads.map(({ company }) => company)));
+  return reads.filter((job) => job.state === 'dropped' && !job.to && !known.has(job.id) && !avoids(job.company, job.url)).sort((a, b) => b.at.localeCompare(a.at));
 }
 
 /** The newest of them that have every word of `query`, for the Jobs page, and how many there are. */

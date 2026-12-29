@@ -37,6 +37,7 @@ test('the jobs left out by their title are listed with the reason, the newest fi
   drop('Growth Engineer', 1, { company: 'Glasshouse', place: null });
   const [passed, skipped] = [drop('Passed Engineer', 2), drop('Skipped Engineer', 2)];
   drop('Avoided Engineer', 2, { company: 'Grindstone' });
+  drop('Avoided Engineer Too', 2, { company: 'Grindstone Private Limited' }); // as the rest of the app reads the list they gave me
   drop('Moved Engineer', 2, { to: 'abc' });
   put('data/pipeline.md', `- [x] ${passed} | Umbra | Passed Engineer\n`);
   put('data/applications.md', `| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n| 1 | 2026-12-01 | Umbra | Skipped Engineer | 3.2/5 | SKIP | | | | ${skipped} |\n`);
