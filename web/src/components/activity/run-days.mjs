@@ -21,6 +21,13 @@ export function dayName(day, now) {
   return new Date(`${day}T12:00`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
 }
 
+/** The name of a day, and its date to stand under it. @param {string} day @param {number} now @returns {{ name: string, date: string }} */
+export function dayParts(day, now) {
+  const name = dayName(day, now);
+  const [, date] = new Date(`${day}T12:00`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }).split(/ (.*)/);
+  return { name: name.replace(` ${date}`, ""), date };
+}
+
 /** @param {number} ms */
 export function howLong(ms) {
   const minutes = Math.round(ms / 60_000);

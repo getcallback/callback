@@ -102,13 +102,15 @@ export function CompanyDetail({ row, country, onAvoid, onStudied }: { row: Compa
   const failed = research?.status === "failed";
   return (
     <Reader
+      name={row.name}
       head={
         <Head
-          level="h2" tile={row.name} title={row.name} {...(row.bestJob ? { score: row.bestJob.score, words: "Best job there" } : {})}
+          level="h2" tile={row.name} title={row.name} under={row.what || row.studied?.what} {...(row.bestJob ? { score: row.bestJob.score, words: "Best job there" } : {})}
           facts={<>
             {row.segment && <span className="first-letter:uppercase">{row.segment}</span>}
             {inTheTop(row.stage) && <span className="first-letter:uppercase">{row.stage}</span>}
             {row.hiresHere && <span>{country ? `Hires in ${country}` : "Hires where you live"}</span>}
+            {row.application && <Link href={`/applications/${row.application}`} className="link">Your application there</Link>}
             {!row.segment && !row.hiresHere && <span>{studied ? `Researched ${onDay(studied.at)}` : "Not researched yet"}</span>}
           </>}
         />
@@ -116,7 +118,7 @@ export function CompanyDetail({ row, country, onAvoid, onStudied }: { row: Compa
       actions={<>
         {busy
           ? <Button aria-disabled>{research?.step ?? "Starting"}</Button>
-          : !detail && !problem ? <>{!row.studied && <Skeleton className="h-10 w-40 rounded-xl finger:h-11 max-md:w-3/5" />}<Skeleton className="h-10 w-40 rounded-xl finger:h-11 max-md:w-2/5" /></>
+          : !detail && !problem ? <>{!row.studied && <Skeleton className="h-10 w-40 rounded-xl finger:h-11 @max-reading:w-3/5" />}<Skeleton className="h-10 w-40 rounded-xl finger:h-11 @max-reading:w-2/5" /></>
           : detail && research?.status !== "waiting" && (!detail.research || failed) && !(failed && research?.final) && <Button variant={detail.research || row.avoid ? "secondary" : "primary"} onClick={lookUp}>{failed ? "Try again" : "Research this company"}</Button>}
         {[[site, "Open their site"], [board, "See their job board"]].filter(([href]) => href).map(([href, label]) => (
           <a key={href} href={href} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "secondary" })}>{label} <ArrowUpRight aria-hidden className="size-4" /></a>
@@ -153,10 +155,9 @@ function Reading({ detail: { company, jobs, fake, passed, people, known, visa, r
           {fake.map((job) => <span key={job.id} className="block">{job.title}. <Link href={`/jobs?job=${job.id}`} className="link">See why</Link></span>)}
         </Note>
       )}
-      {company.what && <p className="text-lg leading-relaxed">{company.what}</p>}
       {(why || company.watch || research) && <Verdict good={why ? ["Why it fits", why] : undefined} catch={["What to be careful about", company.watch || (warning ? <>{warning.fact} <Source href={warning.source} /></> : noWarning(research, failed))]} />}
       {company.signals.length > 0 && <Signals signals={company.signals} client={company.client} />}
-      {facts.length > 0 && <Facts facts={facts} className="sm:grid-cols-2" />}
+      {facts.length > 0 && <Facts facts={facts} className="@sentence:grid-cols-2" />}
       <Jobs jobs={jobs} fake={fake.length > 0} passed={passed} company={company.name} watched={watched} avoided={avoided} />
       {!company.client && !avoided && !fake.length && (pitch || !jobs.some((job) => job.view === "best" || job.view === "applied")) && <PitchPart company={company.name} pitch={pitch} />}
       {!company.client && !avoided && visa && <VisaPart key={`visa-${company.name}`} company={company.name} need={visa} />}
@@ -236,7 +237,7 @@ function Watch({ company, watched: loaded }: { company: string; watched: boolean
   };
   if (watched) return <p className="text-sm text-quiet">I check their job board every time I look for new jobs.</p>;
   if (problem) return <Note kind="problem" title={problem} className="w-full" action={<Button size="sm" variant="secondary" onClick={() => ask(false)}>Try again</Button>} />;
-  if (board === null) return <p data-said className="text-sm text-quiet">I could not find a job board of theirs that I can read. Look at their own site.</p>;
+  if (board === null) return <p data-said className="text-sm text-quiet">I could not find a job board of theirs that I can read. Look at their careers page.</p>;
   if (board) {
     return (
       <Note title={`I found a job board with ${board.jobs} open ${board.jobs === 1 ? "job" : "jobs"}. Is it theirs?`} className="w-full" action={<Button size="sm" variant="secondary" disabled={busy} onClick={() => ask(true)}>{busy ? "Adding it" : "Yes, watch it"}</Button>}>

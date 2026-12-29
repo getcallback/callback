@@ -189,7 +189,7 @@ function whyTheirs(label, category) {
   if (kind === "legal" || kind === "consent") return "You answer for this one yourself, so I never fill it in.";
   if (category === "salary-history" || kind === "salary") return "What you earn now is yours to give or to leave out.";
   if (category === "years") return "I cannot tell which number of years to give here.";
-  return "Your history does not say.";
+  return undefined;
 }
 
 const asksPay = (text) => (sensitiveCategory(text) === "salary" || /\bwages?\b/i.test(text)) && !asksPresentPay(text);
@@ -334,7 +334,7 @@ export function withTheirs(questions, there) {
     const says = there[q.id];
     const left = (note) => ({ ...q, value: "", from: null, yours: true, why: undefined, suggestion: q.value, note });
     if (says) return q.value && plain(q.value) !== plain(says) ? { ...left(`The form already says “${says}”, so I left it.`), there: says } : { ...q, there: says };
-    return q.value && q.doubts?.length ? left("I did not type this one, because it says something your history does not show. Check it first.") : q;
+    return q.value && q.doubts?.length ? left("I did not type this one, because it says something Your work does not show. Check it first.") : q;
   });
 }
 

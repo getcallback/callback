@@ -17,7 +17,7 @@ export function Colours({ value, none, onPick }: { value: string | null; /** Wha
         {/* One that is too light for paper is not taken, and the last one stays. */}
         <input type="color" aria-label="Another colour" value={value ?? "#111318"} onChange={(event) => { if (readable(event.target.value)) onPick(event.target.value, true); }} className="absolute inset-0 size-full cursor-pointer opacity-0" />
       </label>
-      <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => onPick(null)} aria-pressed={value === null} className="press min-h-8 rounded-lg px-2 text-sm text-quiet hover:bg-fill hover:text-ink finger:min-h-11">{none}</button>
+      <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => onPick(null)} aria-pressed={value === null} className="press min-h-8 rounded-lg px-2 text-sm text-quiet hover:bg-fill hover:text-ink aria-pressed:bg-fill-strong aria-pressed:text-ink finger:min-h-11">{none}</button>
     </div>
   );
 }

@@ -41,6 +41,7 @@ test('on the phone they see where they stand and what to say, and never what the
   assert.ok(one.job.length && one.asks.length === 5 && shown.asks.length === 5);
   assert.match(shown.asks[0], /Which company/, 'somebody who gave no name is asked for it first');
   assert.match(shown.pay.say, /55 lakh/);
+  assert.ok(shown.pay.figure && shown.pay.say.includes(shown.pay.figure), 'the part that the eye has to find first');
   const { compensation } = readProfile(root);
   assert.match(`${compensation.minimum}`, /42/);
   assert.doesNotMatch(JSON.stringify([shown.pay, shown.why, shown.notice, shown.applications.map(({ pay, asks }) => [pay, asks])]), /\b(?:42|48) ?(?:lakh|LPA)/i);

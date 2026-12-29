@@ -1,21 +1,23 @@
 // The engine's fact check in the user's words: which line, and why it cannot stay. Without a `why`, or when it is `open`, it can once their history has it.
+import { inDigits } from "../money.mjs";
 import { factsIn, getAt, linesOf } from "./edits.mjs";
 import { onPage, plain } from "./paper.mjs";
 import { CAN_GO } from "./your-word.mjs";
 
-const flat = (text) => plain(text).toLowerCase().replace(/[^\p{L}\p{N}%$.]+/gu, " ").trim();
+/** The check says "1300 nurses" and "2 wards" where the line says "1,300 nurses" and "two wards". */
+export const flat = (text) => inDigits(plain(text)).toLowerCase().replace(/(?<=\d),(?=\d{3}(?!\d))/g, "").replace(/[^\p{L}\p{N}%$.]+/gu, " ").trim();
 
+const asNew = (value) => [`“${value}” is new to me. Is it true?`];
+const theySay = (source) => (source ? `Your work says: “${source}”` : "Use the verb from Your work.");
 const REASONS = {
-  metric: (value) => [`"${value}" is not in your history.`],
-  employer: (value) => [`Your history does not mention working with "${value}".`],
-  tool: (value) => [`"${value}" is not in your history.`],
-  title: (value) => [`Your history does not say that you were "${value}".`],
-  award: (value) => [`The award "${value}" is not in your history.`],
-  authorship: (value) => [`Your history does not say you made "${value}".`],
-  scope: (value, source) => [`"${value}" claims more than your history does.`, source ? `Your history says: "${source}"` : "Use the verb from your history."],
-  drift: (value, source) => [`"${value}" is a different claim from the one in your history.`, source ? `Your history says: "${source}"` : "Use the verb from your history."],
-  hidden: (value) => [`Your history marks "${value}" as private.`, "Take it out."],
-  "ask-first": (value) => [`Your history says to ask before using "${value}".`, "Take it out, or change that note in your history."],
+  metric: asNew, tool: asNew, award: asNew,
+  employer: (value) => [`Your work does not mention “${value}”. Is it true?`],
+  title: (value) => [`Your work does not say that you were “${value}”. Is it true?`],
+  authorship: (value) => [`Your work does not say you made “${value}”. Is it true?`],
+  scope: (value, source) => [`“${value}” claims more than Your work does. Is it true?`, theySay(source)],
+  drift: (value, source) => [`“${value}” is not what Your work says. Is it true?`, theySay(source)],
+  hidden: (value) => [`Your work marks “${value}” as private.`, "Take it out."],
+  "ask-first": (value) => [`Your work says to ask before using “${value}”.`, "Take it out, or change that note in Your work."],
 };
 
 /** What an entry of a list cannot be without. Saving leaves out one that lacks it, so with other words in it they are asked first. @type {[string, string, string, string][]} */
@@ -48,7 +50,7 @@ export function missingOn(stored, sent) {
 /**
  * @param {{ invented?: string[], unsupportedFacts?: { kind: string, value: string, line?: string, sourceLine?: string, title?: string, why?: string }[], forbidden?: string[] }} facts
  * @param {import("./types").Cv} cv
- * @returns {import("./types").Problem[]}
+ * @returns {(import("./types").Problem & { claim?: string })[]} `claim`: the words that are new, when a word of theirs can settle it
  */
 export function inWords({ invented = [], unsupportedFacts = [], forbidden = [] }, cv) {
   const lines = linesOf(cv).map(({ path, text }) => ({ path, text: flat(text) }));
@@ -73,11 +75,12 @@ export function inWords({ invented = [], unsupportedFacts = [], forbidden = [] }
     // The check gives a whole line in small letters. They read it as it stands on the page.
     const own = path && plain(String(getAt(cv, path) ?? ""));
     const [title, why = ""] = (REASONS[kind] ?? REASONS.metric)(own && flat(own).replace(/\.$/, "") === flat(value) ? own : value, theirs(source));
-    return { path, title, why, ...((kind === "drift" || kind === "scope") && { open: true }) };
+    const open = kind === "drift" || kind === "scope";
+    return { path, title, why, ...(open && { open }), ...((open || !why) && { claim: value }) };
   };
   return [
     ...invented.map((value) => say("metric", value)),
     ...unsupportedFacts.map(({ kind, value, line, sourceLine, title, why }) => (kind === "headline" ? { path: "candidate.title", title: title ?? "", why: why ?? "" } : say(kind, value, line, sourceLine))),
-    ...forbidden.map((value) => ({ path: where(value), title: `You asked me to keep "${value}" out of your CV.`, why: "Take it out." })),
+    ...forbidden.map((value) => ({ path: where(value), title: `You asked me to keep “${value}” out of your CV.`, why: "Take it out." })),
   ];
 }

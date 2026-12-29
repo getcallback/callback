@@ -5,7 +5,7 @@ import { movedOn } from "@/lib/kept-words.mjs";
 import { readPay, sayMoney, tellsOtherPay, tidyPay } from "@/lib/money.mjs";
 import { DETAILS, KEYS, LISTS, noSuchDay, startWhen, yearsOf } from "@/lib/you/notes.mjs";
 import { tooLoose } from "@/lib/you/search.mjs";
-import { followWish, listBusy, payCurrency, readPortals, readUser, saveDetail, saveNote, savePicked } from "@/lib/you/server";
+import { followWish, listBusy, payCurrency, readPerson, readPortals, saveDetail, saveNote, savePicked } from "@/lib/you/server";
 import { isEmail, isLinkedIn, tidyLink } from "@/lib/you/start.mjs";
 import type { DetailKey, NoteKey, Notes, SearchWas } from "@/lib/you/types";
 
@@ -30,16 +30,17 @@ function wrongDetail(key: DetailKey, value: string): string | null {
 }
 
 /** What is wrong with a pay figure, or null. */
-function wrongPay(key: "goal" | "floor" | "happy", value: string, now: Notes): string | null {
+function wrongPay(key: "goal" | "floor" | "happy" | "current", value: string, now: Notes): string | null {
   const read = (words: string) => readPay(words, { home: payCurrency(), own: true });
   const said = read(value);
   if (!said) return `Write it as a number, such as ${payCurrency() === "INR" ? "₹40 lakh" : sayMoney(80_000, payCurrency() ?? "USD")} a year.`;
   if (!said.low) return "I cannot tell what that comes to in a year before tax. Write the pay before tax with its currency, and add “a month” if it is for a month.";
   // This goes on forms as it stands, so a second amount, such as what they earn now, would go with it.
-  if (key !== "happy" && tellsOtherPay(said.rest)) return "Write one amount. I put it on forms in your words, so leave out what you earn now.";
+  const own = key === "happy" || key === "current";
+  if (!own && tellsOtherPay(said.rest)) return "Write one amount. I put it on forms in your words, so leave out what you earn now.";
   const [ask, least] = [key === "goal" ? value : now.goal, key === "floor" ? value : now.floor];
   const [most, lowest] = [read(ask), read(least)];
-  if (key === "happy" || !most?.low || !lowest?.low || most.currency !== lowest.currency || most.high >= lowest.low) return null;
+  if (own || !most?.low || !lowest?.low || most.currency !== lowest.currency || most.high >= lowest.low) return null;
   return key === "goal" ? `That is less than the lowest you would take, ${least}. Change that one first.` : `That is more than you ask for, ${ask}. Change that one first.`;
 }
 
@@ -69,7 +70,7 @@ export async function POST(req: Request) {
   const body = await readJsonObject<{ key?: unknown; value?: unknown; from?: unknown; back?: unknown }>(req);
   const key = body?.key as NoteKey;
   if (!KEYS.includes(key)) return no("I do not keep a note like that.");
-  const now = readUser();
+  const now = await readPerson();
   if (!now) return NextResponse.json({ error: "Set up your profile first, on the start page." }, { status: 409 });
   // The forms and the search follow what is saved here. With a search I cannot read, the change would stop halfway.
   const search = await readPortals();
@@ -102,9 +103,10 @@ export async function POST(req: Request) {
     const wrong = wrongDetail(key as DetailKey, value);
     return wrong ? no(wrong) : NextResponse.json(await saveDetail(key as DetailKey, value));
   }
+  if (!value && key === "current") return NextResponse.json(await saveNote(key, value)); // they would rather not say
   if (!value) return no("Write something first.");
   if (key === "places") return saveWish(now, { places: value }, listsIn(body?.back));
-  if (key === "goal" || key === "floor" || key === "happy") {
+  if (key === "goal" || key === "floor" || key === "happy" || key === "current") {
     const wrong = wrongPay(key, value, now);
     if (wrong) return no(wrong);
     return NextResponse.json(await saveNote(key, tidyPay(value, { home: payCurrency(), own: true })));

@@ -10,8 +10,8 @@ import type { Question, Told } from "@/lib/agent/types";
 import { longDay } from "@/lib/interviews/words.mjs";
 import { ended } from "@/lib/typeset.mjs";
 import { useDraft } from "@/lib/use-draft";
+import { Change, QUIET } from "./change";
 import { send } from "./post";
-
 
 /** What they wrote in their own words, whole, to change a word of it. */
 function Rewrite({ question: { id, words }, onSaved }: { question: Question; onSaved: () => void }) {
@@ -49,19 +49,19 @@ function Row({ question, asked, title, detail }: { question: Question; asked?: s
   const done = () => { setChanging(false); router.refresh(); };
   return (
     <li>
-      <div className="flex items-baseline justify-between gap-6">
+      <div className="group flex items-baseline justify-between gap-6">
         <div className="min-w-0">
           {asked && <p className="break-words text-sm text-quiet">{asked}</p>}
           <p className="break-words">{title}</p>
           <p className="break-words text-sm text-quiet">{detail}</p>
         </div>
-        {learned ? <Press type="button" onClick={remove} aria-label={`Remove: ${title}`} className="link -my-2 min-h-11 shrink-0 text-sm">Remove</Press>
-          : <button type="button" onClick={() => setChanging(!changing)} aria-expanded={changing} aria-label={`${question.answer ? "Change" : "Answer"}: ${question.what}`} className="link -my-2 min-h-11 shrink-0 text-sm">{changing ? "Close" : question.answer ? "Change" : "Answer"}</button>}
+        {learned ? <Press type="button" onClick={remove} aria-label={`Remove: ${title}`} className={QUIET}>Remove</Press>
+          : <Change onClick={() => setChanging(!changing)} aria-expanded={changing} aria-label={`${question.answer ? "Change" : "Answer"}: ${question.what}`}>{changing ? "Close" : question.answer ? "Change" : "Answer"}</Change>}
       </div>
       {changing && (
         <div className="mt-3" onKeyDown={(event) => { if (event.key === "Escape") setChanging(false); }}>
           {question.words?.type === "text" && question.words.value && !question.choices.length ? <Rewrite question={question} onSaved={done} /> : <Answers question={question} onAnswer={done} />}
-          {question.answer && <Button variant="ghost" size="sm" className="-ml-3 mt-2" onClick={remove}>Take this answer back</Button>}
+          {question.answer && <Button variant="ghost" size="sm" className="-ml-3 mt-2" onClick={remove}>Remove this answer</Button>}
         </div>
       )}
       {problem && <p role="alert" className="mt-2 text-sm font-medium text-problem">{problem}</p>}
@@ -71,7 +71,7 @@ function Row({ question, asked, title, detail }: { question: Question; asked?: s
 
 /** What I learned from what they do, what they told me, and what I stopped asking. Nothing I go by is kept from them. */
 export const ToldMe = ({ learned, answers, unanswered }: Told) => (
-  <div className="max-w-reading space-y-6">
+  <div className="space-y-6">
     <p className="text-sm text-quiet">I ask each of these once, and go by your answer until you change it.</p>
     {learned.length > 0 && (
       <div>

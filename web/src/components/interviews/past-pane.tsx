@@ -7,6 +7,9 @@ import { Note } from "@/components/ui/note";
 import { byQuestion, dayWords } from "@/lib/interviews/words.mjs";
 import type { Practice, Real } from "@/lib/interviews/types";
 import { unnamed } from "@/lib/applications.mjs";
+import { useCommand } from "@/lib/use-command";
+import { useRouter } from "@/lib/use-router";
+import { showHere } from "@/lib/use-opener";
 import { DeleteButton } from "./delete-button";
 import { Coded, Grade } from "./feedback";
 import { Pane, PaneLoading } from "./pane";
@@ -39,15 +42,18 @@ function Finished({ session: initial, name, day, onGone }: { session: Practice |
 }
 
 function Unfinished({ session, name, onGone }: { session: Practice; name: string; onGone: () => void }) {
+  const router = useRouter();
   const [problem, setProblem] = useState<string | null>(null);
+  const keys = useCommand({ id: "go-on", title: "Continue", main: true, run: () => router.push(`/interviews/${session.id}`) });
   const answered = session.turns.filter((turn) => turn.answer !== null);
   return (
     <Pane
       title={name} tile={session.job?.company}
       facts={<>{session.job && <span>{unnamed(`${session.job.company}, ${session.job.title}`)}</span>}<span>{dayWords(new Date(session.at).toLocaleDateString("en-CA"))}</span></>}
-      actions={<><Link href={`/interviews/${session.id}`} className={buttonVariants({ variant: "primary" })}>Continue</Link><DeleteButton url={`/api/interviews/${session.id}`} onDeleted={onGone} onProblem={setProblem} /></>}
+      actions={<Link href={`/interviews/${session.id}`} aria-keyshortcuts={keys} className={buttonVariants({ variant: "primary" })}>Continue</Link>}
     >
-      {problem && <Note kind="problem" title={problem} />}
+      {/* The button that brought it can be far below. */}
+      {problem && <div ref={showHere}><Note kind="problem" title={problem} /></div>}
       <p className="text-lg">{answered.length ? "Your answers are saved. Continue to answer more, or to see how you did so far." : "The first question waits for your answer."}</p>
       {answered.length > 0 && (
         <ol className="rows">
@@ -57,6 +63,7 @@ function Unfinished({ session, name, onGone }: { session: Practice; name: string
           })}
         </ol>
       )}
+      <div className="-mx-4"><DeleteButton url={`/api/interviews/${session.id}`} onDeleted={onGone} onProblem={setProblem} /></div>
     </Pane>
   );
 }

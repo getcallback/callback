@@ -12,7 +12,7 @@ import { doubtsOnce, theirNo } from '../web/src/lib/applications.mjs';
 import { answeredBefore } from '../web/src/lib/apply/match-answers.mjs';
 import { sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { tooLong } from '../web/src/lib/cv/upload.mjs';
-import { changeHistory } from '../web/src/lib/you/history.mjs';
+import { changeHistory, unreadable } from '../web/src/lib/you/history.mjs';
 import { changeNote, noSuchDay, readNotes, setField, setLine, startFields, startWhen } from '../web/src/lib/you/notes.mjs';
 import { changeSearch, readSearch } from '../web/src/lib/you/search.mjs';
 import { inTheirWords, isDay, longDate, NO_REASON_YET, RIGHTS, tidyLink } from '../web/src/lib/you/start.mjs';
@@ -204,10 +204,11 @@ function fromProfile(answer, old, currency) {
   return Boolean(mine && theirs) && mine.currency === theirs.currency && mine.low >= theirs.low && mine.high <= theirs.high;
 }
 
-/** What I put on a form from their profile, such as the pay to ask for, follows the profile until that form goes out. What they wrote to one employer stays. Only their notice is one fact for all, and the last they said of it holds. `before`: the text of the profile before the change. */
+/** What I put on a form from their profile, such as the pay to ask for, follows the profile until that form goes out. What they wrote to one employer stays. Only their notice is one fact for all, and the last they said of it holds. `before`: the text of the profile before the change. Gives the forms that say something else now, for whoever made the change. */
 export function formsFollow(before, root = getCallbackRoot(), said = null) {
   const [was, now] = [loadYaml(before) ?? {}, readProfile(root)];
-  for (const { n, stage } of loadApplications(root)) {
+  const changed = [];
+  for (const { n, company, stage } of loadApplications(root)) {
     const kit = stage === 'ready' && loadKit(n, root);
     if (!kit?.answers) continue;
     const from = (profile, q) => answeredBefore([{ ...q, answer: '', needs_you: true, from_you: undefined, from_last: undefined }], { kit, profile })[0];
@@ -217,8 +218,12 @@ export function formsFollow(before, root = getCallbackRoot(), said = null) {
       const [old, next] = [from(was, q), from(now, q)];
       return old.answer === next.answer || (!notice && !fromProfile(q.answer, old.answer, was.compensation?.currency)) ? q : next;
     };
-    if (kit.answers.some((q) => follow(q) !== q)) saveKit(n, ({ answers = [] }) => ({ answers: answers.map(follow) }), root);
+    const other = kit.answers.find((q) => follow(q) !== q);
+    if (!other) continue;
+    saveKit(n, ({ answers = [] }) => ({ answers: answers.map(follow) }), root);
+    changed.push({ company, says: follow(other).answer });
   }
+  return changed;
 }
 
 /** Change what is kept about a line on every CV that says it. */
@@ -1092,12 +1097,14 @@ function keepNotice(root, same, said) {
   setProfile(root, 'cover_letter', startFields(noticeSaid(said), notice_period_days), said);
   return { before: { notice_period_days, start_from, left_company } };
 }
+/** Their history, unless it holds letters I could not read: those would be lost for good. */
+const writeHistory = (file, text) => { if (!unreadable(text)) writeWhole(file, text); };
 /** In the profile, in their history and on every CV that has not gone out, as the You page changes it. */
 async function setLinkedIn(root, link) {
   const { inHistory, onCv } = await import('./contact.mjs');
   setProfile(root, 'candidate', { linkedin: link });
   const [cv, approved] = [path.join(root, 'cv.md'), path.join(root, 'data', 'cv-approved.json')];
-  writeWhole(cv, inHistory(readText(cv), 'linkedin', link));
+  writeHistory(cv, inHistory(readText(cv), 'linkedin', link));
   const json = readJson(approved);
   if (json) writeWhole(approved, JSON.stringify(onCv(json, 'linkedin', link), null, 1));
   await printAgain(root);
@@ -1110,7 +1117,7 @@ export async function printAgain(root) {
 /** In their history and on the CV that every other one starts from. `was`: the dates they replace. */
 async function setDates(root, job, dates, was = '') {
   const [cv, approved] = [path.join(root, 'cv.md'), path.join(root, 'data', 'cv-approved.json')];
-  writeWhole(cv, datedJob(readText(cv), job, dates, was));
+  writeHistory(cv, datedJob(readText(cv), job, dates, was));
   const json = readJson(approved);
   writeWhole(approved, JSON.stringify({ ...json, experience: json.experience.map((other) => (other.company === job.company && other.role === job.role && ((other.dates ?? '') === was || (goesOn(was) && goesOn(other.dates))) ? { ...other, dates } : other)) }, null, 1));
   await printAgain(root);

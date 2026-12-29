@@ -21,8 +21,10 @@ export async function askNewest(root, { ask = askGit, day = localToday() } = {})
   if (newest) writeWhole(fileOf(root), JSON.stringify({ on: day, version: newest.version }));
 }
 
+/** The version that runs now. */
+export const HERE = JSON.parse(readFileSync(path.join(CODE_ROOT, 'package.json'), 'utf8')).version;
 /** The version that waits for them, or null when this one is the newest I know of. */
-export function newerVersion(root, here = JSON.parse(readFileSync(path.join(CODE_ROOT, 'package.json'), 'utf8')).version) {
+export function newerVersion(root, here = HERE) {
   const { version } = readJson(fileOf(root)) ?? {};
   return version?.localeCompare(here, 'en', { numeric: true }) > 0 ? version : null;
 }

@@ -35,7 +35,7 @@ const CHOICES: [Choice, string, [string, string][]][] = [
 const small = "press grid size-8 shrink-0 place-items-center rounded-lg text-quiet hover:bg-fill hover:text-ink aria-disabled:opacity-35 finger:size-11";
 
 /** How the whole page looks, next to what it says. What they pick on the page has its tools over the page. */
-export function LookPanel({ cv, main, onChange, onAdd }: { cv: Cv; /** The CV all the others start from. */ main: boolean; onChange: (cv: Cv, path?: string | null) => void; onAdd: () => void }) {
+export function LookPanel({ cv, main, onChange, onAdd, children }: { /** What else is chosen for every CV. */ children?: React.ReactNode; cv: Cv; /** The CV all the others start from. */ main: boolean; onChange: (cv: Cv, path?: string | null) => void; onAdd: () => void }) {
   const design: Design = cv.design ?? {};
   const set = (key: keyof Design, value: Design[keyof Design]) => onChange({ ...cv, design: { ...design, [key]: value } }, `design.${key}`); // one pull of a slider is one step to undo
   const order = orderOf(cv);
@@ -44,10 +44,11 @@ export function LookPanel({ cv, main, onChange, onAdd }: { cv: Cv; /** The CV al
   const nameOf = (key: string) => cv.more?.find(({ id }) => id === key)?.name ?? cv.sections?.[key] ?? usualName(key);
   const changed = Object.values(design).some((value) => value !== undefined) || Object.keys(cv.marks ?? {}).length > 0;
   return (
-    <div className="px-5 pt-4">
-      <p className="text-sm text-quiet">{main ? "Every new CV for a job starts with this look." : <>Only this CV. New ones start with the look of <Link href="/you/cv" className="link">your own CV</Link>.</>}</p>
+    <div className="px-5 pb-10">
+      {children}
+      <p className="text-sm text-quiet">{main ? "Every new CV for a job starts with this look." : <>Only this CV. New ones start with the look of <Link href="/you/cv" className="link">your main CV</Link>.</>}</p>
 
-      <h2 className="mt-6 text-lg font-semibold">Size and space</h2>
+      <h2 className="mt-6 text-base font-semibold">Size and space</h2>
       {SLIDERS.map(([key, name, say]) => {
         const { least, most, step, usual } = AMOUNTS[key];
         const value = design[key];
@@ -63,7 +64,7 @@ export function LookPanel({ cv, main, onChange, onAdd }: { cv: Cv; /** The CV al
         );
       })}
 
-      <h2 className="mt-8 text-lg font-semibold">Style</h2>
+      <h2 className="mt-8 text-base font-semibold">Style</h2>
       {CHOICES.map(([key, name, options]) => (
         <div key={key} className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm">
           <span className="font-medium">{name}</span>
@@ -75,13 +76,13 @@ export function LookPanel({ cv, main, onChange, onAdd }: { cv: Cv; /** The CV al
         <Tabs label="Paper" value={cv.page_format ?? "a4"} options={[["a4", "A4"], ["letter", "Letter"]]} onChange={(page_format) => onChange({ ...cv, page_format })} />
       </div>
 
-      <h2 className="mt-8 text-lg font-semibold">Colours</h2>
+      <h2 className="mt-8 text-base font-semibold">Colours</h2>
       <p className="mt-3 text-sm font-medium">Headings</p>
       <Colours value={design.color ?? null} none="Usual" onPick={(color) => set("color", color ?? undefined)} />
       <p className="mt-3 text-sm font-medium">Text</p>
       <Colours value={design.ink ?? null} none="Usual" onPick={(color) => set("ink", color ?? undefined)} />
 
-      <h2 className="mt-8 text-lg font-semibold">Sections</h2>
+      <h2 className="mt-8 text-base font-semibold">Sections</h2>
       <p className="text-sm text-quiet">To give one another name, click its heading on the page.</p>
       <ul className="mt-2">
         {sections.map((key) => {

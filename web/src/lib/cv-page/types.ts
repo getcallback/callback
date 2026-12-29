@@ -29,9 +29,9 @@ export type Look = { c?: string; s?: number; w?: number; i?: 1; u?: 1 };
 export type Mark = [start: number, end: number, look: Look, nth?: number];
 /** A stretch of a line that looks the same all along. */
 export type Run = { text: string; bold: boolean; em: boolean; href: string | null; look: Look | null };
+/** Neighbours in one list, from the first to the last of them. `whole`: more than they picked, so they move as one and are not removed as one. */
+export type Together = { list: string; from: number; to: number; whole?: true };
 /** One change from the toolbar. */
-/** Neighbours in one list, from the first to the last of them. */
-export type Together = { list: string; from: number; to: number };
 export type Format = { bold?: true; italic?: true; underline?: true; color?: string | null; scale?: number; href?: string | null; clear?: true };
 
 /** A thing in the user's history that is not on this page, ready to go on it. */
@@ -43,7 +43,7 @@ export type Way = { text: string; unsure: boolean };
 /** A line I put on the page in new words, and the question about it that they can answer. */
 export type Check = { line: string; id: string };
 export type LeftOut = { what: string; why: string; extra: Extra | null };
-export type Problem = { path: string | null; title: string; why: string; /** It can stay once their history says it. */ open?: boolean; /** What the line said before they changed it. */ before?: string };
+export type Problem = { path: string | null; title: string; why: string; /** It can stay once their history says it. */ open?: boolean; /** What the line said before they changed it. */ before?: string; /** Sent back with the next save when they say that it is true. Only for what they changed or typed themselves. */ vouch?: string };
 /** What stays as it was after their own CV is saved: `still`, lines of their history with the old words, `old`, what else says it the old way once their history does not, and how many CVs are written and not sent. */
 export type Stays = { still: { was: string; text: string }[]; old: Old[]; unsent: number };
 export type CvFile = { cv: Cv; version: string; css: string; /** The look of a page with less than `under` percent on it. */ larger: { under: number; style: Record<string, string> } | null; /** The smaller type it was printed in, which it keeps while it does not fit in today's. */ smaller: Record<string, string> | null; hasPdf: boolean; /** The most pages it may take. */ pages: number; /** They have the years for two pages, so the choice is theirs. */ mayChoose: boolean; history: History };

@@ -3,8 +3,10 @@ import { pathToFileURL } from "node:url";
 import { cache as oncePerPage } from "react";
 import { callbackRoot, rootScript } from "@/lib/callback";
 import { typeset } from "@/lib/typeset.mjs";
+import { waitsIn } from "@/lib/waits.mjs";
 import { isNew } from "@/components/job-list/job-row";
 import type { Exercise } from "@/lib/interviews/types";
+import type { FormChanged } from "@/lib/you/types";
 import type { AgentJob, Application, JobView, Kit, Looked, Question, Told, Work } from "./types";
 
 // The agent and the engine live beside the app, and are loaded at run time.
@@ -86,15 +88,16 @@ export async function readSigned(): Promise<{ n: string; company: string; keeps:
 type KitsModule = { loadKit(n: string, root: string): Kit | null; holdsUp(kit: Kit): boolean; studyDoubt(kit: Kit): { what: string } | null; saveKit(n: string, changes: Partial<Kit> | ((kit: Partial<Kit>) => Partial<Kit>), root: string): Kit; shareAnswer(n: string, question: string, answer: string, root: string): void };
 export const kits = () => agent<KitsModule>("kits");
 
-type NextStep = { kind: string; title: string; why: string; button: string | null; href: string; company: string; about: string; closing: string | null };
+type NextStep = { kind: string; title: string; why: string; button: string | null; href: string; company: string; about: string; closing: string | null; /** The day it is for, "now" when somebody waits for it, or null when it can wait. */ day: string | null };
 type Schedule = { installed: boolean; time: string; last: { at: string; problems: string[] } | null };
 type TodayModule = {
   notToday(root: string): void;
   visited(root: string, options: { onToday: boolean }): void;
   newsDue(applications: Application[]): Application[];
+  screenNow(input: { applications: Application[]; jobs: AgentJob[] }, root: string): { next: NextStep; waiting: NextStep[] };
   todayNow(input: { applications: Application[]; jobs: AgentJob[]; schedule: Schedule }, root: string, options: { visit: boolean }): {
     next: NextStep; waiting: NextStep[]; list: { job: AgentJob; href: string; todo: string | null }[]; /** `top`: the only good job is the one step on top. */ list_is: "new" | "best" | "ready" | "near" | "rest" | "top"; ready: number; questions: Question[]; /** The break they planned, while it lasts. */ pause: { until: string } | null;
-    away: { title: string; lines: string[] } | null; /** What moved to “No answer” by itself since their last visit. */ aside: { numbers: string[]; title: string; why: string } | null; stuck: { title: string; why: string } | null; /** What I could not read of theirs, and what to do about it. */ unread: { title: string; lines: string[]; button?: string }[]; signed: { n: string; company: string; keeps: boolean } | null; /** The last day of their permit, when they gave me one and it is near. */ permit: { on: string; title: string; why: string; /** How many applications a week leave time before it, and how I count them. */ pace: { aim: string; why: string } | null } | null;
+    away: { title: string; lines: string[] } | null; /** What moved to “No answer” by itself since their last visit. */ aside: { numbers: string[]; title: string; why: string } | null; stuck: { title: string; why: string } | null; /** What I could not read of theirs, and what to do about it. */ unread: { title: string; lines: string[]; button?: string }[]; signed: { n: string; company: string; keeps: boolean } | null; /** The last day of their permit, when they gave me one and it is near. */ permit: { on: string; title: string; why: string; /** How many applications a week leave time before it, and how I count them. */ pace: { aim: string; why: string; behind: boolean } | null } | null;
     exercise: Exercise | null; /** The version of Callback that waits for them. */ newer: string | null; /** Their copy is old, or there is none. */ copy: { title: string; why: string } | null; /** Once a month on a quiet day, for somebody with a profile there. */ naukri: { says: string; source: string; open: string } | null;
   };
 };
@@ -107,13 +110,22 @@ export async function readMessages() {
   return applications.filter((a) => due.has(a) || (a.stage !== "closed" && a.sent.some(({ date }) => date === today))).map((application) => ({ application, kit: loadKit(application.n, callbackRoot()) })).map(({ application, kit }) => ({ application, kit, message: due.has(application) && application.drafted ? kit?.messages?.find((message) => message.at === application.draft) ?? null : null }));
 }
 
+const freshIn = (jobs: AgentJob[]) => jobs.filter((job) => job.view === "best" && isNew(job)).length;
+
 export async function readToday() {
   const [jobs, applications, { todayNow }, { schedule }] = await Promise.all([readJobs(), readApplications(), agent<TodayModule>("today"), agent<{ schedule(root: string): Schedule }>("morning")]);
   const count = (views: JobView[]) => jobs.filter((job) => views.includes(job.view)).length;
   return typeset({
     ...todayNow({ applications, jobs, schedule: schedule(callbackRoot()) }, callbackRoot(), { visit: true }), open: count(["best"]), closest: count(["stretch", "weak"]),
-    fresh: jobs.filter((job) => job.view === "best" && isNew(job)).length, sent: applications.some(({ stage }) => /^(applied|interview|offer)$/.test(stage)),
+    fresh: freshIn(jobs), sent: applications.some(({ stage }) => /^(applied|interview|offer)$/.test(stage)),
   });
+}
+
+/** What waits in each place, for the window on a Mac, and whether I look every morning: alerts need their yes from then on. */
+export async function readWaits() {
+  const [jobs, applications, { screenNow }, { schedule }] = await Promise.all([readJobs(), readApplications(), agent<TodayModule>("today"), agent<{ schedule(root: string): Schedule }>("morning")]);
+  const { next, waiting } = screenNow({ applications, jobs }, callbackRoot());
+  return { waits: waitsIn([next, ...waiting], freshIn(jobs)), mornings: schedule(callbackRoot()).installed };
 }
 
 /** They would rather not practise today. */
@@ -126,7 +138,7 @@ type QuestionsModule = {
   takeBack(id: string, root: string): Promise<boolean>;
   studyQuestion(application: Application, root: string): Question | null;
   leaveOut(lines: string[], root: string): Promise<void>;
-  formsFollow(before: string, root: string): void;
+  formsFollow(before: string, root: string): FormChanged[];
   toldOnForm(said: { question: string; options?: string[]; company: string; answer: string }, root: string): void;
   tellOnCv(said: { n: string; need: string | null; doubt: string | null; words: string }, root: string): Promise<Question>;
   tellOfLine(said: { line: string; of: string; words: string }, root: string): Promise<Question>;

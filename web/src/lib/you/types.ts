@@ -2,7 +2,9 @@ import type { Doubt } from "@/lib/agent/types";
 import type { NewStory } from "@/lib/interviews/types";
 import type { Paper, Repo } from "./found.mjs";
 
-export type Notes = { roles: string[]; places: string; goal: string; floor: string; happy: string; rules: string[]; strengths: string[]; years: number | null; /** How many of them were a doctorate. Null without one. */ doctorate: number | null; /** The most a CV for a job may take. */ pages: 1 | 2; notice: string } & Details;
+export type Notes = { roles: string[]; places: string; goal: string; floor: string; happy: string; /** What they earn now. No employer sees it. */ current: string; rules: string[]; strengths: string[]; years: number | null; /** How many of them were a doctorate. Null without one. */ doctorate: number | null; /** The most a CV for a job may take. */ pages: 1 | 2; notice: string } & Details;
+/** A form that is ready to send, and what it says since a fact changed. "" when only they can answer it now. */
+export type FormChanged = { company: string; says: string };
 /** How employers reach them, as their CV says it. */
 type Details = Record<"name" | "email" | "phone" | "location" | "linkedin" | "github" | "portfolio", string>;
 export type NoteKey = Exclude<keyof Notes, "doctorate">;

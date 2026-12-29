@@ -51,7 +51,7 @@ test('when one model is used up, the work of the others goes on, and each says w
     await runQueue(async ({ kind }) => { begun += 1; if (used.includes(kind)) throw new ClaudeLimitError(says[kind]); }, root, { idleMs: 1 });
     return [begun, listWork(root).reverse().map(({ status, error }) => (status === 'waiting' ? error : status))];
   };
-  const [opus, sonnet, all] = ['for Opus until 3:45 pm', 'for Sonnet until 5 pm', 'until 6 pm'].map((what) => `Your Claude account is used up ${what}.`);
+  const [opus, sonnet, all] = ['for Opus until 3:45 pm', 'for Sonnet until 5 pm', 'until 6 pm'].map((what) => `Your Claude plan is used up ${what}.`);
   const five = (kind, why) => [Array(5).fill(kind), Array(5).fill(why)];
   const [cvs, waits] = five('cv', opus);
   assert.deepEqual(await run([...cvs, 'cv', 'find', 'people', 'first', 'backup'], ['cv']), [8, [...waits, opus, 'done', 'done', opus, 'done']]);

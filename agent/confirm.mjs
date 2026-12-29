@@ -20,7 +20,7 @@ const names = (text, company) => normalizeCompany(asciiFold(text, { punctuation:
 
 /** Why a listing stays "Check first", in words for the person. */
 const reasons = {
-  unidentified: () => "It does not name the employer, so I cannot look it up on their own site",
+  unidentified: () => "It does not name the company, so I cannot look it up on their careers page",
   no_board: (company) => `I could not find ${ownersOf(company)} own careers page. If you have the link, add it and I will check again`,
   board_without_role: (company, complete) => (complete ? `${ownersOf(company)} own careers page does not list it` : `I could not find it on ${ownersOf(company)} own careers page`),
 };

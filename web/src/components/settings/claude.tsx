@@ -112,7 +112,7 @@ export function Claude() {
     if (data) void ask();
   };
 
-  if (!account) return problem ? <Note kind="problem" title={problem} action={<Button size="sm" variant="secondary" onClick={() => ask()}>Try again</Button>} /> : <div aria-label="Asking Claude Code"><Skeleton className="h-6 max-md:h-12" /><div className="rows"><div><Skeleton className="h-12" /></div><div><Skeleton className="h-12" /></div></div></div>;
+  if (!account) return problem ? <Note kind="problem" title={problem} action={<Button size="sm" variant="secondary" onClick={() => ask()}>Try again</Button>} /> : <div aria-label="Asking Claude Code"><Skeleton className="h-6 @max-reading:h-12" /><div className="rows"><div><Skeleton className="h-12" /></div><div><Skeleton className="h-12" /></div></div></div>;
   const others = account.accounts.filter((entry) => !entry.active);
   return (
     <div>
@@ -143,7 +143,7 @@ export function Claude() {
             {others.map((entry) => (
               <li key={entry.dir} className="flex min-h-11 items-center justify-between gap-6">
                 <span className="min-w-0 truncate">{entry.email}</span>
-                <Button size="sm" variant="secondary" disabled={switching !== null} onClick={() => use(entry.dir)} aria-label={`Use ${entry.email}`}>{switching === entry.dir ? "Switching" : "Use this one"}</Button>
+                <Button size="sm" variant="secondary" disabled={switching !== null} onClick={() => use(entry.dir)} aria-label={`Use ${entry.email}`}>{switching === entry.dir ? "Switching" : "Use this account"}</Button>
               </li>
             ))}
           </ul>

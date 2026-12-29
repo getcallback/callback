@@ -156,6 +156,6 @@ test('the long search says how far it is, and an internet that went away is said
   await assert.rejects(ends({ postingsKept: 1, stoppedByOutage: true }), /internet connection was lost/);
   assert.equal(reading(), 1, 'what was found before the connection went is read');
   const { found, note } = await ends({ postingsKept: 12, parkedSources: ['greenhouse', 'lever'] });
-  assert.deepEqual([found, note], [12, 'Greenhouse and Lever asked for a break, so I did not get to all the companies there. Look again within two days, and I go on from there.']);
+  assert.deepEqual([found, note], [12, 'Greenhouse and Lever asked for a break, so I did not get to all the companies there. Look again within two days, and I continue from there.']);
   await assert.rejects(sweep('process.exitCode = 1'), /continue from there/);
 });

@@ -38,7 +38,7 @@ export function PeopleWhoCanHelp({ network }: { network: Network | null }) {
   if (!network) {
     return (
       <div className="max-w-reading" onDragOver={(event) => { event.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(event) => { event.preventDefault(); setOver(false); void give(event.dataTransfer.files[0]); }}>
-        <p>Show me who you know, and I tell you when one of them works where there is a job for you. On LinkedIn, <a href={EXPORT} target="_blank" rel="noreferrer" className="link">ask for a copy of your connections</a>: tick Connections, then Request archive. They email you a file, and you drop it here.</p>
+        <p>I tell you when somebody you know works where there is a job for you. On LinkedIn, <a href={EXPORT} target="_blank" rel="noreferrer" className="link">ask for a copy of your connections</a>: select Connections, then Request archive. They email you a file. Drop it here.</p>
         <div className={cn("mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 press rounded-2xl border border-dashed px-5 py-4", over ? "border-accent bg-wash" : "border-edge/60 hover:bg-soft")}>
           <p>{busy ? "Reading it" : "Drop the file here, just as it came."}</p>
           {input}
@@ -56,7 +56,7 @@ export function PeopleWhoCanHelp({ network }: { network: Network | null }) {
       {companies.length > 0 && (
         <ul className="-mx-3 mt-1">
           {(all ? companies : companies.slice(0, SHOWN)).map(({ name, people }) => (
-            <li key={name}><Link href={`/companies?company=${encodeURIComponent(name)}`} className="row grid min-h-11 items-baseline gap-x-6 text-sm sm:grid-cols-names"><span className="font-medium wrap-anywhere">{name}</span><span className="text-quiet wrap-anywhere">{named(people)}</span></Link></li>
+            <li key={name}><Link href={`/companies?company=${encodeURIComponent(name)}`} className="row grid min-h-11 items-baseline gap-x-6 text-sm @sentence:grid-cols-names"><span className="font-medium wrap-anywhere">{name}</span><span className="text-quiet wrap-anywhere">{named(people)}</span></Link></li>
           ))}
         </ul>
       )}

@@ -37,7 +37,7 @@ export function JobPart({ application, kit, people, post, study, pay }: { applic
   if (!evaluation) {
     return (
       <div className="max-w-reading space-y-6">
-        <p>{study ? "This study is from an earlier version of Callback." : "I have not studied this job."}{application.job_id && /^(ready|looked)$/.test(application.stage) && <> Press &ldquo;Get ready to apply&rdquo; and I {study ? "study it again" : "do"}.</>}</p>
+        <p>{study ? "This study is from an earlier version of Callback." : "I have not studied this job."}{application.job_id && /^(ready|looked)$/.test(application.stage) && <> Press &ldquo;Get my application ready&rdquo; and I {study ? "study it again" : "do"}.</>}</p>
         <div>
           {study && <details className="border-t border-line last:border-b"><summary className="py-3 font-semibold">The full study</summary><div className="pb-6 pt-1"><Prose>{study}</Prose></div></details>}
           {saved}
@@ -84,7 +84,7 @@ export function JobPart({ application, kit, people, post, study, pay }: { applic
                 </dl>
               </div>
             )}
-            <div className="grid gap-x-10 gap-y-6 @sentence:grid-cols-2">
+            <div className="grid gap-x-10 gap-y-6 wrap-anywhere @sentence:grid-cols-2">
               <div><h3 className="font-semibold">What to ask them first</h3><ul className="rows text-sm">{(evaluation.ask_first ?? []).map((ask) => <li key={ask}>{ask}</li>)}</ul></div>
               <div><h3 className="font-semibold">Your level</h3><p className="mt-3 text-sm">{evaluation.level_plan}</p></div>
               <div><h3 className="font-semibold">What could go wrong</h3><ul className="rows text-sm">{evaluation.risks.map((risk) => <li key={risk}>{risk}</li>)}</ul></div>
@@ -92,7 +92,7 @@ export function JobPart({ application, kit, people, post, study, pay }: { applic
             </div>
           </div>
         </details>
-        {pages.length > 0 && <details className="border-t border-line"><summary className="py-3 font-semibold">Where I found what I say about them</summary><ul className="pb-4 text-sm">{pages.map((href) => <li key={href}><a href={href} target="_blank" rel="noreferrer" className="block truncate py-1 text-link max-md:py-3 underline-offset-4 hover:underline">{href.replace(/^https?:\/\/(www\.)?/, "")}</a></li>)}</ul></details>}
+        {pages.length > 0 && <details className="border-t border-line"><summary className="py-3 font-semibold">Where I found what I say about them</summary><ul className="pb-4 text-sm">{pages.map((href) => <li key={href}><a href={href} target="_blank" rel="noreferrer" className="block truncate py-1 text-link @max-reading:py-3 underline-offset-4 hover:underline">{href.replace(/^https?:\/\/(www\.)?/, "")}</a></li>)}</ul></details>}
         {saved}
       </div>
       {/[\p{L}\p{N}]/u.test(application.company) && <p className="flex flex-wrap gap-x-6 gap-y-2 text-sm font-semibold text-link">

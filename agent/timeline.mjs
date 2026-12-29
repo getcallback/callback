@@ -6,7 +6,7 @@ import path from 'node:path';
 import { analyze, parseFollowups } from '../engine/followup-cadence.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { countryCodeOf } from '../engine/providers/_country.mjs';
-import { clockAt, TEST_REPLY } from '../web/src/lib/applications.mjs';
+import { clockAt, TEST_REPLY, YES_REPLY } from '../web/src/lib/applications.mjs';
 import { dayWords as shortDay, midSentence } from '../web/src/lib/interviews/words.mjs';
 import { readText } from './kits.mjs';
 
@@ -95,7 +95,7 @@ const sentSince = (sent, { at, logged = 0 }) => sent.slice(Math.max(logged, sent
 /**
  * What waits between the user and one company, from everything that went back and forth, in order. Every screen gets it from here.
  * `counts`: which of the notes that went out settle something here.
- * @returns {{ sent: object[], word: object | null, asked: object | null, owes: boolean, draft: object | null }} `sent`: oldest first. `word`: the last message from them that says something. `asked`: the last one that still waits for an answer, which a later one that asks nothing does not hide. `owes`: something is still to be answered. `draft`: my newest message, while it has not gone out and they have not written since.
+ * @returns {{ sent: object[], word: object | null, heard: string | null, asked: object | null, owes: boolean, draft: object | null }} `sent`: oldest first. `word`: the last message from them that says something, and `heard` its day. `asked`: the last one that still waits for an answer, which a later one that asks nothing does not hide. `owes`: something is still to be answered. `draft`: my newest message, while it has not gone out and they have not written since.
  */
 export function standing(kit, entry, counts = () => true) {
   const sent = [...(entry?.followups ?? [])].sort((a, b) => a.date.localeCompare(b.date) || a.num - b.num);
@@ -108,7 +108,7 @@ export function standing(kit, entry, counts = () => true) {
   const named = newest?.purpose === 'more_time' && kit.replies?.find((reply) => reply.kept && !reply.scam && reply.answer_by); // a note for more time asks nothing new once they have named a day
   const late = (/^(reply|follow_up|chase)$/.test(newest?.purpose) && ((newest.purpose === 'reply' && asked) || word)?.at > newest.at) || named?.at > newest?.at;
   const draft = newest && !late && !since(newest).length ? newest : null;
-  return { sent, word, asked, owes: Boolean(asked) || (!(word && settled(word)) && draft?.purpose === 'reply'), draft };
+  return { sent, word, heard: word && wroteOn(word), asked, owes: Boolean(asked) || (!(word && settled(word)) && draft?.purpose === 'reply'), draft };
 }
 
 /** Does this reply answer their message about a test? */
@@ -118,6 +118,8 @@ export const besideOffer = (kit, entry, test) => standing({ ...kit, replies: kit
 
 /** Whether the first answer to their offer has gone out, whatever they wrote since. */
 export const offerAnswered = (kit, entry) => sentSince(standing(kit, entry).sent, kit.offer).some(({ notes }) => notes !== MORE_TIME && notes !== TEST_REPLY);
+/** The day they said yes to the offer as it is now, or null. A new version of it asks again. */
+export const saidYes = (kit, entry) => sentSince(standing(kit, entry).sent, kit.offer).findLast(({ notes }) => notes === YES_REPLY)?.date ?? null;
 
 /**
  * Who waits for whom, and since when, in the same words on every screen. Null when nobody does, or when I cannot know.
@@ -155,7 +157,7 @@ export function whoWaits({ status, entry, kit, applied, owes, wrote, been, test,
   const promised = kit?.hear_by && !(mine > kit.hear_by) ? `They said they would write by ${day(kit.hear_by)}` : null;
   if (at === 'interview' && !meet && !answered && !promised && !calledOff(kit) && !testIn(kit, word)) return null; // they have not told me the day
   // The last thing that happened. On one day, what stands later here came later.
-  const [last, what] = [[applied, 'You applied'], [word && wroteOn(word), how(word)], [meet, 'You met'], [kit?.test?.sent, 'You sent the test in'], [kit?.no_test, 'You said no to the test'], [mine, sent.at(-1)?.notes === MORE_TIME ? ASKED_TIME : 'You wrote']].filter(([date]) => date).sort(([a], [b]) => a.localeCompare(b)).at(-1);
+  const [last, what] = [[applied, 'You applied'], [word && wroteOn(word), how(word)], [meet, 'You met'], [kit?.test?.sent, 'You sent the test in'], [kit?.no_test, 'You said no to the test'], [mine, { [MORE_TIME]: ASKED_TIME, [YES_REPLY]: 'You said yes' }[sent.at(-1)?.notes] ?? 'You wrote']].filter(([date]) => date).sort(([a], [b]) => a.localeCompare(b)).at(-1);
   const since = promised ?? `${what} ${when(last)}`;
   return { on: 'them', since, line: `You are waiting for them. ${since}.`, ...(what === ASKED_TIME && { time: true }) };
 }

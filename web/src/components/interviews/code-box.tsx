@@ -8,8 +8,8 @@ import { cn } from "@/lib/cn";
 const CodeEditor = dynamic(() => import("./code-editor"), { ssr: false, loading: () => <div className="h-64" /> });
 
 /** Where they write code. `languages` maps each one to a step of indent. */
-export function CodeBox({ describedBy, value, onChange, language, languages, onLanguage, onSend }: {
-  describedBy: string; value: string; onChange: (code: string) => void; language: string; languages: Record<string, string>; onLanguage: (language: string) => void; onSend: () => void;
+export function CodeBox({ describedBy, autoFocus, value, onChange, language, languages, onLanguage, onSend }: {
+  describedBy: string; /** The keyboard goes into it once it is there. */ autoFocus?: boolean; value: string; onChange: (code: string) => void; language: string; languages: Record<string, string>; onLanguage: (language: string) => void; onSend: () => void;
 }) {
   const [label, hint] = [useId(), useId()];
   return (
@@ -20,8 +20,8 @@ export function CodeBox({ describedBy, value, onChange, language, languages, onL
           <Filter aria-label="Language" value={language} onChange={(event) => onLanguage(event.target.value)}>{Object.keys(languages).map((name) => <option key={name}>{name}</option>)}</Filter>
         </div>
         {/* 16px on a phone, or iOS zooms in on the box. As high as the code in it from the start, so what is under it stays where it is when the editor comes. */}
-        <div className="code max-md:text-base" style={{ minHeight: `max(16rem, ${value.split("\n").length}lh + 1.5rem)` }}>
-          <CodeEditor value={value} onChange={onChange} language={language} step={languages[language] ?? "  "} onSend={onSend} labelledBy={label} describedBy={`${describedBy} ${hint}`} />
+        <div className="code @max-reading:text-base" style={{ minHeight: `max(16rem, ${value.split("\n").length}lh + 1.5rem)` }}>
+          <CodeEditor autoFocus={autoFocus} value={value} onChange={onChange} language={language} step={languages[language] ?? "  "} onSend={onSend} labelledBy={label} describedBy={`${describedBy} ${hint}`} />
         </div>
       </div>
       <p id={hint} className="mt-2 text-xs text-quiet pointer-coarse:sr-only">Tab indents. Press Esc, then Tab, to leave the box.</p>
@@ -33,13 +33,13 @@ export function CodeBox({ describedBy, value, onChange, language, languages, onL
 export function CodeLines({ label, text, from, mark }: { label: string; text: string; from?: number; mark?: number | null }) {
   return (
     <div role="region" aria-label={label} tabIndex={0} className="overflow-x-auto rounded-2xl bg-soft py-3 code [tab-size:4]">
-      <div className="min-w-full md:w-max">
+      <div className="min-w-full @reading:w-max">
         {text.split("\n").map((line, i) => {
           const number = from === undefined ? null : from + i;
           return (
             <div key={i} className={cn("flex pr-5", number !== null && number === mark && "bg-problem/12")}>
               <span aria-hidden className={cn("shrink-0 select-none text-right text-quiet", number === null ? "w-5" : "w-12 pr-4")}>{number}</span>
-              <code className="min-w-0 whitespace-pre max-md:whitespace-pre-wrap max-md:wrap-anywhere">{line || " "}</code>
+              <code className="min-w-0 whitespace-pre @max-reading:whitespace-pre-wrap @max-reading:wrap-anywhere">{line || " "}</code>
             </div>
           );
         })}

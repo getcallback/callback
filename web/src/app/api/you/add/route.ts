@@ -4,6 +4,7 @@ import { callbackRoot } from "@/lib/callback";
 import { tooLong } from "@/lib/cv/upload.mjs";
 import { readJsonObject } from "@/lib/json-body";
 import { readGiven } from "@/lib/you/document";
+import { UNREADABLE, unreadable } from "@/lib/you/history.mjs";
 import { finder, grow, inRoot, moreOnCvs, readOwn, saveHistory, talk, waiting } from "@/lib/you/server";
 import type { Proposal } from "@/lib/you/types";
 
@@ -51,6 +52,7 @@ export async function PUT(req: Request) {
   const { placeEntry, onPage } = await grow(); // before the file is read, so that two changes at once do not read the same one
   const before = readOwn(inRoot("cv.md"));
   if (before === null) return no("Your CV is not there any more, so I added nothing.", 409);
+  if (unreadable(before)) return no(UNREADABLE, 409);
   const approved = readOwn(inRoot("data/cv-approved.json"));
   let cv = before;
   let page = approved === null ? null : (JSON.parse(approved) as object);
@@ -69,9 +71,9 @@ export async function PUT(req: Request) {
   } catch (err) {
     return no((err as Error).message, 409);
   }
+  if (cv !== before) await saveHistory(cv, added.length ? page : null); // before anything else is waited for, or it writes over what another window saves meanwhile
   await (await questions()).leaveOut(left, callbackRoot());
   if (!entries.length) return NextResponse.json({ added, kept, cvs: 0 });
-  if (cv !== before) await saveHistory(cv, added.length ? page : null);
   if (body?.talk === true) (await talk()).settleLines(callbackRoot());
   if (found) (await waiting()).settleFound({ entries: found }, callbackRoot());
   const { noteAdded, cvsToUpdate } = await moreOnCvs();

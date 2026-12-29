@@ -23,7 +23,7 @@ type Asked = { to: "leave out" | "bring back"; from: string };
  * One button that copies everything of theirs into a folder they can find. From the copy they can take out what they deleted, or bring things back.
  * `folder` is where the next copy goes. A copy that was made somewhere else stays as it is, in its own folder.
  */
-export function Backup({ at, folder, shown, copies }: { at: string; folder: string; shown: string; copies: Copy[] }) {
+export function Backup({ at, folder, shown, mine, copies }: { at: string; folder: string; shown: string; /** Where their files are now. */ mine: string; copies: Copy[] }) {
   const [saving, bringing] = [useWorkItem("backup", "copy"), useWorkItem("restore", "copy")];
   const [asked, setAsked] = useState<"copy" | "back" | null>(null);
   const [open, setOpen] = useState<(Compared & Asked) | null>(null);
@@ -54,8 +54,8 @@ export function Backup({ at, folder, shown, copies }: { at: string; folder: stri
 
   return (
     <div className="max-w-reading">
-      <p>Your CVs, applications and notes are saved only on this computer. One button copies them to <span className="font-medium break-words">{shown}</span>.</p>
-      {others.length > 0 && <p className="mt-1">{others.length === 1 ? `The copy from ${midSentence(when(others[0].at))} may have things that are not here, so I leave it as it is and save this one beside it.` : `${others.length} other copies may have things that are not here, so I leave them as they are and save this one beside them.`}</p>}
+      <p>Your CVs, applications and notes are saved only on this computer, in <span className="font-medium break-words">{mine}</span>. One button copies them to <span className="font-medium break-words">{shown}</span>.</p>
+      {others.length > 0 && <p className="mt-2">{others.length === 1 ? `The copy from ${midSentence(when(others[0].at))} may have things that are not here, so I leave it as it is and save this one beside it.` : `${others.length} other copies may have things that are not here, so I leave them as they are and save this one beside them.`}</p>}
       <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
         <Button variant="secondary" disabled={Boolean(live)} onClick={() => save()}>{isLive(saving) ? "Copying" : "Save a copy"}</Button>
         <p role="status" className={!live && asked === "copy" && saving?.status === "done" ? "text-sm font-medium text-good" : "text-sm text-quiet"}>
@@ -68,7 +68,7 @@ export function Backup({ at, folder, shown, copies }: { at: string; folder: stri
       <p className="mt-3 text-sm text-quiet">The copy has other people&rsquo;s contact details in it, and it keeps files you delete here later.</p>
       {copies.length > 0 && !live && (
         <>
-          <p className="text-sm text-quiet">Keep a second one on another disk. On a new computer, put the folder in the same place and I will offer to bring it back.</p>
+          <p className="mt-2 text-sm text-quiet">Keep a second one on another disk. On a new computer, put the folder in the same place and I will offer to bring it back.</p>
           <div className="mt-1 flex flex-wrap gap-x-6 text-sm">
             {copy && <Press type="button" className={link} onClick={() => compare("leave out", copy.folder)}>Leave out what I deleted</Press>}
             {copies.map((one) => <Press key={one.folder} type="button" className={link} onClick={() => compare("bring back", one.folder)}>Bring things back from {copies.length > 1 ? midSentence(when(one.at)) : "the copy"}</Press>)}

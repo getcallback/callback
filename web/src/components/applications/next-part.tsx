@@ -9,7 +9,8 @@ import { Field, Input } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
 import { sends } from "@/components/ui/press";
 import type { Application, Kit, Person } from "@/lib/agent/types";
-import { pasteAt, toWhom } from "@/lib/applications.mjs";
+import { pasteAt, pasteName, toWhom } from "@/lib/applications.mjs";
+import { useCommand } from "@/lib/use-command";
 import { atWords, Band, onDay, send, today } from "./band";
 import { Done } from "./done";
 import { Send, SentToday, unsent, waitFor, Write } from "./message";
@@ -20,6 +21,13 @@ import { NoTest, TestPart } from "./their-test";
 const WRITE: Record<string, (company: string) => string> = {
   reply: (company) => `Reply to ${company}.`, follow_up: (company) => `Follow up with ${company}.`, thank_you: (company) => `Thank ${company} for the interview.`, chase: (company) => `Ask ${company} for news.`, withdraw: (company) => `Tell ${company} you are no longer applying.`, sooner: (company) => `Ask ${company} to answer faster.`,
 };
+
+/** The box for what they wrote stands under Messages. It opens there, with the keyboard in it. */
+function toPaste() {
+  const box = document.getElementById("wrote")!;
+  box.closest("details")!.open = true;
+  box.querySelector("textarea")!.focus();
+}
 
 /** The day of an interview, as they were told it. */
 function DayForm({ n, day, at, onSaved }: { n: string; day: string; at: string; onSaved: () => void }) {
@@ -66,7 +74,7 @@ function Promised({ application: { n, company, promised } }: { application: Appl
         {promised.map(({ what, by }) => (
           <li key={what} className="flex items-baseline justify-between gap-6">
             <div className="min-w-0"><p className="break-words">{what}</p>{by && <p className="text-sm text-quiet">You said by {onDay(by).replace(/^on /, "")}.</p>}</div>
-            <Button size="sm" variant="secondary" aria-label={`Done: ${what}`} onClick={() => done(what)}>Done</Button>
+            <Button size="sm" variant="secondary" aria-label={`I did it: ${what}`} onClick={() => done(what)}>I did it</Button>
           </li>
         ))}
       </ul>
@@ -83,8 +91,12 @@ function Coming({ application, kit, practice, planned, main }: { application: Ap
   const [changing, setChanging] = useState(!day);
   // On the day itself they read, and no longer practise.
   const now = day === today();
-  const practise = now && planned ? <Link href={`/interviews?application=${n}`} className={buttonVariants({ variant: main ? "primary" : "secondary" })}>Read this 15 minutes before</Link>
-    : <Link href={practice ? `/interviews/${practice}` : `/interviews?application=${n}`} className={buttonVariants({ variant: main && !now ? "primary" : "secondary" })}>{practice ? "Continue your practice" : "Practise for it"}</Link>;
+  const read = now && planned;
+  const [href, words] = read ? [`/interviews?application=${n}`, "Read this 15 minutes before"] : [practice ? `/interviews/${practice}` : `/interviews?application=${n}`, practice ? "Continue your practice" : "Practise for it"];
+  const green = main && (read || !now);
+  const router = useRouter();
+  const keys = useCommand(green && { id: "open", title: words, main: true, run: () => router.push(href) });
+  const practise = <Link href={href} aria-keyshortcuts={keys} className={buttonVariants({ variant: green ? "primary" : "secondary" })}>{words}</Link>;
   return (
     <Band title={day ? `You meet ${company} ${onDay(day)}${call?.at ? ` at ${atWords(call.at, call.there)}` : ""}.` : `You have an interview with ${company}.`} why={day ? undefined : "Give me the day and I will remind you, and tell you when to thank them."}>
       {clash && <Overlap clash={clash} />}
@@ -110,10 +122,10 @@ function Refused({ n, company, saving, onClose }: { n: string; company: string; 
     if (!wrong) router.refresh();
   };
   return (
-    <Band title={`You will not do the test from ${company}.`} why="I do not ask about it again, and the application stays open. They may still be waiting for it, so tell them in a line or two. If you no longer want this job, close it.">
+    <Band title={`You will not do the test from ${company}.`} why="The application stays open. They may still be waiting for the test, so tell them in a line or two. If you no longer want this job, close it.">
       {problem && <Note kind="problem" title={problem} />}
       <div className="flex flex-wrap items-center gap-2">
-        <Button variant="secondary" disabled={saving} onClick={onClose}>Close it</Button>
+        <Button variant="secondary" disabled={saving} onClick={onClose}>Close this application</Button>
         <Button variant="ghost" onClick={undo}>Undo</Button>
       </div>
     </Band>
@@ -174,13 +186,13 @@ export function NextPart({ application, kit, people, practice, planned, saving, 
       {thanks && !application.test!.soon && note}
       {kit && test ? <TestPart application={application} kit={kit} test={test} main={!first && !later && !(thanks && !application.test!.soon)} beside={(!first && ask && <>{ask}{comes}</>) || (!later && comes) || (thanks && application.test!.soon && note)} />
         : coming ? comes
-        : pasteAt(application, kit, today()) === "top" ? <Band title={application.test ? `${company} sent you a test.` : `${company} wrote back.`} why={application.test ? "Paste what they sent. I will find the deadline and plan it with you." : "Paste it here and I will tell you what it means and write your reply."}><PasteReply n={n} company={company} main />{application.test && <NoTest n={n} />}</Band>
+        : pasteAt(application, kit, today()) === "top" ? <Band title={application.test ? `${company} sent you a test.` : `${company} wrote back.`} why={application.test ? "Paste what they sent. I find the deadline and plan it with you." : "Paste it here. I tell you what it means and write your reply."}><PasteReply n={n} company={company} main />{application.test && <NoTest n={n} />}</Band>
         : answer ? null
         : note ? note
         : refused ? <Refused n={n} company={company} saving={saving} onClose={onClose} />
         : message && "stop" in message ? <Band title={message.out ? `You are done with ${company}.` : `${company} has not answered.`} why={message.stop}>{goOver}{named}</Band>
-        : person ? <Band title={`Now ${company} has to answer.`} why={<>Only {person.written ? "the" : "a"} message to {person.name} is left for you. <a href="#follow-up" className="link">{person.written ? "Read your message and send it" : "See who it is"}</a></>} />
-        : <Band title={owed ? `After that, ${company} has to answer.` : waiting && !goOver ? waitFor(message.on, company) : `Now ${company} has to answer.`} why={waiting ? (kit?.hear_by ? message.why : `If they do not answer by ${goOver ? onDay(message.on).replace(/^on /, "") : "then"}, I will help you write a short note.`) : "I will tell you when it is time to write."}>{goOver}{named}</Band>}
+        : person ? <Band title={`Now ${company} has to answer.`} why={`Only ${person.written ? "the" : "a"} message to ${person.name} is left for you.`}><a href="#follow-up" className={buttonVariants()}>{person.written ? "Read your message and send it" : "See who it is"}</a></Band>
+        : <Band title={owed ? `After that, ${company} has to answer.` : waiting && !goOver ? waitFor(message.on, company) : `Now ${company} has to answer.`} why={waiting ? (kit?.hear_by ? message.why : `If they do not answer by ${goOver ? onDay(message.on).replace(/^on /, "") : "then"}, I will help you write a short note.`) : "I will tell you when it is time to write."}>{goOver}{named}<a href="#wrote" onClick={toPaste} className={buttonVariants({ variant: "secondary" })}>{pasteName(company)}</a></Band>}
       {meeting && first}
       {noteFirst && owed}
       {kit?.promised?.filter(({ done }) => done === today()).map(({ what }) => <Done key={what} title={`Done: ${what}`} path={`/api/applications/${n}`} method="PATCH" body={{ promised: what, done: false }} />)}

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "@/lib/use-router";
 import { Press } from "@/components/ui/press";
 import type { Correction } from "@/lib/agent/types";
+import { QUIET } from "@/components/you/change";
 import { dayWords } from "@/lib/interviews/words.mjs";
 import { ended } from "@/lib/typeset.mjs";
 import { takeBack } from "./wrong";
@@ -28,13 +29,13 @@ export function Learned({ corrections }: { corrections: Correction[] }) {
     <div className="max-w-reading">
       <ul className="rows border-b border-line">
         {(all ? corrections : corrections.slice(0, AT_FIRST)).map(({ id, kind, line, at, company, title, now }) => (
-          <li key={id} className="flex items-start justify-between gap-6">
+          <li key={id} className="group flex items-start justify-between gap-6">
             <div className="min-w-0">
               <p className="break-words font-medium">{title ? `${title} at ${company}` : company}</p>
               <p className="break-words text-sm">{ended(`${!title && kind === "not_them" ? "You said I read about another company" : SAID[kind]}${line && `: “${line}”`}`)} {now}</p>
               <p className="text-xs text-quiet">{dayWords(new Date(at).toLocaleDateString("en-CA"))}</p>
             </div>
-            <Press type="button" disabled={busy === id} onClick={() => remove(id)} aria-label={`Remove what you said about ${title ? `${title} at ${company}` : company}`} className="-my-2 min-h-11 link shrink-0 text-sm">{busy === id ? "Removing" : "Remove"}</Press>
+            <Press type="button" disabled={busy === id} onClick={() => remove(id)} aria-label={`Remove what you said about ${title ? `${title} at ${company}` : company}`} className={QUIET}>{busy === id ? "Removing" : "Remove"}</Press>
           </li>
         ))}
       </ul>

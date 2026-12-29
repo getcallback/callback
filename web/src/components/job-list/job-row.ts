@@ -6,7 +6,7 @@ export type JobRow = Pick<AgentJob, "id" | "company" | "title" | "place" | "ageD
   /** What speaks against it, such as "Services firm". `aside`: enough to keep it off the best matches. */
   note: string | null; aside: boolean;
   /** Null for one I could not read. */
-  pay: string | null; trust: AgentJob["trust"]["verdict"]; application: string | null; remote: boolean; isNew: boolean;
+  pay: string | null; trust: ReturnType<typeof trustOf>; application: string | null; remote: boolean; isNew: boolean;
   /** The CV and letter are written. */
   ready: boolean;
   /** Said only to someone who needs a sponsor there. */
@@ -19,12 +19,17 @@ const NEW_FOR_MS = 24 * 60 * 60 * 1000;
 /** New to them: I found it in the last day, as Today counts it. */
 export const isNew = ({ foundAt }: Pick<AgentJob, "foundAt">, now = Date.now()) => now - Date.parse(foundAt) < NEW_FOR_MS;
 
+/** Doubts about the age of a post alone. The open job says them, and they stop nobody, so no row warns of them. */
+const OLD = /^(?:It gives no date|It is an old post|I have come across it \d+ times)/;
+/** What I found when I checked it. Null when the one doubt is how old it is. */
+export const trustOf = ({ verdict, reasons }: AgentJob["trust"]) => (verdict === "check" && reasons.every((reason) => OLD.test(reason)) ? null : verdict);
+
 /** @param applications the ones I studied or wrote and that have not gone out, by report number */
 export function toRow(job: AgentJob, applications: ReadonlyMap<string, Application>, now = Date.now()): JobRow {
   const { id, ids, company, title, place, ageDays, closing, score, words, view, home, avoided, ruled, url, seats, known } = job;
   const mine = applications.get(job.tracked?.report ?? "");
   return {
-    id, ids, company, title, place, ageDays, closing: view === "applied" || view === "closed" || view === "passed" ? null : closing, score, words, view, home, avoided, ruled, url, seats, known: /^(closed|fake|passed)$/.test(view) ? [] : known, note: job.quality.note, aside: job.quality.aside, ready: mine?.stage === "ready", sponsor: offersVisa(job), held: mine && (mine.doubt || mine.after) ? mine.next : null, skip: Boolean(mine?.skip), pay: job.read && payWords(job), trust: job.trust.verdict, application: job.tracked?.report ?? null,
+    id, ids, company, title, place, ageDays, closing: view === "applied" || view === "closed" || view === "passed" ? null : closing, score, words, view, home, avoided, ruled, url, seats, known: /^(closed|fake|passed)$/.test(view) ? [] : known, note: job.quality.note, aside: job.quality.aside, ready: mine?.stage === "ready", sponsor: offersVisa(job), held: mine && (mine.doubt || mine.after) ? mine.next : null, skip: Boolean(mine?.skip), pay: job.read && payWords(job), trust: trustOf(job.trust), application: job.tracked?.report ?? null,
     remote: job.read?.workplace === "remote", isNew: isNew(job, now),
   };
 }
@@ -33,6 +38,8 @@ export function toRow(job: AgentJob, applications: ReadonlyMap<string, Applicati
 export type List = "best" | "stretch" | "passed" | "rest";
 /** What is in the last one, each under its own heading. */
 export const REST: [JobView, string][] = [["weak", "Weaker matches"], ["fake", "Likely fake"], ["closed", "Closed"], ["unread", "Could not read"]];
+/** All of them, for a search through everything. */
+export const EVERY: [JobView, string][] = [["best", "Good matches"], ["stretch", "Harder to get"], ["passed", "Not for me"], ...REST];
 /** The list a job is on, or null for one they applied to. */
 export const listOf = (view: JobView): List | null => (view === "applied" ? null : view === "best" || view === "stretch" || view === "passed" ? view : "rest");
 /** The list an address asks for, by its own name or by the name of a part of the last one. */
@@ -41,10 +48,37 @@ export const listIn = (view: string | null): List | null => (view === "rest" || 
 /** With no good job, the screen opens on the closest there is. */
 export const openOn = (rows: Pick<JobRow, "view">[]) => (["best", "stretch", "weak"] as const).find((view) => rows.some((row) => row.view === view)) ?? "best";
 
+/** How many jobs they are asked to look at first, and how many more may stand under them before those become a list of their own. */
+const FEW = 5;
+/** The jobs to look at first: the best one of each company. One that my own study said to leave is not among them. */
+export function firstOf<Row extends Pick<JobRow, "company" | "skip">>(rows: Row[]) {
+  const companies = new Set<string>();
+  const first: Row[] = [];
+  for (const row of rows) {
+    if (first.length === FEW) break;
+    if (row.skip || companies.has(row.company)) continue;
+    companies.add(row.company);
+    first.push(row);
+  }
+  return first;
+}
+
+/** What the page can show: the few to look at first, and each list behind them. */
+export type Show = "first" | "more" | "new" | Exclude<List, "best">;
+/** Every job that has not gone out, on its list. The best ones, or the closest there are, (`lead`), are on the first page, and on no other list as well. */
+export function arrange(rows: JobRow[], lead = openOn(rows)) {
+  const best = rows.filter((row) => row.view === lead);
+  const first = firstOf(best);
+  const others = best.filter((row) => !first.includes(row));
+  const short = others.length <= FEW;
+  const on = (list: List) => rows.filter((row) => row.view !== lead && listOf(row.view) === list);
+  return { few: first, under: short ? others : [], lists: { first: short ? [...first, ...others] : first, more: short ? [] : others, new: best.filter((row) => row.isNew), stretch: on("stretch"), passed: on("passed"), rest: on("rest") } satisfies Record<Show, JobRow[]> };
+}
+
 /** The rows of the last list under their headings. Only the weaker matches show a score, so they stay in its order. The others start with the newest. */
-export function restOf<Row extends Pick<JobRow, "view" | "ageDays">>(rows: Row[]) {
+export function restOf<Row extends Pick<JobRow, "view" | "ageDays">>(rows: Row[], names = REST) {
   const newest = (a: Row, b: Row) => (a.ageDays ?? Infinity) - (b.ageDays ?? Infinity) || 0;
-  return REST.map(([id, name]) => { const here = rows.filter((row) => row.view === id); return { id, name, rows: id === "weak" ? here : here.sort(newest) }; }).filter((part) => part.rows.length);
+  return names.map(([id, name]) => { const here = rows.filter((row) => row.view === id); return { id, name, rows: /^(fake|closed|unread)$/.test(id) ? here.sort(newest) : here }; }).filter((part) => part.rows.length);
 }
 
 /** How many of each view the first page brings. */

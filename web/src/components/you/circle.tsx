@@ -39,8 +39,8 @@ export function PeopleWhoKnowYou({ circle: { at, first, people } }: { circle: Ci
   return (
     <section aria-labelledby="seen-your-work" className="max-w-reading">
       <h3 id="seen-your-work" className="font-semibold">People who have seen your work</h3>
-      <p className="mt-1">Name a few people you have worked or studied with. You need no job in mind to write to them. I write one short note at a time, which says what you look for and asks one small thing, and you send it yourself.</p>
-      {!people.length && <p className="mt-2 text-sm text-quiet">Ashby makes the software that many companies hire with, and counted 38 million applications from 2021 to 2024. Of the people somebody referred, 40% got an interview. Of those who applied by themselves, 3% did. <a href={COUNTED} target="_blank" rel="noreferrer" className="link">See how they counted</a></p>}
+      <p className="mt-1">Name a few people you have worked or studied with. I write one short note at a time, and you send it yourself. You need no job in mind.</p>
+      {!people.length && <p className="mt-2 text-sm text-quiet">Ashby, whose software many companies hire with, counted 38 million applications from 2021 to 2024. Of the people somebody referred, 40% got an interview. Of the others, 3%. <a href={COUNTED} target="_blank" rel="noreferrer" className="link">See how they counted</a></p>}
       {people.length > 0 && <ul className="rows mt-3">{people.map((person) => <Row key={person.name} person={person} work={notes.find((item) => item.subject === person.name)} wait={waits && waits !== person.name ? waits : null} />)}</ul>}
       {waits && people.some(({ name, draft }) => !draft && name !== waits) && <p className="mt-3 text-sm text-quiet">When your note to {firstOf(waits)} is out, you can write to the next one.</p>}
       {adding || !people.length ? <About key={people.length} focus={adding} onClose={people.length ? close : undefined} onSaved={() => setAdding(true)} /> : <Button ref={add} variant="secondary" className="mt-4" onClick={() => setAdding(true)}>Add someone</Button>}
@@ -69,13 +69,13 @@ function About({ person, again = false, focus = false, onClose, onSaved, childre
   const cancel = onClose && (() => { clear(); onClose(); });
   return (
     <form onSubmit={sends(save)} onKeyDown={(event) => { if (event.key === "Escape") cancel?.(); }} className="mt-4 space-y-4">
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-4 @sentence:grid-cols-2">
         <Field label="Their name"><Input autoFocus={focus} required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" /></Field>
         <Field label="Where they work now, if you know"><Input maxLength={100} value={company} onChange={(e) => setCompany(e.target.value)} autoComplete="off" /></Field>
       </div>
       <Field label="How do you know each other?" hint={person?.through ? "Leave it empty if you have never met." : "The note starts from this, so say what you did together."}><Input required={!person?.through} maxLength={300} value={how} onChange={(e) => setHow(e.target.value)} placeholder="We built the search page together" /></Field>
       {problem && <Note kind="problem" title={problem} />}
-      <div className="flex flex-wrap items-center gap-2"><Button type="submit" variant="secondary">{!person ? "Add them" : again ? "Save and write it again" : "Save"}</Button>{cancel && <Button variant="ghost" onClick={cancel}>{person ? "Not now" : "Done"}</Button>}{children}</div>
+      <div className="flex flex-wrap items-center gap-2"><Button type="submit" variant="secondary">{!person ? "Add them" : again ? "Save and write it again" : "Save"}</Button>{cancel && <Button variant="ghost" onClick={cancel}>{person ? "Cancel" : "Close"}</Button>}{children}</div>
     </form>
   );
 }

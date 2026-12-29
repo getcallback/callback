@@ -86,7 +86,7 @@ function shorterKeys(name) {
 }
 
 /** Large employers that posts and people call by two names. Only pairs that can mean nobody else. */
-const KNOWN_AS = [
+export const KNOWN_AS = [
   ['TCS', 'Tata Consultancy Services'], ['Cognizant', 'CTS', 'Cognizant Technology Solutions'], ['HCL', 'HCLTech', 'HCL Technologies'], ['LTIMindtree', 'LTI Mindtree', 'Mindtree', 'Larsen & Toubro Infotech'],
   ['IBM', 'International Business Machines'], ['EY', 'Ernst & Young'], ['PwC', 'PricewaterhouseCoopers'], ['BCG', 'Boston Consulting Group'], ['HPE', 'Hewlett Packard Enterprise'], ['JPMorgan', 'JPMC', 'JP Morgan', 'JPMorgan Chase', 'JPMorgan Chase & Co', 'JP Morgan Chase & Co'],
 ].map((names) => names.map(companyKey));

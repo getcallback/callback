@@ -13,6 +13,8 @@ const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 /** What the log says about my reply to a test that stands beside an offer. It answers nothing about the offer. */
 export const TEST_REPLY = "Your reply about the test";
+/** What it says about the message that says yes to an offer. */
+export const YES_REPLY = "Your yes to the offer";
 
 /** The address in "Noor Haddad <noor@kite.example>", or null. One that nobody reads is no address to write to. @param {string | null | undefined} from */
 export const addressIn = (from) => from?.match(/[^\s<>,;:"'()]+@[^\s<>,;:"'()]+\.[a-z]{2,}/i)?.[0].toLowerCase().replace(/^.*(?:no-?reply|do-?not-?reply|mailer-daemon|notifications?)[^@]*@.*$/, "") || null;
@@ -111,6 +113,9 @@ export const chosen = ({ company, keeps = false }) => (keeps ? `You are staying 
 /** "What ? wrote" as "What the company wrote", and "?, AI Engineer" as "AI Engineer": "?" stands for an employer that the post does not name. @param {string} text */
 export const unnamed = (text) => (text === "?" ? "Company not named" : text).replace(/^\?, /, "").replace(/^\?(?=[ '’])/, "The company").replace(/ \?(?=[ .,?'’”]|$)/g, " the company");
 
+/** What the page of an application is called, and the line under it: the job until it is sent, and from then on the company. @param {Pick<Application, "stage" | "status" | "company" | "title">} entry @returns {[string, string]} */
+export const namesOf = ({ stage, status, company, title }) => (/^(ready|looked)$/.test(stage) || /^(skip|evaluated)$/i.test(status) || company === "?" ? [title, unnamed(company)] : [company, title]);
+
 /** What the part of the page is called where they put what a company wrote. @param {string} company */
 export const pasteName = (company) => unnamed(`Paste what ${company} wrote`);
 
@@ -154,6 +159,23 @@ export function offerWait({ waits, answer_by: by, answer_at }, today = new Date(
   return `${waits.since}. ${by === day ? "If they gave you no later day, make sure today that they have your yes or no." : `They want to hear by ${answerWords({ answer_by: by, answer_at }, today)}${/^tomorrow/.test(lastDay(by, today)) && !waits.time ? ", so ask today if you need longer" : ""}.`}`;
 }
 
+/**
+ * Whose turn it is with an offer I have read, as the title of its page and the sentence under it. The last day comes first, because it runs out whatever they have asked.
+ * @param {Pick<Application, "company" | "keeps" | "agreed" | "answer_by" | "answer_at" | "waits">} entry @returns {{ title: string, why: string }}
+ */
+export function offerTurn({ company, keeps, agreed, answer_by: by, answer_at: at, waits }, today = new Date()) {
+  if (agreed) return { title: `You said yes to ${company}.`, why: keeps ? "Once you have it in writing, tell me, and I stop looking for jobs." : "Once you have both signed, tell me, and I stop looking for jobs. Do not resign before that." };
+  const asked = waits?.on === "them" ? waits.since : null;
+  if (!by) return asked ? { title: `You are waiting for ${company}.`, why: `${asked}.` } : { title: `${company} waits for your answer.`, why: "I found no last day for it." };
+  const [day, hour] = [today.toLocaleDateString("en-CA"), at ? `, at ${clock(at)} their time` : ""];
+  if (by < day) return { title: `They wanted your answer by ${lastDay(by, today)}.`, why: `${asked ? `${asked}, and I have seen no answer. ` : ""}Ask them if the offer still stands.` };
+  const near = lastDay(by, today).match(/^to(?:day|morrow)/)?.[0];
+  return {
+    title: `They want your answer ${near ?? `by ${lastDay(by, today)}`}${hour}.`,
+    why: [asked && `${asked}, and they have not answered.`, near && (near === "today" ? "Make sure that they have your yes or no before the day is over." : !waits?.time && "If you need longer, ask today.")].filter(Boolean).join(" "),
+  };
+}
+
 /** A line of the CV about where they may work, as the letter says it. The CVs and letters from before this version say "May work in". @param {string} line */
 export const permitSentence = (line) => `I ${line.replace(/^Right/, "have the right").replace(/^Authorized/, "am authorized").replace(/^May/, "may")}.`;
 
@@ -178,9 +200,9 @@ export function doubtsOnce(claims) {
 function written(kit, unanswered) {
   const answers = (kit?.answers?.length ?? 0) - unanswered;
   const check = [kit?.cv?.new_wording, kit?.letter_doubts, ...(kit?.answers ?? []).map((answer) => answer.doubts)].flatMap((claims) => doubtsOnce(claims ?? [])).length;
-  if (check) return `Everything is written. ${check === 1 ? "One thing in it is" : `${check} things in it are`} not clear from your history. I marked ${check === 1 ? "it" : "each"} below. Check ${check === 1 ? "it" : "them"}, then open their form.`;
-  if (kit?.letter === "") return `Your CV${answers > 0 ? ` and ${plural(answers, "answer")} are` : " is"} written.${kit.letter_unasked ? " Their form has no place for a letter." : ""} Read the CV now, then open their form.`;
-  return answers > 0 ? `Your CV, a letter and ${plural(answers, "answer")} are written. Read the CV and the letter now. You see every answer again before it goes into their form.` : "Your CV and a letter are written. Read them once, then open their form.";
+  if (check) return `${check === 1 ? "One thing in it is" : `${check} things in it are`} not clear from Your work. I marked ${check === 1 ? "it" : "each"} below. Check ${check === 1 ? "it" : "them"}, then open their form.`;
+  if (kit?.letter === "") return `${kit.letter_unasked ? "Their form has no place for a letter. " : ""}Read the CV now, then open their form.`;
+  return answers > 0 ? `Read the CV and the letter now. ${answers === 1 ? "You see the answer" : `You see all ${answers} answers`} again before anything goes into their form.` : "Read the CV and the letter once, then open their form.";
 }
 
 /**
@@ -199,14 +221,14 @@ export function beforeApplying({ application, kit, ready, step = null, weighing 
     if (failed) return { title: `I could not get ${company} ready.`, why: failed, act: final ? "stuck" : "again" };
     if (untrue.length) return { title: `${company} needs a new CV.`, why: `You told me this is not true: ${untrue.map(({ line }) => `“${line.replace(/\.$/, "")}”`).join(", ")}. I can write the CV without it, or you can take it out yourself.`, act: "cv" };
   }
-  if (weighing) return { title: `I am weighing ${company} again.`, why: "What you told me can change what I think of it. This takes about two minutes, and you can leave this page.", act: "none" };
+  if (weighing) return { title: `I am weighing ${company} again.`, why: "What you told me can change its score. This takes about two minutes.", act: "none" };
   if (late) return { title: `${company} may have closed.`, why: `${lateWhy} Open the post before you ${ready ? "send anything" : "spend time on it"}.`, act: "post" };
   if (!ready) {
     if (found) return { title: "Check this before you spend time on it.", why: found, act: "choose" };
     if (doubt || (score !== null && score < WORTH_APPLYING)) return { title: asks ? "As it stands, I would skip this one." : "I would skip this one.", why: `${score !== null && score < WORTH_APPLYING ? `It scores ${score.toFixed(1)}, and I would not apply to anything under ${WORTH_APPLYING.toFixed(1)}.` : "“The job” below says why."} You decide.`, act: "choose" };
     if (check && question && !kit?.cv && !kit?.letter) return { title: `${company} fits you, with one thing to ask first.`, why: question, act: "prepare", ask: question };
     if (!application.job_id) return { title: "I cannot read this post again.", why: "I have no link to it. Add the job once more with the text of its post, and I can write your CV for it.", act: "add" };
-    const next = kit?.cv ? "Your CV is written. The letter and the answers come next." : kit?.letter ? "Your letter and answers are written. The CV comes next." : "I write your CV, a letter and the answers to their questions. You check all of it before you send anything.";
+    const next = kit?.cv ? "Your CV is written. The letter and the answers come next." : kit?.letter ? "Your letter and answers are written. The CV comes next." : "I write the CV, the letter and the answers. You check all of it before you send anything.";
     return { title: score === null ? `Do you want to apply to ${company}?` : `${company} is worth applying to.`, why: next, act: "prepare" };
   }
   if (after) {
@@ -218,7 +240,7 @@ export function beforeApplying({ application, kit, ready, step = null, weighing 
   if (doubt) return question ? { title: "I would ask this before you send it.", why: question, act: "none", ask: question } : { title: "I would not send this one yet.", why: kit?.evaluation?.verdict ?? "“The job” below says why.", act: "none" };
   if (asked?.back) return { title: `${asked.name ?? "The one you wrote to there"} answered.`, why: "Send your reply before you apply. Many companies only count a referral that comes first.", act: "back" };
   if (asked?.wait) return { title: `Give ${asked.name ?? "them"} until ${asked.until}, then apply.`, why: `You wrote to ${asked.name ?? "someone there"} ${asked.when}. Many companies only count a referral that comes first.`, act: "none" };
-  if (application.weak) return { title: `Your application to ${company} needs a little more from you.`, why: "It is written, but as it is now I think they would say no. “Your CV” below says what is missing. Tell me what you can, and I write it again. Or send it as it is.", act: "better" };
+  if (application.weak) return { title: `Your application to ${company} needs a little more from you.`, why: "As it is now, I think they would say no. “Your CV” below says what is missing. Tell me what you can, and I write it again. Or send it as it is.", act: "better" };
   return { title: `Your application to ${company} is ready.`, why: written(kit, unanswered), act: "form" };
 }
 
@@ -239,19 +261,19 @@ export function pasteAt({ status, message, test, owes, person, interview_on: day
   return test || owes || person || (next && next.on <= today) ? "folded" : "open";
 }
 
-/** The groups of the list, in order. `about`: one line beside the name. @type {{ id: string, title: string, about?: string, folded?: boolean }[]} */
+/** The groups of the list, in order. `rests`: nothing is left to do there, so it stays behind one button, which says it in these words. @type {{ id: string, title: string, rests?: string }[]} */
 const GROUPS = [
   { id: "signed", title: "Signed" },
   { id: "yours", title: "Waiting for you" },
   { id: "ready", title: "Ready for you to send" },
-  { id: "theirs", title: "Waiting for them", about: "I tell you when it is time to write." },
-  { id: "doubt", title: "One question first", about: "I would not send these yet." },
-  { id: "behind", title: "Waiting for another one first", about: "A company gets one application at a time, the best one first." },
-  { id: "looked", title: "Not ready yet", about: "Open one to get it ready now." },
-  { id: "unsent", title: "Nothing left to do", about: "You have decided, so these can rest.", folded: true },
-  { id: "weak", title: "Studied, and I would skip", folded: true },
-  { id: "silent", title: "No answer", about: "If one of them writes, paste it and it comes back.", folded: true },
-  { id: "closed", title: "Closed", folded: true },
+  { id: "theirs", title: "Waiting for them" },
+  { id: "doubt", title: "One question first" },
+  { id: "behind", title: "Waiting for another one first" },
+  { id: "looked", title: "Not ready yet" },
+  { id: "unsent", title: "Nothing left to do", rests: "that can rest" },
+  { id: "weak", title: "Studied, and I would skip", rests: "I would skip" },
+  { id: "silent", title: "No answer", rests: "without an answer" },
+  { id: "closed", title: "Closed", rests: "closed" },
 ];
 
 /** @param {Application} entry */
@@ -271,8 +293,32 @@ function groupOf(entry) {
 export const grouped = (applications) => GROUPS.map((group) => ({ ...group, items: applications.filter((entry) => groupOf(entry) === group.id) })).filter(({ items }) => items.length)
   .map((group) => (group.id === "signed" && group.items.every(({ keeps }) => keeps) ? { ...group, title: "Where you stay" } : group));
 
-/** The group that the offers beside each other come under: the last one with an offer in it that I have read. @param {ReturnType<typeof grouped>} groups */
-export const underOffers = (groups) => groups.findLast(({ id, items }) => /^(signed|yours|theirs)$/.test(id) && items.some(({ stage, offer }) => stage === "offer" && offer))?.id;
+/** What the list can go by. The first one has the groups. @type {[string, string][]} */
+export const SORTS = [["first", "What comes first"], ["day", "The next day"], ["word", "Their last word"], ["company", "Company"]];
+
+/** The next day on which something happens or runs out. @param {Application} entry @param {string} today */
+const dayOf = ({ message, interview_on: meet, answer_by: by, test }, today) => [message && "on" in message ? message.on : null, meet && meet >= today ? meet : null, by, test?.on].filter((day) => day != null).sort()[0] ?? null;
+
+/**
+ * The list as they asked for it: in its groups, or by one thing. One that has no such day or word comes last, in the order it had.
+ * `rest`: what waits behind the button, until they press it (`all`). @param {Application[]} applications @param {{ sort: string, all: boolean, today: string }} how
+ * @returns {{ parts: { id: string, title?: string, items: Application[] }[], rest: ReturnType<typeof grouped> }}
+ */
+export function arranged(applications, { sort, all, today }) {
+  const groups = grouped(applications);
+  const parts = groups.filter(({ rests }) => all || !rests);
+  const rest = all ? [] : groups.filter(({ rests }) => rests);
+  if (sort === "first") return { parts, rest };
+  const by = (/** @type {Application} */ entry) => (sort === "day" ? dayOf(entry, today) : sort === "word" ? entry.heard ?? null : unnamed(entry.company).toLowerCase());
+  const items = parts.flatMap((part) => part.items).sort((a, b) => {
+    const [one, other] = [by(a), by(b)];
+    return one === null || other === null ? Number(one === null) - Number(other === null) : sort === "word" ? other.localeCompare(one) : one.localeCompare(other);
+  });
+  return { parts: items.length ? [{ id: sort, items }] : [], rest };
+}
+
+/** "Show 3 I would skip and 16 closed". @param {ReturnType<typeof grouped>} rest */
+export const showRest = (rest) => `Show ${new Intl.ListFormat("en").format(rest.map(({ rests, items }) => `${items.length} ${rests}`))}`;
 
 /**
  * One row: what they do next, only when it is their turn, then the one fact that matters for it. `careful`: a day that runs out, or a clash.
@@ -296,7 +342,7 @@ export function rowOf(entry, today, work = null) {
   if (late) return say(null);
   if (stage === "looked" && work) return work === "failed" ? { ...say("I stopped halfway"), act: "Try again" } : say(work === "waiting" ? "It waits for Claude" : "I am getting it ready");
   if (entry.untrue === "stopped") return { ...say(null), act: next };
-  if (stage === "looked") return say(found ?? (/^(Get ready to apply|Decide if you want it)$/.test(next) ? null : next));
+  if (stage === "looked") return say(found ?? next);
   if (doubt) return say(found ?? (groupOf(entry) === "weak" ? null : question));
   return say(yours ? unanswered ? `${plural(unanswered, "question")} for you` : null : next);
 }

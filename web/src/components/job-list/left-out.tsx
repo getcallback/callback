@@ -33,7 +33,7 @@ export function LeftOut({ query, searched, none, onPick }: { query: string; sear
   return (
     <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)} className="mt-6 border-t border-line pt-2">
       <summary className="text-sm font-semibold">Jobs I left out by their title</summary>
-      <p className="text-sm text-quiet">I did not read these. When you change what you want, I look once more at the ones from the last 30 days.</p>
+      <p className="text-sm text-quiet">I did not read these. When you change what you want, I look again at the last 30 days.</p>
       {failed ? <p role="alert" className="mt-3 text-sm text-problem">That did not load. <button type="button" onClick={() => { setFailed(false); setAgain(again + 1); }} className="link finger:min-h-11">Try again</button></p>
         : !left ? <p className="mt-3 text-sm text-quiet">One moment.</p>
         : <>

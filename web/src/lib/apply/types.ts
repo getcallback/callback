@@ -31,6 +31,8 @@ export type ApplyState = {
   phase: "opening" | "reading" | "matching" | "writing" | "ready" | "filling" | "filled" | "stopped";
   site: string;
   questions: ApplyQuestion[];
+  /** While I fill in: the questions whose answers are in the form by now. */
+  done: string[];
   cv: { name: string; state: "waiting" | "attached" | "refused" | "unasked" | "missing" };
   /** Things about the form the user should know: diagnose.ts's codes. */
   notes: string[];

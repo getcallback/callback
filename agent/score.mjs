@@ -27,7 +27,7 @@ export function scoreWords({ score, read }) {
   return [
     `I give five things a mark from 1 to 5, and each counts for a part of the score: ${and.format(Object.entries(WEIGHTS).map(([part, weight]) => `${PARTS[part]} ${read.fit[part]} (${Math.round(weight * 100)}%)`))}.`,
     read.pay_below_floor && `The pay is lower than you want, which takes off ${LOW_PAY_PENALTY}.`,
-    read.dealbreakers.length > 0 && `It breaks one of your rules, so it cannot be above ${DEALBREAKER_CAP}.`,
+    read.dealbreakers.length > 0 && `It breaks one of your limits, so it cannot be above ${DEALBREAKER_CAP}.`,
   ].filter(Boolean).join(' ');
 }
 
@@ -69,7 +69,7 @@ export function scoreChange(last, study, { studied = false } = {}) {
     : lower && study.pay_below_floor && !last.pay_below_floor ? LOW_PAY
     : lower ? moved(-1)?.says ?? null : rose(moved(1), study);
   const [then, now] = [last.score.toFixed(1), study.score.toFixed(1)];
-  return { why, words: studied ? `I gave this ${then} the last time I weighed it, and I give it ${now} now.` : `I gave this ${then} when I had read only the post, and I give it ${now} after I studied it.` };
+  return { why, words: studied ? `I gave this ${then} the last time I studied it, and I give it ${now} now.` : `I gave this ${then} when I had read only the post, and I give it ${now} after I studied it.` };
 }
 
 export function fitWords(score) {

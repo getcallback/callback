@@ -25,20 +25,48 @@ export type CompanyDetailData = { company: CompanyRecord; jobs: CompanyJob[]; fa
 
 /** What the list needs from a company. The rest is fetched when the company is opened. */
 export type CompanyRow = Pick<CompanyRecord, "name" | "what" | "segment" | "stage" | "fit" | "client" | "hiresHere" | "avoid" | "studied"> & {
-  id: string; goodJobs: number; bestJob: { title: string; score: number } | null; signal: Pick<Signal, "signal" | "date"> | null;
+  id: string; /** The application they have there. */ application: string | null; goodJobs: number; bestJob: { title: string; score: number } | null; signal: Pick<Signal, "signal" | "date"> | null;
 };
+
+/** The application they have among these jobs of one company. */
+export const applicationIn = (jobs: AgentJob[]) => jobs.find((job) => job.tracked?.report)?.tracked?.report ?? null;
 
 /** Open jobs scoring 3.5 or more. `best` and `stretch` hold no others. */
 const isGood = (job: AgentJob) => job.view === "best" || job.view === "stretch";
 
 export function toRow(company: CompanyRecord, jobs: Map<string, AgentJob>): CompanyRow {
   const { key, name, what, segment, stage, fit, client, hiresHere, avoid, studied, signals } = company;
-  const good = company.jobs.map((id) => jobs.get(id)).filter((job): job is AgentJob => Boolean(job && isGood(job)));
+  const here = company.jobs.map((id) => jobs.get(id)).filter((job) => job !== undefined);
+  const good = here.filter(isGood);
   const best = good.reduce<AgentJob | null>((a, b) => ((b.score ?? 0) > (a?.score ?? 0) ? b : a), null);
   return {
-    id: key, name, what, segment, stage, fit, client, hiresHere, avoid, studied, goodJobs: good.length,
+    id: key, name, what, segment, stage, fit, client, hiresHere, avoid, studied, application: applicationIn(here), goodJobs: good.length,
     bestJob: best && { title: best.title, score: best.score ?? 0 }, signal: signals[0] ? { signal: signals[0].signal, date: signals[0].date } : null,
   };
+}
+
+const GOOD_FIT = 3.5;
+/** As many as on Jobs: a page they see whole. */
+const FEW = 5;
+const byBest = (a: CompanyRow, b: CompanyRow) => (b.bestJob?.score ?? 0) - (a.bestJob?.score ?? 0) || (b.fit ?? 0) - (a.fit ?? 0);
+const byName = (a: CompanyRow, b: CompanyRow) => a.name.localeCompare(b.name);
+
+/** The lists behind the first page, in the order their lines stand there. */
+export const LISTS = [
+  { id: "look", label: "May suit you", about: "Companies that suit you, the ones with the best open job first.", has: (c: CompanyRow) => !c.avoid && ((c.fit ?? 0) >= GOOD_FIT || (c.bestJob?.score ?? 0) >= GOOD_FIT), order: byBest },
+  { id: "hiring", label: "Might be hiring", about: "New funding, or a post from someone there. None of these is a confirmed job.", has: (c: CompanyRow) => !c.avoid && Boolean(c.signal), order: (a: CompanyRow, b: CompanyRow) => (b.signal?.date ?? "").localeCompare(a.signal?.date ?? "") },
+  { id: "avoid", label: "Avoid", about: "I skip these when I look for jobs. You can take any of them off.", has: (c: CompanyRow) => Boolean(c.avoid), order: byName },
+  { id: "all", label: "All companies", about: "Every company I know of, A to Z.", has: () => true, order: byName },
+] as const;
+export type ListId = (typeof LISTS)[number]["id"];
+
+/** What stands on each list, and on the first page (`on` is none of them): those that suit the person, or the ones closest to it. `stays` is on the list on show whatever changed about it. */
+export function arrange(rows: CompanyRow[], stays: string | null, on: ListId | undefined) {
+  const lists = Object.fromEntries(LISTS.map(({ id, has, order }) => [id, rows.filter((row) => has(row) || (row.id === stays && id === (on ?? "look"))).sort(order)])) as Record<ListId, CompanyRow[]>;
+  const best = rows.toSorted(byBest);
+  const suits = lists.look.length > 0;
+  const lead = suits ? lists.look : best.filter((row) => !row.avoid);
+  return { suits, best, lists, first: lead.length > 2 * FEW ? lead.slice(0, FEW) : lead };
 }
 
 /** "Sun 13 Dec", or the text itself when it is not a day. */

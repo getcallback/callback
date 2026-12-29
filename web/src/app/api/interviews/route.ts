@@ -2,8 +2,10 @@ import { NextResponse } from "next/server";
 import { callbackRoot } from "@/lib/callback";
 import { tooLong } from "@/lib/cv/upload.mjs";
 import { countWords } from "@/lib/dictation.mjs";
-import { agent as agentModule, kits, notToday, work } from "@/lib/agent/server";
+import { agent as agentModule, kits, notToday, readApplications, work } from "@/lib/agent/server";
+import type { Application } from "@/lib/agent/types";
 import { interviews } from "@/lib/interviews/server";
+import type { Meeting, PayWords } from "@/lib/interviews/types";
 import { readJsonObject } from "@/lib/json-body";
 import { movedOn } from "@/lib/kept-words.mjs";
 import { isDay } from "@/lib/you/start.mjs";
@@ -23,7 +25,17 @@ export async function GET(req: Request) {
   if (!found) return refuse("This application is no longer on your list.", 404);
   // What only the coach reads stays here.
   const { post: _post, cv: _cv, letter: _letter, doubts: _doubts, ask_first: _ask, ...target } = found;
-  return NextResponse.json({ target, plan: await planFor(target.n), rounds: agent.roundsFor({ target: found }, root) });
+  return NextResponse.json({ target, plan: await planFor(target.n), rounds: agent.roundsFor({ target: found }, root), ...await dayFor(target.n) });
+}
+
+/** What they need on the day besides the questions: the talk itself, what to say about pay, and what to ask when no plan has that. */
+async function dayFor(n: string): Promise<{ meeting: Meeting | null; pay: PayWords | null; asks: string[] }> {
+  const root = callbackRoot();
+  const held = (await kits()).loadKit(n, root)?.interview;
+  const meeting = held && !held.off ? { starts: held.starts, there: held.there, minutes: held.minutes, link: held.link, round_name: held.round_name, with: held.with, notes: held.notes } : null;
+  const [applications, { onTheCall }] = await Promise.all([readApplications(), agentModule<{ onTheCall(applications: Application[], root: string): { applications: { pay: PayWords; asks: string[] }[] } }>("call")]);
+  const [call] = onTheCall(applications.filter((one) => one.n === n), root).applications;
+  return { meeting, pay: call ? { say: call.pay.say, now: call.pay.now } : null, asks: call?.asks ?? [] };
 }
 
 /** The plan for the day they meet. When there is none yet, it makes itself. The page is worth reading without it. */
@@ -63,6 +75,7 @@ export async function POST(req: Request) {
       const story = typeof body.story === "string" && agent.loadStories(root).some((s) => s.title === body.story) ? body.story : null;
       const spot = typeof body.spot === "string" && body.spot.trim() && !tooLong(body.spot) ? body.spot : null;
       const { id } = agent.startPractice({ round, after, n, story, short: body.short === true, spot, track, write: typeof body.write === "string" ? body.write : null }, root);
+      if (body.straight === true) await agent.choosePace(id, true, root);
       await agent.startSteps(id, ["question"], root);
       return NextResponse.json({ id }, { status: 201 });
     }

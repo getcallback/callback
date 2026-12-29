@@ -472,8 +472,8 @@ const WORK = {
   async find(_, step, _input, { kept }) {
     let pages = kept?.pages;
     if (!pages || Date.now() - Date.parse(pages.at) > PAGES_HOLD_MS) {
-      step('Checking hiring pages');
-      const { stdout } = await script('agent/sources.mjs', [], countIn(/(\d+)\/(\d+) sources done/g, (done, all) => `Checked ${done} of ${all} hiring pages`, step));
+      step('Checking careers pages');
+      const { stdout } = await script('agent/sources.mjs', [], countIn(/(\d+)\/(\d+) sources done/g, (done, all) => `Checked ${done} of ${all} careers pages`, step));
       pages = { at: new Date().toISOString(), warnings: stdout.trim().split('\n').slice(0, -1) }; // the last line counts the new jobs
     }
     step('Reading the new jobs', { pages });

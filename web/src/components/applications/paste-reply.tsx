@@ -111,12 +111,12 @@ export function PasteReply({ n, company, applications = [], main = false, asked:
   const choices = asked && [...applications].sort((a, b) => Number(asked.includes(b.n)) - Number(asked.includes(a.n)) || Number(inPlay(b)) - Number(inPlay(a)));
   return (
     <form ref={form} onSubmit={sends(read)} className="space-y-4" onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); void take(e.dataTransfer.files[0]); }}>
-      <Field label={call ? "Your notes of the call" : unnamed(known ? `What ${company ?? "they"} wrote` : `Did ${company ?? "a company"} write to you?`)} hint={call ? "Add what is missing, in your own words." : "Paste the email or message, or drop its file here. I will say what it means, keep the dates and write your reply. It can be from somebody you never wrote to: I also say when it reads like a scam."}>
+      <Field label={call ? "Your notes of the call" : unnamed(known ? `What ${company ?? "they"} wrote` : `Did ${company ?? "a company"} write to you?`)} hint={call ? "Add what is missing, in your own words." : "Paste the email or message, or drop its file. I tell you what it means, keep the dates and write your reply. It can be from somebody new: I warn you when it reads like a scam."}>
         <Textarea mic={call} value={text} readOnly={busy} onChange={(e) => { setText(e.target.value); setAsked(null); setProblem(null); }} className={cn("field-sizing-content max-h-64 min-h-24 read-only:bg-fill", over && "border-accent")} />
       </Field>
       {choices && <Field label="Which one is it from?" hint={asked?.length ? "It could be more than one." : now ? `It reads as if it is from ${now}, where you work now. If it is not, choose another one.` : "I could not match it to one of your applications."}><Select value={picked} onChange={(e) => { setPicked(e.target.value); if (e.target.value === NEW && !them.company && !them.title) setThem(namedIn(text)); }}><option value="">Choose one</option>{choices.map((entry) => <option key={entry.n} value={entry.n}>{unnamed(`${entry.company}, ${entry.title}`)}</option>)}<option value={NEW}>Another company</option></Select></Field>}
       {picked === NEW && (
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-4 @sentence:grid-cols-2">
           <Field label="The company"><Input value={them.company} maxLength={120} autoComplete="off" onChange={(e) => { setThem({ ...them, company: e.target.value }); setProblem(null); }} /></Field>
           <Field label="The title of the job"><Input value={them.title} maxLength={120} autoComplete="off" onChange={(e) => { setThem({ ...them, title: e.target.value }); setProblem(null); }} /></Field>
         </div>

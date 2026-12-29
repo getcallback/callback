@@ -11,7 +11,7 @@ const Row = ({ name, value, children }: { name: string; value?: string; children
   <div className="grid grid-cols-ends gap-x-6">
     <dt className="font-medium">{name}</dt>
     {value && <dd className="text-right font-medium tabular-nums">{value}</dd>}
-    {children && <dd className="col-span-2 max-w-sentence text-sm text-quiet">{children}</dd>}
+    {children && <dd className="col-span-2 text-sm text-quiet">{children}</dd>}
   </div>
 );
 

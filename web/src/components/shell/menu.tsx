@@ -4,35 +4,37 @@ import { Suspense, useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useRouter } from "@/lib/use-router";
-import { BriefcaseBusiness, Building2, Ellipsis, FileText, MessageCircle, SlidersHorizontal, Sun, UserRound, type LucideIcon } from "lucide-react";
+import { Ellipsis, Search } from "lucide-react";
 import { eachDay } from "@/lib/each-day.mjs";
 import { stay } from "@/lib/stay.mjs";
-import { IN_REACH, MENU, SETTINGS, isHere } from "@/lib/nav-destinations.mjs";
+import { CALL, IN_REACH, MENU, SETTINGS, isHere } from "@/lib/nav-destinations.mjs";
 import { brokeOff, isAt, nameOf, worthSaying } from "@/lib/work-result.mjs";
 import { cn } from "@/lib/cn";
 import { Wordmark } from "@/components/shell/wordmark";
-import { AccountStatus } from "@/components/shell/account-status";
-import { LINE, WorkStatus } from "@/components/shell/work-status";
+import { AccountStatus, useAccountSays } from "@/components/shell/account-status";
+import { WorkStatus } from "@/components/shell/work-status";
+import { GotoField } from "@/components/goto/goto-field";
+import { openGoto } from "@/components/goto/open";
+import { SIGNS } from "@/components/goto/signs";
 import { stepBack } from "@/components/ui/back";
 import { say } from "@/lib/keep-focus";
 import { isGone, markSeen, useBlocked, useGone, useNews, useWork } from "@/components/job-list/use-work";
 
-const ICONS: Record<string, LucideIcon> = { "/": Sun, "/jobs": BriefcaseBusiness, "/companies": Building2, "/applications": FileText, "/interviews": MessageCircle, "/you": UserRound, "/settings": SlidersHorizontal };
+/** One place in the menu: its sign beside its name, and in the strip of a narrow window above it. */
+const PLACE = "press flex min-h-9 items-center gap-3 rounded-lg px-2 text-sm finger:min-h-11 max-strip:min-h-14 max-strip:gap-4 max-strip:px-3 max-strip:text-lg strip:max-words:min-h-12 strip:max-words:flex-col strip:max-words:justify-center strip:max-words:gap-1 strip:max-words:px-0 strip:max-words:text-2xs strip:low:min-h-10 strip:low:finger:min-h-11";
+const LOOK = (here: boolean) => (here ? "bg-fill-strong font-semibold text-ink [&_svg]:text-link" : "font-medium text-quiet hover:bg-fill hover:text-ink");
 
-// The open page's tab is a small sheet of the page's own colour, so the two read as one surface.
-function Tab({ href, label }: { href: string; label: string }) {
+function Tab({ href, label, name }: { href: string; label: React.ReactNode; name?: string }) {
   const here = isHere(href, usePathname());
-  const Icon = ICONS[href];
+  const Icon = SIGNS[href];
   return (
     <Link
       href={href}
+      aria-label={name}
       aria-current={here ? "page" : undefined}
-      className={cn(
-        "press flex min-h-9 items-center gap-3 rounded-lg px-2 text-sm md:pointer-coarse:min-h-10 max-md:min-h-14 max-md:gap-4 max-md:px-3 max-md:text-lg",
-        here ? "bg-page font-semibold text-ink shadow-ring max-md:bg-fill max-md:shadow-none" : "font-medium text-quiet hover:bg-fill hover:text-ink",
-      )}
+      className={cn(PLACE, LOOK(here))}
     >
-      <Icon aria-hidden strokeWidth={1.75} className={cn("size-5", here && "text-link")} />
+      <Icon aria-hidden strokeWidth={1.75} className="size-5" />
       {label}
     </Link>
   );
@@ -55,6 +57,8 @@ const MARKS = {
   working: { say: "I am working", shape: "rounded-full border-2 border-accent" },
 };
 
+const Mark = ({ shape, className }: { shape: string; className: string }) => <span aria-hidden className={cn(shape, className)} />;
+
 /** While the app does not answer, reading a page again would lose it: the browser shows its own page of an error instead. */
 const answers = async () => { if (!(await fetch("/icon.svg", { cache: "no-store" })).ok) throw new Error(); };
 
@@ -73,18 +77,20 @@ function Opened() {
   return null;
 }
 
-/** The phone rings wherever they are in the app, so this is no place of its own and one press from all of them. */
-const OnTheCall = () => <Link href="/applications/call" className={cn(LINE, "text-sm font-medium text-ink")}>A recruiter is calling</Link>;
-
+/** The recruiter rings on this phone, wherever they are in the app, and does not wait. */
+const ON_THE_BAR: { href: string; label: string; name?: string }[] = [...MENU.filter(({ href }) => IN_REACH.includes(href)), { href: CALL.href, label: "Call", name: CALL.label }];
+/** What a phone has under More. The call has its own place on the bar. */
 const REST = [...MENU.filter(({ href }) => !IN_REACH.includes(href)), SETTINGS];
 
-export function Menu() {
+/** `drawn`: false in the window of the Mac, whose sidebar is the menu. What happens here without being seen goes on. */
+export function Menu({ drawn }: { drawn: boolean }) {
   const path = usePathname();
   const work = worthSaying(useWork());
   const news = useNews();
   // Work that waits for Claude goes on by itself, so it is not a stop.
   const [blocked, gone] = [useBlocked(), useGone()];
   const mark = blocked || gone || brokeOff(work).length ? MARKS.stopped : news.length ? MARKS.ready : work.some((item) => item.status === "running") ? MARKS.working : null;
+  const says = useAccountSays();
   const more = useRef<HTMLDialogElement>(null);
   const router = useRouter();
   // Back shows the page as it was. The agent may have changed it since, so read it again. Not in the same moment, or the page waits for what is read.
@@ -93,62 +99,69 @@ export function Menu() {
     window.addEventListener("popstate", again);
     return () => window.removeEventListener("popstate", again);
   }, [router]);
-  // Once Callback has stopped the page stays. The menu says why, and on a phone it opens for that.
+  // Once Callback has stopped the page stays. The menu says why, and where it has no room for words it opens for that.
   useEffect(() => {
     const pages = (window as { navigation?: EventTarget }).navigation; // not in every browser
-    const hold = stay({ answers, origin: location.origin, go: (url) => location.assign(url), gone: () => { isGone(); if (!matchMedia("(min-width: 48rem)").matches && !more.current?.open) more.current?.showModal(); } });
+    const hold = stay({ answers, origin: location.origin, go: (url) => location.assign(url), gone: () => { isGone(); if (!matchMedia("(min-width: 80rem)").matches && !more.current?.open) more.current?.showModal(); } });
     pages?.addEventListener("navigate", hold);
     return () => pages?.removeEventListener("navigate", hold);
   }, []);
   // A window made wider hides More, and what is hidden and still open lets nobody press anything.
   useEffect(() => {
-    const wide = matchMedia("(min-width: 48rem)");
+    const steps = ["(min-width: 40rem)", "(min-width: 80rem)"].map((step) => matchMedia(step));
     const close = () => more.current?.close();
-    wide.addEventListener("change", close);
-    return () => wide.removeEventListener("change", close);
+    for (const step of steps) step.addEventListener("change", close);
+    return () => { for (const step of steps) step.removeEventListener("change", close); };
   }, []);
   // A page left open says what was true on the day it was read.
   useEffect(() => eachDay({
     read: async () => { await answers(); router.refresh(); },
     here: () => void fetch("/api/visit", { method: "POST", body: JSON.stringify({ today: path === "/" }) }).catch(() => {}), // the next page they open says it again
   }), [router, path]);
+  const opened = <Suspense fallback={null}><Opened /></Suspense>;
+  if (!drawn) return opened;
   return (
     <>
-      <Suspense fallback={null}><Opened /></Suspense>
-      <aside aria-label="Menu" className="sticky top-0 z-40 hidden h-dvh w-[14rem] shrink-0 flex-col overflow-y-auto md:flex print:hidden">
-        <Link href="/" aria-label="Callback, go to Today" className="press ml-5 mt-5 w-fit hover:opacity-70"><Wordmark /></Link>
-        <nav aria-label="Main" className="mt-6 space-y-1 px-3">{MENU.map((item) => <Tab key={item.href} {...item} />)}</nav>
-        {/* The first two come and go, so they stand where nothing is above them to move. */}
-        <div className="mt-auto space-y-1 px-3 pb-3 pt-6">
-          <WorkStatus />
-          <AccountStatus />
-          <OnTheCall />
+      {opened}
+      <aside aria-label="Menu" className="sticky top-0 z-40 hidden h-dvh w-[14rem] shrink-0 flex-col overflow-y-auto border-r border-line px-3 strip:flex strip:max-words:w-[4.75rem] strip:max-words:px-1 print:hidden">
+        <Link href="/" aria-label="Callback, go to Today" className="press ml-2 mt-5 w-fit rounded-lg hover:opacity-70 strip:max-words:mx-auto strip:max-words:[&_span_span]:sr-only strip:low:hidden"><Wordmark /></Link>
+        <GotoField className="mt-5 max-words:hidden" />
+        <button type="button" aria-haspopup="dialog" aria-label="Go to, or paste anything" onClick={() => openGoto()} className={cn(PLACE, LOOK(false), "mt-4 w-full words:hidden strip:low:mt-1")}><Search aria-hidden strokeWidth={1.75} className="size-5" />Go to</button>
+        <nav aria-label="Main" className="mt-3 space-y-1 strip:max-words:mt-1 strip:low:mt-0 strip:low:space-y-0">{MENU.map((item) => <Tab key={item.href} {...item} />)}</nav>
+        {/* What comes and goes stands where nothing is above it to move. */}
+        <div className="mt-auto space-y-1 pb-3 pt-6 strip:max-words:pt-3 strip:low:space-y-0 strip:low:pb-1 strip:low:pt-1">
+          <div className="space-y-1 max-words:hidden"><WorkStatus /><AccountStatus /></div>
+          {/* The strip has no room for a sentence, so a press opens it. */}
+          {(mark || says) && <button type="button" aria-haspopup="dialog" aria-label={mark ? `News, ${mark.say}` : says!} onClick={() => more.current?.showModal()} className={cn(PLACE, LOOK(false), "w-full words:hidden")}><Mark {...(mark ?? MARKS.stopped)} className="size-3" />News</button>}
+          <Tab {...CALL} label={<><span className="max-words:hidden">{CALL.label}</span><span className="words:hidden">Call</span></>} name={CALL.label} />
           <Tab {...SETTINGS} />
         </div>
       </aside>
-      <nav aria-label="Main" className="bar sticky bottom-0 z-30 order-last flex border-t border-line bg-page px-1 md:hidden print:hidden">
-        {MENU.filter(({ href }) => IN_REACH.includes(href)).map(({ href, label }) => {
-          const [here, Icon] = [isHere(href, path), ICONS[href]];
-          return <Link key={href} href={href} onClick={goTo} aria-current={here ? "page" : undefined} className={spot(here)}><Icon aria-hidden strokeWidth={1.75} className="size-5" />{label}</Link>;
+      <nav aria-label="Main" className="bar sticky bottom-0 z-30 order-last flex border-t border-line bg-page px-1 strip:hidden print:hidden">
+        {ON_THE_BAR.map(({ href, label, name }) => {
+          const [here, Icon] = [isHere(href, path), SIGNS[href]];
+          return <Link key={href} href={href} onClick={goTo} aria-label={name} aria-current={here ? "page" : undefined} className={spot(here)}><Icon aria-hidden strokeWidth={1.75} className="size-5" />{label}</Link>;
         })}
         <button type="button" aria-haspopup="dialog" aria-label={mark ? `More, ${mark.say}` : undefined} onClick={() => more.current?.showModal()} className={spot(REST.some(({ href }) => isHere(href, path)))}>
-          <span className="relative"><Ellipsis aria-hidden strokeWidth={1.75} className="size-5" />{mark && <span aria-hidden className={cn("absolute right-[max(-0.5rem,-8px)] top-0 size-2", mark.shape)} />}</span>
+          <span className="relative"><Ellipsis aria-hidden strokeWidth={1.75} className="size-5" />{mark && <Mark {...mark} className="absolute right-0 top-0 size-2" />}</span>
           More
         </button>
       </nav>
       <dialog
         ref={more} aria-label="More"
         onClick={(event) => { if (event.target === more.current || (event.target as Element).closest("a")) more.current?.close(); }}
-        className="mx-0 mb-0 mt-auto w-screen max-w-none rounded-t-3xl bg-page text-ink shadow-float backdrop:bg-black/40 md:hidden"
+        className="mx-0 mb-0 mt-auto w-screen max-w-none rounded-t-3xl bg-page text-ink shadow-float backdrop:bg-black/40 strip:mb-3 strip:ml-[5.25rem] strip:w-64 strip:rounded-2xl strip:bg-raised strip:backdrop:bg-transparent words:hidden"
       >
-        <div className="space-y-1 px-3 pt-3">
+        <div className="space-y-1 px-3 pt-3 strip:pb-3">
           <WorkStatus />
           <AccountStatus />
-          <OnTheCall />
-          {REST.map((item) => <Tab key={item.href} {...item} />)}
+          <div className="space-y-1 strip:hidden">
+            <button type="button" onClick={() => { more.current?.close(); openGoto(); }} className={cn(PLACE, LOOK(false), "w-full")}><Search aria-hidden strokeWidth={1.75} className="size-5" />Go to, or paste anything</button>
+            {REST.map((item) => <Tab key={item.href} {...item} />)}
+          </div>
         </div>
         {/* It is where More was, so the thumb stays where it is. */}
-        <div className="bar flex justify-end px-1"><button type="button" onClick={() => more.current?.close()} className="press px-4 text-sm font-medium text-quiet">Close</button></div>
+        <div className="bar flex justify-end px-1 strip:hidden"><button type="button" onClick={() => more.current?.close()} className="press px-4 text-sm font-medium text-quiet">Close</button></div>
       </dialog>
     </>
   );

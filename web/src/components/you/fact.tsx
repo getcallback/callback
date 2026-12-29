@@ -7,17 +7,15 @@ import { Input, Textarea } from "@/components/ui/field";
 import { useRouter } from "@/lib/use-router";
 import { useOpener } from "@/lib/use-opener";
 import { unfold, useRewrite } from "@/lib/use-rewrite";
+import { Change } from "./change";
 
 type Value = string | string[];
 /** Null when it is saved. `now`: what it is since it was changed somewhere else, and then nothing was saved. */
 export type Refused = { error: string; now?: string } | null;
 
-/** A long list reads better as a sentence than as a column. */
-const COLUMN_MAX = 8;
-
 /** One thing the agent knows, said in plain words and changed where it stands. `from`: what it said when they began. */
-export function Fact({ says, hint, note, missing, value, long, children, save, onOpen }: {
-  says: string; hint: string; note?: string; missing: string; value: Value; long?: boolean; children?: React.ReactNode; save: (value: Value, from: string) => Promise<Refused>; onOpen?: () => void;
+export function Fact({ says, hint, note, missing, value, long, names, children, save, onOpen }: {
+  says: string; hint: string; note?: string; missing: string; value: Value; long?: boolean; /** Short names, which read as one sentence. */ names?: boolean; children?: React.ReactNode; save: (value: Value, from: string) => Promise<Refused>; onOpen?: () => void;
 }) {
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<Refused>(null);
@@ -39,10 +37,10 @@ export function Fact({ says, hint, note, missing, value, long, children, save, o
   const field = { id, autoFocus: true, value: text, "aria-describedby": problem ? `${id}-wrong ${id}-hint` : `${id}-hint`, "aria-invalid": problem ? true : undefined, onChange: (e: { target: { value: string } }) => write(e.target.value) };
 
   return (
-    <div className="grid items-baseline gap-x-6 gap-y-1 sm:grid-cols-names">
+    <div className="group grid items-baseline gap-x-6 gap-y-1 @sentence:grid-cols-names">
       <dt className="text-sm text-quiet">
         {open ? <label htmlFor={id}>{says}</label> : says}
-        {note && <span className="block text-xs">{note}</span>}
+        {note && <span className="ml-2 text-xs @sentence:ml-0 @sentence:block">{note}</span>}
       </dt>
       <dd className="min-w-0">
         {open ? (
@@ -56,13 +54,11 @@ export function Fact({ says, hint, note, missing, value, long, children, save, o
             </div>
           </form>
         ) : (
-          <div className="flex items-baseline justify-between gap-6">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-3">
             {!lines.length ? <p className="text-quiet">{missing}</p>
-              : lines.length > COLUMN_MAX ? <p className="min-w-0 break-words">{lines.join(", ")}</p>
-              : <ul className="min-w-0 space-y-1 break-words">{lines.map((line) => <li key={line}>{line}</li>)}</ul>}
-            <button ref={change} type="button" onClick={() => { onOpen?.(); setOpen(true); }} aria-label={`${lines.length ? "Change" : "Tell me"}: ${says}`} className="-my-2 min-h-11 link shrink-0 text-sm">
-              {lines.length ? "Change" : "Tell me"}
-            </button>
+              : names ? <p className="min-w-0 flex-1 basis-40 break-words">{lines.join(lines.some((line) => line.includes(",")) ? "; " : ", ")}</p>
+              : <ul className="min-w-0 flex-1 basis-40 space-y-1 break-words">{lines.map((line) => <li key={line}>{line}</li>)}</ul>}
+            <Change ref={change} onClick={() => { onOpen?.(); setOpen(true); }} aria-label={`${lines.length ? "Change" : "Tell me"}: ${says}`}>{lines.length ? "Change" : "Tell me"}</Change>
           </div>
         )}
         {!open && children}

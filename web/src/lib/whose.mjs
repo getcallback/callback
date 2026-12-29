@@ -1,5 +1,5 @@
 // whose.mjs: whose Callback answers at an address. Another program, or another copy of Callback, can have taken the port, so
-// the app says which folder it runs from (src/proxy.ts), and setup.mjs, desktop/open.mjs and desktop/Callback.swift accept no
+// the app says which folder it runs from (src/proxy.ts), and setup.mjs, desktop/open.mjs and desktop/App.swift accept no
 // other answer. It says a mark and not the path, because the path has the person's name in it.
 
 import { createHash } from "node:crypto";

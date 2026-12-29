@@ -28,11 +28,11 @@ export function TellMe({ n, about, as, told = [] }: { n: string; about: string; 
       <div data-said className="w-full text-sm text-quiet">
         <p>You told me: &ldquo;{said.words}&rdquo;</p>
         <p>{said.done ? "It is under Your work now, but no line on this page proves it yet. If there is more, tell me." : "It goes on the page next."}</p>
-        {said.done && <button ref={opener} type="button" onClick={() => setOpen(true)} aria-label={`Say more: ${about}`} className="link min-h-11 md:min-h-8">Say more</button>}
+        {said.done && <button ref={opener} type="button" onClick={() => setOpen(true)} aria-label={`Say more: ${about}`} className="link min-h-11 @reading:min-h-8">Say more</button>}
       </div>
     );
   }
-  if (!open) return <button ref={opener} type="button" onClick={() => setOpen(true)} aria-label={`${SAY[as]}: ${about}`} className="link min-h-11 text-sm md:min-h-8">{SAY[as]}</button>;
+  if (!open) return <button ref={opener} type="button" onClick={() => setOpen(true)} aria-label={`${SAY[as]}: ${about}`} className="link min-h-11 text-sm @reading:min-h-8">{SAY[as]}</button>;
   const close = () => { setOpen(false); setProblem(null); };
   const done = () => { drop(); close(); router.refresh(); };
   const save = async (began = from) => {
@@ -64,5 +64,5 @@ export function NotOnPage({ told = [], letter, jobId, company }: { told?: Told; 
   const [problem, setProblem] = useState<string | null>(null);
   if (!told.some((said) => !said.done) || !all.length || work.some((item) => /^(queued|running|waiting)$/.test(item.status))) return null;
   const again = async () => setProblem(await askAgent("cv", jobId, `${company}: CV`, { told: true }));
-  return <Note title="What you told me is not on your CV for this job yet." action={<Button size="sm" variant="secondary" onClick={again}>Write it in</Button>}>{problem ?? work.find((item) => item.kind === "cv")?.error ?? <>It is saved under Your work.{letter && <> The letter can say it too: <a href="#letter" className="link">ask for a change</a>.</>}</>}</Note>;
+  return <Note title="What you told me is not on your CV for this job yet." action={<Button size="sm" variant="secondary" onClick={again}>Add it to this CV</Button>}>{problem ?? work.find((item) => item.kind === "cv")?.error ?? <>It is saved under Your work.{letter && <> The letter can say it too: <a href="#letter" className="link">ask for a change</a>.</>}</>}</Note>;
 }

@@ -26,6 +26,8 @@ process.env.TMPDIR = fs.realpathSync(os.tmpdir());
 // suite → its URL var, its data-root var (when it reads the root itself), and the script in tests/fixtures that makes the root.
 const SUITES = {
   screens: { url: "SCREENS_TEST_URL", root: "SCREENS_TEST_ROOT", fixture: "demo" },
+  sizes: { url: "SIZES_TEST_URL", root: "SIZES_TEST_ROOT", fixture: "demo" },
+  window: { url: "WINDOW_TEST_URL", root: "WINDOW_TEST_ROOT", fixture: "demo" },
   "apply-drive-submit-block": { url: "APPLY_DRIVE_BLOCK_TEST_URL", fixture: "blank" },
   "proxy-gate": { url: "PROXY_GATE_TEST_URL", fixture: "blank" },
 };

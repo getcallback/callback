@@ -9,7 +9,6 @@ import { Fold } from "@/components/ui/fold";
 import { Head } from "@/components/ui/head";
 import { Note } from "@/components/ui/note";
 import { Section } from "@/components/ui/page";
-import { Skeleton } from "@/components/ui/skeleton";
 import type { Application } from "@/lib/agent/types";
 import { AI_IS_THEIRS } from "@/lib/apply/ai-directed-field.mjs";
 import { fillPress } from "@/lib/apply/fill-press.mjs";
@@ -18,24 +17,26 @@ import type { ApplyQuestion, ApplyState } from "@/lib/apply/types";
 import { cn } from "@/lib/cn";
 import { say } from "@/lib/keep-focus";
 import { whyNotSaved } from "@/lib/stopped";
+import { useCommand } from "@/lib/use-command";
 import { focusHere } from "@/lib/use-opener";
 import { whenBack } from "@/lib/when-back.mjs";
 import { spoken } from "@/lib/typeset.mjs";
 import { Doubts } from "@/components/applications/words";
+import { Steps } from "@/components/start/steps";
 import { unnamed } from "@/lib/applications.mjs";
 import { CopyList } from "./copy-list";
-import { AnswerRow, CopyRow, FilledRow, hintFor, QuestionField, Row } from "./questions";
+import { AnswerRow, CopyRow, FilledRow, GoesIn, hintFor, QuestionField, Row } from "./questions";
 import { useApply } from "./use-apply";
 
 const LINK = "link-alone";
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 /** Not all of it: a form can ask what I have not seen. */
-const BY_HAND = "What forms like this ask is below, ready to copy.";
+const BY_HAND = "Copy what you need from below";
 
 /** Why the form could not be filled in, and whether trying again can help. */
 function stopWords({ code, name }: { code: string; name?: string }, site: string, says: string | null): { title: string; text: string; again?: string } {
-  const byHand = `${BY_HAND} When you have submitted it, tell me here.`;
+  const byHand = `${BY_HAND}, then tell me you sent it.`;
   switch (code) {
     case "own-account": return { title: `${name} forms are yours to fill in`, text: `${name} asks you to make an account with the company first, and I never sign in for you. ${byHand}` };
     case "by-hand": return { title: "You do this site yourself", text: `Your settings say I never fill in forms on ${name}. ${byHand}` };
@@ -43,10 +44,10 @@ function stopWords({ code, name }: { code: string; name?: string }, site: string
     case "login-wall": case "auth-required": return { title: "This site wants you to sign in", text: `I never sign in for you. ${byHand}` };
     case "bot-block": case "bot-challenge": return { title: "This site checks for a person", text: `It wants proof that a person is there, so this one has to be you. ${byHand}` };
     case "forbidden": case "geo-block": return { title: "This site will not let me in", text: `It may still open for you. ${byHand}` };
-    case "expired": case "not-found": return { title: "This job looks closed", text: "The post says it no longer takes applications. Open it to check." };
+    case "expired": case "not-found": return { title: "This job looks closed", text: "The post says it no longer takes applications. If you know better, open it and look." };
     case "no-form": case "listing-page": return { title: "I could not find the form", text: `The post does not lead to a form I can read. ${byHand}`, again: "Look again" };
     case "no-browser": return { title: "I need Google Chrome for this", text: "Install Google Chrome, then try again. I open the form in it.", again: "Try again" };
-    case "no-link": case "bad-link": return says ? { title: "Their post gives an address to write to", text: `It says: “${says}” Everything you need is below, ready to copy. When you have sent it, tell me here.` } : { title: "I have no link to their form", text: `Find the job on the company’s own site. ${byHand}` };
+    case "no-link": case "bad-link": return says ? { title: "Their post gives an address to write to", text: `It says: “${says}” Everything you need is below, ready to copy. When you have sent it, tell me here.` } : { title: "I have no link to their form", text: `Find the job on the company’s careers page. ${byHand}` };
     case "claude": return { title: name!, text: `The post does not open their form by itself, and I need Claude to find it. Open the form again ${whenBack(name)}. ${byHand}`, again: "Try again" };
     case "profile": return { title: "I cannot read one of your files", text: `Nothing is lost. There is a mistake in ${name}. Open that file in a text editor, correct it, save it, then try again.`, again: "Try again" };
     case "untrue": return { title: "Your CV is not ready any more", text: "You put something right after I opened this form, and your CV does not say it yet, so I closed the form with nothing in it." };
@@ -56,8 +57,8 @@ function stopWords({ code, name }: { code: string; name?: string }, site: string
   }
 }
 
-/** What I am at while they wait. */
-const STEPS: Record<string, string> = { opening: "Opening the form", reading: "Reading its questions", matching: "Finding your answers", writing: "Writing the answers that are missing", filling: "Filling in the form" };
+/** What I am at while they wait, from the first to the last. */
+const STEPS: [ApplyState["phase"], string][] = [["opening", "Open the form"], ["reading", "Read its questions"], ["matching", "Find your answers"], ["writing", "Write the answers that are missing"]];
 
 const NOTES: Record<string, string> = {
   "captcha-present": "Tick the box that checks you are a person.",
@@ -72,17 +73,17 @@ const COPYING = "Press a line to copy it. Then Enter copies the next one.";
 function laterWords({ code, name }: NonNullable<ApplyState["later"]>, more: boolean, typed: number, left: number): { heading: string; text: string } {
   switch (code) {
     case "nothing": return { heading: "I see nothing new to fill in", text: "Press Next in the form first, then tell me here. If it was the last page, check it and press Submit there." };
-    case "sign-in": return { heading: "This page wants you to sign in", text: `I never do that for you. Sign in there and go on to the next page, then tell me here. ${BY_HAND}` };
-    case "refused": return { heading: `The form went on to ${name}`, text: `I never fill in forms there, so this part is yours. ${BY_HAND} When you have submitted it, tell me here.` };
+    case "sign-in": return { heading: "This page wants you to sign in", text: `I never do that for you. Sign in there and go on to the next page, then tell me here. ${BY_HAND}.` };
+    case "refused": return { heading: `The form went on to ${name}`, text: `I never fill in forms there, so this part is yours. ${BY_HAND}, then tell me you sent it.` };
     case "moved": return { heading: "The page changed while I was reading it", text: "So I typed nothing. When it is the page you want, I can fill it in." };
     case "untrue": return { heading: "Your CV is not ready any more", text: "You put something right after I opened this form, and your CV does not say it yet. So I typed nothing on this page. Try again when your CV is ready." };
-    case "failed": return { heading: "I could not fill in this page", text: `I pressed nothing there. Try once more, or do this page yourself. ${BY_HAND}` };
+    case "failed": return { heading: "I could not fill in this page", text: `I pressed nothing there. Try once more, or do this page yourself. ${BY_HAND}.` };
   }
   const then = more ? "Then press Next there yourself. When the page after it is open, I can fill in that one too." : "Then press Submit there. Keep this page open: when theirs thanks you, I save that you applied.";
   return typed ? { heading: "This page is filled in, and not sent yet", text: `${left ? "Do what is below in the form, and check the rest." : "Check it in the other window."} ${then}` } : { heading: "This page is for you", text: `I know nothing that it asks. ${then}` };
 }
 
-export function Header({ application: { n, company }, heading, text, children }: { application: Application; heading: string; text: React.ReactNode; children?: React.ReactNode }) {
+export function Header({ application: { n, company, title }, heading, text, children }: { application: Application; heading: string; text: React.ReactNode; children?: React.ReactNode }) {
   // Each step is said once: the heading by the focus when the button they pressed is gone, and the rest where they are.
   const top = useRef<HTMLHeadingElement>(null);
   const words = useRef<HTMLSpanElement>(null);
@@ -96,8 +97,16 @@ export function Header({ application: { n, company }, heading, text, children }:
     if (lost) focusHere(top.current);
     say([!lost && `${heading}.`, now !== before.text && now].filter(Boolean).join(" "));
   }, [heading, text]);
-  return <Head back={{ href: `/applications/${n}`, label: unnamed(`${company} application`) }} tile={company} title={heading} titleRef={top} under={<span ref={words} className="block max-w-sentence">{text}</span>}>{children}</Head>;
+  return <Head back={{ href: `/applications/${n}`, label: unnamed(`${company} application`) }} tile={company} title={heading} titleRef={top} under={<><span className="block text-ink">{title}</span><span ref={words} className="block max-w-sentence">{text}</span></>}>{children}</Head>;
 }
+
+/** The one green button of each step, and what ⌘Return presses. "I sent it" has no key. */
+function Main({ label, busy, onClick }: { label: string; busy: boolean; onClick: () => unknown }) {
+  const keys = useCommand(!busy && { id: "main", title: label, main: true, run: onClick });
+  return <Button disabled={busy} aria-keyshortcuts={keys} onClick={() => void onClick()}>{label}</Button>;
+}
+/** What they can press stands at the same place in every step, and stays in view beside the form or over a long list. */
+const Foot = ({ children }: { children: React.ReactNode }) => <div className="foot flex flex-wrap items-center gap-x-4 gap-y-2">{children}</div>;
 
 const Body = ({ children, className }: { children: React.ReactNode; className?: string }) => <div className={cn("page-edge pb-24 pt-10", className)}><div className="max-w-reading">{children}</div></div>;
 
@@ -206,44 +215,65 @@ export function ApplyScreen({ application, says }: { application: Application; /
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sent]);
 
-  const main = (label: string, onClick: () => void) => <Button variant="primary" disabled={busy} onClick={onClick}>{label}</Button>;
-  const other = (label: string, onClick: () => void) => <Button variant="secondary" disabled={busy} onClick={onClick}>{label}</Button>;
+  const main = (label: string, onClick: () => unknown) => <Main label={label} busy={busy} onClick={onClick} />;
+  const other = (label: string, onClick: () => unknown) => <Button variant="secondary" disabled={busy} onClick={() => void onClick()}>{label}</Button>;
   const post = (style: string, label = "See the post") => url && <a href={url} target="_blank" rel="noreferrer" className={style}>{label} <ArrowUpRight aria-hidden className="size-4" /></a>;
   const alert = problem && <Note kind="problem" title={problem} className="mb-6" />;
   const phase = state?.phase ?? "opening";
-  // Only the heading changes from step to step, so nothing under it moves.
-  if (!state || STEPS[phase]) {
+  const at = STEPS.findIndex(([step]) => step === phase);
+  if (!state || at >= 0) {
     return (
       <>
-        <Header application={application} heading={STEPS[phase]} text={state?.shown ? "Leave the form’s window alone for a moment: its buttons do nothing until I am done. I never press Next or Submit." : "This can take a minute or two. I never press Submit: you do. Some sites save what I type or attach before that."} />
-        <Body key="wait">{alert}<div aria-hidden className="space-y-6">{[0, 1, 2, 3].map((i) => <div key={i} className="space-y-2"><Skeleton className="h-4 w-1/3" /><Skeleton className="h-6" /></div>)}</div></Body>
+        <Header application={application} heading={state?.shown ? "I am reading the next page" : "I am getting the form ready"} text={state?.shown ? "Leave the form’s window alone for a moment: its buttons do nothing until I am done. I never press Next or Submit." : "This can take a minute or two. I never press Submit: you do. Some sites save what I type or attach before that."} />
+        <Body key="wait">
+          {alert}
+          <Steps className="mt-0" stopped={false} steps={STEPS.slice(state?.shown ? 1 : 0).map(([step, words]) => { const nth = STEPS.findIndex(([one]) => one === step); return { words, done: nth < at ? true : nth === at ? false : null }; })} />
+        </Body>
       </>
     );
   }
 
   const questions = state.questions.filter((q) => !q.by_hand);
+  if (phase === "filling") {
+    const going = questions.filter((q) => q.value && !q.there);
+    const isIn = ({ id }: ApplyQuestion) => state.done.includes(id);
+    const [done, last] = [going.filter(isIn).length, going.findLastIndex(isIn)];
+    return (
+      <>
+        <Header application={application} heading="I am filling in the form" text={state.shown ? "Leave the form’s window alone for a moment: its buttons do nothing until I am done. I never press Next or Submit." : "I stop before Submit. You press it."} />
+        <Body key="fill" className="pb-0">
+          {alert}
+          <Steps className="mt-0 text-sm" stopped={false} steps={going.map((q, nth) => ({ words: <GoesIn question={q} />, done: isIn(q) ? true : nth === last + 1 ? false : null }))} />
+          <div className="foot"><p className="flex min-h-10 items-center text-sm font-medium">{going.length > 0 && `${done} of ${going.length === 1 ? "1 answer is" : `${going.length} answers are`} in. `}You can leave this page.</p></div>
+        </Body>
+      </>
+    );
+  }
+
   if (phase === "stopped") {
     const { title, text, again } = stopWords(state.stop!, state.site, says);
     // The old CV, letter and answers are not here to copy or download.
     if (state.stop!.code === "untrue") return <Header application={application} heading={title} text={text}><Link href={`/applications/${n}`} className={buttonVariants({ variant: "primary" })}>See the application</Link></Header>;
     const noLink = /^(no|bad)-link$/.test(state.stop!.code);
     const gone = /^(expired|not-found)$/.test(state.stop!.code);
+    // A job that is gone needs nothing of theirs any more.
+    if (gone) return <Header application={application} heading={title} text={text}><Link href={`/applications/${n}`} className={buttonVariants()}>See the application</Link>{post(buttonVariants({ variant: "secondary" }))}{other("I sent it", () => submitted())}</Header>;
+    const press = (
+      <>
+        {again ? main(again, () => run({ do: "open" })) : !noLink && post(buttonVariants(), "Open the post and apply there")}
+        {again && post(buttonVariants({ variant: "secondary" }))}
+        {other("I sent it", () => submitted())}
+      </>
+    );
+    const copies = state.copy.length > 0;
     return (
       <>
-        <Header application={application} heading={title} text={text}>
-          {again ? main(again, () => void run({ do: "open" })) : !noLink && post(buttonVariants(), gone ? undefined : "Open the post and apply there")}
-          {again && post(buttonVariants({ variant: "secondary" }))}
-          {!state.copy.length && other("I submitted it", () => void submitted())}
-        </Header>
-        <Body key={phase} className={state.copy.length ? "pb-0" : undefined}>
+        <Header application={application} heading={title} text={text}>{!copies && press}</Header>
+        <Body key={phase} className={copies ? "pb-0" : undefined}>
           {alert}
+          {copies && <Section title="To copy" intro={`${COPYING} ${state.questions.length ? "What they asked comes first, in the order of the form." : "This is what most forms ask, in the usual order."}`}><CopyList groups={state.copy} /></Section>}
           <Cv n={n} state={state} />
-          {state.copy.length > 0 && (
-            <>
-              <Section title="To copy" intro={`${COPYING} ${state.questions.length ? "What they asked comes first, in the order of the form." : "This is what most forms ask, in the usual order."}`}><CopyList groups={state.copy} /></Section>
-              <div className="foot">{other("I submitted it", () => void submitted())}</div>
-            </>
-          )}
+          {copies && <Foot>{press}</Foot>}
         </Body>
       </>
     );
@@ -265,26 +295,28 @@ export function ApplyScreen({ application, says }: { application: Application; /
       : later ? laterWords(later, more, typed, todo.length + differs.length)
       : filledWords(state, typed, todo.length);
     const show = fill?.first ? other : main;
-    const fillIn = fill && (fill.first ? main : other)(fill.label, () => void run({ do: "next" }));
+    const fillIn = fill && (fill.first ? main : other)(fill.label, () => run({ do: "next" }));
+    const byHand = Boolean(later?.code && /^(sign-in|refused|failed)$/.test(later.code));
     return (
       <>
-        <Header application={application} heading={heading} text={text}>
-          {fill?.first && fillIn}
-          {state.closed ? main("I submitted it", () => void submitted()) : show("Show me the form", () => void run({ do: "show" }))}
-          {!fill?.first && fillIn}
-          {state.closed ? other("Open it again", () => void run({ do: "open" })) : state.shown && other("I submitted it", () => void submitted())}
-        </Header>
-        <Body key={phase}>
+        <Header application={application} heading={heading} text={text} />
+        <Body key={phase} className="pb-0">
           {alert}
-          {state.shown && !state.closed && <p className="mb-6 text-sm text-quiet">If you cannot see the window, look behind this one. It is a second browser among your open apps.</p>}
+          {!state.closed && <p className="mb-6 hidden text-sm font-medium finger:@max-two/page:block">Go to your computer: the form is open there.</p>}
           {later && state.unanswered && <Note title="I could not answer every question this time." className="mb-6">{state.unanswered}</Note>}
           <ByHand title="Still for you in the form" state={state} extra={[...todo, ...differs]} />
           {blank.length > 0 && <Fold title={`${count(blank.length, "question")} you can leave blank`}><ul className="divide-y divide-line">{blank.map((q) => <Left key={q.id} question={q} />)}</ul></Fold>}
           <Cv n={n} state={state} />
           {inForm.length > 0 && <Fold title={later ? "What I filled in on this page" : "What I filled in"}><ul className="divide-y divide-line">{inForm.map((q) => <FilledRow key={q.id} question={q} />)}</ul></Fold>}
-          {state.copy.length > 0 && !state.closed && (later?.code && /^(sign-in|refused|failed)$/.test(later.code)
+          {state.copy.length > 0 && !state.closed && (byHand
             ? <Section title="To copy" intro={COPYING}><CopyList groups={state.copy} /></Section>
-            : <Fold title="Everything to copy"><p className="mb-4 text-sm text-quiet">{COPYING}</p><CopyList groups={state.copy} /></Fold>)}
+            : <Fold title="Everything to copy" open={more}><p className="mb-4 text-sm text-quiet">{COPYING}</p><CopyList groups={state.copy} /></Fold>)}
+          <Foot>
+            {fill?.first && fillIn}
+            {state.closed ? <Button disabled={busy} onClick={() => void submitted()}>I sent it</Button> : show("Show me the form", () => run({ do: "show" }))}
+            {!fill?.first && fillIn}
+            {state.closed ? other("Open it again", () => run({ do: "open" })) : state.shown && other("I sent it", () => submitted())}
+          </Foot>
         </Body>
       </>
     );
@@ -301,7 +333,11 @@ export function ApplyScreen({ application, says }: { application: Application; /
   const open = needed.filter((q) => q.required && !q.value).length;
   const doubtful = state.questions.filter((q) => q.doubts?.length && (q.value || q.letter));
   const named = (q: ApplyQuestion) => <a href={`#answer-${q.id}`} className="link">{q.letter ? "your letter" : `“${spoken(q.label)}”`}</a>;
-  const check = doubtful.length > 0 && <>Check {named(doubtful[0])}{doubtful.length === 2 ? <> and {named(doubtful[1])}</> : doubtful.length > 2 && ` and ${doubtful.length - 1} more`} {open ? "too" : "first"}: {doubtful.length === 1 ? "it says something" : "they say things"} your history does not show.</>;
+  const check = doubtful.length > 0 && <>Check {named(doubtful[0])}{doubtful.length === 2 ? <> and {named(doubtful[1])}</> : doubtful.length > 2 && ` and ${doubtful.length - 1} more`} {open ? "too" : "first"}: {doubtful.length === 1 ? "it says something" : "they say things"} Your work does not show.</>;
+  // What I wrote for this company is what they have not read yet. The rest is the same on every form.
+  const mine = questions.filter((q) => !q.yours && q.value && (q.type === "textarea" || q.doubts?.length));
+  const rest = questions.filter((q) => !q.yours && !mine.includes(q));
+  const answers = (all: ApplyQuestion[]) => <ul className="divide-y divide-line">{all.map((q) => <AnswerRow key={q.id} question={q} save={save} />)}</ul>;
   return (
     <>
       <Header application={application} heading={open ? `${count(open, "question")} left for you` : "Ready to fill in"}
@@ -309,20 +345,19 @@ export function ApplyScreen({ application, says }: { application: Application; /
       {/* What the keyboard reaches stays clear of the strip at the bottom. */}
       <Body key="ready" className="pb-0 [&_:is(a,button,input,select,summary,textarea)]:scroll-mb-40">
         {state.unanswered && open > 0 && <Note title="I could not answer every question this time." className="mb-6">{state.unanswered} So more of them are for you. I save what you write.</Note>}
+        {mine.length > 0 && <Section title={unnamed(`What I wrote for ${company}`)}>{answers(mine)}</Section>}
         {needed.length > 0 && <Section title="Only you can answer these" intro="I save what you write with this application."><div className="space-y-6">{needed.map((q) => <QuestionField key={q.id} question={q} save={save} missing={asked > 0 && q.must} />)}</div></Section>}
+        <Cv n={n} state={state} />
+        <ByHand title={unnamed(`You do these in ${company}’s form`)} state={state} />
+        {rest.length > 0 && <Fold title={count(rest.length, "answer")} side="From your profile and your CV" open={!mine.length && !needed.length}>{answers(rest)}</Fold>}
         {optional.length > 0 && (
           <Fold title={`${count(optional.length, "question")} you can leave blank`}><div className="space-y-6">{optional.map((q) => <QuestionField key={q.id} question={q} save={save} />)}</div></Fold>
         )}
-        {questions.length > yours.length && <Section title="What I will fill in" className={needed.length ? undefined : "first-of-type:border-t first-of-type:pt-10"}><ul className="divide-y divide-line">{questions.filter((q) => !q.yours).map((q) => <AnswerRow key={q.id} question={q} save={save} />)}</ul></Section>}
-        <Cv n={n} state={state} />
-        <ByHand title={unnamed(`You do these in ${company}’s form`)} state={state} />
-        <div className="foot">
-          {problem && <Note kind="problem" title={problem} className="mb-4" />}
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            {main("Fill it in", () => void run({ do: "fill" }))}
-            <p className="text-sm text-quiet">I stop before Submit. You press it.</p>
-          </div>
-        </div>
+        <Foot>
+          {problem && <Note kind="problem" title={problem} className="mb-2 w-full" />}
+          {main("Fill it in", () => run({ do: "fill" }))}
+          <p className="text-sm text-quiet">I stop before Submit. You press it.</p>
+        </Foot>
       </Body>
     </>
   );

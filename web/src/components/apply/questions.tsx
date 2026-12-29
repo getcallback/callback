@@ -19,6 +19,8 @@ export type Save = (id: string, value: string) => Promise<string | null>;
 
 const SAVE_AFTER_MS = 700;
 const AGAIN_AFTER_MS = 4_000;
+/** This many choices can stand there to be read. More of them go into a list. */
+const FEW = 5;
 const INPUTS = ["email", "tel", "url", "number", "date"];
 const box = "size-5 shrink-0";
 const quoted = "mt-1 whitespace-pre-line text-base text-ink [overflow-wrap:anywhere]";
@@ -27,9 +29,9 @@ export function hintFor(q: ApplyQuestion) {
   if (q.why === "unread") return "Look at it in the form, or on the post, before you answer.";
   if (q.why === "ai") return "They wrote this one for AI tools, so I left it alone.";
   if (q.why === "ai_rule") return AI_IS_THEIRS;
-  if (q.why === "fit") return q.maxLength && q.suggestion && q.suggestion.length > q.maxLength ? `The form takes ${q.maxLength} letters here, so my answer has to be cut down.` : "What I wrote is not one of the form’s choices.";
+  if (q.why === "fit") return q.maxLength && q.suggestion && q.suggestion.length > q.maxLength ? `${q.maxLength} characters here, so my answer has to be shorter.` : "What I wrote is not one of the form’s choices.";
   const list = !q.options.length && q.type === "select" && "This is a list on the form. Type it the way the list would say it.";
-  return [q.yours && (q.note ?? (!q.suggestion && "Your history does not say.")), list].filter(Boolean).join(" ") || undefined;
+  return [q.yours && q.note, list].filter(Boolean).join(" ") || undefined;
 }
 
 /** One question with the control the form has for it. It saves itself. What could not be saved stays in this browser and is saved when the app is back. */
@@ -98,6 +100,19 @@ export function QuestionField({ question: q, save, missing, focus }: { question:
           })}
           {error && <p id={`${name}-wrong`} role={alert} className="text-xs font-medium text-problem">{error}</p>}
         </fieldset>
+      ) : q.options.length && q.options.length <= FEW ? (
+        <fieldset role="radiogroup" aria-required={q.required || undefined} aria-describedby={error && `${name}-wrong`}>
+          <legend className="mb-1 text-sm font-medium">{spoken(q.label)}{hint && <span className="block text-xs font-normal text-quiet">{hint}</span>}</legend>
+          <div className="flex flex-wrap gap-x-6">
+            {[...q.options, ...(q.required ? [] : [""])].map((option, at) => (
+              <label key={option} className="flex min-h-9 items-center gap-2 text-sm finger:min-h-11">
+                <input type="radio" name={name} className="size-4 shrink-0" checked={text === option} {...control} aria-required={undefined} autoFocus={focus && (text === option || (!text && !at))} onChange={() => change(option, true)} />
+                {option || <span className="text-quiet">Leave it blank</span>}
+              </label>
+            ))}
+          </div>
+          {error && <p id={`${name}-wrong`} role={alert} className="text-xs font-medium text-problem">{error}</p>}
+        </fieldset>
       ) : q.type === "checkbox" ? (
         <label className="flex min-h-11 items-start gap-3 text-base">
           <input type="checkbox" className={`${box} mt-1`} checked={text === "yes"} {...control} onChange={(e) => change(e.target.checked ? "yes" : "", true)} />
@@ -120,7 +135,7 @@ export function QuestionField({ question: q, save, missing, focus }: { question:
         <div className="mt-3 border-l-2 border-line pl-4 text-sm text-quiet">
           What I would answer
           <p className={quoted}>{q.suggestion}</p>
-          {(q.fits || canType) && <Button variant="ghost" size="sm" className="-ml-3" onClick={() => change(q.suggestion!, true)}>Use this</Button>}
+          {(q.fits || canType) && <Button variant="ghost" size="sm" className="-ml-3" onClick={() => change(q.suggestion!, true)}>Use this answer</Button>}
         </div>
       )}
     </div>
@@ -160,6 +175,11 @@ export function AnswerRow({ question: q, save }: { question: ApplyQuestion; save
       action={<Button variant="ghost" size="sm" className="-my-2 -mr-3" aria-label={`Change: ${spoken(q.label)}`} onClick={() => setOpen(true)}>Change</Button>} />
   );
 }
+
+/** An answer on its way into the form, in one line. */
+export const GoesIn = ({ question: q }: { question: ApplyQuestion }) => (
+  <span className="block truncate"><span className="font-medium">{spoken(q.label)}</span> {shown(q)}</span>
+);
 
 export const CopyRow = ({ label, value, note, doubts }: { label: string; value: string; note?: string; doubts?: ApplyQuestion["doubts"] }) => <Row label={label} value={value || "Only you can answer this one."} note={note} doubts={doubts} action={value ? <Copy text={value} what={label} /> : undefined} />;
 

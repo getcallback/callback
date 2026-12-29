@@ -176,7 +176,7 @@ const LISTS = {
   projects: (project, at) => `<div class="project"${item(at)}>
   <div class="project-header">
     <div class="project-title"${line(`${at}.name`)}>${toHtml(project.name)}</div>
-    ${project.badge ? `<div class="project-badge"${line(`${at}.badge`)}>${toHtml(project.badge)}</div>` : ""}
+    ${has(project.badge) ? `<div class="project-badge"${line(`${at}.badge`)}>${toHtml(project.badge)}</div>` : ""}
   </div>
   ${has(project.description) ? `<div class="project-desc"${line(`${at}.description`)}>${toHtml(project.description)}</div>` : ""}
   ${project.bullets?.length ? `<ul>
@@ -194,7 +194,7 @@ const LISTS = {
   certifications: (cert, at) => `<span class="cert-item"${item(at)}><span class="cert-title"${line(`${at}.title`)}>${lineHtml(`${at}.title`, cert.title, cert.url)}</span>${part("cert-org", cert.org, `${at}.org`, cert.was?.org)}${part("cert-year", cert.year, `${at}.year`)}</span>`,
   awards: (award, at) => `<div class="award-item"${item(at)}>
   <div class="award-title"${line(`${at}.title`)}>${lineHtml(`${at}.title`, award.title, award.url)}</div>
-  <div class="award-meta">${has(award.org) ? `<span class="award-org"${line(`${at}.org`)}>${toHtml(award.org)}</span> ` : ""}${award.year ? `<span class="award-year"${line(`${at}.year`)}>${toHtml(award.year)}</span>` : ""}</div>
+  <div class="award-meta">${has(award.org) ? `<span class="award-org"${line(`${at}.org`)}>${toHtml(award.org)}</span> ` : ""}${has(award.year) ? `<span class="award-year"${line(`${at}.year`)}>${toHtml(award.year)}</span>` : ""}</div>
 </div>`,
   skills: (row, at) => `<div class="skill-item"${item(at)}>${has(row.category) ? `<span class="skill-category"${line(`${at}.category`)}>${toHtml(row.category)}</span> ` : ""}<span class="skill-items"${line(`${at}.items`)}>${lineHtml(`${at}.items`, row.items)}</span></div>`,
 };

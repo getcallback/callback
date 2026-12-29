@@ -46,7 +46,7 @@ test('Verified says what was checked and when, and everything against a job is s
   assert.deepEqual(trustVerdict(facts), { verdict: 'verified', reasons: ["The page opened on 24 December, on Acme's own site, and I found no warning signs"] });
   const money = [{ kind: 'money', quote: 'pay 500' }];
   for (const [over, verdict, reason] of [
-    [{ ageDays: 90 }, 'check', /an old post/], [{ ageDays: null }, 'check', /gives no date/], [{ page: { own: false } }, 'check', /own hiring page/], [{ opened: null }, 'check', /have not opened/], [{ closed: 'Gone' }, 'closed', /Gone/],
+    [{ ageDays: 90 }, 'check', /an old post/], [{ ageDays: null }, 'check', /gives no date/], [{ page: { own: false } }, 'check', /own careers page/], [{ opened: null }, 'check', /have not opened/], [{ closed: 'Gone' }, 'closed', /Gone/],
     [{ url: 'https://acme.com/careers' }, 'check', /all their jobs/], [{ signs: money }, 'fake', /pay 500/],
     [{ elsewhere: money }, 'check', /Another copy/], [{ elsewhere: money, page: { own: false } }, 'fake', /Another copy/],
   ]) {

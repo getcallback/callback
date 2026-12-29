@@ -10,8 +10,8 @@ import type { DetailKey } from "@/lib/you/types";
 import { historyOf, inBold, namedIn } from "./left-out.mjs";
 import { factsIn, getAt, linesOf as pageLines, opened, projectLines, strangerOn, tidy, withEdits } from "./edits.mjs";
 import { plain } from "./paper.mjs";
-import { inWords, missingOn } from "./problems.mjs";
-import { factPutRight, rightAt, saidBefore } from "./your-word.mjs";
+import { flat, inWords, missingOn } from "./problems.mjs";
+import { factPutRight, rightAt, saidBefore, swaps } from "./your-word.mjs";
 import type { Cv, CvFile, History, LeftOut, Problem, Row, Stays, Way } from "./types";
 
 type Files = { json: string; html: string; pdf: string };
@@ -99,6 +99,14 @@ export async function withSources(notes: { what: string; why: string }[], cv: Cv
   }).filter(({ what }) => !ownPermit(what)); // what they said of their own permit is in no "Put it on the page"
 }
 
+/** The other ways to say a line that I gave. One press makes only their own words a fact, never mine. The routes each have their own copy of this file, so the list belongs to the process. */
+const mine = ((globalThis as { callbackWays?: Set<string> }).callbackWays ??= new Set());
+/** Which work a line is about, for what they tell of it. The line of a project does not say which one that is. */
+function workOf(cv: Cv, line: string) {
+  const project = cv.projects?.find((one) => projectLines(one).includes(line));
+  return { line: `${project ? `${plain(project.name)}: ` : ""}${tidy(line)}`, of: plain(project?.name ?? cv.experience.find((job) => job.bullets.includes(line))?.company ?? "") };
+}
+
 export const HOW = ["stronger", "shorter", "other"] as const;
 export type How = (typeof HOW)[number];
 /** Other ways to say one line of the page on their screen. `told`: what they add about that work. It goes into their history first. */
@@ -106,23 +114,25 @@ export async function sayLine(n: string | null, sent: Cv, typed: string, how: Ho
   const files = await filesOf(n);
   const stored = files && await readNow(n, files.json);
   if (!stored?.cv) return null;
-  const project = sent.projects?.find((one) => projectLines(one).includes(typed)); // its line does not say which project it is about
   const line = tidy(typed); // as it stands on the page that is checked
-  if (told) await (await questions()).tellOfLine({ line: project ? `${plain(project.name)}: ${line}` : line, of: plain(project?.name ?? sent.experience.find((job) => job.bullets.includes(typed))?.company ?? line), words: told }, callbackRoot());
+  const work = workOf(sent, typed);
+  if (told) await (await questions()).tellOfLine({ ...work, of: work.of || line, words: told }, callbackRoot());
   const base = await approved();
   const page = withEdits(stored.cv, sent, [await theirHistory(), stored.cv, ...(base ? [base] : [])]);
   const job = n === null ? null : (await kits()).loadKit(n, callbackRoot());
   const { loadPost } = await agent<{ loadPost(id: string, root: string): string | null }>("job-reads");
   const { waysToSay } = await agent<{ waysToSay(input: { page: Cv; line: string; how: How; row: Row; post: string }): Promise<Way[]> }>("say-line");
-  return waysToSay({ page, line, how, row, post: (job && loadPost(job.job_id, callbackRoot())) || "" });
+  const ways = await waysToSay({ page, line, how, row, post: (job && loadPost(job.job_id, callbackRoot())) || "" });
+  for (const { text } of ways) mine.add(plain(text));
+  return ways;
 }
 
 /** The lines a person rewrites on a CV: its summary, its bullets and what each project was. */
 const linesOf = (cv: Cv) => [cv.summary, ...cv.experience.flatMap((job) => job.bullets), ...(cv.projects ?? []).flatMap(projectLines)].filter(Boolean).join("\n");
 
-type Saved = { version: string; fill: number | null; stays?: Stays } | { status: number; error: string; stale?: boolean; problems?: Problem[]; /** The lines I would save if they say that these are true. */ vouch?: string[] };
+type Saved = { version: string; fill: number | null; stays?: Stays } | { status: number; error: string; stale?: boolean; problems?: Problem[] };
 
-/** Check the edited CV, and only when it passes put it and its PDF in place of the old ones. `vouch`: the lines of their own CV that they say are true, in the words they saw. */
+/** Check the edited CV, and only when it passes put it and its PDF in place of the old ones. `vouch`: what they say is true, each as its `Problem` gave it. */
 export async function saveCv(n: string | null, version: string, sent: Cv, vouch: string[] = []): Promise<Saved> {
   const files = await filesOf(n);
   const stored = files && await readNow(n, files.json);
@@ -138,38 +148,43 @@ export async function saveCv(n: string | null, version: string, sent: Cv, vouch:
   const cv = withEdits(stored.cv, sent, known);
   const [old, lines] = [pageLines(stored.cv), pageLines(cv)];
   const lineOf = (words: string) => lines.find(({ text }) => text === words)?.path;
-  /** The line of their history to change, for a line of their own CV. */
-  const right = (words: string) => { const at = n === null && lineOf(words); return at ? rightAt(stored.cv!, cv, at, history) : null; };
+  /** Whether these are words that they typed: no line that I wrote, on the CV of a job or beside it. */
+  const typed = (words: string) => Boolean(lineOf(words)) && !mine.has(plain(words)) && (n === null || !old.some(({ text }) => text === words));
+  /** The line of their history that a line of theirs changes. */
+  const right = (words: string) => { const at = (n === null || typed(words)) && lineOf(words); return at ? rightAt(stored.cv!, cv, at, history) : null; };
   const vouched = vouch.flatMap((words) => right(words) ?? []);
+  const before = (words: string) => { const at = lineOf(words); return (at && saidBefore(stored.cv!, cv, at)) || ""; };
+  /** The rest of what they say is true goes in beside what their history says, so it may only add to it. */
+  const adds = (words: string) => typed(words) && !right(words) && !swaps(before(words), words);
+  const told = vouch.filter(adds);
   const { contact, entries } = factsIn(sent);
   const facts = entries.map(({ path, was, now }) => { const [fact] = Object.keys(now); return { path, was, now, key: JSON.stringify([was, now]), before: was[fact] ?? "", after: now[fact] }; });
   /** Their history with the facts they put right on the page, or null when it does not say the old ones. */
   const factsRight = (text: string) => facts.reduce<string | null>((so, { was, now }) => so && factPutRight(so, was, now), text);
   const next = facts.length ? factsRight(history) : null;
   if (facts.length && next === null) return { status: 422, error: "I could not find that in Your work, so I did not save it.", problems: facts.map(({ path, before, after }) => ({ path, title: `You changed “${before}” to “${after}”.`, why: "Change it under You, Your work, and this page follows." })) };
-  if (next !== history && !facts.every(({ key }) => vouch.includes(key))) return { status: 422, error: `You changed what Your work says about you.${n === null ? "" : " If it is true, Your work and your main CV say it too from now on."}`, problems: facts.map(({ path, before, after }) => ({ path, title: after ? `“${after}” in place of “${before}”.` : `“${before}” is gone.`, why: "" })), vouch: [...vouch, ...facts.map(({ key }) => key)] };
+  const asked = facts.filter(({ key }) => !vouch.includes(key));
+  if (next !== history && asked.length) return { status: 422, error: "You changed what Your work says about you.", problems: asked.map(({ path, before, after, key }) => ({ path, title: after ? `“${after}” in place of “${before}”. Is it true?` : `“${before}” is gone. Is that right?`, why: n === null ? "" : "Your main CV changes with it.", before, vouch: key })) };
   if (n !== null && Object.keys(contact).length) cv.candidate.own = { ...stored.cv.candidate.own, ...contact }; // on their main CV it goes everywhere, and here it stays here
   const { buildCv, publishCv, draftFiles } = await agent<CvModule>("cv");
   fs.mkdirSync(inRoot("output"), { recursive: true });
   const draft = draftFiles(callbackRoot());
   try {
-    const built = await buildCv(cv, draft, (await person()).pagesFor(n === null ? null : (await kits()).loadKit(n, callbackRoot())?.cv ?? {}), [...vouched.map(({ start, now }) => start + now), ...facts.flatMap(({ now }) => Object.values(now))].join("\n"), files.html, next);
+    const built = await buildCv(cv, draft, (await person()).pagesFor(n === null ? null : (await kits()).loadKit(n, callbackRoot())?.cv ?? {}), [...vouched.map(({ start, now }) => start + now), ...told, ...facts.flatMap(({ now }) => Object.values(now))].join("\n"), files.html, next);
     if ("wrong" in built) {
       if (/pages; the allowed maximum/.test(built.wrong)) return { status: 422, error: "It is too long for the page. Take a line out, then save again." };
-      const found = (built.facts && !built.needs ? inWords(built.facts, sent) : []).map((problem) => {
-        const words = problem.path && !problem.why ? tidy(getAt(sent, problem.path)) : "";
-        const at = words && lineOf(words);
-        return { problem: { ...problem, before: (at && saidBefore(stored.cv!, cv, at)?.replaceAll("**", "")) || undefined }, words, right: right(words) };
+      const problems = (built.facts && !built.needs ? inWords(built.facts, sent) : []).map(({ claim, ...problem }) => {
+        const words = problem.path && claim ? tidy(getAt(sent, problem.path)) : "";
+        const theirs = right(words) || (adds(words) && ![...mine].some((way) => flat(way).includes(flat(claim!))));
+        const more = words && typed(words) && !adds(words) ? "Your work says it in other words. Change it there first: You, Your work." : "I wrote these words, so I need more than a yes. Tell me more about this work, or take it out.";
+        return { ...problem, ...(claim && !theirs && { title: problem.title.replace(" Is it true?", ""), why: `${problem.why} ${more}`.trim() }), before: before(words).replaceAll("**", "") || undefined, ...(theirs && { vouch: words }) };
       });
-      const problems = found.map(({ problem }) => problem);
-      return {
-        status: 422, error: problems.length ? "I did not save this, because your history does not back it up." : built.needs ?? `The CV did not pass its checks. ${built.wrong}`, problems,
-        ...(found.length && found.every((one) => one.right) && { vouch: [...new Set([...vouched.map(({ now }) => now), ...found.map(({ words }) => words)])] }),
-      };
+      return { status: 422, error: problems.length ? "Your work does not say this yet, so it is not saved." : built.needs ?? `The CV did not pass its checks. ${built.wrong}`, problems };
     }
     if (readCv(files.json)?.version !== version) return { status: 409, stale: true, error: "This CV changed while I was checking yours, so I did not save over it." };
     if (facts.length) await editHistory(factsRight, n === null);
     for (const line of vouched) await (await questions()).putRight(line, callbackRoot());
+    for (const words of told) { const { line, of } = workOf(cv, words); await (await questions()).tellOfLine({ line, of: of || "On my CV", words: plain(words).replace(/[^.!?]$/, "$&.") }, callbackRoot()); }
     await publishCv(draft, files);
     if (n === null) for (const [field, value] of Object.entries(contact)) await saveDetail(field as DetailKey, typeof value === "string" ? value : value.url);
     const saved = readCv(files.json)!.version;

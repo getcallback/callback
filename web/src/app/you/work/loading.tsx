@@ -6,7 +6,7 @@ export default function Loading() {
     <IfSlow><div className="page-edge page-top pb-24" aria-label="Loading your work"><div className="max-w-page">
       <Skeleton className="h-8 w-1/12" />
       <Skeleton className="mt-1 h-6 max-w-sentence" />
-      <Skeleton className="mt-10 h-24 max-w-reading rounded-xl" />
+      <Skeleton className="mt-10 h-40 max-w-reading rounded-xl" />
       <div className="rows mt-10 max-w-reading">{Array.from({ length: 5 }, (_, i) => <div key={i}><Skeleton className="h-6 w-3/4" /></div>)}</div>
     </div></div></IfSlow>
   );

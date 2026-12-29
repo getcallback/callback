@@ -164,8 +164,7 @@ function namedPays(kit, row, root) {
 export const namedPay = (kit, row, root = getCallbackRoot()) => namedPays(kit, row, root)[0] ?? null;
 
 /** The one figure that every letter and every practice for this company asks for: what they named to it, or else what I told them to ask for, or null. Never one of their private figures. `low` is for a year. */
-export function payToAsk(kit, row, root = getCallbackRoot(), secret = privatePay(root)) {
-  const talk = payTalk(kit, root, secret);
+export function payToAsk(kit, row, root = getCallbackRoot(), secret = privatePay(root), talk = payTalk(kit, root, secret)) {
   for (const words of [...namedPays(kit, row, root), talk.on && talk.asks]) {
     const pay = words && theirPay(words, talk.currency);
     if (pay && !leakedPay(words, secret, 0)) return { words: pay.per === 'year' && words !== talk.asks ? `${sayMoney(pay.low, pay.currency, pay.high)}${pay.covers === 'fixed' ? ' fixed' : ''}` : words, low: pay.low, currency: pay.currency };

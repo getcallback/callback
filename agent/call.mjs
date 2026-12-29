@@ -10,7 +10,7 @@ import { NO_REASON_YET } from '../web/src/lib/you/start.mjs';
 import { sentences } from './grounding.mjs';
 import { cvOf, seeKit } from './kits.mjs';
 import { namedPay, payToAsk } from './offer.mjs';
-import { payTalk } from './pay-range.mjs';
+import { payTalk, wishes } from './pay-range.mjs';
 import { approvedCv, hidePrivatePay, isBreak, privatePay, profileSections, readProfile } from './person.mjs';
 
 const ended = (words) => `${words.trim().replace(/[.,;]+$/, '')}.`;
@@ -20,15 +20,15 @@ function aloud(note, most, root) {
   return sentences(hidePrivatePay(open, root)).slice(0, most).filter((one) => !one.includes('[private]')).join(' ').replace(/^["“]+|["”]+$/g, '');
 }
 
-/** What to say about pay: the figure they gave this company already, or else the one I would ask it for. Never the least they would take. `secret`: from `privatePay`, read once for all of them. */
-function sayPay(kit, row, root, secret) {
-  const talk = payTalk(kit, root, secret);
-  const asks = kit && payToAsk(kit, row, root, secret);
+/** What to say about pay: the figure they gave this company already, or else the one I would ask it for. Never the least they would take. `secret`: from `privatePay`, and `mine`: from `wishes`, read once for all of them. */
+function sayPay(kit, row, root, secret, mine) {
+  const talk = payTalk(kit, root, secret, mine);
+  const asks = kit && payToAsk(kit, row, root, secret, talk);
   const named = kit && namedPay(kit, row, root);
   // Pay for a month is kept in the words of their form, which can go on after the figure.
   const figure = asks && (asks.words === talk.asks ? asks.words : readPay(asks.words, { home: asks.currency, own: true })?.words ?? asks.words);
   return {
-    say: asks ? `I am looking for ${figure}. Does that fit your budget for this role?` : talk.sentence,
+    say: asks ? `I am looking for ${figure}. Does that fit your budget for this role?` : talk.sentence, figure: figure || talk.asks,
     told: Boolean(named && asks && asks.words !== talk.asks),
     now: asks ? `I would rather talk about what this role is worth. I am looking for ${figure}.` : talk.now_line ?? 'I would rather talk about what this role is worth.',
   };
@@ -122,17 +122,17 @@ function jobLines({ evaluation: { role, pay } = {}, replies = [] } = {}) {
 
 /** All of it, for every application at once: they type while the phone is at their ear, and nothing may have to load then. @param {object[]} applications from `applicationsNow` */
 export function onTheCall(applications, root = getCallbackRoot(), today = localToday()) {
-  const secret = privatePay(root);
+  const [secret, mine] = [privatePay(root), wishes(root)];
   const taken = applications.filter(({ ahead, interview_on: on }) => ahead && on >= today).sort((a, b) => `${a.interview_on} ${a.interview_at}`.localeCompare(`${b.interview_on} ${b.interview_at}`));
   return {
-    pay: sayPay(null, null, root, secret), notice: sayNotice(readProfile(root), root), why: sayWhy(root), away: sayBreak(approvedCv(root)?.experience), asks: toAsk(), fake: FAKE,
+    pay: sayPay(null, null, root, secret, mine), notice: sayNotice(readProfile(root), root), why: sayWhy(root), away: sayBreak(approvedCv(root)?.experience), asks: toAsk(), fake: FAKE,
     taken: taken.map(({ n, company, interview_on: on, interview_at: at }) => ({ n, company, when: midSentence(callWords(on, at)) })),
     applications: applications.map((entry) => {
       const { n, row, company, title, stage, scam } = entry;
       const kit = seeKit(n, root);
       const opens = cvOf(kit, root)?.candidate?.title;
       const earns = wentOut(entry, kit) && kit?.answers?.find(({ question, answer, needs_you: theirs }) => theirs && answer && asksPresentPay(question))?.answer;
-      return { n, company, title, stage, scam, stands: stands(entry, kit), job: jobLines(kit ?? {}), cv: kit?.cv ? { sent: wentOut(entry, kit), opens: opens || null } : null, pay: { ...sayPay(kit, row, root, secret), ...(earns && { earns }) }, asks: toAsk(kit) };
+      return { n, company, title, stage, scam, stands: stands(entry, kit), job: jobLines(kit ?? {}), cv: kit?.cv ? { sent: wentOut(entry, kit), opens: opens || null } : null, pay: { ...sayPay(kit, row, root, secret, mine), ...(earns && { earns }) }, asks: toAsk(kit) };
     }),
   };
 }

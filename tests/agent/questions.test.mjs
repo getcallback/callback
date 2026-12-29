@@ -851,7 +851,8 @@ test('a form that has not gone out says what the You page says now, and what the
   ];
   for (const one of [n, sent]) saveKit(one, { answers, cv: { pdf: 'output/x.pdf' } }, own); // with a CV it is ready
   writeFileSync(profile, setField(setField(before, 'compensation', 'target_range', '₹65 lakh fixed'), 'cover_letter', 'notice_period_days', 90));
-  formsFollow(before, own);
+  assert.deepEqual(formsFollow(before, own), [{ company: 'Quillstack', says: '₹65 lakh fixed' }], 'who changed it hears which form says it now, and nothing of the one that was sent');
+  assert.deepEqual(formsFollow(readFileSync(profile, 'utf8'), own), [], 'nothing changed, so nothing is said');
   assert.deepEqual(loadKit(n, own).answers.map(({ answer }) => answer), ['₹65 lakh fixed', '90 days', '90', pay, 'I like maps.']);
   assert.deepEqual(loadKit(sent, own).answers, answers, 'what was sent stays as it was sent');
   // What I wrote is the same figure in other words, and they live in another city now.

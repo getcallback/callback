@@ -1,0 +1,131 @@
+import Cocoa
+
+/// What I am doing, or what is ready: a line for it, and where it leads. The page says it (web/src/components/window/window.tsx).
+struct Said: Equatable { let href: String?; let title: String?; let line: String }
+
+/// Arrows only move in it, and Return or the right arrow opens. Otherwise one walk through it would leave six steps in Back.
+private final class Table: NSTableView {
+  var enter: () -> Void = {}
+  var left: () -> Void = {}
+  override func keyDown(with event: NSEvent) { if ["\r", "\u{3}", "\u{F703}"].contains(event.charactersIgnoringModifiers) { enter() } else { super.keyDown(with: event) } }
+  override func resignFirstResponder() -> Bool { left(); return super.resignFirstResponder() }
+}
+
+final class Sidebar: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
+  let table: NSTableView = Table()
+  let foot = NSStackView()
+  /// Where they are, whatever row the arrows are on.
+  private var here: Int?
+  private var says: [Said] = []
+  private let go: (_ path: String, _ byKey: Bool) -> Void
+
+  init(go: @escaping (String, Bool) -> Void) { self.go = go; super.init(nibName: nil, bundle: nil) }
+  required init?(coder: NSCoder) { nil }
+
+  override func loadView() {
+    table.addTableColumn(NSTableColumn(identifier: .init("place")))
+    table.headerView = nil
+    table.style = .sourceList
+    table.dataSource = self
+    table.delegate = self
+    table.target = self
+    table.action = #selector(pressed)
+    table.setAccessibilityLabel("Places")
+    (table as? Table)?.enter = { [weak self] in self?.open(byKey: true) }
+    (table as? Table)?.left = { [weak self] in DispatchQueue.main.async { self?.pick(self?.here) } }
+    let scroll = NSScrollView()
+    scroll.documentView = table
+    scroll.drawsBackground = false
+    scroll.hasVerticalScroller = true
+    foot.orientation = .vertical
+    foot.alignment = .leading
+    foot.spacing = 10
+    foot.edgeInsets = NSEdgeInsets(top: 8, left: 16, bottom: 14, right: 12)
+    let whole = NSStackView(views: [scroll, foot])
+    whole.orientation = .vertical
+    whole.alignment = .leading
+    whole.spacing = 0
+    for part in [scroll, foot] { part.widthAnchor.constraint(equalTo: whole.widthAnchor).isActive = true }
+    view = whole
+    show([])
+    NotificationCenter.default.addObserver(self, selector: #selector(counted), name: Waits.changed, object: nil)
+    NotificationCenter.default.addObserver(self, selector: #selector(counted), name: NSColor.systemColorsDidChangeNotification, object: nil)
+  }
+
+  /// What I am doing stands above Settings, where nothing under it moves when it comes and goes.
+  func show(_ next: [Said]) {
+    if next == says, !foot.views.isEmpty { return }
+    says = next
+    let lines = next.enumerated().map { at, said in
+      let title = button(said.title ?? said.line, at)
+      title.isEnabled = said.href != nil
+      title.toolTip = [said.title, said.line].compactMap { $0 }.joined(separator: ". ")
+      title.setAccessibilityLabel(title.toolTip)
+      title.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: said.title == nil ? .regular : .medium)
+      title.contentTintColor = said.title == nil ? .secondaryLabelColor : .labelColor
+      let line = NSTextField(labelWithString: said.title == nil ? "" : said.line)
+      line.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+      line.textColor = .secondaryLabelColor
+      line.lineBreakMode = .byTruncatingTail
+      line.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+      line.setAccessibilityElement(false) // the button says both
+      line.isHidden = said.title == nil
+      let both = NSStackView(views: [title, line])
+      both.orientation = .vertical
+      both.alignment = .leading
+      both.spacing = 1
+      return both
+    }
+    let settings = button("Settings", -1)
+    // As wide as the signs above it, so that the words stand under each other.
+    let sign = symbol("gearshape")
+    settings.image = NSImage(size: NSSize(width: 24, height: sign.size.height), flipped: false) { room in sign.draw(at: NSPoint(x: (20 - sign.size.width) / 2, y: 0), from: .zero, operation: .sourceOver, fraction: 1); return true }
+    settings.image?.isTemplate = true
+    settings.imagePosition = .imageLeading
+    settings.imageHugsTitle = true
+    settings.contentTintColor = .labelColor
+    foot.setViews(lines + [settings], in: .top)
+    for line in lines { line.widthAnchor.constraint(lessThanOrEqualTo: foot.widthAnchor, constant: -28).isActive = true }
+  }
+  private func button(_ title: String, _ tag: Int) -> NSButton {
+    let made = NSButton(title: title, target: self, action: #selector(said))
+    made.isBordered = false
+    made.alignment = .left
+    made.tag = tag
+    made.lineBreakMode = .byTruncatingMiddle // the end says whether it is ready
+    made.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    return made
+  }
+  @objc private func said(_ button: NSButton) { go(button.tag < 0 ? "/settings" : says[button.tag].href ?? "/activity", false) }
+
+  @objc private func counted() { table.reloadData(); pick(here) }
+  @objc private func pressed() { open(byKey: false) }
+  private func open(byKey: Bool) { if table.selectedRow >= 0 { go(places[table.selectedRow].href, byKey) } else { pick(here) } }
+
+  /// The page is there now, however it came there.
+  func pick(_ row: Int?) {
+    here = row
+    if let row { table.selectRowIndexes([row], byExtendingSelection: false) } else { table.deselectAll(nil) }
+  }
+
+  func numberOfRows(in table: NSTableView) -> Int { places.count }
+  func tableView(_ table: NSTableView, typeSelectStringFor column: NSTableColumn?, row: Int) -> String? { places[row].title }
+  func tableView(_ table: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
+    let (place, cell) = (places[row], NSTableCellView())
+    let (icon, name) = (NSImageView(image: symbol(place.symbol)), NSTextField(labelWithString: place.title))
+    let waits = app.waits.counts[place.href] ?? 0
+    let count = NSTextField(labelWithString: waits > 0 ? String(waits) : "")
+    count.textColor = .secondaryLabelColor
+    count.font = .monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
+    count.setAccessibilityLabel(app.waits.words(place.href) ?? "")
+    if accent() == nil { icon.contentTintColor = evergreen }
+    (cell.imageView, cell.textField) = (icon, name)
+    for part in [icon, name, count] { part.translatesAutoresizingMaskIntoConstraints = false; cell.addSubview(part) }
+    NSLayoutConstraint.activate([
+      icon.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 2), icon.widthAnchor.constraint(equalToConstant: 20), icon.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+      name.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 6), name.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+      count.leadingAnchor.constraint(greaterThanOrEqualTo: name.trailingAnchor, constant: 6), count.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -4), count.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+    ])
+    return cell
+  }
+}

@@ -45,7 +45,7 @@ function Says({ old, ask = false }: { old: Old[]; ask?: boolean }) {
     <Note title={ask ? "Is this still true?" : one ? "This still says it the old way" : "These still say it the old way"} action={(ask || best.length + mine.length > 0) && <Button size="sm" variant="secondary" disabled={state === "busy"} onClick={right}>{state === "busy" ? "Putting it right" : ask && !instead ? "Take it out" : one ? "Put it right" : "Put them right"}</Button>}>
       {best.map(({ line, now }) => <p key={line} className="mt-1">What you do best says “{bare(line)}”. {!ask && (now ? `It becomes “${bare(now)}”.` : "I take that line out.")}</p>)}
       {made.map(({ n, job, company, line, more }) => <p key={n} className="mt-1">Your application for {company} says “{bare(line)}”{more && " and more of it"}. {!job && <Link href={`/applications/${n}/cv`} className="link">Change it there</Link>}</p>)}
-      {ask && <p className="mt-1">{instead ? `Your history says “${bare(instead)}” now.` : "Your history does not say that any more."} If it is still true, leave it.</p>}
+      {ask && <p className="mt-1">{instead ? `Your work says “${bare(instead)}” now.` : "Your work does not say that any more."} If it is still true, leave it.</p>}
       {!ask && made.length > 0 && <p className="mt-1">I do not put {made.length === 1 ? "that one" : "these"} on a form until {made.length === 1 ? "it is" : "they are"} right. What you have sent stays as it is.</p>}
       {typeof state === "object" && <p role="alert" className="mt-1 font-medium text-problem">{state.problem}</p>}
     </Note>

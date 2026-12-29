@@ -5,7 +5,7 @@ import { isTheme, storedTheme, THEME_COLORS, THEME_STORAGE_KEY } from "../../src
 
 test("theme constants keep the persisted contract stable", () => {
   assert.equal(THEME_STORAGE_KEY, "callback:theme");
-  assert.deepEqual(THEME_COLORS, { light: "#f2f4f2", dark: "#0b0e0d" });
+  assert.deepEqual(THEME_COLORS, { light: "#f3f3f3", dark: "#161616" });
 });
 
 test("the literal bootstrap script stays pinned to the shared theme contract", async () => {

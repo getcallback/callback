@@ -48,7 +48,7 @@ export function PeoplePart({ application: { n, company, stage }, kit, people, pa
       <p className="text-pretty text-sm text-quiet">{rows.length ? `Write to one person at a time${/^(ready|looked)$/.test(stage) ? ", on the day you apply or just before" : ""}. If nobody answers in three days, write to the next one.` : !named ? <>The post does not name the employer, so there is nobody I can look for. If you know who it is, <a href="#add-job" className="link">add the job again</a>: paste the text of the post, with the name of the company above it.</> : looked ? `I looked ${onDay(new Date(looked).toLocaleDateString("en-CA"))} and found nobody ${says ? "else " : ""}I am sure of. A wrong name would cost you more than none.` : "I look for who leads this team and who hires for it, and I write a short note to them."}</p>
       {rows.length > 0 && <ul className="rows">{rows.slice(0, shown).map((person) => <Row key={person.name} n={n} company={company} person={person} busy={busy} writing={busy && (work?.input?.name ? same(String(work.input.name))(person) : work?.step?.endsWith(person.name) ?? false)} onAsk={ask} />)}</ul>}
       {busy && <p data-said data-wait className="text-sm text-quiet">{work?.step ?? "I start on this in a moment"}. It takes about a minute.</p>}
-      {work?.status === "waiting" && <Note title={work.error ?? "Your Claude account is used up."} action={<SwitchAccount />}>I continue with this {whenBack(work.error)}.</Note>}
+      {work?.status === "waiting" && <Note title={work.error ?? "Your Claude plan is used up."} action={<SwitchAccount />}>I continue with this {whenBack(work.error)}.</Note>}
       {failed && !busy && <Note kind="problem" title={failed} />}
       <div className={rows.length ? "-ml-3 flex flex-wrap gap-x-2" : "empty:hidden"}>
         {rows.length > shown && <Button variant="ghost" size="sm" onClick={() => setShown(rows.length)}>Show all {rows.length}</Button>}
@@ -64,10 +64,10 @@ export function PeoplePart({ application: { n, company, stage }, kit, people, pa
       <details>
         <summary className="text-sm font-medium">Write to somebody you found</summary>
         <form className="mt-3 space-y-4" onSubmit={sends(() => ask(`write to ${other.name}`, other))}>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 @sentence:grid-cols-2">
             <Field label="Their name"><Input required maxLength={100} value={other.name} onChange={(e) => setOther({ ...other, name: e.target.value })} /></Field>
             <Field label="What they do there"><Input maxLength={150} value={other.title} onChange={(e) => setOther({ ...other, title: e.target.value })} placeholder="Engineering Manager" /></Field>
-            <Field label="What you share, if anything" className="sm:col-span-2"><Input value={other.note} onChange={(e) => setOther({ ...other, note: e.target.value })} placeholder="We went to the same college" /></Field>
+            <Field label="What you share, if anything" className="@sentence:col-span-2"><Input value={other.note} onChange={(e) => setOther({ ...other, note: e.target.value })} placeholder="We went to the same college" /></Field>
           </div>
           <Button type="submit" variant="secondary" disabled={busy} aria-label="Write it for me, to the person you found">Write it for me</Button>
         </form>
@@ -133,7 +133,7 @@ function Row({ n, company, person, busy, writing, onAsk }: { n: string; company:
           {open && (
             <form className="mt-4 space-y-3" onSubmit={sends(write)}>
               <Field label="Anything to mention"><Input autoFocus value={note} onChange={(e) => setNote(e.target.value)} placeholder="I use your product at work" /></Field>
-              <div className="flex flex-wrap gap-2"><Button type="submit" variant="secondary" disabled={busy}>Rewrite</Button><Button variant="ghost" onClick={() => setOpen(false)}>Not now</Button></div>
+              <div className="flex flex-wrap gap-2"><Button type="submit" variant="secondary" disabled={busy}>Rewrite</Button><Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button></div>
             </form>
           )}
           {!open && <div className="mt-4 flex flex-wrap items-center gap-2"><Button variant="secondary" onClick={() => mark(true)}>{message.note ? "I sent the invitation" : "I sent it"}</Button><Button variant="ghost" disabled={busy} onClick={() => setOpen(true)}>Change it</Button></div>}

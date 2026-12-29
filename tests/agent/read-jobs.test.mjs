@@ -24,7 +24,7 @@ test('a score says which parts made it, and nothing when they do not make it', (
   const words = (over = {}) => scoreWords({ score: fitScore({ ...read, ...over }), read: { ...read, ...over } });
   assert.equal(words(), 'I give five things a mark from 1 to 5, and each counts for a part of the score: the work 4 (30%), your skills 4.5 (25%), the place 3 (20%), the level 4 (15%), and the company 3.5 (10%).');
   assert.match(words({ pay_below_floor: true }), /The pay is lower than you want, which takes off 0\.5\.$/);
-  assert.match(words({ dealbreakers: [{ what: 'PhD' }] }), /It breaks one of your rules, so it cannot be above 2\.5\.$/);
+  assert.match(words({ dealbreakers: [{ what: 'PhD' }] }), /It breaks one of your limits, so it cannot be above 2\.5\.$/);
   assert.equal(scoreWords({ score: 4.4, read }), null, 'the tracker says another score than these parts make');
   assert.equal(scoreWords({ score: 4.4, read: null }), null);
 });

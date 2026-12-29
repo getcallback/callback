@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "@/lib/use-router";
+import { showHere } from "@/lib/use-opener";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,7 @@ import type { Round, Story } from "@/lib/interviews/types";
 import { noMarkdownImages } from "@/lib/markdown-options.mjs";
 import { useOpener } from "@/lib/use-opener";
 import { moveWords, useRewrite } from "@/lib/use-rewrite";
+import { useCommand } from "@/lib/use-command";
 import { DeleteButton } from "./delete-button";
 import { Pane } from "./pane";
 import { STOP } from "./round-pane";
@@ -37,22 +39,25 @@ export function StoryPane({ story, round, problem, onStart, onMoved }: { story: 
   const [stuck, setStuck] = useState<string | null>(null);
   const missing = PARTS.filter(([part]) => isMissing(story[part]));
   const claims = notOnCv(story.unconfirmed);
+  const practise = async () => { setStarting(true); await onStart(); setStarting(false); };
+  const keys = useCommand({ id: "practise", title: "Practise telling it", main: true, run: practise });
   return (
     <Pane
       title={story.title}
       facts={story.tags.length > 0 && <span>Good for: {story.tags.join(", ")}</span>}
       actions={<>
-        <Button variant="primary" disabled={starting} onClick={async () => { setStarting(true); await onStart(); setStarting(false); }}>{starting ? "Starting" : "Practise telling it"}</Button>
+        <Button variant="primary" disabled={starting} aria-keyshortcuts={keys} onClick={practise}>{starting ? "Starting" : "Practise telling it"}</Button>
         {!renaming && <Button ref={rename} variant="ghost" onClick={() => setRenaming(true)}>Rename</Button>}
-        <DeleteButton url="/api/interviews/stories" body={{ title: story.title }} onDeleted={() => onMoved(null)} onProblem={setStuck} />
       </>}
     >
-      {(problem ?? stuck) && <Note kind="problem" title={(problem ?? stuck)!} />}
+      {/* The button that brought it can be far below. */}
+      {(problem ?? stuck) && <div ref={showHere}><Note kind="problem" title={(problem ?? stuck)!} /></div>}
       <p>About {round.questions} questions on this one story, in about {round.minutes} minutes. {STOP}</p>
       {renaming && <Rename title={story.title} onClose={() => setRenaming(false)} onMoved={onMoved} />}
       {missing.length > 0 && <Note title={`${missing.map(([, name]) => name).join(" and ")} ${missing.length === 1 ? "is" : "are"} missing.`}>Interviewers ask for exactly this. Two honest sentences are enough.</Note>}
       {story.unconfirmed.length > 0 && <Note title={claims.title}>{claims.says} <Link href="/you/work" className="link">{claims.add}</Link>.</Note>}
       {PARTS.map(([part, name, ask]) => <StoryPart key={part} story={story} part={part} name={name} ask={ask} />)}
+      <div className="-mx-4"><DeleteButton url="/api/interviews/stories" body={{ title: story.title }} onDeleted={() => onMoved(null)} onProblem={setStuck} /></div>
     </Pane>
   );
 }

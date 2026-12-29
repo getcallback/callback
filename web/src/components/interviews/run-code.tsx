@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import type { Code, Ran } from "@/lib/interviews/types";
 import { noStop, testsWords } from "@/lib/interviews/words.mjs";
 import { say } from "@/lib/keep-focus";
+import { useCommand } from "@/lib/use-command";
 import { showHere } from "@/lib/use-opener";
 import { FoldRow } from "./pane";
 import { send } from "./use-session";
@@ -47,19 +48,21 @@ export const RUNS_AS: Record<string, string> = { Python: "Python 3.14 with its s
 export function RunCode({ id, code, runs }: { id: string; code: Code; runs: string }) {
   const [last, setLast] = useState<{ ran: Ran[] | null; problem: string | null; of: string } | null>(null);
   const [running, setRunning] = useState(false);
+  const off = running || !code.text.trim();
+  const keys = useCommand(code.language === runs && !off && { id: "run", title: "Run the examples", key: "shift+mod+enter", run: () => run() });
   if (code.language !== runs) return <p className="mt-3 text-sm text-quiet">I can run this problem in {runs}. In {code.language} I follow your code by hand.</p>;
-  const run = async () => {
+  async function run() {
     setRunning(true);
     say("Running");
     const { data, error } = await send<{ ran: Ran[] }>(`/api/interviews/${id}`, { do: "run", code });
     setLast({ ran: data?.ran ?? null, problem: error, of: code.text });
     setRunning(false);
     say(error ?? (data ? testsWords(data.ran) : ""));
-  };
+  }
   return (
     <div className="mt-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <Button variant="secondary" disabled={running || !code.text.trim()} onClick={run}>{running ? "Running" : "Run the examples"}</Button>
+        <Button variant="secondary" disabled={off} aria-keyshortcuts={keys} onClick={run}>{running ? "Running" : "Run the examples"}</Button>
         <p className="text-xs text-quiet">Runs on this computer, as {RUNS_AS[runs]}.</p>
       </div>
       <div>

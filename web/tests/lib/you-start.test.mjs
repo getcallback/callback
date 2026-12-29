@@ -5,7 +5,7 @@ import { loadYaml } from "../../../engine/lib/yaml-document.mjs";
 import { buildPortals, normalizeAnswers } from "../../../engine/onboard-write.mjs";
 import { buildTitleFilter } from "../../../engine/title-keywords.mjs";
 import { homeCurrency, readPay, sayMoney } from "../../src/lib/money.mjs";
-import { answersFor, companiesIn, contactFrom, isEmail, isLinkedIn, localTitles, notesFor, readForm, spacedPhone, tidyLink, TRACKS } from "../../src/lib/you/start.mjs";
+import { alsoSays, answersFor, companiesIn, contactFrom, isEmail, isLinkedIn, localTitles, notesFor, readForm, spacedPhone, tidyLink, TRACKS } from "../../src/lib/you/start.mjs";
 import { changeNote, readNotes } from "../../src/lib/you/notes.mjs";
 
 const form = { name: "Asha Example", email: "asha@example.com", country: "India", cities: ["Pune", "Pune"], remote: true, tracks: ["ai", "backend"], years: "4", goal: "40 LPA", floor: "30 LPA", rules: ["No regular night shifts"] };
@@ -172,4 +172,11 @@ test("companies to avoid written on one line are more than one, and a legal form
 test("an email address goes on every CV, so what came along when they copied it is seen", () => {
   assert.deepEqual(["mira@mail.example", "mira.k+jobs@mail.co.example", "zoë@mail.example"].filter((said) => !isEmail(said)), []);
   assert.deepEqual(["mira@mail.example,", "mira@mail.example.", "<mira@mail.example>", "mailto:mira@mail.example", "mira@@mail.example", "mira@mail.example/m@b.example", "mira@mail"].filter(isEmail), []);
+});
+
+test("a changed fact says which forms follow it, and never repeats a long answer", () => {
+  assert.equal(alsoSays([]), "");
+  assert.equal(alsoSays([{ company: "Quillstack", says: "60 days" }]), "Your application to Quillstack says 60 days now too.");
+  assert.equal(alsoSays([{ company: "Quillstack", says: "I can start 60 days after I sign, to the end of a month." }]), "Your application to Quillstack says so now too.");
+  assert.equal(alsoSays([{ company: "Quillstack", says: "60 days" }, { company: "Fernlight", says: "60" }, { company: "Saltmarsh", says: "" }]), "Your applications to Quillstack and Fernlight say so now too. Your application to Saltmarsh needs a new answer from you.");
 });

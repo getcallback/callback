@@ -44,6 +44,14 @@ npm run dev       # the app, reading the sibling callback files
 Point `CALLBACK_ROOT` at a scratch directory when you need data to test against;
 it is how the app finds the user's files, and it keeps your real pipeline out of it.
 
+## Commands
+
+- A button that does something to what is on the page is a command: `const keys = useCommand(shows && { id, title, key, main, run })`, then `aria-keyshortcuts={keys}` on the button. Give `false` while the button is not there or is off.
+- The keys, the menu bar of the Mac window and "Go to" all read this one list (`commands()`, `useCommands()`). So write no key handler of your own for it.
+- One thing has one `id` on every page, such as `post` or `undo`: the menu bar goes by it (`desktop/Menus.swift`), and one it does not know stands at the end of Job or Interview. `title` is what the button says.
+- `main` is for the one green button of the page. `⌘Return` presses it, and in a form it sends that form. A key is written `"mod+backspace"`, and a browser leaves only `⌘Return`, `⇧⌘Return`, `⌘Z`, `⌘K` and `⌘/` to us.
+- No key for what cannot be undone: delete, restore, update, "I applied", and the answer to an offer. `components/job-list/job-detail.tsx` is the example.
+
 ## Next.js version
 
 This app runs a recent Next.js whose APIs and conventions may differ from your

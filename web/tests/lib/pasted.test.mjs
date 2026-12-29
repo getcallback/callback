@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { opened, partNamed, sameQuery } from "../../src/lib/opened.mjs";
+import { besideList, opened, partNamed, sameQuery } from "../../src/lib/opened.mjs";
 import { readPasted, shortName } from "../../src/lib/pasted.mjs";
 
 test("a link is a link with or without its https://, and words stay words", () => {
@@ -32,4 +32,8 @@ test("the part an address names is found, and a bare % in it breaks nothing", ()
 test("two spellings of one address are the same address", () => {
   assert.ok(sameQuery("company=Zebra%20Works", "company=Zebra+Works"));
   assert.ok(!sameQuery("company=Zebra+Works", "company=Zebra"));
+});
+
+test("an application stands beside its list, and its CV or its form does not", () => {
+  assert.deepEqual(["/applications/12", "/applications/offers", "/applications", "/applications/12/cv", "/applications/call", "/jobs"].map(besideList), [true, true, false, false, false, false]);
 });

@@ -81,6 +81,11 @@ export type Target = {
   research: { interviews?: Fact[]; ai_work?: Fact[] } | null; notes: string;
 };
 
+/** What they set for the talk. Null where nobody named it. */
+export type Meeting = { starts: string | null; there?: string | null; minutes: number | null; link: string | null; round_name: string | null; with: string[]; notes: string[] };
+/** What they can say when pay comes up: what they want, and in place of what they earn. Never the least they would take. */
+export type PayWords = { say: string; now: string };
+
 /** One short exercise for a day with nothing urgent. `spot`: something that went badly before. `id`: one they stopped partway. */
 export type Exercise = { id: string | null; n: string | null; round: RoundId; spot: string | null; minutes: number; title: string; why: string };
 

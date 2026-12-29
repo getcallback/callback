@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { GIVE_THEM } from "../../../agent/network.mjs";
 import { plus } from "../../../agent/timeline.mjs";
-import { addressFor, beforeApplying, doubtsOnce, clock, clockAt, grouped, namedIn, pasteAt, pasteName, referenceNote, rowOf, senderIn, stillNew, toWhom, underOffers, unnamed } from "../../src/lib/applications.mjs";
+import { addressFor, arranged, beforeApplying, doubtsOnce, clock, clockAt, grouped, namedIn, offerTurn, pasteAt, pasteName, referenceNote, rowOf, senderIn, showRest, stillNew, toWhom, unnamed } from "../../src/lib/applications.mjs";
 
 const entry = (over = {}) => ({ n: "1", job_id: "a1b2c3d4e5f6", company: "Lumen Labs", title: "AI Engineer", status: "Evaluated", stage: "ready", next: "Check it and apply", yours: true, score: 4.5, unanswered: 0, doubt: false, late: false, found: null, question: null, after: null, asked: null, wrote: false, owes: false, test: null, message: null, due: null, clash: null, closing: null, answer_by: null, interview_on: null, interview_at: null, ...over });
 const kit = { cv: {}, letter: "Hello", answers: [{}, {}, {}] };
@@ -16,12 +16,12 @@ test("a time is written one way, from a clock or from a moment", () => {
 test("the top of an application says one thing, and only calls for the form when nothing speaks against it", () => {
   const says = (over, more = {}) => { const { title, act } = beforeApplying({ application: entry(over), kit, ready: true, ...more }); return [title, act]; };
   assert.deepEqual(says(), ["Your application to Lumen Labs is ready.", "form"]);
-  assert.equal(beforeApplying({ application: entry({ unanswered: 1 }), kit, ready: true }).why, "Your CV, a letter and 2 answers are written. Read the CV and the letter now. You see every answer again before it goes into their form.");
+  assert.equal(beforeApplying({ application: entry({ unanswered: 1 }), kit, ready: true }).why, "Read the CV and the letter now. You see all 2 answers again before anything goes into their form.");
   assert.deepEqual(says({ weak: true }), ["Your application to Lumen Labs needs a little more from you.", "better"], "it is not ready while I think that they would say no");
-  assert.equal(beforeApplying({ application: entry({}), kit: { ...kit, letter: "", letter_unasked: true, answers: [{}] }, ready: true }).why, "Your CV and 1 answer are written. Their form has no place for a letter. Read the CV now, then open their form.");
+  assert.equal(beforeApplying({ application: entry({}), kit: { ...kit, letter: "", letter_unasked: true, answers: [{}] }, ready: true }).why, "Their form has no place for a letter. Read the CV now, then open their form.");
   const unproven = { ...kit, cv: { new_wording: ["Ran the move to Kafka"] }, answers: [{ doubts: ["Rust"] }, {}] };
-  assert.match(beforeApplying({ application: entry({}), kit: unproven, ready: true }).why, /2 things in it are not clear from your history\. I marked each below\. Check them/);
-  assert.match(beforeApplying({ application: entry({}), kit: { ...kit, letter_doubts: ["Rust"] }, ready: true }).why, /One thing in it is not clear from your history\. I marked it below\. Check it, then open/);
+  assert.match(beforeApplying({ application: entry({}), kit: unproven, ready: true }).why, /2 things in it are not clear from Your work\. I marked each below\. Check them/);
+  assert.match(beforeApplying({ application: entry({}), kit: { ...kit, letter_doubts: ["Rust"] }, ready: true }).why, /One thing in it is not clear from Your work\. I marked it below\. Check it, then open/);
   const twice = ["40%", "4", "I cut the time by 40%, for 3.5 million people.", { claim: "Led the 12 engineers", line: "Worked with 12 engineers" }, "12", "3"];
   assert.deepEqual(doubtsOnce(twice), ["4", ...twice.slice(2, 4), "3"], "a figure in a sentence that is there already is not said again, and 3 is not 3.5");
   assert.match(beforeApplying({ application: entry({}), kit: { ...kit, letter_doubts: twice.slice(0, 1).concat(twice[2]) }, ready: true }).why, /One thing in it is not clear/);
@@ -38,14 +38,28 @@ test("the top of an application says one thing, and only calls for the form when
   assert.deepEqual(says({ late: true, doubt: true }), ["Lumen Labs may have closed.", "post"]);
 });
 
-test("the offers stay beside each other while they wait for a word from the companies", () => {
-  const offer = (over) => entry({ status: "Offer", stage: "offer", offer: {}, ...over });
-  const under = (...entries) => underOffers(grouped(entries));
-  assert.equal(under(offer({ yours: true }), offer({ n: "2", yours: true })), "yours");
-  assert.equal(under(offer({ yours: false }), offer({ n: "2", yours: false })), "theirs", "both replies have gone out");
-  assert.equal(under(offer({ yours: true }), offer({ n: "2", yours: false })), "theirs", "after the last row with an offer in it");
-  assert.equal(under(offer({ status: "Hired", yours: false }), offer({ n: "2", yours: false, signed_with: "Orbit" })), "signed");
-  assert.equal(under(entry({ status: "Applied", stage: "applied", yours: false })), undefined);
+test("the page of an offer opens with whose turn it is, and the last day comes first", () => {
+  const today = new Date("2027-01-07T10:00");
+  const turn = (over) => { const { title, why } = offerTurn({ company: "Brindle", keeps: false, agreed: null, answer_by: null, answer_at: null, waits: { on: "you", since: null, line: "x" }, ...over }, today); return [title, why]; };
+  const wrote = { on: "them", since: "You wrote on Tue 5 Jan", line: "x" };
+  assert.deepEqual(turn({ answer_by: "2027-01-12" }), ["They want your answer by Tuesday 12 January, in 5 days.", ""]);
+  assert.deepEqual(turn({ answer_by: "2027-01-08", waits: wrote }), ["They want your answer tomorrow.", "You wrote on Tue 5 Jan, and they have not answered. If you need longer, ask today."], "it runs out whatever they have asked");
+  assert.equal(turn({ answer_by: "2027-01-08", waits: { ...wrote, since: "You asked for more time today", time: true } })[1], "You asked for more time today, and they have not answered.");
+  assert.deepEqual(turn({ answer_by: "2027-01-07", answer_at: "18:00" }), ["They want your answer today, at 6 pm their time.", "Make sure that they have your yes or no before the day is over."]);
+  assert.deepEqual(turn({ answer_by: "2027-01-05" }), ["They wanted your answer by Tuesday 5 January.", "Ask them if the offer still stands."]);
+  assert.deepEqual([turn({}), turn({ waits: wrote })], [["Brindle waits for your answer.", "I found no last day for it."], ["You are waiting for Brindle.", "You wrote on Tue 5 Jan."]]);
+  assert.equal(turn({ agreed: "2027-01-06" })[0], "You said yes to Brindle.");
+});
+
+test("the list goes by its groups, by a day, by their last word or by the company, and what is done rests behind one button", () => {
+  const all = [
+    entry({ n: "1", company: "Orbit", heard: "2026-03-01", message: { purpose: "follow_up", on: "2026-03-09" } }), entry({ n: "2", company: "Åland Rail", heard: null }), entry({ n: "3", company: "Brindle", heard: "2026-03-04", stage: "offer", status: "Offer", answer_by: "2026-03-05" }),
+    entry({ n: "4", company: "Kite", stage: "closed", status: "Rejected", yours: false, heard: "2026-03-03" }), entry({ n: "5", company: "Moor", stage: "looked", score: 3.2 }), entry({ n: "6", company: "Pell", stage: "looked", score: 3.1 }),
+  ];
+  const by = (sort, more) => arranged(all, { sort, all: false, today: "2026-03-02", ...more }).parts.map(({ items }) => items.map(({ n }) => n).join(""));
+  assert.deepEqual([by("first"), by("day"), by("word"), by("company")], [["3", "12"], ["312"], ["312"], ["231"]], "without a day or a word it comes last");
+  assert.equal(showRest(arranged(all, { sort: "day", all: false, today: "2026-03-02" }).rest), "Show 2 I would skip and 1 closed");
+  assert.deepEqual([by("word", { all: true }), arranged(all, { sort: "word", all: true, today: "2026-03-02" }).rest], [["341256"], []]);
 });
 
 test("before it is ready there is one button, and none while I am at work or Claude is away", () => {
@@ -74,7 +88,7 @@ test("the list opens with what waits on them, and an answer from a company is th
 
 test("one that nobody answered is in a folded group of its own, and back with the others once they write", () => {
   const silent = (over = {}) => entry({ stage: "closed", status: "Discarded", yours: false, no_answer: true, next: "They never answered", ...over });
-  assert.deepEqual(grouped([silent(), silent({ n: "2", no_answer: false, next: "You closed it" }), silent({ n: "3", wrote: true, yours: true })]).map(({ title, folded, items }) => [title, folded, items[0].n]), [["Waiting for you", undefined, "3"], ["No answer", true, "1"], ["Closed", true, "2"]]);
+  assert.deepEqual(grouped([silent(), silent({ n: "2", no_answer: false, next: "You closed it" }), silent({ n: "3", wrote: true, yours: true })]).map(({ title, rests, items }) => [title, rests, items[0].n]), [["Waiting for you", undefined, "3"], ["No answer", "without an answer", "1"], ["Closed", "closed", "2"]]);
   assert.deepEqual(rowOf(silent(), "2026-03-02"), { act: null, fact: null, careful: null }, "the group says it");
 });
 
@@ -93,9 +107,9 @@ test("a row names the step only when it is theirs, and one fact beside it", () =
   assert.deepEqual(row({ ...sent, next: "Wait, then follow up", yours: false, message: { on: "2026-03-06", purpose: "follow_up" } }), [null, "You applied on Mon 23 Feb", null], "the group says that I tell them when it is time");
   assert.match(row({ ...sent, next: "Follow up", due: "2026-02-28", message: { on: "2026-02-28", purpose: "follow_up" } })[1], /^Due since Sat,? 28 Feb$/, "one day, the one that matters");
   assert.equal(row({ ...sent, next: "Reply to them", owes: true, waits: { on: "you", since: "They wrote yesterday", line: "x" } })[1], "They wrote yesterday");
-  assert.deepEqual(row({ stage: "looked", next: "Get ready to apply", yours: false }), [null, null, null], "that is what the whole group is for");
+  assert.deepEqual(row({ stage: "looked", next: "Get my application ready", yours: false }), [null, "Get my application ready", null], "every row says what is next");
   assert.equal(row({ stage: "looked", next: "Write a new CV", untrue: "stopped", yours: false })[0], "Write a new CV");
-  const looked = (work) => rowOf(entry({ stage: "looked", next: "Get ready to apply", yours: false }), today, work);
+  const looked = (work) => rowOf(entry({ stage: "looked", next: "Get my application ready", yours: false }), today, work);
   assert.deepEqual([looked("running"), looked("failed")], [{ act: null, fact: "I am getting it ready", careful: null }, { act: "Try again", fact: "I stopped halfway", careful: null }], "what I am at shows on its row");
   assert.equal(row({ stage: "interview", status: "Interview", next: "Practise for the interview", interview_on: "2026-03-04", interview_at: "15:30", clash: { company: "Orbit" } })[2], "Overlaps with Orbit");
   assert.match(row({ stage: "interview", status: "Interview", next: "Practise for the interview", interview_on: "2026-03-04", interview_at: "11:30", interview_there: "14:30 in Lisbon" })[1], / at 11:30 am your time \(14:30 in Lisbon\)$/, "whose time it is, once the company wrote another one");

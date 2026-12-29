@@ -51,8 +51,9 @@ test('an application is on Today once, with the one thing to do about it', () =>
     application({ n: '5', company: 'Replied Co', stage: 'applied', status: 'Responded', due: '2026-01-02', message: { purpose: 'reply', on: '2026-01-02', why: 'x' } }),
     application({ n: '6', company: 'Orrery', stage: 'looked' }), application({ n: '7', company: 'Weak Co', stage: 'looked', score: 3.4 }),
   ] });
-  assert.match(next.title, /Kite interviews you on Friday,? 9 January/);
-  assert.deepEqual(waiting.map((s) => s.kind), ['reply', 'follow-up', 'looked']);
+  assert.equal(next.title, 'Replied Co replied.', 'they wait today, and the interview is on Friday');
+  assert.match(waiting[0].title, /Kite interviews you on Friday,? 9 January/);
+  assert.deepEqual(waiting.map((s) => s.kind), ['interview', 'follow-up', 'looked']);
   const talk = (day) => today({ jobs: [], now: Date.parse('2026-01-08T10:00'), applications: [application({ company: 'Kite', stage: 'interview', status: 'Interview', interview_on: day })] }).next.why;
   assert.match(talk('2026-01-09'), /^Practise once for .* rested\.$/);
   assert.match(talk('2026-01-08'), /likely questions once more, then rest/);
@@ -244,11 +245,11 @@ test('after a while away I say that I found nothing only when I looked', () => {
 test('when I am stuck I say what still works and when I go on', () => {
   const now = Date.parse('2026-01-09T10:00');
   assert.equal(stuck({ work: [{ status: 'done' }], last: null, now }), null);
-  assert.match(stuck({ work: [{ status: 'waiting', error: 'Your Claude account is used up until 3pm.' }], last: null, now }).title, /until 3pm/);
-  const [opus, sonnet] = ['for Opus until Dec 31', 'for Sonnet until 5pm'].map((what) => ({ status: 'waiting', error: `Your Claude account is used up ${what}.` }));
+  assert.match(stuck({ work: [{ status: 'waiting', error: 'Your Claude plan is used up until 3pm.' }], last: null, now }).title, /until 3pm/);
+  const [opus, sonnet] = ['for Opus until Dec 31', 'for Sonnet until 5pm'].map((what) => ({ status: 'waiting', error: `Your Claude plan is used up ${what}.` }));
   const { title, why } = stuck({ work: [opus, sonnet, opus], last: null, now });
   assert.equal(title, opus.error);
-  assert.match(why, /^You pay nothing more\. Two things wait for it, and .* is back\. Your Claude account is used up for Sonnet until 5pm\. One thing waits for that\. Everything/);
+  assert.match(why, /^You pay nothing more\. Two things wait for it, and .* is back\. Your Claude plan is used up for Sonnet until 5pm\. One thing waits for that\. Everything/);
   const waits = (...kinds) => stuck({ work: kinds.map((kind) => ({ kind, status: 'waiting', error: 'x' })), last: null, now }).why;
   assert.deepEqual([/^One thing waits for it, and I continue by/.test(waits('cv', 'talk')), /^I continue by myself/.test(waits('talk'))], [true, true], 'my own bookkeeping is not counted, because Activity does not show it');
   const last = { at: '2026-01-09T01:30', problems: ['Finding logos: x', 'Finding and reading jobs: No network.'] };
@@ -290,8 +291,8 @@ test('an interview says its time, and one that overlaps with another says that f
 test('with two applications at one company, what waits says which one it is about', () => {
   const meets = (here) => application({ n: '2', here, company: 'Kite', title: 'Data Engineer', stage: 'interview', status: 'Interview', interview_on: '2026-01-09' });
   const abouts = (here) => today({ jobs: [], now: Date.parse('2026-01-05T10:00'), applications: [application({ stage: 'offer', status: 'Offer' }), meets(here), application({ n: '3', here, company: 'Kite' })] }).waiting.map((s) => s.about);
-  assert.deepEqual(abouts(1), ['Interview on Friday 9 January', 'AI Engineer']);
-  assert.deepEqual(abouts(2), ['Interview on Friday 9 January, for Data Engineer', 'AI Engineer']);
+  assert.deepEqual(abouts(1), ['Interview', 'AI Engineer'], 'the day stands above the row');
+  assert.deepEqual(abouts(2), ['Interview, for Data Engineer', 'AI Engineer']);
 });
 
 test('an interview today or tomorrow comes before what a company wrote, and a later one after it', () => {
@@ -404,7 +405,7 @@ test('Today speaks of an old copy, or of none, on one day and then not for thirt
   const damaged = path.join(root, 'data', `letters.json.damaged-${Date.parse('2026-04-01T08:00')}`);
   writeFileSync(damaged, '{');
   const both = todayNow({ applications: [], jobs: [] }, root, { now: Date.parse('2026-04-01T12:00') });
-  assert.deepEqual([both.unread.map(({ button }) => button), both.copy], [['Keep a copy'], null], 'the note about a damaged file asks for the copy already');
+  assert.deepEqual([both.unread.map(({ button }) => button), both.copy], [['Save a copy'], null], 'the note about a damaged file asks for the copy already');
   rmSync(damaged);
   assert.match(said('2026-04-02', null), /no whole copy/);
   assert.match(said('2026-04-02', null), /no whole copy/, 'the same day');
@@ -497,4 +498,56 @@ test('when nothing can be saved Today still opens, because it is where I say so'
   chmodSync(data, 0o500);
   assert.ok(todayNow({ applications: [], jobs: [] }, root, { visit: true }).next.title);
   assert.match(cannotSave(root), /^This computer does not let me write/);
+});
+
+test('whatever else goes on, an interview today, an offer that runs out and a test that is due stay on Today, each on its day', (t) => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'today-hidden-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'data'));
+  const now = Date.parse('2026-01-05T10:00');
+  const urgent = {
+    interview: { stage: 'interview', status: 'Interview', interview_on: '2026-01-05', interview_at: '15:30' },
+    offer: { stage: 'offer', status: 'Offer', offer: {}, answer_by: '2026-01-05' },
+    test: { stage: 'interview', status: 'Assessment', test: { what: 'x', due: 'in 5 hours, today at 3 pm', on: '2026-01-05', hours_left: 5, soon: true } },
+  };
+  const others = [application({ n: '7', company: 'Umbra', stage: 'offer', status: 'Offer', offer: {} }), application({ n: '8', company: 'Orrery', stage: 'applied', wrote: true }), application({ n: '9', company: 'Tern', closing: 'Closes today' })];
+  const besides = { nothing: {}, 'they wrote': { wrote: true }, 'an answer is owed': { owes: true, called: false }, 'they signed elsewhere': { signed_with: 'Sol' } };
+  for (const [what, one] of Object.entries(urgent)) {
+    for (const [why, over] of Object.entries(besides)) {
+      if (what === 'test' && over.signed_with) continue; // nobody does a test for a job they do not need
+      for (const [how, more] of Object.entries({ alone: {}, 'while I prepare the first': { work: [{ kind: 'first', status: 'running' }] } })) {
+        const { next, waiting } = today({ jobs: [], now, applications: [...others, application({ n: '2', company: 'Kite', ...one, ...over })], ...more });
+        const said = [next, ...waiting].filter(({ company, day, kind }) => company === 'Kite' && day === '2026-01-05' && (kind === what || (what === 'offer' && kind === 'wrote')));
+        assert.equal(said.length > 0, true, `${what}, ${why}, ${how}: ${[next, ...waiting].map(({ title }) => title).join(' ')}`);
+      }
+    }
+    setPause('2026-01-20', root, '2026-01-05');
+    const rest = screenNow({ applications: [...others, application({ n: '2', company: 'Kite', ...one })], jobs: [], now }, root);
+    assert.ok([rest.next, ...rest.waiting].some(({ company, day }) => company === 'Kite' && day === '2026-01-05'), `${what}, on a break`);
+    setPause(null, root, '2026-01-05');
+  }
+});
+
+test('each step knows its day: its own, or now when somebody waits for them, or none when it can wait', () => {
+  const now = Date.parse('2026-01-05T10:00');
+  const jobs = [{ ...job, id: 'r', ids: ['r'], tracked: { report: '9' }, read: { closes_on: '2026-01-09' } }];
+  const { next, waiting } = today({ jobs, now, applications: [
+    application({ n: '1', company: 'Late', stage: 'offer', status: 'Offer', offer: {}, answer_by: '2026-01-03' }),
+    application({ n: '2', company: 'Talk', stage: 'interview', status: 'Interview', interview_on: '2026-01-08', interview_at: '15:30' }),
+    application({ n: '3', company: 'Test', stage: 'interview', status: 'Assessment', test: { what: 'x', due: 'on Friday at 6 pm', on: '2026-01-09', hours_left: 104, soon: false } }),
+    application({ n: '4', company: 'Wrote', stage: 'applied', wrote: true }),
+    application({ n: '5', company: 'Owed', stage: 'applied', status: 'Responded', owes: true }),
+    application({ n: '6', company: 'Promise', stage: 'applied', status: 'Applied', promised: [{ what: 'Send the link', by: '2026-01-07' }] }),
+    application({ n: '7', company: 'News', stage: 'applied', status: 'Applied', due: '2026-01-05', message: { purpose: 'follow_up', on: '2026-01-05', why: 'x' } }),
+    application({ n: '8', company: 'Ready' }), application({ n: '9', company: 'Closes', job_id: 'r', closing: 'Closes on Friday' }), application({ n: '10', company: 'Soon', closing: 'Closes tomorrow' }),
+  ] });
+  assert.deepEqual(Object.fromEntries([next, ...waiting].map(({ company, day }) => [company, day])), { Late: 'now', Talk: '2026-01-08', Test: '2026-01-09', Wrote: 'now', Owed: 'now', Promise: '2026-01-07', News: null, Ready: null, Closes: '2026-01-09', Soon: '2026-01-06' });
+  assert.deepEqual([next, ...waiting].map(({ company }) => company).slice(0, 5), ['Soon', 'Late', 'Wrote', 'Owed', 'Talk'], 'and somebody who waits today comes before a talk later this week');
+  const say = (name) => [next, ...waiting].find(({ company }) => company === name).about;
+  assert.deepEqual([say('Talk'), say('Test'), say('Promise')], ['Interview at 3:30 pm', 'Test due at 6 pm', 'Something you promised'], 'the day is written once, above them');
+});
+
+test('to practise starts the round they are invited to', () => {
+  const href = (interview_round) => today({ jobs: [], now: Date.parse('2026-01-05T10:00'), applications: [application({ stage: 'interview', status: 'Interview', interview_on: '2026-01-08', interview_round })] }).next.href;
+  assert.deepEqual([href('manager'), href(null)], ['/interviews?application=1&round=manager', '/interviews?application=1']);
 });

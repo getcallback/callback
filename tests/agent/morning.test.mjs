@@ -300,7 +300,7 @@ test('what I learn last never holds up a search they asked for', async (t) => {
   t.mock.method(console, 'error', () => {});
   for (const n of [1, 2, 3]) keepEdit({ key: `${n}:letter`, what: 'a cover letter', company: `Company ${n}`, before: 'I am extremely excited to apply for this role.', after: 'I would like to apply for this role.' }, root);
   const { at, problems } = await morning(root, { asked: async () => ({}), look: async () => ({ looked: true }), start: () => {}, ask: async () => { throw new ClaudeLimitError("You've hit your Opus limit · resets 3:45pm"); } });
-  assert.deepEqual([problems, lastLook(root)?.at], [['Learning how you write: Your Claude account is used up for Opus until 3:45 pm.'], at]);
+  assert.deepEqual([problems, lastLook(root)?.at], [['Learning how you write: Your Claude plan is used up for Opus until 3:45 pm.'], at]);
 });
 
 test('a morning without internet is made up for, also while something else waits for Claude', async (t) => {

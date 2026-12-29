@@ -2,27 +2,28 @@
 
 import { Fragment, useEffect, useState } from "react";
 import { useRouter } from "@/lib/use-router";
-import type { DetailKey, NoteKey, Notes as NotesData, Searched } from "@/lib/you/types";
+import type { DetailKey, FormChanged, NoteKey, Notes as NotesData, Searched } from "@/lib/you/types";
 import { MoreTitles } from "@/components/settings/more-titles";
 import { Fact, type Refused } from "./fact";
 import { send } from "./post";
-import { placeName, yearsWords } from "@/lib/you/start.mjs";
+import { alsoSays, placeName, yearsWords } from "@/lib/you/start.mjs";
 import { Press } from "@/components/ui/press";
 
-type Row = { key: Exclude<NoteKey, "pages">; says: string; hint: string; secret?: boolean; long?: boolean; missing: string };
+type Row = { key: Exclude<NoteKey, "pages">; says: string; hint: string; secret?: boolean; long?: boolean; names?: boolean; missing: string };
 const WANTS: { title: string; rows: Row[] }[] = [
-  { title: "The job you want", rows: [
-    { key: "roles", says: "Job titles", hint: "One on each line. I search for these, and for other names companies give the same job.", missing: "I do not know which jobs you want yet." },
-    { key: "places", says: "Where you will work", hint: "In your own words: remote or not, cities, days in the office.", long: true, missing: "I do not know where you will work yet." },
-    { key: "rules", says: "Your limits", hint: "One on each line. A job that breaks one goes to the bottom of the list or to Not for me, and says which.", missing: "None yet." },
+  { title: "What you look for", rows: [
+    { key: "roles", says: "Job titles", hint: "One on each line. I search for these, and for other names companies give the same job.", names: true, missing: "I do not know which jobs you want yet." },
+    { key: "rules", says: "Your limits", hint: "One on each line. A job that breaks one goes down the list or to Not for me, and says which.", missing: "None yet." },
   ] },
-  { title: "Pay and start", rows: [
+  { title: "What you need", rows: [
     { key: "goal", says: "Pay to ask for", hint: "For a year, before tax. I write this when an application asks what you expect.", missing: "I do not know what to ask for yet." },
     { key: "floor", says: "Lowest you would take", hint: "I use this to warn you about low pay. I never tell an employer.", secret: true, missing: "Not told yet." },
     { key: "happy", says: "You would say yes to", hint: "I use this when we talk about an offer. I never tell an employer.", secret: true, missing: "Not told yet." },
+    { key: "current", says: "What you earn now", hint: "Or what you earned last. I hold an offer against it, and never tell an employer. Leave it empty to keep it to yourself.", secret: true, missing: "Not told yet." },
     { key: "notice", says: "When you can start", hint: "Now, or a month such as June 2027. If you have a job to leave, your notice in days or months.", missing: "Not told yet." },
+    { key: "places", says: "Where you will work", hint: "In your own words: remote or not, cities, days in the office.", long: true, missing: "I do not know where you will work yet." },
   ] },
-  { title: "What you bring", rows: [
+  { title: "Your work", rows: [
     { key: "years", says: "Your experience", hint: "In years or months. A job that asks for a lot more goes under Harder to get.", missing: "Not told yet." },
     { key: "strengths", says: "What you do best", hint: "One on each line. I start letters and CVs with these.", missing: "I do not know what to start with yet." },
   ] },
@@ -41,8 +42,8 @@ const DETAILS: (Row & { key: DetailKey })[] = [
 /** What the place they live in now did to their country, which rules, permits and pay go by. */
 const countryWords = ({ is, moved }: { is: string; moved: boolean }) => moved ? `Your country is ${placeName(is)} now. Look at “Where you will work” and your work permit too.`
   : is ? `I still have ${placeName(is)} as your country. If you moved to another one, write it after the city.` : "I do not know which country that is in. Write it after the city.";
-/** `searched`: after a change to the titles or the places, what the search does from then on. Null when there is no search yet. */
-type Saved = { notes: NotesData; cvs?: number; searched?: Searched | null; /** After a change to where they live: another country, or none that I can tell. */ country?: { is: string; moved: boolean } | null };
+/** `forms`: the applications that say it too now. `searched`: after a change to the titles or the places, what the search does from then on. Null when there is no search yet. */
+type Saved = { notes: NotesData; forms: FormChanged[]; cvs?: number; searched?: Searched | null; /** After a change to where they live: another country, or none that I can tell. */ country?: { is: string; moved: boolean } | null };
 const LONG_LIST = 12;
 /** "India, Pune and Goa". The two words for a remote job anywhere are for the search, not for them. */
 const named = (words: string[]) => new Intl.ListFormat("en-GB").format([...new Set(words.map((word) => (/^(worldwide|global)$/i.test(word) ? "anywhere remote" : word)))]);
@@ -85,11 +86,11 @@ export function Notes({ notes: loaded, details = false, after = {} }: { notes: N
     <dl className="rows">
       {rows.filter(({ key }) => key !== "happy" || notes.happy).map(({ key, secret, ...row }) => (
         <Fragment key={key}>
-          <Fact {...row} note={secret ? "No employer sees this" : key === "years" && notes.doctorate ? "Your doctorate is counted in it" : undefined} value={shown(notes, key)} onOpen={() => { setSaved(null); setProblem(null); }} save={save(key)}>
+          <Fact {...row} note={secret ? "Private" : key === "years" && notes.doctorate ? "Your doctorate is counted in it" : undefined} value={shown(notes, key)} onOpen={() => { setSaved(null); setProblem(null); }} save={save(key)}>
             {saved?.key === key && (
               <p data-said className="mt-1 text-pretty text-sm">
-                <span className="font-medium text-good">Saved.</span>{saved.cvs ? ` I am ${shown(saved.notes, key).length ? "putting it on" : "taking it off"} ${saved.cvs === 1 ? "your CV" : `your ${saved.cvs} unsent CVs`} now.` : ""}{saved.searched && ` ${searchWords(key, saved.searched)}`}{saved.country && ` ${countryWords(saved.country)}`}
-                {saved.searched && <> <Press type="button" onClick={undo} className="link min-h-8 finger:min-h-11">Take this back</Press></>}
+                <span className="font-medium text-good">Saved.</span>{saved.cvs ? ` I am ${shown(saved.notes, key).length ? "putting it on" : "taking it off"} ${saved.cvs === 1 ? "your CV" : `your ${saved.cvs} unsent CVs`} now.` : ""}{saved.forms.length > 0 && ` ${alsoSays(saved.forms)}`}{saved.searched && ` ${searchWords(key, saved.searched)}`}{saved.country && ` ${countryWords(saved.country)}`}
+                {saved.searched && <> <Press type="button" onClick={undo} className="link min-h-8 finger:min-h-11">Undo</Press></>}
               </p>
             )}
             {saved?.key === key && problem && <p role="alert" className="mt-1 text-sm font-medium text-problem">{problem}</p>}

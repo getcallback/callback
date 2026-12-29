@@ -1,23 +1,45 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, Textarea } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
 import { send } from "@/components/you/post";
 import { cn } from "@/lib/cn";
-import { getAt, holds, loose, withoutFigure } from "@/lib/cv-page/edits.mjs";
-import { plain } from "@/lib/cv-page/paper.mjs";
+import { canSay, getAt, holds, loose, setRuns, textAt, withoutFigure } from "@/lib/cv-page/edits.mjs";
+import { lineHtml, plain, runsOf } from "@/lib/cv-page/paper.mjs";
 import type { Check, Cv, Row, Way } from "@/lib/cv-page/types";
 import { useDraft } from "@/lib/use-draft";
 import { useRouter } from "@/lib/use-router";
+import { nameOf } from "./paper";
 
 const HOW = [["stronger", "Stronger"], ["shorter", "Shorter"], ["other", "Another way"]] as const;
 type How = (typeof HOW)[number][0];
 const SAID = /^(?:candidate\.title|summary)$|\.bullets\.|\.description$/;
 
+/** The line they are in, as it stands on the page and in letters that a finger can work with. */
+export function LineField({ cv, path, onChange, onLeave }: { cv: Cv; path: string; onChange: (cv: Cv, path: string) => void; onLeave: () => void }) {
+  const field = useRef<HTMLDivElement>(null);
+  const html = lineHtml(path, textAt(cv, path));
+  const drawn = useRef<string | null>(null);
+  useLayoutEffect(() => { if (html !== drawn.current) field.current!.innerHTML = html; drawn.current = html; }, [html]);
+  const typed = () => {
+    const next = setRuns(cv, path, runsOf(field.current!.innerHTML));
+    drawn.current = lineHtml(path, textAt(next, path));
+    if (textAt(next, path) !== textAt(cv, path)) onChange(next, path);
+  };
+  return (
+    <div
+      ref={field} contentEditable role="textbox" aria-label={nameOf(path, cv)} enterKeyHint="done" onInput={typed} onBlur={onLeave} onClick={(event) => event.preventDefault()}
+      onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } }}
+      onPaste={(event) => { event.preventDefault(); document.execCommand("insertText", false, event.clipboardData.getData("text/plain").replace(/\s+/g, " ")); }}
+      className="mb-4 hidden min-h-11 low:order-last low:mb-0 low:mt-4 rounded-xl border border-edge bg-page px-3 py-2 text-base finger:@max-two/page:block"
+    />
+  );
+}
+
 /** The line they are in: what it still lacks, other ways to say it, and a place to tell me more about that work. */
-export function LinePanel({ n, cv, at, checks, onUse, onBack }: { n: string | null; cv: Cv; at: { path: string; row: Row } | null; /** What stands in this line in new words. */ checks: Check[]; onUse: (path: string, text: string) => void; onBack: (path: string) => void }) {
+export function LinePanel({ n, cv, at, writing: typing, checks, onUse, onAdd, onBack }: { n: string | null; cv: Cv; at: { path: string; row: Row } | null; /** They write in it now, so what it lacks waits. */ writing: boolean; /** What stands in this line in new words. */ checks: Check[]; onUse: (path: string, text: string) => void; /** A part of this entry that has no line on the page yet. */ onAdd: (path: string) => void; onBack: (path: string) => void }) {
   const router = useRouter();
   const [busy, setBusy] = useState<How | "told" | `true:${string}` | null>(null);
   const [problem, setProblem] = useState<{ path: string; text: string } | null>(null);
@@ -26,7 +48,9 @@ export function LinePanel({ n, cv, at, checks, onUse, onBack }: { n: string | nu
   const heading = useRef<HTMLHeadingElement>(null);
   const words = String((at && getAt(cv, at.path)) ?? "");
   const text = at && SAID.test(at.path) ? words : ""; // the lines that I can say in another way
-  if (!at || (!text.trim() && !checks.length)) return <section id="this-line" onKeyDown={(event) => { if (at && event.key === "Escape") onBack(at.path); }} className="px-5 pt-6"><h2 ref={heading} tabIndex={-1} className="text-lg font-semibold">This line</h2><p className="mt-1 text-sm text-quiet">Click a line of your work, or the headline. I can say it stronger, shorter or in another way, and you pick. With the keyboard, Escape goes from a line to here and back.</p></section>;
+  const more = at ? canSay(cv, at.path) : [];
+  const add = more.length > 0 && <p className="mt-3 flex flex-wrap items-center gap-x-4 text-sm"><span className="text-quiet">Add</span>{more.map(({ path, say }) => <button key={path} type="button" onClick={() => onAdd(path)} className="link min-h-8 finger:min-h-11">{say}</button>)}</p>;
+  if (!at || (!text.trim() && !checks.length)) return <section id="this-line" onKeyDown={(event) => { if (at && event.key === "Escape") onBack(at.path); }}><h2 ref={heading} tabIndex={-1} className="sr-only">This line</h2><p className="text-sm text-quiet">Choose a line of your work, or the headline, and I show you other ways to say it.</p>{add}</section>;
 
   const { path, row } = at;
   const here = found?.path === path && (found.was === text || found.ways.some((way) => way.text === text)) ? found : null;
@@ -56,19 +80,18 @@ export function LinePanel({ n, cv, at, checks, onUse, onBack }: { n: string | nu
     router.refresh();
   };
   return (
-    <section id="this-line" aria-label="This line" onKeyDown={(event) => { if (event.key === "Escape") onBack(path); }} className="scroll-mt-24 px-5 pt-6">
-      <h2 ref={heading} tabIndex={-1} className="text-lg font-semibold">This line</h2>
-      {!here && <p className="mt-1 line-clamp-3 text-sm text-quiet">{plain(words)}</p>}
+    <section id="this-line" aria-label="This line" onKeyDown={(event) => { if (event.key === "Escape") onBack(path); }} >
+      <h2 ref={heading} tabIndex={-1} className="sr-only">This line</h2>
       {checks.map(({ id, line }) => (
-        <Note key={id} title="Is this true of you?" className="mt-3" action={<Button size="sm" variant="secondary" aria-disabled={Boolean(busy)} onClick={() => !busy && void isTrue(id)}>{busy === `true:${id}` ? "Saving" : "Yes, it is true"}</Button>}>{!holds(line, words) && <span className="mb-1 block text-ink">“{line}”</span>}I put it in new words, and your history does not say it clearly. If it is not true, change it on the page.</Note>
+        <Note key={id} title="Is this true of you?" className="mb-3" action={<Button size="sm" variant="secondary" aria-disabled={Boolean(busy)} onClick={() => !busy && void isTrue(id)}>{busy === `true:${id}` ? "Saving" : "Yes, it is true"}</Button>}>{!holds(line, words) && <span className="mb-1 block text-ink">“{line}”</span>}I put it in new words, and Your work does not say it clearly. If it is not true, change it on the page.</Note>
       ))}
-      {problem?.path === path && <Note kind="problem" title={problem.text} className="mt-4" />}
+      {problem?.path === path && <Note kind="problem" title={problem.text} className="mb-3" />}
       {text.trim() && (<>
-        {(bare || early || long > 7) && !here && <p className="mt-2 text-sm text-careful">{[long > 7 && `It has ${long} words. Seven or fewer are read in one look.`, bare && "It has no number.", early && (row.rows > 1 ? "More than half of its second row is empty." : "Nearly half of its row is empty.")].filter(Boolean).join(" ")}</p>}
-        <div className="mt-3 flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2">
           {HOW.map(([how, label]) => <Button key={how} size="sm" variant="secondary" aria-disabled={Boolean(busy)} onClick={() => void ask(how)}>{busy === how ? "Writing" : label}</Button>)}
         </div>
-        <p role="status" className={cn("text-sm text-quiet", (writing || here?.ways.length === 0) && "mt-3")}>{writing ? "I write a few ways to say it and check each one against your history. It takes about ten seconds." : here?.ways.length ? <span className="sr-only">{here.ways.length === 1 ? "1 other way" : `${here.ways.length} other ways`} to pick from.</span> : here ? "I found no better way that your history backs up. If there is more to this work, tell me." : ""}</p>
+        {(bare || early || long > 7) && !here && !typing && <p className="mt-3 text-sm text-careful">{[long > 7 && `It has ${long} words. Seven or fewer are read in one look.`, bare && "It has no number.", early && (row.rows > 1 ? "More than half of its second row is empty." : "Nearly half of its row is empty.")].filter(Boolean).join(" ")}</p>}
+        <p role="status" className={cn("text-sm text-quiet", (writing || here?.ways.length === 0) && "mt-3")}>{writing ? "I write a few ways to say it, and check each against Your work. About ten seconds." : here?.ways.length ? <span className="sr-only">{here.ways.length === 1 ? "1 other way" : `${here.ways.length} other ways`} to pick from.</span> : here ? "I found no better way that Your work backs up. If there is more to this work, tell me." : ""}</p>
         {here && here.ways.length > 0 && (
           <fieldset className="mt-3">
             <legend className="sr-only">Pick one. It goes on the page at once.</legend>
@@ -81,8 +104,9 @@ export function LinePanel({ n, cv, at, checks, onUse, onBack }: { n: string | nu
           </fieldset>
         )}
         {telling === path ? <TellMore key={path} name={`line-more-${n ?? "approved"}-${path}`} label={bare ? "What changed because of this work, and by how much?" : "What else is true about this work?"} busy={busy} onTell={(words) => ask("stronger", words)} onClose={() => setTelling(null)} />
-          : path !== "candidate.title" && <button type="button" onClick={() => setTelling(path)} className="link mt-2 min-h-11 text-sm md:min-h-8">Tell me more about this work</button>}
+          : path !== "candidate.title" && <button type="button" onClick={() => setTelling(path)} className="link mt-2 min-h-8 text-sm finger:min-h-11">Tell me more about this work</button>}
       </>)}
+      {add}
     </section>
   );
 }
@@ -93,7 +117,7 @@ function TellMore({ name, label, busy, onTell, onClose }: { name: string; label:
   const tell = async () => { if (words.trim() && await onTell(words.trim())) { setWords(""); onClose(); } };
   return (
     <form onSubmit={(event) => { event.preventDefault(); void tell(); }} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); onClose(); } }} className="mt-4">
-      <Field label={label} hint="How it was before, how many people used it, how you did it. Only what you know. I keep it with your history.">
+      <Field label={label} hint="How it was before, how many people used it, how you did it. Only what you know. I keep it under Your work.">
         <Textarea required rows={2} autoFocus readOnly={busy === "told"} value={words} onChange={(event) => setWords(event.target.value)} className="field-sizing-content min-h-0 text-sm" />
       </Field>
       <div className="mt-3 flex flex-wrap gap-2">
@@ -110,7 +134,7 @@ export function BareLines({ cv, onPick }: { cv: Cv; onPick: (path: string) => vo
   if (!bare.length) return null;
   return (
     <section className="pt-6">
-      <h2 className="px-5 text-lg font-semibold">Lines without a number</h2>
+      <h2 className="px-5 text-base font-semibold">Lines without a number</h2>
       <p className="px-5 text-sm text-quiet">A number is what a reader remembers. Open a line, and tell me more if you know one.</p>
       <ul className="mt-1 px-2">
         {bare.slice(0, 5).map(({ path, text }) => <li key={path}><button type="button" onClick={() => onPick(path)} className="row block w-full text-left text-sm"><span className="line-clamp-2">{plain(text)}</span></button></li>)}

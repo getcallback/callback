@@ -1,5 +1,5 @@
 // A fact put right on their main CV, and the line of their history that has to say it too.
-import { linesOf, overlap, tidy } from "./edits.mjs";
+import { getAt, linesOf, overlap, removeItem, setAt, sizeOf, tidy } from "./edits.mjs";
 import { changeHistory, readHistory } from "../you/history.mjs";
 import { plain } from "./paper.mjs";
 
@@ -25,6 +25,18 @@ export function saidBefore(stored, sent, path) {
   return best?.score >= 0.6 && best.score !== next?.score ? best.text : null;
 }
 
+/** The page without what they say is not true: the words before it are back, and what was never there goes. @param {Cv} stored @param {Cv} cv @param {import("./types").Problem} problem @returns {Cv} */
+export function takeOut(stored, cv, { path, before }) {
+  if (!path) return cv;
+  if (before !== undefined && /^(?:experience|education|certifications)\.\d+\.\w+$/.test(path)) return setAt(cv, path, before);
+  const item = path.match(/^.+\.\d+(?=\.\w+$|$)/)?.[0] ?? null;
+  const list = item?.replace(/\.\d+$/, "") ?? "";
+  const there = !item || sizeOf(stored, list) === sizeOf(cv, list) ? getAt(stored, path) : null;
+  const was = saidBefore(stored, cv, path) ?? (there && !linesOf(cv).some(({ text }) => text === there) ? there : null);
+  if (was) return setAt(cv, path, was);
+  return item && !/\.(?:description|badge|tech|org|year|category)$/.test(path) ? removeItem(cv, item) : setAt(cv, path, "");
+}
+
 /** The change to their history that says what the line at `path` says now. Null when the history does not have the old words, to the letter and once. @param {Cv} stored @param {Cv} sent @param {string} path @param {string} history @returns {Right | null} */
 export function rightAt(stored, sent, path, history) {
   const before = saidBefore(stored, sent, path);
@@ -37,6 +49,13 @@ export function rightAt(stored, sent, path, history) {
     return start && bare(line.slice(start.length)) === bare(before) ? [{ path, start, was: line.slice(start.length), now }] : [];
   });
   return found.length === 1 ? found[0] : null;
+}
+
+/** Whether a figure or a name of the old words is gone. A yes to the new ones, told beside the old, would leave both in their history. @param {string} before @param {string} now */
+export function swaps(before, now) {
+  const named = (/** @type {string} */ text) => plain(text).trim().slice(1).match(/[\p{Lu}\p{N}][\p{L}\p{N}.,%+#]*(?<![.,])/gu) ?? [];
+  const kept = new Set(named(now));
+  return named(before).some((word) => !kept.has(word));
 }
 
 /** A job can do without these. */

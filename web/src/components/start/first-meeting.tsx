@@ -1,23 +1,22 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useRouter } from "@/lib/use-router";
 import { ClaudeSetup, type Account } from "@/components/settings/claude";
 import { askAccount } from "@/components/shell/use-account";
-import { Wordmark } from "@/components/shell/wordmark";
 import { BringBack } from "@/components/you/backup";
 import { send } from "@/components/you/post";
-import { cn } from "@/lib/cn";
 import { STOPPED } from "@/lib/stopped";
 import { useDraft } from "@/lib/use-draft";
 import type { Copy } from "@/lib/you/types";
 import { FirstJob } from "./first-job";
 import { GiveCv, PROMISE, Reading } from "./give-cv";
 import { Introduction } from "./introduction";
-import { here, isWay, stepAt } from "./looking";
+import { asked, here, isWay, place as nthOf, stepAt } from "./looking";
 import { Plan } from "./plan";
+import { Room } from "./room";
+import { asRead, Desk, Picture, Text } from "./sheet";
 import { Talk } from "./talk";
-import { Sheet } from "./sheet";
 import { Title } from "./title";
 import type { View } from "./types";
 
@@ -48,7 +47,7 @@ export function FirstMeeting({ initial, claude, copies }: { initial: View; claud
   const [view, setView] = useState(initial);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  /** Their CV as a picture, and "" while it is drawn, so that nothing beside it moves when it is there. */
+  /** Their CV as a picture, and "" while it is drawn. */
   const [paper, setPaper] = useState<string | null>(null);
   const [at, setAt] = useState(() => here(initial));
   const step = stepAt(view, at);
@@ -61,6 +60,9 @@ export function FirstMeeting({ initial, claude, copies }: { initial: View; claud
   // Once the first job is here, nothing of it is typed again.
   const over = view.moment === "job";
   useEffect(() => { if (over) for (const key of Object.keys(localStorage)) if (/^callback:(draft|words):first-/.test(key)) localStorage.removeItem(key); }, [over]);
+  // Each step is a page of its own and begins at its top, also when Back leads to it.
+  useLayoutEffect(() => { window.history.scrollRestoration = "manual"; return () => { window.history.scrollRestoration = "auto"; }; }, []);
+  useLayoutEffect(() => { window.scrollTo(0, 0); }, [step, over]);
   const place = useRef<Place>(null);
   // After every render, because a refresh of the page takes the name off again.
   useEffect(() => {
@@ -143,8 +145,8 @@ export function FirstMeeting({ initial, claude, copies }: { initial: View; claud
   if (account && !(account.installed && account.email) && view.moment !== "job") {
     return (
       <Room>
-        <Title>{!account.installed ? "First, get Claude Code" : account.old ? "First, update Claude Code" : "First, sign in to Claude"}</Title>
-        {!("questions" in view) && <p className="mt-3 max-w-sentence text-pretty text-lg text-quiet">Then give me your CV and answer a few questions. {PROMISE}</p>}
+        <Title className="text-3xl">{!account.installed ? "First, get Claude Code" : account.old ? "First, update Claude Code" : "First, sign in to Claude"}</Title>
+        {!("questions" in view) && <p className="mt-3 text-pretty text-lg text-quiet">Then your CV and a few questions. {PROMISE}</p>}
         <div className="mt-6"><ClaudeSetup account={account} onCheck={check} /></div>
       </Room>
     );
@@ -152,25 +154,23 @@ export function FirstMeeting({ initial, claude, copies }: { initial: View; claud
   /** Agree to it, or answer, and then go where that leads. */
   const on: Act = async (body) => { const next = await act(body); if (next) go(here(next)); return next; };
   const another = "questions" in view;
-  if (!another || isWay(step)) return <Room>{copies.length > 0 && !another && <BringBack copies={copies} />}<GiveCv found={!another && view.found} way={isWay(step) ? step : "file"} own={!another && words.trim() !== ""} busy={busy} error={error} told={told} onTold={setTold} onWay={go} onDraft={setAt} onGive={give} onExisting={() => void on({ do: "existing" })} onCancel={another ? () => go(here(view), true) : undefined} /></Room>;
+  if (!another || isWay(step)) return <GiveCv found={!another && view.found} way={isWay(step) ? step : "file"} own={!another && words.trim() !== ""} busy={busy} error={error} told={told} back={copies.length > 0 && !another ? <BringBack copies={copies} /> : undefined} onTold={setTold} onWay={go} onDraft={setAt} onGive={give} onExisting={() => void on({ do: "existing" })} onCancel={another ? () => go(here(view), true) : undefined} />;
   if (view.moment === "job") return <FirstJob view={view} />;
   const shared = { view, act, busy, error };
   const anew = (way: "file" | "tell") => go(view.told ? "tell" : way);
-  if (step === "reading") return <Room paper={paper}><Reading {...shared} onAnother={anew} /></Room>;
-  if (step === "introduction") return <Room paper={paper}><Introduction {...shared} onRight={() => { if (view.moment === "introduction") void on({ do: "agree" }); else go(here(view)); }} onAnother={() => anew("file")} /></Room>;
-  if (step === "plan") return <Room><Plan {...shared} onStart={() => go("introduction", true)} /></Room>;
-  return <Room><Talk {...shared} act={on} at={step} onBack={(to) => go(to, true)} /></Room>;
-}
-
-/** One quiet page with nothing beside it but, at first, their own CV. The menu comes with the first job. */
-function Room({ paper, children }: { paper?: string | null; children: React.ReactNode }) {
+  // Their own page as they gave it, for as long as this window has it. After that, what I read in it.
+  const sheet = (
+    <Desk under={`${view.told ? "Your first CV" : view.file ?? "What you pasted"}, saved on this computer`}>
+      {paper !== null ? <Picture src={paper || null} label="Your CV" /> : <Text>{view.cv ? asRead(view.cv.markdown) : ""}</Text>}
+    </Desk>
+  );
+  const last = asked(view.questions, step).at(-1)?.id ?? "introduction";
   return (
-    <div data-meeting className="page-edge page-top pb-24"><div className={cn("mx-auto max-w-sentence", paper != null && "lg:max-w-page")}>
-      <header className="mb-10"><Wordmark /></header>
-      <div className={cn(paper != null && "lg:grid lg:grid-cols-aside lg:gap-12")}>
-        <div className="min-w-0">{children}</div>
-        {paper != null && <Sheet src={paper || null} label="Your CV" className="hidden lg:block" />}
-      </div>
-    </div></div>
+    <Room paper={sheet}>
+      {step === "reading" ? <Reading {...shared} onAnother={anew} />
+        : step === "introduction" ? <Introduction {...shared} nth={nthOf(view.questions, step)} onRight={() => { if (view.moment === "introduction") void on({ do: "agree" }); else go(here(view)); }} onAnother={() => anew("file")} />
+        : step === "plan" ? <Plan {...shared} onNext={() => go(here(view))} onBack={() => go(last, true)} />
+        : <Talk {...shared} act={on} at={step} onBack={(to) => go(to, true)} />}
+    </Room>
   );
 }

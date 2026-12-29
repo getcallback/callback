@@ -15,3 +15,6 @@ export function opened(query) {
   const address = new URLSearchParams(query);
   return ITEMS.map((name) => address.get(name)).filter(Boolean).join(" ");
 }
+
+/** An application is a page of its own that stands beside its list. @param {string} path */
+export const besideList = (path) => /^\/applications\/(?:\d+|offers)$/.test(path);

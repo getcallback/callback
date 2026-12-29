@@ -5,7 +5,7 @@ import { MAX_CV_SOURCE_CHARS, tooLong } from "@/lib/cv/upload.mjs";
 import { interviews } from "@/lib/interviews/server";
 import { readJsonObject } from "@/lib/json-body";
 import { CHANGED } from "@/lib/kept-words.mjs";
-import { changeHistory, readHistory, signed } from "@/lib/you/history.mjs";
+import { aboveParts, changeThing, readHistory, signed, UNREADABLE, unreadable } from "@/lib/you/history.mjs";
 import { editHistory, finder, grow, inRoot, moreOnCvs, readFound, readOwn, readUser, saveNote, talk, waiting } from "@/lib/you/server";
 import { contactFrom } from "@/lib/you/start.mjs";
 
@@ -79,20 +79,23 @@ export async function POST(req: Request) {
   }
 }
 
-/** Change one thing in their history, or take it out when no words are left: see `editHistory`. */
+/** Change one thing in their history, or take it out when no words are left: see `editHistory`. `exact`: these are its lines as the file writes them, and not what somebody typed over them. `nth` and `others` are what `apart` says of it on the page. */
 async function change(req: Request, taken: boolean) {
-  const body = await readJsonObject<{ part?: unknown; title?: unknown; was?: unknown; text?: unknown }>(req);
+  const body = await readJsonObject<{ part?: unknown; title?: unknown; was?: unknown; text?: unknown; exact?: unknown; nth?: unknown; others?: unknown }>(req);
   const [was, typed] = [words(body?.was), taken ? "" : words(body?.text)];
   if (!was || (!taken && !typed.trim())) return no("Write something first, or press Delete to take it out.");
   const long = tooLong(typed, MAX_CV_SOURCE_CHARS);
   if (long) return no(long);
-  const text = taken ? "" : signed(was, typed);
+  const text = taken ? "" : body?.exact === true ? typed : signed(was, typed);
   if (text === null) return no("The first line said where you worked. Put it back, or this becomes part of the job above it.");
   const { noteAdded } = await moreOnCvs();
-  const changed = await editHistory((cv) => changeHistory(cv, was, text));
+  const changed = await editHistory((cv) => changeThing(cv, { part: words(body?.part), was, nth: Number(body?.nth) || 0 }, text));
   if (!changed) {
-    const now = readHistory(readOwn(inRoot("cv.md")) ?? "").find(({ name }) => name === body?.part)?.items.find(({ title }) => title === body?.title);
-    return NextResponse.json(now ? { error: CHANGED, now: now.text } : { error: "This is not in your history any more. Copy your words if you want to keep them, and add them again at the top of this page." }, { status: 409 });
+    const cv = readOwn(inRoot("cv.md")) ?? "";
+    if (unreadable(cv)) return no(UNREADABLE, 409);
+    // One they saw beside it is another thing with the same title, and "Keep mine" would write over that.
+    const [now, more] = [...aboveParts(cv), ...readHistory(cv)].filter(({ name }) => name === body?.part).flatMap(({ items }) => items).filter(({ title, text: lines }) => title === body?.title && !all(body?.others).includes(lines));
+    return NextResponse.json(now && !more ? { error: CHANGED, now: now.text } : { error: "This is not in your work any more. Copy your words if you want to keep them, and add them again at the top of this page." }, { status: 409 });
   }
   const had = new Set(was.split("\n"));
   noteAdded(text.split("\n").filter((line) => /^\s*[-*+•]\s/.test(line) && !had.has(line)), callbackRoot());

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { answeredWords, byQuestion, clock, dayAndPlace, dayWords, dueRound, gradeWords, isMissing, isNear, lastDay, lengthWords, longDay, noStop, notOnCv, onDay, openTitle, pastWords, restWords, scoreWords, starterOf, stillOpen, testsWords, timeWords, trend } from '../../src/lib/interviews/words.mjs';
+import { answeredWords, byQuestion, clock, dayAndPlace, dayWords, dueRound, gradeWords, isMissing, isNear, isUntold, lastDay, lengthWords, longDay, noStop, notOnCv, onDay, openTitle, pastWords, restWords, scoreWords, starterOf, startsIn, stillOpen, talkNow, testsWords, timeWords, trend } from '../../src/lib/interviews/words.mjs';
 
 test('a score reads as one plain word', () => {
   assert.deepEqual([4, 3.9, 3, 2.9, 2.2, 2.1].map(scoreWords), ['Strong', 'Good', 'Good', 'Fair', 'Fair', 'Weak']);
@@ -115,4 +115,26 @@ test('the title of the page names what is open, so two tabs and the way back can
   };
   const title = (address) => openTitle(new URLSearchParams(address), lists);
   assert.deepEqual(['application=007', 'past=p1', 'round=coding', 'story=The%20late%20release', 'open=real', 'open=wrote', 'application=9', ''].map(title), ['ML Engineer, Lumen Labs, Interviews', 'Hiring manager, Interviews', 'Practical coding, Interviews', 'The late release, Interviews', 'Go over what they asked, Interviews', 'Paste what a company wrote, Interviews', 'Interviews', 'Interviews']);
+  assert.equal(title('view=applications'), 'Your applications, Interviews');
+});
+
+test('the page of an interview follows the clock: ahead, today, during it, and over', () => {
+  const now = new Date(2026, 11, 29, 15, 20);
+  const starts = new Date(2026, 11, 29, 15, 30).toISOString();
+  const at = (minutes) => new Date(now.getTime() + minutes * 60_000);
+  const talk = { day: '2026-12-29', starts, minutes: 45, met: '2026-12-29' };
+  assert.deepEqual([0, 9, 10, 54, 55].map((minutes) => talkNow(talk, at(minutes))), ['today', 'today', 'during', 'during', 'over']);
+  assert.equal(talkNow({ ...talk, minutes: null }, at(69)), 'during', 'an hour when nobody said how long');
+  assert.deepEqual(['2026-12-29', '2026-12-30'].map((day) => talkNow({ day, starts: null }, now)), ['today', 'ahead'], 'no time is known');
+  assert.deepEqual([talkNow({ day: null, met: '2026-12-28' }, now), talkNow({ day: null, met: null }, now)], ['over', null]);
+  assert.deepEqual([0, 9.5, 10, -50, -51].map((minutes) => startsIn(starts, at(minutes))), ['It starts in 10 minutes.', 'It starts in 1 minute.', null, 'It starts in 60 minutes.', null]);
+  assert.equal(startsIn(null, now), null);
+});
+
+test('I ask how an interview went until they told me, and not for longer than two weeks', () => {
+  const today = new Date(2026, 11, 29);
+  const job = { n: '2', met: '2026-12-28' };
+  const told = (at, n = '2', kind = 'real') => ({ kind, n, at });
+  assert.deepEqual([[], [told('2026-12-20')], [told('2026-12-28', '3')], [told('2026-12-28', '2', 'practice')], [told('2026-12-28')]].map((past) => isUntold(job, past, today)), [true, true, true, true, false]);
+  assert.deepEqual(['2026-12-15', '2026-12-14', null].map((met) => isUntold({ n: '2', met }, [], today)), [true, false, false]);
 });

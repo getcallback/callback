@@ -16,7 +16,7 @@ import { Send, SentToday, unsent, Write } from "./message";
 export type Ending = { reasons: string[]; stages: string[]; stage: string; theirs: string | null; after: string; left: string };
 
 /** An application that is over: why, in one tap, and what to do with it. */
-export function Closed({ application, kit, people, ending }: { application: Application; kit: Kit | null; people: Person[]; ending: Ending | null }) {
+export function Closed({ application, kit, people, ending, saving, onBack }: { application: Application; kit: Kit | null; people: Person[]; ending: Ending | null; saving: boolean; /** They want one back that was not for them. */ onBack: () => void }) {
   const { n, status, company, no_answer: silent, put_aside: aside } = application;
   const router = useRouter();
   const kept = kit?.outcome && ending?.reasons.includes(kit.outcome.reason) ? kit.outcome : null;
@@ -27,8 +27,8 @@ export function Closed({ application, kit, people, ending }: { application: Appl
   const last = theirNo(kit);
   const said = last?.ended?.quote ?? last?.quote ?? null;
   if (!ending) return status === "Evaluated"
-    ? <Band title="This job has closed." why="They stopped taking applications before you sent yours. What I wrote stays here in case it opens again." />
-    : <Band title="You said this one is not for you." why="If you want it back, change “Not for me” above to “Not applied yet”." />;
+    ? <Band title="This job has closed." why="It closed before you applied. What I wrote stays here in case it opens again." />
+    : <Band title="You said this one is not for you."><Button variant="secondary" disabled={saving} onClick={onBack}>Bring it back</Button></Band>;
   const keep = async (reason: string) => {
     const wrong = (await send(`/api/applications/${n}/outcome`, "POST", { reason, stage: no ? stage : null, said })) ?? (await askAgent("outcome", n, `${company}: save how it ended`));
     setProblem(wrong);
@@ -57,7 +57,7 @@ export function Closed({ application, kit, people, ending }: { application: Appl
   const why = <div role="group" aria-label="Why it ended" className="flex flex-wrap gap-2">{ending.reasons.map((reason) => <Button key={reason} variant="secondary" className="aria-pressed:bg-wash aria-pressed:text-link" aria-pressed={reason === (kept?.reason ?? ending.theirs)} onClick={() => keep(reason)}>{reason}</Button>)}</div>;
   return (
     <Band title={title} why={no ? `${ending.after} ${reply ? `${company} asked you something, and your reply is ready.` : ending.left}` : "Tell me why, and I will look for better ones."}>
-      {said && <blockquote className="max-w-reading text-sm text-quiet">{last?.call ? "From your notes:" : "They wrote"} &ldquo;{said}&rdquo;</blockquote>}
+      {said && <blockquote className="text-sm text-quiet">{last?.call ? "From your notes:" : "They wrote"} &ldquo;{said}&rdquo;</blockquote>}
       {no ? (
         <details open={changing}>
           <summary className="text-sm font-medium">{ending.theirs && !kept ? `I read the reason as “${ending.theirs}”, and we will work on it when you practise. Change it` : "If you know why, tell me and we will practise it"}</summary>

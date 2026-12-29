@@ -1,4 +1,4 @@
-import { opened, partNamed } from "./opened.mjs";
+import { besideList, opened, partNamed } from "./opened.mjs";
 
 /** What stands where a part of the page is still on its way. */
 const COMING = '[aria-label^="Loading"], .skeleton';
@@ -14,7 +14,7 @@ const nowhere = () => !document.activeElement || document.activeElement === docu
 /** Where a page begins: the part their link names, or what it opened beside a list, or the title. */
 function startOf(page: HTMLElement) {
   const part = document.getElementById(partNamed(window.location.hash));
-  const start = (part && part.querySelector<HTMLElement>("summary, h2, h3")) || (opened(window.location.search) && page.querySelector<HTMLElement>("h2[tabindex]")) || page.querySelector<HTMLElement>("h1");
+  const start = (part && part.querySelector<HTMLElement>("summary, h2, h3")) || ((opened(window.location.search) || besideList(window.location.pathname)) && page.querySelector<HTMLElement>("h2[tabindex]")) || page.querySelector<HTMLElement>("h1");
   return start?.closest(COMING) ? null : start;
 }
 

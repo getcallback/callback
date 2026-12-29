@@ -236,7 +236,7 @@ test('once a job is studied, its reasons, its catch, its place and its questions
   assert.deepEqual(job.rescored, { why: top_worry, words: 'I gave this 4.7 when I had read only the post, and I give it 4.4 after I studied it.' });
   assert.equal(loadApplications(root, { today: '2026-01-05', jobs: [job] })[0].rescored, job.rescored);
   saveKit('001', (kit) => ({ evaluation: { ...kit.evaluation, before: { score: 3.9, fit: { ...fit, level: 1 }, dealbreakers: [] } } }), root);
-  assert.match(loadJobs(root, { now: new Date('2026-01-05T12:00') })[0].rescored.words, /^I gave this 3\.9 the last time I weighed it, and I give it 4\.4 now\.$/);
+  assert.match(loadJobs(root, { now: new Date('2026-01-05T12:00') })[0].rescored.words, /^I gave this 3\.9 the last time I studied it, and I give it 4\.4 now\.$/);
   saveKit('001', (kit) => ({ evaluation: { ...kit.evaluation, fit: { ...kit.evaluation.fit, company: 2.5 }, fit_why: { ...kit.evaluation.fit_why, company: 'People who work there give it 2.5 of 5.' } } }), root);
   assert.equal(loadJobs(root, { now: new Date('2026-01-05T12:00') })[0].read.top_worry, 'It is a lead role, one step above yours. People who work there give it 2.5 of 5.', 'a poor employer is said however little it weighs');
 });
@@ -375,7 +375,8 @@ test('the offer that runs out first is first, and one that ran out or names no d
   const list = loadApplications(root, { today: day });
   assert.deepEqual(list.map(({ company }) => company), ['Soon', 'Later', 'Gone', 'No day']);
   const { next, waiting } = today({ applications: list, jobs: [], now: Date.parse(`${day}T12:00`) });
-  assert.deepEqual([next, ...waiting].map(({ company, about }) => [company, about]), [['Soon', 'Answer by Monday 28 December, in 4 days'], ['Later', 'Answer by Wednesday 20 January'], ['Gone', 'They wanted your answer by Tuesday 15 December'], ['No day', 'AI Engineer']]);
+  assert.deepEqual([next, ...waiting].map(({ day }) => day).slice(0, 2), ['2026-12-28', '2027-01-20']);
+  assert.deepEqual([next, ...waiting].map(({ company, about }) => [company, about]), [['Soon', 'Your answer to their offer'], ['Later', 'Your answer to their offer'], ['Gone', 'They wanted your answer by Tuesday 15 December'], ['No day', 'AI Engineer']]);
   assert.deepEqual(openOffers(list, '4', day).map(({ company }) => company), ['Later', 'No day'], 'the others that still stand');
   assert.match(waiting.find(({ company }) => company === 'Gone').why, /They wanted to hear by Tuesday 15 December, so ask if it still stands/);
   // A later message can give more time, and one from before I read the offer cannot.

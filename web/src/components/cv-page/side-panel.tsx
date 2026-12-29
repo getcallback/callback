@@ -49,11 +49,11 @@ export function SidePanel({ n, cv, dirty, jobId, company, asks, told, leftOut, p
   const proven = needs.filter(({ path, facts }) => (path && !onlyListed(path)) || facts).length;
   return (
     <>
-      <form onSubmit={ask} className="px-5 py-6">
-        <label htmlFor="cv-wish" className="text-lg font-semibold">Ask for a change</label>
+      <form onSubmit={ask} className="px-5 pb-6">
+        <label htmlFor="cv-wish" className="text-base font-semibold">Ask for a change</label>
         <Textarea id="cv-wish" value={wish} onChange={(event) => setWish(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) void ask(event); }} placeholder="Start with my newest project, and take out the oldest one" className="mt-3 text-sm" />
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-          <Button type="submit" variant="secondary" aria-disabled={busy || !wish.trim()}>Ask</Button>
+          <Button type="submit" variant="secondary" aria-disabled={busy || !wish.trim()}>Rewrite</Button>
           <p role="status" className="min-w-0 flex-1 text-sm text-quiet">{busy ? `${job?.step ?? "Starting"}. It takes about a minute. The new page then replaces this one, and Undo brings yours back.` : ""}</p>
         </div>
         {problem && <Note kind="problem" title={problem} className="mt-4" />}
@@ -64,7 +64,7 @@ export function SidePanel({ n, cv, dirty, jobId, company, asks, told, leftOut, p
 
       {needs.length > 0 && (
         <section className="border-t border-line pt-6">
-          <h2 className="px-5 text-lg font-semibold">What the job asks for</h2>
+          <h2 className="px-5 text-base font-semibold">What the job asks for</h2>
           <p className="px-5 text-sm text-quiet">The page proves {proven} of {needs.length}.</p>
           <ul className="mt-1 px-2">
             {needs.map(({ need, path, facts }) => {
@@ -95,7 +95,7 @@ export function SidePanel({ n, cv, dirty, jobId, company, asks, told, leftOut, p
 
       {leftOut.length > 0 && (
         <section className="pt-6">
-          <h2 className="px-5 text-lg font-semibold">What I left out</h2>
+          <h2 className="px-5 text-base font-semibold">What I left out</h2>
           <ul className="rows px-5">
             {leftOut.map(({ what, why, extra }) => {
               const state = standing(cv, what, extra);

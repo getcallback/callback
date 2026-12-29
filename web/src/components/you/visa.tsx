@@ -8,8 +8,9 @@ import { Note } from "@/components/ui/note";
 import { permitSaid } from "@/components/job-list/job-row";
 import { Choice } from "@/components/start/ask";
 import { longDay } from "@/lib/interviews/words.mjs";
-import { RIGHTS, rightWords } from "@/lib/you/start.mjs";
-import type { Sponsor, Visa, VisaAnswer, VisaNeed } from "@/lib/you/types";
+import { alsoSays, RIGHTS, rightWords } from "@/lib/you/start.mjs";
+import type { FormChanged, Sponsor, Visa, VisaAnswer, VisaNeed } from "@/lib/you/types";
+import { Change } from "./change";
 import { send } from "./post";
 
 const LIST = { UK: "the UK government’s list of employers that may sponsor a visa", US: "the US government’s records of what employers filed" };
@@ -40,7 +41,7 @@ export function VisaFacts({ visas: loaded }: { visas: VisaAnswer[] }) {
   const [visas, setVisas] = useState(loaded);
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const [saved, setSaved] = useState<FormChanged[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   /** They just said that they have a permit where they live, so its last day is asked next. */
   const [permit, setPermit] = useState(false);
@@ -50,25 +51,25 @@ export function VisaFacts({ visas: loaded }: { visas: VisaAnswer[] }) {
   const close = () => { setOpen(null); opener.current?.focus({ preventScroll: true }); };
   const save = async (change: { country: string; right: string } | { ends: string }, more = false) => {
     setBusy(true);
-    const { data, error } = await send<{ visas: VisaAnswer[] }>("/api/you/visa", change, "PUT");
+    const { data, error } = await send<{ visas: VisaAnswer[]; forms: FormChanged[] }>("/api/you/visa", change, "PUT");
     setBusy(false);
     setProblem(error);
-    setSaved(Boolean(data));
+    setSaved(data && data.forms);
     if (!data) return;
     setVisas(data.visas);
     setPermit(more);
     if (!more) close();
   };
   return (
-    <div id="visa" className="grid items-baseline gap-x-6 gap-y-1 sm:grid-cols-names">
+    <div id="visa" className="group grid items-baseline gap-x-6 gap-y-1 @sentence:grid-cols-names">
       <dt className="text-sm text-quiet">Work permit</dt>
       <dd className="min-w-0">
         <ul className="space-y-4">
           {visas.map((row) => (
             <li key={row.name} onKeyDown={(event) => { if (event.key === "Escape" && open === row.name) close(); }}>
               <div className="flex items-baseline justify-between gap-6">
-                <p className="min-w-0 break-words">{rightWords(row)}{row.ends && ` ${row.can ? "The last day of your permit is" : "The one you have now ends on"} ${longDay(row.ends)}.`}{row.guessed && <span className="block text-sm text-quiet">Your CV names no permit, so I took this from where you live. Change it if it is wrong.</span>}</p>
-                <button type="button" aria-expanded={open === row.name} onClick={(event) => { opener.current = event.currentTarget; setPermit(false); setOpen(open === row.name ? null : row.name); }} aria-label={`Change this for ${row.where}`} className="-my-2 min-h-11 link shrink-0 text-sm">{open === row.name ? (permit ? "Close" : "Cancel") : row.can || row.needs ? "Change" : "Tell me"}</button>
+                <p className="min-w-0 break-words">{rightWords(row)}{row.ends && ` ${row.can ? "The last day of your permit is" : "The one you have now ends on"} ${longDay(row.ends)}.`}{row.guessed && <span className="block text-sm text-quiet">My guess, from where you live.</span>}</p>
+                <Change aria-expanded={open === row.name} onClick={(event) => { opener.current = event.currentTarget; setPermit(false); setOpen(open === row.name ? null : row.name); }} aria-label={`Change this for ${row.where}`}>{open === row.name ? (permit ? "Close" : "Cancel") : row.can || row.needs ? "Change" : "Tell me"}</Change>
               </div>
               {open === row.name && <Rights row={row} busy={busy} onPick={(right) => void save({ country: row.name, right }, row.home && /^(open|tied)$/.test(right))} />}
               {open === row.name && row.home && (permit || row.ends || row.needs) && <Ends row={row} busy={busy} onSave={(ends) => void save({ ends })} />}
@@ -76,7 +77,7 @@ export function VisaFacts({ visas: loaded }: { visas: VisaAnswer[] }) {
           ))}
         </ul>
         {visas.some(({ needs }) => needs) && <p className="mt-4 text-sm text-quiet">I am not a lawyer. What you may do, and from which day, is a question for an immigration lawyer or the office that gives the permit.</p>}
-        <p role="status" className="text-sm">{saved && <span className="mt-2 block"><span className="font-medium text-good">Saved.</span> I go by this from now on when I study a job or fill in a form.</span>}</p>
+        <p role="status" className="text-sm">{saved && <span className="mt-2 block"><span className="font-medium text-good">Saved.</span> I go by this from now on. {alsoSays(saved)}</span>}</p>
         {problem && <p role="alert" className="mt-1 text-sm font-medium text-problem">{problem}</p>}
       </dd>
     </div>

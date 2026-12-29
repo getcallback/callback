@@ -57,7 +57,7 @@ export const languageOf = (zone, own) => (/Kolkata|Calcutta/.test(zone) ? "en-IN
 
 /**
  * The Mac's own speech, in the shape browsers have for theirs. Only Callback's own window has it, on macOS 26 and later: `Ears` in
- * desktop/Callback.swift. It goes on until it is stopped, so its end is the end.
+ * desktop/Ears.swift. It goes on until it is stopped, so its end is the end.
  */
 export function macSpeech(win) {
   const mac = win.webkit?.messageHandlers?.speech;

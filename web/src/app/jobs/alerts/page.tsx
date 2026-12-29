@@ -18,9 +18,11 @@ export default async function AlertsPage() {
   const at = new Date().toISOString();
   const [{ alertsNow }, jobs] = await Promise.all([agent<{ alertsNow(root: string, mine: AgentJob[]): JobAlert[] }>("alert"), readJobs()]);
   const reading = (await work()).listWork(callbackRoot()).filter(({ kind }) => kind === "alert");
+  const alerts = typeset(alertsNow(callbackRoot(), jobs));
   return (
-    <Page back={{ href: "/jobs", label: "Jobs" }} title="Your job alerts" intro="I look for each job in an alert at its employer. I never open a site that keeps software out, so those links are for you." action={<a href="#add-job" className={buttonVariants({ variant: "secondary", size: "sm" })}>Add an alert</a>}>
-      <AlertsScreen at={at} alerts={typeset(alertsNow(callbackRoot(), jobs)).map((alert) => ({ ...alert, work: reading.find(({ subject }) => subject === alert.id) }))} />
+    // With none yet, what is said in place of them says all of this.
+    <Page back={{ href: "/jobs", label: "Jobs" }} title="Your job alerts" intro={alerts.length > 0 && "I look for each job in an alert at the company itself. I never open a site that keeps software out, so those links are for you."} action={<a href="#add-job" className={buttonVariants({ variant: "secondary", size: "sm" })}>Add an alert</a>}>
+      <AlertsScreen at={at} alerts={alerts.map((alert) => ({ ...alert, work: reading.find(({ subject }) => subject === alert.id) }))} />
     </Page>
   );
 }

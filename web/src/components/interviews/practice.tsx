@@ -3,8 +3,10 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { Volume2 } from "lucide-react";
+import { cn } from "@/lib/cn";
+import { fits } from "@/lib/room";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Head } from "@/components/ui/head";
+import { Back } from "@/components/ui/back";
 import { Note } from "@/components/ui/note";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Takes } from "@/components/ui/takes";
@@ -13,15 +15,14 @@ import { byQuestion, noStop, starterOf, stillOpen, testsWords, timeWords } from 
 import type { Practice, Round, Turn } from "@/lib/interviews/types";
 import { useDraft } from "@/lib/use-draft";
 import { say } from "@/lib/keep-focus";
+import { useCommand } from "@/lib/use-command";
 import { focusHere, showHere } from "@/lib/use-opener";
-import { unnamed } from "@/lib/applications.mjs";
-import { AnswerBox } from "./answer-box";
+import { AnswerBox, Speak } from "./answer-box";
 import { CodeBox, CodeLines } from "./code-box";
 import { Coded, FeedbackBody, Length, Question, Stopped, Verdict, WhereFrom, Words } from "./feedback";
 import { FoldRow } from "./pane";
 import { RunCode, Tests } from "./run-code";
 import { SessionReading } from "./session-reading";
-import { STOP } from "./round-pane";
 import { placeOf } from "./start";
 import { useSession } from "./use-session";
 import { useVoice } from "./use-voice";
@@ -58,6 +59,49 @@ function useSpent(name: string, counting: boolean) {
   return [latest.current, () => write("")] as const;
 }
 
+/** The room: what they are in the middle of stands small at the top, the question is the one large thing, and the buttons stay at the foot. `finish`: the way out, at the far end from the green button. */
+function Room({ session, round, facts, finish, children }: { session: Practice; round: Round; facts: string[]; finish: React.ReactNode; children: React.ReactNode }) {
+  const { job, story, spot } = session;
+  return (
+    <article className="flex flex-col" style={{ minHeight: "calc(100dvh - var(--floor))" }}>
+      <header className="page-edge page-top">
+        <div className="flex min-h-11 items-start justify-between gap-4"><Back href={placeOf(session)} label="Interviews" />{finish}</div>
+        <div className={cn("mx-auto max-w-reading text-sm text-quiet", round.code && "@beside/page:max-w-none")}>
+          <div className="flex flex-wrap items-baseline justify-between gap-x-6">
+            <h1 tabIndex={-1} className="text-sm font-semibold text-ink">{round.name}{job && job.company !== "?" && ` at ${job.company}`}</h1>
+            <p className="tabular-nums">{facts.join(", ")}</p>
+          </div>
+          {story && <p>Your story: {story}</p>}
+          {spot && <p>To practise: {spot}</p>}
+        </div>
+      </header>
+      {children}
+    </article>
+  );
+}
+
+/** One column in the middle. With code, the task and their words stand beside it where there is room. On a small screen the three come one after the other. */
+const Columns = ({ code, task, work, rest }: { code: boolean | undefined; task: React.ReactNode; work: React.ReactNode; rest: React.ReactNode }) => (
+  <div className="page-edge flex-1 pb-10 pt-6">
+    <div className={cn("mx-auto max-w-reading space-y-6", code && "@beside/page:grid @beside/page:max-w-none @beside/page:grid-cols-2 @beside/page:gap-x-12 @beside/page:gap-y-6 @beside/page:space-y-0")} style={{ gridTemplateRows: "auto 1fr" }}>
+      <div className="min-w-0 space-y-6">{task}</div>
+      <div className={cn("min-w-0", code && "@beside/page:row-span-2")}>{work}</div>
+      <div className="min-w-0 space-y-6">{rest}</div>
+    </div>
+  </div>
+);
+
+/** The green button is the first one here from the first question to the last, so it never moves. */
+const Foot = ({ code, children }: { code: boolean | undefined; children: React.ReactNode }) => (
+  <div className="foot page-edge"><div className={cn("mx-auto flex max-w-reading flex-wrap items-center gap-2", code && "@beside/page:max-w-none")}>{children}</div></div>
+);
+
+/** Its press is ⌘Return as well. */
+function Main({ id, title, off = false, run }: { id: string; title: string; off?: boolean; run?: () => unknown }) {
+  const keys = useCommand(!off && run && { id, title, main: true, run });
+  return <Button disabled={off} aria-keyshortcuts={keys} onClick={run}>{title}</Button>;
+}
+
 function Asking({ session, round, languages, error, deleted, act, unsent }: { session: Practice; round: Round; languages: Record<string, string>; error: string | null; deleted: boolean; act: Act; unsent: React.RefObject<boolean> }) {
   const { turns, problems } = session;
   const current = turns.at(-1) ?? null;
@@ -67,74 +111,46 @@ function Asking({ session, round, languages, error, deleted, act, unsent }: { se
   const waiting = session.wants_next; // they asked for a question that is still being thought of
   const [spent, clearSpent] = useSpent(`spent-${session.id}-${turns.length}`, !waiting && current?.answer === null);
   const straight = Boolean(session.straight);
-  const answered = turns.some((turn) => turn.answer !== null);
-  const finish = (straight ? answered : turns.some((turn) => turn.feedback)) && <Button variant="ghost" onClick={() => act({ do: "debrief" })}>Finish and see how I did</Button>;
+  // It ends the round without the words in the box, so with words there the one way on is to send them.
+  const [writing, setWriting] = useState(false);
+  const canFinish = (straight ? turns.some((turn) => turn.answer !== null) : turns.some((turn) => turn.feedback)) && !deleted;
+  const finish = canFinish && !writing && !(last && current?.feedback && !waiting) && <Button size="sm" variant="ghost" className="-mr-3" onClick={() => act({ do: "debrief" })}>Finish and see how I did</Button>;
   // Code is read, so only a round of talking is asked out loud.
   const voice = useVoice();
-  const aloud = !round.code && voice.on;
   const gone = turns.reduce((sum, turn) => sum + (turn.spent ?? 0), 0) + (current?.answer === null ? spent : 0);
 
-  // Bring a new question to the top, with the box ready to type in.
-  const here = useRef<HTMLDivElement>(null);
+  // Each new question stands where the one before it stood, with the box ready to type in.
   const seen = useRef(turns.length);
   useEffect(() => {
-    if (turns.length === seen.current) return;
+    if (turns.length !== seen.current) window.scrollTo(0, 0);
     seen.current = turns.length;
-    here.current?.scrollIntoView({ block: "start" });
-    // Somebody who is choosing with the keyboard stays there, and hears the question.
-    if (here.current?.querySelector("input:focus-visible")) { if (!aloud) say(turns.at(-1)!.question.replaceAll("`", "")); }
-    else here.current?.querySelector("textarea")?.focus({ preventScroll: true });
-  }, [turns, aloud]);
-
+  }, [turns.length]);
+  const facts = [asked === 0 ? round.questions === 1 ? "One question" : `About ${round.questions} questions` : `Question ${asked}${last ? ", the last one" : ` of about ${round.questions}`}`, timeWords(gone, round.minutes).replace("Usually", "usually"), ...(straight ? ["feedback at the end"] : [])];
+  const before = past.length > 0 && (
+    <section>
+      <h2 className="text-sm font-semibold">Questions so far</h2>
+      <ol className="mt-1 divide-y divide-line">{byQuestion(waiting ? turns : past).map((tries, i) => <Question key={i} number={i + 1} tries={tries} />)}</ol>
+    </section>
+  );
+  // The button they pressed can be far below it.
+  const wrong = error && <div ref={showHere}><Note kind="problem" title={error} action={deleted && <Link href={placeOf(session)} className={buttonVariants({ variant: "secondary", size: "sm" })}>Back to Interviews</Link>}>{writing && !deleted && !error.includes("What you wrote") && "What you wrote is kept, and is here when you come back."}</Note></div>;
   return (
-    <article>
-      <Head
-        back={{ href: placeOf(session), label: "Interviews" }} tile={session.job?.company} title={round.name}
-        facts={<>
-          {session.job && <span>{unnamed(`${session.job.company}, ${session.job.title}`)}</span>}
-          {session.story && <span>Your story: {session.story}</span>}
-          {session.spot && <span>To practise: {session.spot}</span>}
-          <span>{asked === 0 ? round.questions === 1 ? "One question" : `About ${round.questions} questions` : `Question ${asked}${last ? ", the last one" : ` of about ${round.questions}`}`}</span>
-          <span className="tabular-nums">{timeWords(gone, round.minutes)}</span>
-          {straight && answered && <span>Feedback at the end</span>}
-        </>}
-      />
-      <div className="page-edge pb-24"><div className="max-w-reading">
-        {past.length > 0 && <>
-          <h2 className="sr-only">Questions so far</h2>
-          <ol className="mt-3 border-b border-line">
-            {byQuestion(past).map((tries, i) => <Question key={i} number={i + 1} tries={tries} />)}
-          </ol>
-        </>}
-        <div ref={here} className="pt-6 md:pt-10">
-          {/* The button they pressed can be far below it. */}
-          {error && <div ref={showHere} className="mb-6"><Note kind="problem" title={error} action={deleted && <Link href={placeOf(session)} className={buttonVariants({ variant: "secondary", size: "sm" })}>Back to Interviews</Link>} /></div>}
-          {!answered && !deleted && <Pace straight={straight} onPick={(next) => act({ do: "pace", straight: next })} />}
-          {/* Nothing more comes to a deleted one. Only words they have not sent yet stay in reach. */}
-          {deleted && (waiting || current?.answer !== null) ? null : waiting || !current ? <>
-            {!round.code && <Aloud voice={voice} />}
+    <Room session={session} round={round} facts={facts} finish={finish}>
+      {/* Nothing more comes to a deleted one. Only words they have not sent yet stay in reach. */}
+      {deleted && (waiting || current?.answer !== null) ? <Columns code={round.code} task={wrong} work={null} rest={before} /> : waiting || !current ? <>
+        <Columns
+          code={round.code} work={null} rest={before}
+          task={<>
+            {wrong}
             {problems.question
               ? <Stopped problem={problems.question} what="I could not think of a question." safe="Everything so far is saved." onRetry={() => act({ do: "next" })} />
-              : <Thinking>{turns.length ? "Thinking of the next question." : round.code ? "Writing a problem for you." : session.job ? session.job.company === "?" ? "Reading the post and your CV." : `Reading the ${session.job.company} post and your CV.` : "Reading your CV."} <Takes seconds={!turns.length && round.code ? 60 : 10} />{!answered && <span className="sr-only"> Until your first answer you can choose when you get feedback, just before this.</span>}</Thinking>}
-            {finish && <div className="-mx-4 mt-6">{finish}</div>}
-          </> : <Current key={turns.length} turn={current} past={past} round={round} languages={languages} spent={spent} onSent={clearSpent} session={session} act={act} last={last} finish={finish} unsent={unsent} voice={voice} />}
-        </div>
-      </div></div>
-    </article>
-  );
-}
-
-const PACES = [[false, "Feedback after each answer"], [true, "Straight through, feedback at the end"]] as const;
-/** When they get feedback. It goes away with their first answer. */
-function Pace({ straight, onPick }: { straight: boolean; onPick: (straight: boolean) => void }) {
-  return (
-    <fieldset className="mb-6">
-      <legend className="text-sm font-medium">When do you want feedback?</legend>
-      <div className="mt-1 flex flex-wrap gap-x-6 text-sm">
-        {PACES.map(([value, name]) => <label key={name} className="flex min-h-11 cursor-pointer items-center gap-3"><input type="radio" name="pace" checked={straight === value} onChange={() => onPick(value)} />{name}</label>)}
-      </div>
-      <p className="text-sm text-quiet">{STOP}</p>
-    </fieldset>
+              : <Thinking>{turns.length ? "Thinking of the next question." : round.code ? "Writing a problem for you." : session.job ? session.job.company === "?" ? "Reading the post and your CV." : `Reading the ${session.job.company} post and your CV.` : "Reading your CV."} <Takes seconds={!turns.length && round.code ? 60 : 10} /></Thinking>}
+            {!round.code && <Aloud voice={voice} />}
+          </>}
+        />
+        <Foot code={round.code}><Main id="send" title="Send answer" off /></Foot>
+      </> : <Current key={turns.length} turn={current} past={past} round={round} languages={languages} spent={spent} onSent={clearSpent} session={session} act={act} last={last} wrong={wrong} before={before} unsent={unsent} onWriting={setWriting} voice={voice} />}
+    </Room>
   );
 }
 
@@ -143,10 +159,10 @@ function Aloud({ voice, question }: { voice: Voice; question?: { words: string; 
   const { can, on, speaking, say: ask, stop, turn } = voice;
   const hidden = on && question && !question.seen;
   return (
-    <div className="mb-4 flex min-h-8 flex-wrap items-center gap-2 finger:min-h-11">
+    <div className="flex min-h-8 flex-wrap items-center gap-2 finger:min-h-11">
       {on && question && <Button size="sm" variant="secondary" onClick={() => (speaking ? stop() : ask(question.words))}>{speaking ? "Stop" : question.asked ? "Hear it again" : "Hear the question"}</Button>}
       {/* One button with three names, so the keyboard stays where it is when they press it. */}
-      {can && <Button size="sm" variant="secondary" onClick={hidden ? question!.onShow : () => { turn(!on); if (!on && !question) ask("I will ask you out loud."); }}>{hidden ? "Show the question" : on ? "Ask me in writing" : <><Volume2 aria-hidden className="size-4" /> Ask me out loud</>}</Button>}
+      {can && <Button size="sm" variant="ghost" className={on && question ? "" : "-ml-3"} onClick={hidden ? question!.onShow : () => { turn(!on); if (!on && !question) ask("I will ask you out loud."); }}>{hidden ? "Show the question" : on ? "Ask me in writing" : <><Volume2 aria-hidden className="size-4" /> Ask me out loud</>}</Button>}
     </div>
   );
 }
@@ -160,8 +176,8 @@ function Thinking({ children }: { children: React.ReactNode }) {
   );
 }
 
-function Current({ turn, past, round, languages, spent, onSent, session, act, last, finish, unsent, voice }: {
-  turn: Turn; past: Turn[]; round: Round; languages: Record<string, string>; spent: number; onSent: () => void; session: Practice; act: Act; last: boolean; finish: React.ReactNode; unsent: React.RefObject<boolean>; voice: Voice;
+function Current({ turn, past, round, languages, spent, onSent, session, act, last, wrong, before, unsent, onWriting, voice }: {
+  turn: Turn; past: Turn[]; round: Round; languages: Record<string, string>; spent: number; onSent: () => void; session: Practice; act: Act; last: boolean; /** What went wrong with their last press. */ wrong: React.ReactNode; /** The questions before this one. */ before: React.ReactNode; unsent: React.RefObject<boolean>; /** They speak, or have words here that are not sent. */ onWriting: (writing: boolean) => void; voice: Voice;
 }) {
   const { id, working, problems } = session;
   const [text, write] = useDraft(`answer-${id}`);
@@ -194,8 +210,8 @@ function Current({ turn, past, round, languages, spent, onSent, session, act, la
     if (aloud && navigator.userActivation?.hasBeenActive !== false) ask();
     return hush;
   }, [aloud, ask, hush]);
-  // One green button: say something, then send it.
-  const speakFirst = dictation.supported && !round.code && !text.trim();
+  const writing = typed || heard.listening;
+  useEffect(() => { onWriting(writing); return () => onWriting(false); }, [writing, onWriting]);
 
   const answer = async () => {
     if (!ready) return;
@@ -223,6 +239,9 @@ function Current({ turn, past, round, languages, spent, onSent, session, act, la
     return () => document.removeEventListener("keydown", repeat);
   }, [turn.question, aloud, ask]);
 
+  // Without a voice only a screen reader would hear it, and the menu would have a line that seems to do nothing.
+  useCommand(aloud && { id: "again", title: "Say the question again", key: "shift+mod+r", run: ask });
+
   const { feedback } = turn;
   // Sending folds the editor away and the page jumps, so bring them to the verdict when it comes.
   const verdict = useRef<HTMLDivElement>(null);
@@ -235,51 +254,65 @@ function Current({ turn, past, round, languages, spent, onSent, session, act, la
     told.current = Boolean(feedback);
   }, [feedback]);
   const hidden = aloud && !seen && !voice.failed;
+
+  // The keyboard is in the box when the question comes: that of the code in a round of code, where the first thing typed is code. A finger presses the box itself.
+  const box = heard.box;
+  const [typesCode] = useState(() => round.code && open);
+  useEffect(() => {
+    if (!open || typesCode || aloud || window.matchMedia("(width < 40rem), (pointer: coarse)").matches) return;
+    box.current?.focus({ preventScroll: true });
+  }, [open, typesCode, aloud, box]);
+
+  // Beside the feedback their code is open. Above it, it is one press away.
+  const [beside, setBeside] = useState(false);
+  useEffect(() => setBeside(fits("beside")), []);
+  const skip = () => act({ do: last && past.some((entry) => entry.feedback) ? "debrief" : "next" });
+  const task = <>
+    {wrong}
+    <h2 id={question} className={turn.question.length > (round.code ? 90 : 200) && !hidden ? "whitespace-pre-line text-pretty text-lg leading-relaxed" : "text-xl font-semibold @reading:text-2xl"}>{hidden ? voice.speaking ? "Listen to the question." : asked ? "Your turn. Take your time." : "Your question is ready." : <Coded text={turn.question} />}</h2>
+    <p id={again} className="sr-only">Press Alt and Q, or Option and Q on a Mac, to hear the question again.{aloud && " Escape stops the voice."}</p>
+    {turn.again && open && <p className="text-sm text-quiet">Second try. Use what you just read, in your own words.</p>}
+    {turn.real && !hidden && <WhereFrom real={turn.real} />}
+    {problem && round.code && (
+      <FoldRow title="The problem" className="space-y-4">
+        <p className="whitespace-pre-line"><Coded text={problem.question} /></p>
+        {problem.real && <WhereFrom real={problem.real} />}
+        {problem.shown && <CodeLines label="The problem on the screen" text={problem.shown} />}
+      </FoldRow>
+    )}
+    {screen && !(round.starts && !problem && open && code) && <CodeLines label="On the screen" text={screen} />}
+    {!round.code && open && <Aloud voice={{ ...voice, say: ask }} question={{ words: turn.question, asked, seen: !hidden, onShow: () => setSeen(true) }} />}
+    {open && <AnswerBox
+      label={round.code ? "What you say as you work" : "Your answer"} describedBy={hidden ? again : `${question} ${again}`} placeholder={round.code && !turn.follow_up ? "Say your approach and what it costs, as you would out loud." : "Answer as you would in the interview."} value={text} onChange={(words) => { if (!heard.writing.current) hush(); write(words); }} dictation={dictation} onSend={answer}
+      note={past.length === 0} className={round.code ? "min-h-24" : undefined}
+    />}
+  </>;
+  const work = open
+    ? round.code && <><CodeBox autoFocus={typesCode} describedBy={question} value={code} onChange={writeCode} language={language} languages={languages} onLanguage={writeLanguage} onSend={answer} />{turn.runs && <RunCode id={id} code={{ language, text: code }} runs={turn.runs} />}</>
+    : <FoldRow open={Boolean(turn.code) && beside} title="Your answer" side={<span className="text-quiet"><Length turn={turn} /></span>}><Words turn={turn} /></FoldRow>;
+  const rest = <>
+    {open && <FoldRow title="Why they ask this"><p className="text-sm">{noStop(turn.tests)}.</p></FoldRow>}
+    {!open && !feedback && (problems.feedback && !working.feedback
+      ? <Stopped problem={problems.feedback} what="I could not finish reading your answer." safe="Your answer is saved." onRetry={() => act({ do: "feedback" })} />
+      : <Thinking>{turn.ran && <span className="sr-only">{testsWords(turn.ran)} </span>}{turn.code ? `${turn.ran ? "Reading your code line by line" : turn.code.language === turn.runs ? "Running your code" : "Following your code line by line"}.` : "Reading your answer."} <Takes seconds={30} /></Thinking>)}
+    {turn.ran && !feedback && <div><p className="font-semibold">{testsWords(turn.ran)}</p><Tests ran={turn.ran} /></div>}
+    <div ref={verdict} tabIndex={-1} className="scroll-mt-24 focus-visible:outline-none!">{feedback && <Verdict turn={turn} feedback={feedback} />}</div>
+    {feedback && <FeedbackBody turn={turn} />}
+    {before}
+  </>;
   return (
-    <div>
-      {!round.code && open && <Aloud voice={{ ...voice, say: ask }} question={{ words: turn.question, asked, seen: !hidden, onShow: () => setSeen(true) }} />}
-      <div className="space-y-6">
-        {turn.again && <p className="text-sm text-quiet">Second try. Use what you just read, in your own words.</p>}
-        <h2 id={question} className={turn.question.length > 200 && !hidden ? "whitespace-pre-line text-pretty text-lg leading-relaxed" : "text-xl font-semibold md:text-2xl"}>{hidden ? voice.speaking ? "Listen to the question." : asked ? "Your turn. Take your time." : "Your question is ready." : <Coded text={turn.question} />}</h2>
-        <p id={again} className="sr-only">Press Alt and Q, or Option and Q on a Mac, to hear the question again.{aloud && " Escape stops the voice."}</p>
-        {turn.real && !hidden && <WhereFrom real={turn.real} />}
-        {problem && round.code && (
-          <FoldRow title="The problem" className="space-y-4">
-            <p className="whitespace-pre-line"><Coded text={problem.question} /></p>
-            {problem.real && <WhereFrom real={problem.real} />}
-            {problem.shown && <CodeLines label="The problem on the screen" text={problem.shown} />}
-          </FoldRow>
-        )}
-        {screen && !(round.starts && !problem && turn.answer === null && code) && <CodeLines label="On the screen" text={screen} />}
-        {turn.answer === null ? <>
-          <AnswerBox
-            label={round.code ? "What you say as you work" : "Your answer"} describedBy={hidden ? again : `${question} ${again}`} placeholder={round.code && !turn.follow_up ? "Say your approach and what it costs, as you would out loud." : "Answer as you would in the interview."} value={text} onChange={(words) => { if (!heard.writing.current) hush(); write(words); }} dictation={dictation} onSend={answer}
-            note={past.length === 0} speakFirst={speakFirst} className={round.code ? "min-h-24" : undefined} below={round.code && <div className="mt-4"><CodeBox describedBy={question} value={code} onChange={writeCode} language={language} languages={languages} onLanguage={writeLanguage} onSend={answer} />{turn.runs && <RunCode id={id} code={{ language, text: code }} runs={turn.runs} />}</div>}
-          >
-            <Button variant={speakFirst ? "secondary" : "primary"} onClick={answer} disabled={!ready}>{sending ? "Sending" : session.straight && last ? "Send answer and finish" : "Send answer"}</Button>
-          </AnswerBox>
-          <FoldRow title="Why they ask this"><p className="text-sm">{noStop(turn.tests)}.</p></FoldRow>
-          {/* It ends the round without the words in the box, so with words there the one way on is to send them. */}
-          {finish && !typed && !dictation.listening && <div className="-mx-4">{finish}</div>}
-        </> : <FoldRow title="Your answer" side={<span className="text-quiet"><Length turn={turn} /></span>}><Words turn={turn} /></FoldRow>}
-        {turn.answer !== null && !feedback && (problems.feedback && !working.feedback
-          ? <Stopped problem={problems.feedback} what="I could not finish reading your answer." safe="Your answer is saved." onRetry={() => act({ do: "feedback" })} onSkip={() => act({ do: last && past.some((entry) => entry.feedback) ? "debrief" : "next" })} />
-          : <Thinking>{turn.ran && <span className="sr-only">{testsWords(turn.ran)} </span>}{turn.code ? `${turn.ran ? "Reading your code line by line" : turn.code.language === turn.runs ? "Running your code" : "Following your code line by line"}.` : "Reading your answer."} <Takes seconds={30} /></Thinking>)}
-        {turn.ran && !feedback && <div><p className="font-semibold">{testsWords(turn.ran)}</p><Tests ran={turn.ran} /></div>}
-        <div ref={verdict} tabIndex={-1} className="scroll-mt-24 focus-visible:outline-none!">{feedback && <Verdict turn={turn} feedback={feedback} />}</div>
-      </div>
-      {feedback && (
-        <div className="mt-6">
-          <FeedbackBody turn={turn} />
-          <div className="mt-10 flex flex-wrap items-center gap-2 border-t border-line pt-6">
-            {last
-              ? <><Button onClick={() => act({ do: "debrief" })}>Finish and see how I did</Button><Button variant="secondary" onClick={() => act({ do: "next" })}>One more question</Button></>
-              : <Button onClick={() => act({ do: "next" })}>Next question</Button>}
-            <Button variant="secondary" onClick={() => act({ do: "again" })}>Answer it again</Button>
-            {!last && finish}
-          </div>
-        </div>
-      )}
-    </div>
+    <>
+      <Columns code={round.code} task={task} work={work} rest={rest} />
+      <Foot code={round.code}>
+        {open ? <>
+          <Main id="send" title={sending ? "Sending" : session.straight && last ? "Send answer and finish" : "Send answer"} off={!ready} run={answer} />
+          <Speak dictation={dictation} more={Boolean(text.trim())} />
+        </> : !feedback ? problems.feedback && !working.feedback ? <Main id="next" title="Go on without it" run={skip} /> : <Main id="next" title="Next question" off /> : <>
+          {last ? <Main id="finish" title="Finish and see how I did" run={() => act({ do: "debrief" })} /> : <Main id="next" title="Next question" run={() => act({ do: "next" })} />}
+          <Button variant="secondary" onClick={() => act({ do: "again" })}>Answer it again</Button>
+          {last && <Button variant="ghost" onClick={() => act({ do: "next" })}>One more question</Button>}
+        </>}
+      </Foot>
+    </>
   );
 }

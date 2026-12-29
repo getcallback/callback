@@ -11,7 +11,7 @@ test('the agent can do every kind of work the app may ask for, and nothing unnam
 });
 
 test('a used-up account met by a script waits like any other', () => {
-  const at = limitIn(Object.assign(new Error('x'), { stderr: 'Read 3\nStopped: Your Claude account is used up until Dec 28 at 3:30am.\n' }));
+  const at = limitIn(Object.assign(new Error('x'), { stderr: 'Read 3\nStopped: Your Claude plan is used up until Dec 28 at 3:30am.\n' }));
   assert.ok(at instanceof ClaudeLimitError);
   assert.equal(at.resets, 'Dec 28 at 3:30am');
   assert.equal(limitIn(new Error('No network')).message, 'No network');
@@ -44,9 +44,9 @@ test('a page is written again only for a doubt that wording can answer, and it g
 
 test('a long script says how far it is', () => {
   const steps = [];
-  const heard = countIn(/(\d+)\/(\d+) sources done/g, (done, all) => `Checked ${done} of ${all} hiring pages`, (text) => steps.push(text));
+  const heard = countIn(/(\d+)\/(\d+) sources done/g, (done, all) => `Checked ${done} of ${all} careers pages`, (text) => steps.push(text));
   for (const text of ['[10:00:01] scan: 25/1312 sources done\n[10:00:02] scan: 50/1312 sources done\n', 'a warning\n']) heard(text);
-  assert.deepEqual(steps, ['Checked 50 of 1,312 hiring pages']);
+  assert.deepEqual(steps, ['Checked 50 of 1,312 careers pages']);
 });
 
 test('the reviewer knows the company as someone hiring there would, and nothing of what the web says about its pay', () => {

@@ -84,7 +84,7 @@ test('versions, ratios and bare scope numbers stay out of the count note', (t) =
   const dir = mkdtempSync(join(tmpdir(), 'cv-unread-counts-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const source = join(dir, 'cv.md');
-  writeFileSync(source, '# Jane Doe\n\n- Ran campaigns using Salesforce.\n- Ran ads using Google Ads and LinkedIn Ads.\n- Drafted content using GPT-4.\n');
+  writeFileSync(source, '# Jane Doe\n\n- Ran campaigns using Salesforce for 3 years.\n- Ran ads using Google Ads and LinkedIn Ads.\n- Drafted content using GPT-4.\n');
   const opts = { sourcePaths: [source], configPath: join(dir, 'cv-facts.json') };
   for (const target of [
     '<p>Grew pipeline using Salesforce across 3 regions.</p>',
@@ -97,12 +97,12 @@ test('versions, ratios and bare scope numbers stay out of the count note', (t) =
   }
 });
 
-test('an unlisted count the sources never state is a note, not a block', (t) => {
-  // Without the lexicon only a phrase that a source also counts is compared; the rest is a note, not a block.
+test('an unlisted count whose figure stands in the sources for something else is a note, not a block', (t) => {
+  // Nothing here knows what the noun means, so only a figure that stands nowhere is held against them.
   const dir = mkdtempSync(join(tmpdir(), 'cv-unread-counts-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const source = join(dir, 'cv.md');
-  writeFileSync(source, '# Jane Doe\n\n- Ran campaigns using Salesforce.\n');
+  writeFileSync(source, '# Jane Doe\n\n- Ran 40 campaigns using Salesforce.\n');
   const r = verifyFacts('<p>Operated 40 warehouses using Salesforce.</p>', {
     sourcePaths: [source], configPath: join(dir, 'cv-facts.json'),
   });
@@ -133,7 +133,7 @@ test('the note names the counted noun, not the final word (review)', () => {
   assert.ok(printed.some((line) => line.includes('no source counts warehouses')), JSON.stringify(printed));
 });
 
-test('an invented count whose noun no source counts is reported, not blocked', (t) => {
+test('an invented count blocks, also when no source counts its noun', (t) => {
   const html = `<!DOCTYPE html><html lang="en"><body>
 <h1>Jane Doe</h1>
 <ul>
@@ -143,13 +143,15 @@ test('an invented count whose noun no source counts is reported, not blocked', (
 </ul>
 </body></html>`;
   const r = verifyFacts(html, sourceDir(t));
-  assert.equal(r.verdict, 'warn');
-  assert.deepEqual(r.invented, []);
-  assert.deepEqual(r.unverifiableCounts, ['40 warehouses']);
+  assert.equal(r.verdict, 'block');
+  assert.deepEqual(r.invented, ['40 warehouses']);
+  assert.deepEqual(r.unverifiableCounts, []);
+  const known = verifyFacts(html.replace('40 warehouses', '25 warehouses'), sourceDir(t));
+  assert.deepEqual([known.verdict, known.unverifiableCounts], ['warn', ['25 warehouses']]);
   const printed = [];
-  printFactWarnings(r, (line) => printed.push(line));
+  printFactWarnings(known, (line) => printed.push(line));
   assert.ok(
-    printed.some((line) => line.includes('this CV states "40 warehouses"; no source counts warehouses')),
+    printed.some((line) => line.includes('this CV states "25 warehouses"; no source counts warehouses')),
     `the note names the claim and its noun: ${JSON.stringify(printed)}`,
   );
 });
@@ -301,8 +303,8 @@ test('a numeric range keeps its count: 10-15 warehouses is read as 15 warehouses
   const opts = fileSources(t, { 'cv.md': '# Jane Doe\n\n- Ran campaigns using Salesforce.\n' });
   assert.deepEqual(unreadCountClaims('Led 10-15 warehouses.').map(({ claim }) => claim), ['15 warehouses']);
   const r = verifyFacts('<p>Led 10-15 warehouses using Salesforce.</p>', opts);
-  assert.equal(r.verdict, 'warn');
-  assert.ok(r.unverifiableCounts.includes('15 warehouses'));
+  assert.equal(r.verdict, 'block');
+  assert.ok(r.invented.includes('15 warehouses'));
 });
 
 test('a scope count is compared when a source counts the same noun', (t) => {
@@ -317,7 +319,7 @@ test('a scope count is compared when a source counts the same noun', (t) => {
 
 test('a quantity word is not a scope phrase: over 40 warehouses is noted, across 3 regions is not', (t) => {
   // "over" and "up to" state a quantity, unlike the scope in "across 3 regions".
-  const opts = fileSources(t, { 'cv.md': '# Jane Doe\n\n- Ran campaigns using Salesforce.\n' });
+  const opts = fileSources(t, { 'cv.md': '# Jane Doe\n\n- Ran 40 campaigns using Salesforce for 3 years.\n' });
   const over = verifyFacts('<p>Operated over 40 warehouses using Salesforce.</p>', opts);
   assert.equal(over.verdict, 'warn');
   assert.deepEqual(over.unverifiableCounts, ['40 warehouses']);
@@ -331,4 +333,23 @@ test('a quantity word is not a scope phrase: over 40 warehouses is noted, across
     unreadCountClaims('Operated over 40 warehouses.').map(({ claim, scopeCount }) => [claim, scopeCount]),
     [['40 warehouses', false]],
   );
+});
+
+test('a figure that stands in no source is asked about whatever it counts, and a number in a name is not one', (t) => {
+  const opts = fileSources(t, {
+    'cv.md': '# Jane Doe\n\n- Led a team of 25 developers.\n- Moved 1,200 orders a day through two depots and one harbour.\n',
+  });
+  const asked = (line) => verifyFacts(`<ul><li>Led a team of 25 developers</li><li>${line}</li></ul>`, opts).invented;
+  for (const [line, claim] of [
+    ['Rolled it out for 63 hospitals', '63 hospitals'], ['Trained 1,300 nurses', '1300 nurses'], ['Sold it across 9 regions', '9 regions'], ['Wrote six handbooks', '6 handbooks'],
+  ]) assert.deepEqual(asked(line), [claim], line);
+  for (const line of [
+    'Moved 1200 orders a day', 'Ran 2 depots and 1 harbour', 'Ported it to Java 17 microservices', 'Passed the ISO 27001 audit', 'Speaks HTTP/2 traffic',
+    'Gave tier 3 help 24/7 to B2B buyers', 'Joined on 12 March 2024', 'Started in 2019 warehouses', 'Sold iPhone 15 covers',
+    'Cut the bill by two fifths', 'Added two-factor login',
+  ]) assert.deepEqual(asked(line), [], line);
+  // Also in a CV where every noun is unknown, as long as it is English.
+  const bakes = fileSources(t, { 'cv.md': '# Mo Lark\n\n- Served 80 breakfasts and baked 12 loaves for the market.\n' });
+  const served = (n) => verifyFacts(`<ul><li>Served ${n} breakfasts and baked 12 loaves for the market</li></ul>`, bakes).invented;
+  assert.deepEqual([served(80), served(95)], [[], ['95 breakfasts']]);
 });

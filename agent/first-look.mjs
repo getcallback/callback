@@ -137,7 +137,7 @@ async function lookOnce(want, root, step, { script = runIn(lookDir(root), root),
     // One that is no longer on the list is in a place they do not want now.
     for (const read of kept) if (waiting.some(({ id }) => id === read.id)) saveRead(read, dir);
     stage(root, 'choose', { found: found.length });
-    step(`Choosing the best of ${found.length} ${found.length === 1 ? 'opening' : 'openings'}`);
+    step(`Choosing the best of ${found.length} ${found.length === 1 ? 'job' : 'jobs'}`);
     const chosen = found.length ? await pick(found, { work: [setup.want.tracks.map((track) => track.name).join(', '), ...facts.wish.map(({ words }) => `In their own words: "${words}"`)].join('. '), working: setup.want.working, place: placeWords(facts), years: facts.years, doctorate: facts.doctorate }) : [];
     if (moved()) return;
     // The rest stay on the list, for the full search to read.
@@ -219,7 +219,7 @@ async function readAgain(root, step) {
   const promising = [...loadReads(root).values()].filter((read) => read.state === 'read' && read.score >= PROMISING && !(read.at > again)); // later than that, I have read it again already
   const jobs = await changedBy(promising, saidSince(profileNotes(lookDir(root)), notes), root);
   if (!jobs.length) return;
-  step(`Reading ${jobs.length} good ${jobs.length === 1 ? 'one' : 'ones'} again with your rules`);
+  step(`Reading ${jobs.length} good ${jobs.length === 1 ? 'one' : 'ones'} again with your limits`);
   const heard = hearing(root);
   await inParallel(jobs, READ_AT_ONCE, async (job) => {
     heard(`reading | ${job.company} | ${job.title}`);

@@ -171,6 +171,10 @@ export type Application = {
   offer: { figures: OfferFigures; /** What they have now, when it is from where they work. */ now?: { role: string | null; pay: string | null }; not_written: number; /** Their first answer to it has gone out, whatever came back since. */ answered: boolean; /** They asked something about it that has no answer yet. */ asked: boolean; changes: { what: string; why: string; state: string }[] | null; /** What I work out myself for them to settle: their permit, and a project of their own. */ points: { what: string; why: string; link?: { name: string; url: string } }[] } | null;
   /** I am going through their offer. */
   reading: boolean;
+  /** The day of the last message from them that says something. */
+  heard: string | null;
+  /** The day they said yes to the offer as it is now. Then `answer_by` is null, because nobody waits for an answer. */
+  agreed: string | null;
   /** The day they want an answer to the offer, from it or from the message that came with it. */
   answer_by: string | null; /** The hour of that day, when they named one. */ answer_at: string | null;
 };

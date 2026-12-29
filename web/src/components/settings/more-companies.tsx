@@ -38,7 +38,7 @@ function TickList({ title, intro, entries, action, busy: during, url, onDone }: 
           <li key={name}>
             <label className="row -mx-3 flex min-h-11 cursor-pointer items-center gap-3">
               <input type="checkbox" checked={!off.has(name)} aria-disabled={busy || undefined} onChange={() => { if (!busy) flip(name); }} />
-              <span className="min-w-0 flex-1 sm:flex sm:items-baseline sm:justify-between sm:gap-4"><span className="block font-medium">{name}</span><span className="block text-sm text-quiet sm:text-right">{about}</span></span>
+              <span className="min-w-0 flex-1 @sentence:flex @sentence:items-baseline @sentence:justify-between @sentence:gap-4"><span className="block font-medium">{name}</span><span className="block text-sm text-quiet @sentence:text-right">{about}</span></span>
             </label>
           </li>
         ))}
@@ -63,7 +63,7 @@ const WRONG: Record<BrokenBoard["kind"], (board: BrokenBoard) => string> = {
 export function BrokenBoards({ boards, onDone }: { boards: BrokenBoard[]; onDone: (search: Search) => void }) {
   if (!boards.length) return null;
   const n = boards.length;
-  return <TickList title={n === 1 ? "One job page needs fixing" : `${n} job pages need fixing`} intro="I use the new page where there is one, and stop checking the others. Remove the tick from any you do not want me to change."
+  return <TickList title={n === 1 ? "One job page needs fixing" : `${n} job pages need fixing`} intro="I use the new page where there is one, and stop checking the others. Deselect any you do not want me to change."
     entries={boards.map((board) => ({ name: board.name, about: WRONG[board.kind](board) }))} action={(count) => (count ? `Fix ${count === 1 ? "it" : `these ${count}`}` : "Fix them")} busy="Fixing" url="/api/companies/boards" onDone={onDone} />;
 }
 
@@ -110,7 +110,7 @@ function WithoutPage({ companies, also }: { companies: KnownCompany[]; also: boo
       <p className="text-sm text-quiet">I do not know their job pages. Open one and press Watch, and I look for it.</p>
       <ul className="mt-1 divide-y divide-line">
         {(all ? companies : companies.slice(0, SHOWN)).map(({ name, people }) => (
-          <li key={name}><Link href={`/companies?company=${encodeURIComponent(name)}`} className="row -mx-3 block min-h-11 sm:flex sm:items-center sm:justify-between sm:gap-4"><span className="block font-medium">{name}</span><span className="block text-sm text-quiet">You know {people} people there</span></Link></li>
+          <li key={name}><Link href={`/companies?company=${encodeURIComponent(name)}`} className="row -mx-3 block min-h-11 @sentence:flex @sentence:items-center @sentence:justify-between @sentence:gap-4"><span className="block font-medium">{name}</span><span className="block text-sm text-quiet">You know {people} people there</span></Link></li>
         ))}
       </ul>
       {companies.length > SHOWN && <Button variant="ghost" className="mt-3" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${companies.length}`}</Button>}

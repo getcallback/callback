@@ -140,7 +140,7 @@ test('what I cannot find or cannot be sure of stays Check first, with the reason
   assert.match(await why([{ title: 'AI Engineer', url: OWN }], {}, 'Another firm of that name wants someone to sell boats.'), /cannot tell if it is this one/, 'the address was a guess, and the post is not theirs');
   assert.match(await why([{ title: 'Senior AI Engineer, Search Team', url: OWN }], { title: 'Senior AI Engineer' }, 'Acme wants someone else entirely, for ranking web pages.'), /cannot tell/, 'a near title needs the same post');
   assert.match(await why([{ title: 'AI Engineer', url: OWN, location: 'Austin' }], { place: 'Chennai' }, `${POST} You would work from our Austin office with the shops team.`), /lists it in Austin, not here/);
-  assert.match(await why([{ title: 'AI Engineer', url: OWN }], { company: '' }), /does not name the employer/);
+  assert.match(await why([{ title: 'AI Engineer', url: OWN }], { company: '' }), /does not name the company/);
   const asked = [];
   await employerFinder(root, { open: async () => assert.fail('nothing was found'), listBoard: async (address) => { asked.push(new URL(address).hostname); return null; } })(job);
   assert.ok(asked.includes('job-boards.greenhouse.io') && asked.length > 5 && !asked.some((host) => /smartrecruiters|bamboohr|pinpointhq/.test(host)), 'a hiring system that keeps software out is not tried');
