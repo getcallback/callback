@@ -114,3 +114,9 @@ chrome("a pay that the site writes with its commas is told as filled in, and one
   const { inForm, said } = await fill(t, `<form>${box("Pay you want", "pay", "Number(this.value).toLocaleString('en-IN')")}${box("Pay you have", "now", "this.value.slice(0, 5)")}</form>`, { "Pay you want": "2000000", "Pay you have": "1500000" });
   assert.deepEqual([inForm, said], [{ pay: "20,00,000", now: "15000" }, { "fill-mismatch": ["Pay you have"] }]);
 });
+
+chrome("a box that the site starts with a country code or https:// gets the answer, and one with an answer keeps it", async (t) => {
+  const { inForm, said } = await fill(t, '<form><label>Phone <input name="phone" value="+91 "></label><label>Second phone <input name="second" value="+91"></label><label>Website <input name="site" value="https://"></label><label>City <input name="city" value="Porto"></label></form>',
+    { Phone: "+351 900 000 000", "Second phone": "900 000 000", Website: "https://tara.example.test", City: "Lisbon" });
+  assert.deepEqual([inForm, said], [{ phone: "+351 900 000 000", second: "+91", site: "https://tara.example.test", city: "Porto" }, { "fill-mismatch": ["Second phone", "City"] }]);
+});

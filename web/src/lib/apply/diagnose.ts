@@ -1,7 +1,7 @@
 import type { Page, Frame, Locator } from "playwright-core";
 import type { ApplyField } from "./extract";
 import type { ApplyIssue } from "./issue";
-import { pickComboboxOption, sameAnswer } from "./option-match.mjs";
+import { ONLY_A_START, pickComboboxOption, sameAnswer } from "./option-match.mjs";
 import { checkboxSelections } from "./checkbox-options.mjs";
 import { unsupportedInAppAts } from "./unsupported-ats.mjs";
 import { pickApplicationHref } from "./apply-link.mjs";
@@ -339,7 +339,7 @@ export function comboboxDisplayMatches(actual: string, intended: string): boolea
 
 /** What each field says now, for a page the person had open before me: theirs, or filled in by the site. An empty one is left out. */
 export async function readAnswers(frame: Frame): Promise<Record<string, string>> {
-  return frame.evaluate(() => {
+  const found = await frame.evaluate(() => {
     const flat = (text: string | null | undefined) => (text ?? "").replace(/\s+/g, " ").trim();
     const found: Record<string, string> = {};
     for (const el of Array.from(document.querySelectorAll("[data-co-field]"))) {
@@ -361,6 +361,7 @@ export async function readAnswers(frame: Frame): Promise<Record<string, string>>
     }
     return found;
   });
+  return Object.fromEntries(Object.entries(found).filter(([, says]) => !ONLY_A_START.test(says)));
 }
 
 /** Read the real form back after the fill: did every answer land, is a required field empty, does the page show an error?

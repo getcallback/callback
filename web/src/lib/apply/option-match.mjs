@@ -41,3 +41,6 @@ export function sameAnswer(actual, intended) {
   if (/^\+?[\d\s()./-]{7,}$/.test(intended.trim()) && /^\+?[\d\s()./-]*$/.test(actual.trim())) return digits(actual) === digits(intended);
   return bare(actual) === bare(intended);
 }
+
+/** What a site can put in a box to start the answer with: a country code, or the start of a link. It is nobody's answer. */
+export const ONLY_A_START = /^(\+\d{0,3}|https?:\/\/(www\.)?)$/i;

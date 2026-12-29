@@ -8,7 +8,7 @@ import { statusBlock, dismissConsent, tryApplyTrigger, blockedAfterAction, waitF
 import { interpretForm } from "./agent-interpret";
 import type { Ask } from "./types";
 import { armSubmitBlock, handOver, releaseSubmitBlock, SUBMIT_WORDING } from "./drive-action.mjs";
-import { pickComboboxOption } from "./option-match.mjs";
+import { ONLY_A_START, pickComboboxOption } from "./option-match.mjs";
 import { checkboxOptionWanted, checkboxSelections, confirmCheckbox } from "./checkbox-options.mjs";
 import { isLetterLabel, isResumeLabel } from "./resume-label.mjs";
 import { cvUploadFile } from "./upload-name.mjs";
@@ -720,10 +720,11 @@ export async function fillSession(
         if (liveType === "password") continue;
         const current = (await loc.inputValue().catch(() => "")).trim();
         // Replace only a value that this session or the site wrote. Another value on the form was typed there by the person, so it stays.
+        // A country code is replaced only by a number with one.
         // Both sides are trimmed, so a padded answer still matches on the next run.
         const answer = value.trim();
         const remembered = s.written?.get(fid);
-        if (answer && (!current || current === remembered || current === siteWrote[fid]?.trim())) {
+        if (answer && (!current || (ONLY_A_START.test(current) && answer[0] === current[0]) || current === remembered || current === siteWrote[fid]?.trim())) {
           if (current !== answer) await loc.fill(answer);
           (s.written ??= new Map()).set(fid, answer);
         }
