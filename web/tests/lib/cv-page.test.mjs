@@ -294,6 +294,12 @@ test("what they pick can end in a section of their own", () => {
   assert.deepEqual([cv.more, cv.skills.length], [[], 2]);
 });
 
+test("a section of their own that they write over from its name on stays, with a line to write in", () => {
+  const page = { ...CV, more: [{ id: "own1", name: "Outside work", lines: ["Rows a boat", "Sings"] }] };
+  const { cv, path, offset } = cutAcross(page, ["more.0.name", "more.0.lines.0", "more.0.lines.1"].map((path) => ({ path, start: 0, end: textAt(page, path).length })));
+  assert.deepEqual(putIn(cv, path, offset, offset, runsOf("Talks")).more, [{ id: "own1", name: "Talks", lines: [""] }]);
+});
+
 test("a section of their own that has no name yet is not dropped", () => {
   assert.deepEqual(withEdits(CV, { ...CV, more: [{ id: "own1", name: "", lines: ["Rows a boat"] }, { id: "own2", name: "", lines: [""] }] }, [CV]).more, [{ id: "own1", name: "", lines: ["Rows a boat"] }]);
 });

@@ -318,7 +318,12 @@ export function cutAcross(cv, parts) {
   const items = [...new Set(parts.slice(1).map(({ path }) => itemOf(path.replace(/\.bullets\.\d+$/, ""))).filter((item) => item && !isBullet(item)))];
   // From the end, so the numbers of what is still to go stay right.
   for (const item of [...bullets.reverse(), ...items.reverse()]) if (item !== itemOf(first.path) && empty(item)) next = removeItem(next, item);
-  for (let n = (next.more?.length ?? 0) - 1; n >= 0; n -= 1) if (!next.more[n].name && !next.more[n].lines.some(Boolean)) next = relist(next, "more", without(next.more, n));
+  for (let n = (next.more?.length ?? 0) - 1; n >= 0; n -= 1) {
+    const { name, lines: own } = next.more[n];
+    if (name || own.some(Boolean)) continue;
+    if (!first.path.startsWith(`more.${n}.`)) next = relist(next, "more", without(next.more, n));
+    else if (!own.length) next = setAt(next, `more.${n}.lines`, [""]); // the caret goes there, and what they write next
+  }
   return { cv: next, path: first.path, offset: first.start };
 }
 
