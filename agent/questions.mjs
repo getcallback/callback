@@ -367,10 +367,12 @@ const KINDS = {
     async keep(_, { value }, root) {
       if (value === 'no') return {};
       if (!/linkedin\.com\/\S|^@?[\w-]+$/i.test(value)) throw new Error('That is not a LinkedIn link. It looks like linkedin.com/in/your-name.');
-      await setLinkedIn(root, tidyLink(value, 'linkedin'));
-      return { set: true };
+      const set = tidyLink(value, 'linkedin');
+      await setLinkedIn(root, set);
+      return { set };
     },
-    back: (_, { set }, root) => (set ? setLinkedIn(root, '') : undefined),
+    // A link they have changed under You since is theirs, and stays. An older answer kept only that there was one.
+    back: (_, { set }, root) => (set === true || (set && set === readProfile(root).candidate?.linkedin) ? setLinkedIn(root, '') : undefined),
   },
   /** What decides whether a job is worth their time, for one I wrote up and for one I would skip as it stands. It is asked on the page of that job too. */
   study: {
@@ -1071,13 +1073,14 @@ function someoneFirst(silent, root) {
 /** Change the titles my search looks for, as Settings does. */
 const changeTitles = async (root, edit) => (await import('./watching.mjs')).changeList(root, (text) => changeSearch(text, { titles: edit(readSearch(loadYaml(text)).titles) }));
 
+/** The button gives a form "None", and only here does it say why. */
+const noticeSaid = (said) => (said === 'None' ? 'I have already left' : said);
 /** The one saved answer: the resign-by day, the letters and the offer all go by it. Returns the one before it. */
 function keepNotice(root, same, said) {
   const when = same === NOTICE ? startWhen(said) : null;
   if (when === null) return {};
   const { notice_period_days = '', start_from = '', left_company = '' } = readProfile(root).cover_letter ?? {};
-  // The button gives a form "None", and only here does it say why.
-  setProfile(root, 'cover_letter', startFields(said === 'None' ? 'I have already left' : said, notice_period_days), said);
+  setProfile(root, 'cover_letter', startFields(noticeSaid(said), notice_period_days), said);
   return { before: { notice_period_days, start_from, left_company } };
 }
 /** In the profile, in their history and on every CV that has not gone out, as the You page changes it. */
@@ -1249,13 +1252,22 @@ const ON_THE_JOB = /^(doubt|when|asked|friend|ended|which|settle|sooner|others|v
 /** Is what they said yes to still in force? They can also change a limit or a way of writing by hand. */
 const holds = ({ kind, to }, root) => (kind === 'habit' ? voice(root).includes(to.rule) : to.company ? readText(path.join(root, 'data', 'blacklist.md')).includes(to.company) : readNotes(readText(getProfilePath(root)), readText(YOU_FILES.notes(root))).rules.includes(to.rule));
 
+/** Their notice and their link stand further up on that page too. Once changed there, what they told me before holds no more. */
+function inForce({ q, answer }, root) {
+  const { cover_letter: letter, candidate } = readProfile(root);
+  if (q.kind === 'linkedin') return (candidate?.linkedin || '') === (answer.value === 'no' ? '' : tidyLink(answer.value, 'linkedin'));
+  if (q.to?.same !== NOTICE || startWhen(answer.value) === null) return true;
+  const { notice_period_days, start_from } = startFields(noticeSaid(answer.value), letter?.notice_period_days);
+  return (letter?.notice_period_days ?? '') === notice_period_days && (letter?.start_from ?? '') === start_from;
+}
+
 /** With what they wrote in the box, so that they can change a word of it without writing all of it again. */
 const shown = ({ q, answer }) => ({ ...plainQuestion(q), ...(q.words && answer?.value === answer?.say && answer && { words: { ...q.words, value: answer.value } }), answer: answer && { ...answer, done: typeof q.done === 'string' ? q.done : q.done[answer.value] ?? q.done.other ?? '' } });
 
 /** What they told me and what I learned from what they do, newest first, and what I stopped asking. */
 export function told(root = getCallbackRoot(), day = localToday()) {
   const entries = Object.values(load(root)).filter(({ q, answer }) => !ON_THE_JOB.test(q.kind) && !(q.learned && answer?.value === 'yes' && !holds(q, root)));
-  const answered = entries.filter((entry) => entry.answer).sort((a, b) => b.answer.at.localeCompare(a.answer.at)).map(shown);
+  const answered = entries.filter((entry) => entry.answer && inForce(entry, root)).sort((a, b) => b.answer.at.localeCompare(a.answer.at)).map(shown);
   return {
     learned: answered.filter((q) => q.learned && q.answer.value === 'yes'), answers: answered.filter((q) => !q.learned || q.answer.value !== 'yes'),
     unanswered: entries.filter((entry) => rested(entry, day)).map(shown),
