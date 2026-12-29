@@ -129,6 +129,15 @@ chrome("a plain form in a table, without one label, is read by the words beside 
   assert.deepEqual([inForm.fname, inForm.txt1, inForm.file1, issues], ["Tara Quill", "900 000 000", "C:\\fakepath\\Tara-Quill-CV.pdf", []]);
 });
 
+chrome("words behind a box, or over the box beside it, are not taken for the next one", async (t) => {
+  const row = (...cells) => `<tr>${cells.map((cell) => `<td>${cell}</td>`).join("")}</tr>`;
+  const box = (name) => `<input name="${name}">`;
+  const read = async (html) => (await fill(t, `<form>${html}</form>`, {})).fields.map(({ label }) => label);
+  for (const html of [`${box("name")} Your name<br>${box("email")} Your email<br>${box("phone")} Your phone`, `<table>${row(box("name"), "Your name")}${row(box("email"), "Your email")}${row(box("phone"), "Your phone")}</table>`]) assert.deepEqual(await read(html), ["name", "email", "phone"]);
+  assert.deepEqual(await read(`<table>${row("First name", "Last name")}${row(box("one"), box("last"))}${row("Email", "Phone")}${row(box("two"), box("phone"))}</table>`), ["First name", "last", "Email", "phone"]);
+  assert.deepEqual(await read(`<p>Name</p>${box("one")}<p>Email</p>${box("two")} (we answer there)<br>Phone ${box("three")}`), ["Name", "Email", "Phone"]);
+});
+
 chrome("a choice of many words is chosen in a list, and 'Please select' is none", async (t) => {
   const long = (end) => `${"I have worked with this for years. ".repeat(6)}${end}`;
   const { fields, inForm, issues } = await fill(t, `<form>${NAME}<label>How well do you know it? <select name="know"><option value="">Please select</option><option value="a">Not at all</option><option value="b">${long("I can teach it.")}</option></select></label></form>`, {}, { also: ([, know]) => ({ [know.id]: know.options.at(-1) }) });

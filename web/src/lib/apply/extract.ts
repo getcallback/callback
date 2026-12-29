@@ -147,6 +147,21 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
       return current === document.body;
     }
 
+    /** Whether these words stand beside this control or above it. Behind the control before it, or over the next column, they are for another one. */
+    function standsBy(words: Node, el: Element): boolean {
+      const range = document.createRange();
+      range.selectNode(words);
+      const [at, box] = [range.getBoundingClientRect(), el.getBoundingClientRect()];
+      const middle = (at.top + at.bottom) / 2;
+      const inLine = (one: DOMRect) => one.top < middle && middle < one.bottom;
+      if (box.width < 2 || inLine(box)) return true; // a file box is often hidden under its button
+      if (at.left >= box.right) return false;
+      const all = Array.from(document.querySelectorAll("input:not([type=hidden]), textarea, select"));
+      const before = all[all.indexOf(el) - 1]?.getBoundingClientRect();
+      if (!before || before.width < 2) return true;
+      return inLine(before) ? at.left < before.left : box.top - at.bottom <= at.top - before.bottom + 8;
+    }
+
     /** The words just before a control, on a plain page that has no labels. Not past another control, a label (it can be of either) or a heading of the page. */
     function wordsBefore(el: Element): string {
       const walk = document.createTreeWalker(document.body);
@@ -156,7 +171,7 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
         const at = node.nodeType === Node.TEXT_NODE ? node.parentElement! : node as Element;
         if ((el as HTMLInputElement).type === "file" && at.closest("label, button") && onlyUpload(at.closest("label, button")!.textContent || "")) continue; // its own button
         if (at.closest("label, h1, h2, button, select, textarea, script, style, [contenteditable]") || (node === at && at.matches("input, form, table"))) break;
-        if (node !== at && isVisibleNode(at)) words = node.textContent + words;
+        if (node !== at && isVisibleNode(at)) words = (standsBy(node, el) ? node.textContent : "") + words;
         else if (/[\p{L}\p{N}]/u.test(words) && getComputedStyle(at).display !== "inline") break;
       }
       return normalize(words).length <= 300 ? words : "";
