@@ -51,11 +51,16 @@ test('Settings names what is left after Callback is removed, as setup does', () 
   assert.ok(!leave.includes('delete everything') && /A copy that you saved with the button above stays, and so does Claude Code\./.test(leave));
 });
 
+/** Runs copy.js on a page with only these parts, in this browser. */
+function open(navigator, parts = {}) {
+  const document = { title: 'Callback', documentElement: { classList: { add() {} } }, getElementById: () => ({}), querySelectorAll: (which) => parts[which] ?? [] };
+  vm.runInNewContext(read('site/copy.js'), { document, navigator, location: { href: 'https://callback.example/?from=mail#cv' }, setTimeout() {} });
+}
+
 test('on a phone, which has no Terminal, the button passes the page on', async () => {
   const press = async (navigator) => {
     const button = { dataset: {}, textContent: 'Copy this page’s link', addEventListener(_, run) { this.click = run; } };
-    const document = { title: 'Callback', getElementById: () => ({}), querySelectorAll: (which) => (which === '[data-link]' ? [button] : []) };
-    vm.runInNewContext(read('site/copy.js'), { document, navigator, location: { href: 'https://callback.example/' }, setTimeout() {} });
+    open(navigator, { '[data-link]': [button] });
     if (!button.hidden) await button.click();
     return button;
   };
@@ -64,13 +69,29 @@ test('on a phone, which has no Terminal, the button passes the page on', async (
   assert.equal((await press({ share: async ({ url }) => sent.push(url) })).textContent, 'Send this page to your computer');
   assert.deepEqual(sent, ['https://callback.example/', 'https://callback.example/']);
   assert.equal((await press({})).hidden, true);
-  assert.equal(page.match(/class="command on-computer"/g).length, page.match(/data-link/g).length);
+  assert.equal(page.match(/class="install on-computer"/g).length, page.match(/data-link/g).length);
+});
+
+test('each computer gets its own line first, and every line is the one in the README', () => {
+  for (const [platform, chosen] of [['MacIntel', 'mac'], ['Win32', 'windows'], ['Linux x86_64', 'linux'], [undefined, 'mac']]) {
+    const systems = ['mac', 'windows', 'linux', 'mac', 'windows', 'linux'].map((value) => ({ value, addEventListener() {} }));
+    open({ platform }, { '[name^="on"]': systems });
+    assert.deepEqual(systems.filter((one) => one.checked).map((one) => one.value), [chosen, chosen], String(platform));
+  }
+  const [unix, windows] = ['bash', 'powershell'].map((kind) => read('README.md').split('## Install it')[1].split(`\`\`\`${kind}\n`)[1].split('\n')[0]);
+  assert.deepEqual([...page.matchAll(/<code>(.+?)<\/code>/g)].map(([, line]) => text(line)), [unix, windows, unix, windows]);
 });
 
 test('every file the website, the README and CONTRIBUTING.md show is there', () => {
-  for (const [, file] of page.matchAll(/(?:src|srcset|href)="((?!https?:|\/|#)[^"]+)"/g)) assert.ok(existsSync(new URL(`../../site/${file}`, import.meta.url)), file);
+  for (const [, kind, value] of page.matchAll(/(src|srcset|href|poster)="((?!https?:|#)[^"]+)"/g)) {
+    for (const file of kind === 'srcset' ? value.split(', ').map((one) => one.split(' ')[0]) : [value]) assert.ok(existsSync(new URL(`../../site/${file}`, import.meta.url)), file);
+  }
   for (const [, a, b] of `${read('README.md')}${read('CONTRIBUTING.md')}`.matchAll(/(?:src|srcset)="([^"]+)"|\]\((?!https?:|#)([^)#]+)[^)]*\)/g)) assert.ok(existsSync(new URL(`../../${a ?? b}`, import.meta.url)), a ?? b);
   assert.equal(read('site/icon.svg'), read('web/src/app/icon.svg'));
+});
+
+test('every picture on the website has its size, so nothing jumps while it loads', () => {
+  for (const [tag] of page.matchAll(/<(?:img|video) [^>]+>/g)) assert.match(tag, / width="\d+" height="\d+"/, tag);
 });
 
 test('the made-up offer in the pictures keeps the rules an offer is read by', async (t) => {
