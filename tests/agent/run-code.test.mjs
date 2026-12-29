@@ -73,6 +73,11 @@ test('a large whole number that is one off is wrong, and a fraction may differ b
   for (const [language, code] of [['JavaScript', 'const f = (n) => n;'], ['Python', 'def f(n):\n    return n']]) assert.deepEqual(oks(await runCases({ language, code, cases })), [true, false, true], language);
 });
 
+test('money as a Decimal is the same as 0.3', async () => {
+  const cases = [['Decimal("0.3")', '0.3'], ['Decimal("0.31")', '0.3']].map(([run, expect]) => ({ run, expect }));
+  assert.deepEqual(oks(await runCases({ language: 'Python', code: 'from decimal import Decimal', cases })), [true, false]);
+});
+
 test('their code cannot reach the network, this computer or the app', async (t) => {
   const asked = [];
   const server = createServer((req, res) => { asked.push(req.url); res.setHeader('access-control-allow-origin', '*').end('hello'); });

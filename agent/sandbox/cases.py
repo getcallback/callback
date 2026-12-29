@@ -1,8 +1,8 @@
 """One test in Python or SQL, run inside the page. worker.js calls one() and gets JSON back."""
 import ast
+import cmath
 import io
 import json
-import math
 import re
 import sqlite3
 import sys
@@ -10,6 +10,7 @@ import time
 import traceback
 import types
 from collections import deque
+from numbers import Number
 
 
 class Printed(io.StringIO):
@@ -24,8 +25,8 @@ def same(a, b):
         return a is b
     if isinstance(a, int) and isinstance(b, int):  # a count that is one too high is wrong, however large it is
         return a == b
-    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
-        return a == b or math.isclose(a, b, rel_tol=1e-6, abs_tol=1e-9) or (a != a and b != b)
+    if isinstance(a, Number) and isinstance(b, Number):  # Decimal and Fraction too
+        return a == b or cmath.isclose(a, b, rel_tol=1e-6, abs_tol=1e-9) or (a != a and b != b)
     if isinstance(a, (list, tuple, deque)) and isinstance(b, (list, tuple, deque)):
         return len(a) == len(b) and all(map(same, a, b))
     if isinstance(a, dict) and isinstance(b, dict):
