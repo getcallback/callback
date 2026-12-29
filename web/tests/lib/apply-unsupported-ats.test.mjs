@@ -209,6 +209,7 @@ function careerPage(careerUrl, blockedHref, closed, options = {}) {
     route: async () => {},
     routeWebSocket: async () => {},
     setDefaultTimeout() {},
+    on() {},
     pages: () => [...extraPages, ...popupPages],
     newPage: async () => page,
     close: async () => { closed.push(true); },

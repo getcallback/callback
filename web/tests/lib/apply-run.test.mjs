@@ -304,12 +304,17 @@ describe("with a real form", { skip: !process.env.APPLY_UPLOAD_BROWSER_TEST, con
     for (const q of now.questions.filter((one) => one.must && !one.value)) await post({ do: "answer", id: q.id, value: q.options[0] ?? "1" });
     await post({ do: "fill" });
     assert.equal((await until("filled")).shown, true);
+    (await import("../../src/lib/apply/session.ts")).leaveDialogs(page.context(), page);
     const asked = new Promise((resolve) => { page.once("dialog", resolve); });
     const said = page.evaluate(() => confirm("Send it now?"));
     const question = await asked;
     const shown = await Promise.race([post({ do: "show" }), new Promise((resolve) => { setTimeout(resolve, 3_000, "nothing came"); })]);
     await question.accept();
     assert.deepEqual([shown.state?.shown, await said], [true, true]);
+    const [second] = await Promise.all([page.waitForEvent("popup"), page.evaluate(() => { window.open("about:blank"); })]);
+    const answered = second.evaluate(() => confirm("Send it now?")).catch(() => {});
+    assert.equal(await Promise.race([answered, new Promise((resolve) => { setTimeout(resolve, 1_500, "still open"); })]), "still open", "also in a window that their form opened");
+    await second.close();
   });
 
   test("closing the form's window is noticed", async () => {

@@ -219,6 +219,12 @@ type UnsupportedApplySession = { unsupported: { vendor: string; label: string; p
 /** Why a form could not be opened, with diagnose.ts's code so a page can say it in its own words. */
 const openError = (code: string) => Object.assign(new Error(code), { code });
 
+/** Without this Playwright closes every dialog with "no", also the "Send it now?" they asked for themselves, here or in a window that their form opened. */
+export const leaveDialogs = (context: BrowserContext, page: Page) => context.on("dialog", (dialog) => {
+  const theirs = [...SESSIONS.values()].some((s) => s.page === page && s.handedOff && !s.wall);
+  if (!theirs) void (dialog.type() === "beforeunload" ? dialog.accept() : dialog.dismiss()).catch(() => {});
+});
+
 export async function openSession(url: string, onPageOpen?: () => void): Promise<OpenedApplySession | UnsupportedApplySession> {
   // Read apply.handoff_hosts once, before any window opens: a broken profile throws here with nothing to clean up,
   // and every later check in this session uses the same list.
@@ -235,11 +241,7 @@ export async function openSession(url: string, onPageOpen?: () => void): Promise
   await installApplyEgressGuard(context);
   context.setDefaultTimeout(8000); // no single action hangs the whole open/fill
   const page = await context.newPage();
-  // Without this Playwright closes every one with "no", also the "Send it now?" they asked for themselves.
-  page.on("dialog", (dialog) => {
-    const theirs = [...SESSIONS.values()].some((s) => s.page === page && s.handedOff && !s.wall);
-    if (!theirs) void (dialog.type() === "beforeunload" ? dialog.accept() : dialog.dismiss()).catch(() => {});
-  });
+  leaveDialogs(context, page);
   const abort = async (code: string): Promise<never> => {
     await context.close().catch(() => {});
     if (SESSIONS.size === 0) scheduleIdleClose();
