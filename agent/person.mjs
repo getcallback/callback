@@ -153,11 +153,11 @@ export function whatTheyEarn(root = getCallbackRoot()) {
 export const keepsPay = (root = getCallbackRoot()) => /^- \*\*Current pay:\*\*.*\bPrivate\b/m.test(readText(path.join(root, 'modes', '_profile.md')));
 
 /** The same in their own words, which only mean that among their notes on pay: "I earn 28 LPA now", "At least 40 LPA". */
-const OWN_WORDS = /\b(?:walk away|(?:not|nothing|never|less|\w+n['’]t)(?: (?:go|take|accept|consider|work|for|anything|less))* (?:below|under|than)|(?:would|could|can|will|['’]d) (?:take|live with)|at least|minimum|lowest|bottom line|down to|my (?:ctc|pay|salary|package)|I(?: am|['’]m)? (?:(?:only|just|still|now|currently) )*(?:earn|paid|get|getting|make|making|draw|drawing|on|at))\b[^\d$₹€£\n]{0,40}([$₹€£]?\s?\d[^\n]{0,32})/gi;
-/** "40 LPA minimum", "40 LPA is the least I would take". */
-const LEAST_AFTER = /([$₹€£]?\s?\d(?:[^\n;.,]|[.,](?=\d)){0,24}?)\b(?:minimum|floor|least|lowest|bottom line|walk-?away)\b/gi;
+const OWN_WORDS = /\b(?:walk away|(?:not|nothing|never|less|\w+n['’]t)(?: (?:go(?:ing)?|tak(?:e|ing)|accept(?:ing)?|consider(?:ing)?|work(?:ing)?|for|anything|less))* (?:below|under|than)|(?:would|could|can|will|['’]d) (?:take|live with)|at least|minimum|lowest|bottom line|down to|my (?:ctc|pay|salary|package)|I(?: am|['’]m)? (?:(?:only|just|still|now|currently) )*(?:earn|paid|get|getting|make|making|draw|drawing|on|at))\b[^\d$₹€£\n]{0,40}([$₹€£]?\s?\d[^\n]{0,32})/gi;
+/** "40 LPA minimum", "40 LPA is the least I would take", "45 LPA would be ok". */
+const LEAST_AFTER = /([$₹€£]?\s?\d(?:[^\n;.,]|[.,](?=\d)){0,24}?)\b(?:minimum|floor|least|lowest|bottom line|walk-?away|(?:is|would be|would also be) (?:ok|okay|fine|enough|acceptable))\b/gi;
 /** Where they are now, in a part of a sentence that asks for nothing: "Now at 28 LPA, want 55", "in hand 1.6 lakh a month". */
-const NOW = /\b(?:now|current(?:ly)?|present(?:ly)?|at the moment|today|in[- ]hand|take[- ]home|earning|drawing|last drawn|earned|drew|was (?:on|at|paid|getting|making))\b|^\W*(?:(?:total|fixed|annual) )?ctc\b/i;
+const NOW = /\b(?:now|current(?:ly)?|present(?:ly)?|at the moment|today|in[- ]hand|take[- ]home|earning|drawing|last drawn|(?:last|latest|recent) (?:hike|raise|appraisal|increment)|earned|drew|was (?:on|at|paid|getting|making))\b|^\W*(?:(?:total|fixed|annual) )?ctc\b/i;
 /** What others pay is no secret: "Companies now pay 60 LPA". */
 const OTHERS = /\b(?:market|companies|employers|roles|they(?!.*\bme\b))\b/i;
 const WANT = /\b(?:want|expect|ask|target|goal|aim|look|need|hop[ei]|should|(?:would|['’]d) (?:like|love))/i;
