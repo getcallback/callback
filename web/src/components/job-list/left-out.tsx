@@ -39,7 +39,7 @@ export function LeftOut({ query, searched, none, onPick }: { query: string; sear
         : <>
           {/* No status: the list above has said what the search found. */}
           <p className="mt-3 text-sm text-quiet">{!left.total ? (query ? `Nothing left out has “${query}” in it.` : "There are none now.") : more > 0 ? `The newest ${left.jobs.length} of ${left.total.toLocaleString("en-IN")}.${searched ? " The search at the top finds the others." : ""}` : null}</p>
-          <ul className="rows">{left.jobs.map((job) => <OneLeft key={job.id} job={job} onPick={onPick} />)}</ul>
+          <ul role="list" className="rows">{left.jobs.map((job) => <OneLeft key={job.id} job={job} onPick={onPick} />)}</ul>
         </>}
     </details>
   );

@@ -24,7 +24,7 @@ function Outcome({ test }: { test: Ran }) {
 
 /** What went in, what came out, and what they printed on the way. */
 const TestRows = ({ ran }: { ran: Ran[] }) => (
-  <ul className="rows">
+  <ul role="list" className="rows">
     {ran.map((test, i) => (
       <li key={i} className="text-sm">
         <p className="font-medium">{test.what}</p>

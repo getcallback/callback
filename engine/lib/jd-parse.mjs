@@ -139,16 +139,42 @@ export const jobPostingNodes = (html) => ldJsonBlocks(html).flatMap((block) => {
   try { return flattenJsonLd(JSON.parse(block.trim())).filter(isJobPosting); } catch { return []; }
 });
 
-function composeJd({ title, company, location, description, employmentType }) {
+const plain = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+/** Some sites keep the tasks and the skills apart from the description. A part that the description holds already is not said twice. */
+function otherParts(node, body) {
+  const said = plain(body);
+  return [['Responsibilities', node.responsibilities], ['Qualifications', node.qualifications], ['Skills', node.skills], ['Experience', node.experienceRequirements], ['Education', node.educationRequirements], ['Benefits', node.jobBenefits]].flatMap(([name, value]) => {
+    const text = htmlToText([value].flat().filter((part) => typeof part === 'string').join('\n'));
+    return text && !said.includes(plain(text).slice(0, 80)) ? [`${name}:\n${text}`] : [];
+  });
+}
+
+/** "USD 120000 to 150000 for one year". Some sites write 0 for pay that they do not give. */
+function payOf(base) {
+  const value = base?.value;
+  const [from, to] = [value?.minValue ?? value?.value ?? value, value?.maxValue].map(Number);
+  const unit = String(value?.unitText ?? base?.unitText ?? '').toLowerCase();
+  const currency = base?.currency ?? value?.currency;
+  if (!(from > 0) || !/^[A-Z]{3}$/.test(currency) || !/^(?:hour|day|week|month|year)$/.test(unit)) return undefined;
+  return `${currency} ${from}${to > from ? ` to ${to}` : ''} for one ${unit}`;
+}
+
+function composeJd({ title, company, location, employmentType, pay, remote, node }) {
   const head = [
     title && `# ${title}`,
     company && `**Company:** ${company}`,
     location && `**Location:** ${location}`,
     employmentType && `**Employment type:** ${employmentType}`,
+    pay && `**Pay:** ${pay}`,
+    remote && `**Remote:** ${remote}`,
   ].filter(Boolean).join('\n');
-  const body = htmlToText(description);
-  return [head, body].filter(Boolean).join('\n\n').trim();
+  const body = htmlToText(node.description);
+  return [head, body, ...otherParts(node, body)].filter(Boolean).join('\n\n').trim();
 }
+
+/** On one line: a street can hold a line break, and the Location is read back as one line, so the city would be lost. */
+const named = (value) => String((typeof value === 'object' ? value?.name : value) ?? '').replace(/\s+/g, ' ').trim();
 
 /** Most boards put a JobPosting in the page for Google Jobs, also when the page itself needs JavaScript. */
 export function fromLdJson(html) {
@@ -157,23 +183,20 @@ export function fromLdJson(html) {
   for (const node of jobPostingNodes(html)) {
     if (!node.description) continue;
 
-    const loc = node.jobLocation;
-    const locNode = Array.isArray(loc) ? loc[0] : loc;
-    const addr = locNode?.address ?? locNode;
-    const location = [addr?.streetAddress, addr?.addressLocality, addr?.addressRegion, addr?.addressCountry]
-      .map((v) => (typeof v === 'object' ? v?.name : v))
-      // A street can hold a line break, and the Location is read back as one line: the city would be lost.
-      .map((v) => String(v ?? '').replace(/\s+/g, ' ').trim())
-      .filter(Boolean).join(', ');
-
+    const places = [node.jobLocation].flat().map((one) => {
+      const addr = one?.address ?? one;
+      return [addr?.streetAddress, addr?.addressLocality, addr?.addressRegion, addr?.addressCountry].map(named).filter(Boolean).join(', ');
+    });
+    const from = [node.applicantLocationRequirements].flat().map(named).filter(Boolean);
     const text = composeJd({
       title: node.title,
       // softgarden names the employer only by an @id.
       company: [node.hiringOrganization?.name, node.hiringOrganization].find((name) => typeof name === 'string'),
-      location: location || undefined,
-      description: node.description,
-      employmentType: Array.isArray(node.employmentType)
-        ? node.employmentType.join(', ') : node.employmentType,
+      location: [...new Set(places.filter(Boolean))].slice(0, 12).join('; '),
+      employmentType: [node.employmentType].flat().join(', '),
+      pay: payOf(node.baseSalary),
+      remote: node.jobLocationType === 'TELECOMMUTE' && (from.length ? `yes, for people in ${from.join(', ')}` : 'yes'),
+      node,
     });
     if (wordCount(text) > 0) candidates.set(text, { text, method: 'ld+json' });
   }

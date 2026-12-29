@@ -33,7 +33,7 @@ function TickList({ title, intro, entries, action, busy: during, url, onDone }: 
     <section aria-labelledby={id} className="mb-6">
       <h3 id={id} className="font-semibold">{title}</h3>
       <p className="text-sm text-quiet">{intro}</p>
-      <ul className="mt-1 divide-y divide-line">
+      <ul role="list" className="mt-1 divide-y divide-line">
         {(all ? entries : entries.slice(0, SHOWN)).map(({ name, about }) => (
           <li key={name}>
             <label className="row -mx-3 flex min-h-11 cursor-pointer items-center gap-3">
@@ -108,7 +108,7 @@ function WithoutPage({ companies, also }: { companies: KnownCompany[]; also: boo
     <section aria-labelledby={id} className="mb-6">
       <h3 id={id} className="font-semibold">{also ? "You know people at these too" : "Companies where you know people"}</h3>
       <p className="text-sm text-quiet">I do not know their job pages. Open one and press Watch, and I look for it.</p>
-      <ul className="mt-1 divide-y divide-line">
+      <ul role="list" className="mt-1 divide-y divide-line">
         {(all ? companies : companies.slice(0, SHOWN)).map(({ name, people }) => (
           <li key={name}><Link href={`/companies?company=${encodeURIComponent(name)}`} className="row -mx-3 block min-h-11 @sentence:flex @sentence:items-center @sentence:justify-between @sentence:gap-4"><span className="block font-medium">{name}</span><span className="block text-sm text-quiet">You know {people} people there</span></Link></li>
         ))}

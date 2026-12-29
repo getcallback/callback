@@ -90,7 +90,7 @@ function Lines({ label, more, group, fields, onChange }: { label: string; more: 
     <div role="group" aria-labelledby={id} onKeyDown={takeBack} className="col-span-full">
       <p id={id} className="text-sm font-medium">{label}</p>
       <div className="mt-2 rounded-xl border border-edge">
-        <ul ref={list}>
+        <ul role="list" ref={list}>
           {shown.map(({ one, i }, row) => (
             <li key={i} className={cn("group flex items-start gap-1 border-b border-line p-1", !more && row === shown.length - 1 && "border-b-0", DEEP[one.deep ?? 0])}>
               {/* The microphone shows in the line they are in. In every line it would be a column of them. */}

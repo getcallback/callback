@@ -36,7 +36,7 @@ export function Points({ title, items }: { title: string; items: string[] }) {
   return (
     <section>
       <h3 className="text-lg font-semibold">{title}</h3>
-      <ul className="rows">{items.map((item) => <li key={item}>{item}</li>)}</ul>
+      <ul role="list" className="rows">{items.map((item) => <li key={item}>{item}</li>)}</ul>
     </section>
   );
 }

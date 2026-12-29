@@ -44,7 +44,7 @@ export function History({ parts, shut, waits }: { parts: { name: string; items: 
       {saved && saved.old.length > 0 && <StillOld key={JSON.stringify(saved.old)} old={saved.old} className="mb-4 max-w-reading" />}
       {parts.map((part, n) => (
         <Fold key={`${part.name} ${parts.slice(0, n).filter(({ name }) => name === part.name).length}`} open={part === first && !waits} title={<h3>{part.name || "At the top of your file"}</h3>} side={part.items.length > 1 && part.items.length}>
-          <ul className="rows max-w-reading">{part.items.map((item, i) => <Thing key={`${item.title} ${part.items.slice(0, i).filter(({ title }) => title === item.title).length}`} part={part.name} item={item} beside={apart(parts, part.name, item)} shut={shut} onSaved={setSaved} />)}</ul>
+          <ul role="list" className="rows max-w-reading">{part.items.map((item, i) => <Thing key={`${item.title} ${part.items.slice(0, i).filter(({ title }) => title === item.title).length}`} part={part.name} item={item} beside={apart(parts, part.name, item)} shut={shut} onSaved={setSaved} />)}</ul>
         </Fold>
       ))}
     </>

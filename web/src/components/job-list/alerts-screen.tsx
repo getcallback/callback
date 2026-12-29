@@ -74,7 +74,7 @@ function Alert({ at, alert: { id, from, unread, jobs, work: first } }: { at: str
       <Group title="You had these already" jobs={of("known")} />
       <Group title="No longer open" jobs={of("closed")} />
       <Group title={live ? "Still to look for" : "Not looked for yet"} jobs={of(null)} />
-      {of("left").length > 0 && <Fold title="Left out by their title" side={count(of("left").length)}><p className="text-sm text-quiet">I did not look for these.</p><ul className="rows">{of("left").map((job) => <Left key={job.key} id={id} from={from} job={job} />)}</ul></Fold>}
+      {of("left").length > 0 && <Fold title="Left out by their title" side={count(of("left").length)}><p className="text-sm text-quiet">I did not look for these.</p><ul role="list" className="rows">{of("left").map((job) => <Left key={job.key} id={id} from={from} job={job} />)}</ul></Fold>}
     </div>
   );
 }
@@ -85,7 +85,7 @@ function Group({ title, intro, jobs, row = (job) => <Row key={job.key} job={job}
     <section>
       <h3 className="font-semibold">{title} <span className="font-normal text-quiet">({jobs.length})</span></h3>
       {intro && <p className="mt-1 text-sm text-quiet">{intro}</p>}
-      <ul className="rows mt-1">{jobs.map(row)}</ul>
+      <ul role="list" className="rows mt-1">{jobs.map(row)}</ul>
     </section>
   );
 }

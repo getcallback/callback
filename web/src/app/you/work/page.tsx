@@ -45,7 +45,7 @@ export default async function WorkPage() {
           <History parts={parts} shut={unread} waits={!unread && found.entries.length + found.stories.length > 0} />
           <Fold id="stories" title={<h3>Stories for interviews</h3>} side={stories.length || "None yet"}>
             {stories.length < ENOUGH_STORIES && <p className="text-sm text-quiet">Interviewers ask about a failure, a disagreement, a hard choice and more, so {ENOUGH_STORIES} stories are a good number to have ready. Tell me one in the box above, or <Link href="/you/talk" className="link">talk about your work</Link>.</p>}
-            <ul className="rows mt-1">
+            <ul role="list" className="rows mt-1">
               {stories.map(({ title, theme }) => (
                 <li key={title} className="group flex items-baseline justify-between gap-6">
                   <div className="min-w-0"><p className="font-medium wrap-anywhere">{title}</p><p className="text-sm text-quiet">{theme}</p></div>

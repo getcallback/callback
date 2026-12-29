@@ -30,7 +30,7 @@ export function MoreTitles({ has, onAdd }: { has: string[]; onAdd: (title: strin
       {problem && <Note kind="problem" title={problem} className="mb-3" />}
       {titles?.length === 0 && <p className="text-sm">Your search already has every title that suits you.</p>}
       {titles && titles.length > 0 && (
-        <ul className="rows mb-3">
+        <ul role="list" className="rows mb-3">
           {titles.map(({ title, why }) => (
             <li key={title} className="flex items-start justify-between gap-6">
               <div><p className="font-semibold">{title}</p><p className="text-sm">{why}</p></div>

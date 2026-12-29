@@ -125,7 +125,7 @@ export function JobPane({ n, round, jobs, past, tracks, problem, onStart, onDebr
         onChanged={async () => { const { data, error } = await send<Found>(`/api/interviews?job=${n}`, undefined, "GET"); if (data) setFound(data); else setFailed(error); }}
       />
       {!ahead && talk !== "during" && target.questions.length + target.gaps.length > 0 && <Part title="What they may ask you about" fold={Boolean(day)}><Likely questions={target.questions} gaps={target.gaps} why /></Part>}
-      {reports.length > 0 && <Part title="What candidates and the company say" fold={Boolean(day)}><ul className="rows">{reports.map((r) => <li key={r.fact}><p className="letters">{r.fact} <Source href={r.source} /></p></li>)}</ul></Part>}
+      {reports.length > 0 && <Part title="What candidates and the company say" fold={Boolean(day)}><ul role="list" className="rows">{reports.map((r) => <li key={r.fact}><p className="letters">{r.fact} <Source href={r.source} /></p></li>)}</ul></Part>}
       {target.notes && <Part title="Notes from my study" fold={Boolean(day)}><div className="prose"><ReactMarkdown remarkPlugins={[remarkGfm]} {...noMarkdownImages}>{target.notes}</ReactMarkdown></div></Part>}
     </>
   );

@@ -24,7 +24,7 @@ export function Rows({ rows }: { rows: Row[] }) {
   // Two jobs at one company stand together, under its name.
   const shown = [...Map.groupBy(rows, ({ tile, key }) => tile ?? key).values()].flatMap((those) => those.map((row, at) => ({ ...row, again: at > 0 })));
   return (
-    <ul className="-mx-3">
+    <ul role="list" className="-mx-3">
       {shown.map(({ key, title, href, button, tile, sign, about, closing, again }) => {
         const { icon: Icon, tone } = SIGNS[sign ?? "done"];
         return (

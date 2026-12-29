@@ -74,7 +74,7 @@ export function SignsNote({ signs, company }: { signs: Signs; company: string })
       <p className="mt-3">{signs.means}</p>
       <p className="mt-4 font-semibold">Ask them</p>
       <ul className="mt-1 list-disc space-y-1 pl-5">{signs.ask.map((question) => <li key={question}>{question}</li>)}</ul>
-      <details className="mt-3 text-sm"><summary className="text-quiet">What I saw in your {signs.rounds === 1 ? "interview" : `${signs.rounds} interviews`}</summary><ul className="mt-1 space-y-3">{signs.signs.map((sign) => <li key={sign.what + sign.round}>{sign.what}<span className="block text-quiet">&ldquo;{sign.quote}&rdquo; {sign.round.replace(/\S+$/, longDay)}</span></li>)}</ul></details>
+      <details className="mt-3 text-sm"><summary className="text-quiet">What I saw in your {signs.rounds === 1 ? "interview" : `${signs.rounds} interviews`}</summary><ul role="list" className="mt-1 space-y-3">{signs.signs.map((sign) => <li key={sign.what + sign.round}>{sign.what}<span className="block text-quiet">&ldquo;{sign.quote}&rdquo; {sign.round.replace(/\S+$/, longDay)}</span></li>)}</ul></details>
     </section>
   );
 }

@@ -216,11 +216,11 @@ export function JobDetail({ row, country, onPass, onApplied, unsaved, onSay, bef
 /** `skip`: my advice against it. `children`: what they can say about this job once they have read whether it is real. */
 function Reading({ detail: { job, how, ask, post, known, people, before }, n, country, undecided, skip, children }: { detail: Detail; n: string | null; country: string; undecided: boolean; skip: string | null; children: React.ReactNode }) {
   const { read, trust, visa } = job;
-  const list = (reasons: string[], className?: string) => <ul className={className}>{reasons.map((reason) => <li key={reason} className="letters">{ended(reason)}</li>)}</ul>;
+  const list = (reasons: string[], className?: string) => <ul role="list" className={className}>{reasons.map((reason) => <li key={reason} className="letters">{ended(reason)}</li>)}</ul>;
   const others = people.length > 0 && (
     <section>
       <h3 className="text-lg font-semibold">People at {job.company}</h3>
-      <ul className="rows">
+      <ul role="list" className="rows">
         {people.slice(0, 5).map((person) => (
           <li key={person.name} className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 text-sm">
             <span><span className="font-medium">{person.name}</span><span className="block text-quiet">{person.title}</span></span>
@@ -314,7 +314,7 @@ const PostText = ({ children }: { children: string }) => <div className="letters
 const Points = ({ title, items, children }: { title: string; items: string[]; children?: React.ReactNode }) => (
   <section>
     <h3 className="text-lg font-semibold">{title}</h3>
-    <ul className="rows text-sm">{items.map((item) => <li key={item}>{item}</li>)}</ul>
+    <ul role="list" className="rows text-sm">{items.map((item) => <li key={item}>{item}</li>)}</ul>
     {children}
   </section>
 );

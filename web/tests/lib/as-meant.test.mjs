@@ -20,3 +20,8 @@ test("a settings file they changed by hand is read as they meant it: an emptied 
   assert.deepEqual(asMeant({ candidate: { phone: null }, cv: { max_pages: 2 } }), { candidate: { phone: null }, cv: { max_pages: 2 } });
   assert.deepEqual([asMeant(null), asMeant(["a"])], [{}, {}]);
 });
+
+test("a number, a yes or a list where words belong is read as words, so no page stops at it", () => {
+  const read = asMeant(loadYaml("candidate:\n  full_name: 7\nnarrative:\n  headline: { a: 1 }\ntarget_roles:\n  primary: [2026, true, [Tester], { a: 1 }]\nlocation:\n  country: 356\n  city: [Pune, Goa]\njob_boards:\n  - name: Acme\n"));
+  assert.deepEqual(read, { candidate: { full_name: "7" }, narrative: { headline: "" }, target_roles: { primary: ["2026", "true", "Tester"] }, location: { country: "356", city: "Pune, Goa" }, job_boards: [{ name: "Acme" }] });
+});

@@ -130,7 +130,7 @@ function Asking({ session, round, languages, error, deleted, act, unsent }: { se
   const before = past.length > 0 && (
     <section>
       <h2 className="text-sm font-semibold">Questions so far</h2>
-      <ol className="mt-1 divide-y divide-line">{byQuestion(waiting ? turns : past).map((tries, i) => <Question key={i} number={i + 1} tries={tries} />)}</ol>
+      <ol role="list" className="mt-1 divide-y divide-line">{byQuestion(waiting ? turns : past).map((tries, i) => <Question key={i} number={i + 1} tries={tries} />)}</ol>
     </section>
   );
   // The button they pressed can be far below it.

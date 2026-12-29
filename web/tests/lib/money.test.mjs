@@ -269,5 +269,5 @@ test("pay in naira with an N in front, as people in Nigeria write it, is read, a
 });
 
 test("a month's pay in a Nordic language is a month's, and never taken for a year's", () => {
-  for (const [words, home, year] of [["95 000 kr i måneden", "NOK", 1_140_000], ["45.000 kr om måneden", "DKK", 540_000], ["55 000 kr i månaden", "SEK", 660_000]]) assert.equal(readPay(words, { home, own: true })?.low, year, words);
+  for (const [words, home, year] of [["95 000 kr i måneden", "NOK", 1_140_000], ["45.000 kr om måneden", "DKK", 540_000], ["45.000 kr. pr. måned", "DKK", 540_000], ["kr. 45.000 pr. md.", "DKK", 540_000], ["55 000 kr i månaden", "SEK", 660_000]]) assert.equal(readPay(words, { home, own: true })?.low, year, words);
 });

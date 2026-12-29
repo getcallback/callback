@@ -27,6 +27,7 @@ large board, what it cannot see, and which settings it takes.
 | [Avature](#avature) | Parser | `<tenant>.avature.net` |
 | Breezy HR | API | `<tenant>.breezy.hr`. Reads the public JSON list of positions |
 | [CareerPuck](#careerpuck) | API | `https://app.careerpuck.com/job-board/<permalink>` |
+| [Careers page (one card for each job)](#careers-page-one-card-for-each-job) | HTML | `provider: careers-page` |
 | [Comeet / Spark Hire Recruit](#comeet--spark-hire-recruit) | API | `https://www.comeet.com/jobs/<slug>/<uid>` |
 | [Cornerstone OnDemand](#cornerstone-ondemand) | API | `<tenant>.csod.com/ux/ats/careersite/...`, or `provider: csod` |
 | [Darwinbox](#darwinbox) | API | `https://<tenant>.darwinbox.in/ms/candidatev2/<companyId>/careers/...`, or the same on `darwinbox.com` |
@@ -153,6 +154,16 @@ Not the same product as ADP Workforce Now.
 - An unknown name is a 404 and fails. `jobs: []` is a board without jobs. A row whose `status` is not `public` is left out.
 - A job links to its `applyUrl`, the page of the employer's own system, when that is an https address, and else to its `publicUrl` on `app.careerpuck.com`. `applyUrl` is kept and never opened.
 - `language` is kept as it is. `requisitionId` is set only when the row has one.
+
+### Careers page (one card for each job)
+
+For an employer that wrote its careers page itself, such as D. E. Shaw and G-Research, when the page shows its jobs without a script.
+
+- `job` is a regular expression for one card, with the groups `(?<url>)` and `(?<title>)`, and `(?<place>)` when the card has it. It is matched on the bare page: no scripts, styles, drawings or comments, no attribute except the `href` of a link, and no space beside a tag. So a new colour or class changes nothing.
+- `more: '?page={n}'` is the address of page 2, 3 and so on. It stops at the first page with nothing new, at most 40.
+- `places: { HYD: Hyderabad }` says what the short names of a page mean, in `HYD/BLR` too. `place` is where every job is, when only the posts say so.
+- The `robots.txt` of the site is asked before each page (RFC 9309, `engine/robots-check.mjs`). A closed one fails. Links to another host are left out.
+- Fails: a page without one card, because a page that was built anew looks the same as an employer without jobs.
 
 ### Comeet / Spark Hire Recruit
 

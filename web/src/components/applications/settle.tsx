@@ -82,7 +82,7 @@ export function Settle({ n, settling: s, dates }: { n: string; settling: Settlin
         <Papers s={s} save={save} dates={dates} />
         {s.careful.length > 0 && s.stage !== "start" && (
           <Part id="careful" title="What to be careful with" open={false}>
-            <ul className="rows">{s.careful.map(({ what, link }) => <li key={what}>{what} <span className="text-sm"><RuleLink link={link} /></span></li>)}</ul>
+            <ul role="list" className="rows">{s.careful.map(({ what, link }) => <li key={what}>{what} <span className="text-sm"><RuleLink link={link} /></span></li>)}</ul>
           </Part>
         )}
         {s.stage !== "start" && !s.off && <Plan n={n} s={s} />}
@@ -156,7 +156,7 @@ function Papers({ s, save, dates }: { s: Settling; save: Save; dates: boolean })
   const order = s.stage === "start" ? (["new", "old", "before"] as const) : (["old", "before", "new"] as const);
   return order.map((when) => ({ when, items: s.papers.filter((paper) => paper.when === when) })).filter(({ items }) => items.length).map(({ when, items }) => (
     <Part key={when} id={`papers-${when}`} title={WHEN[when](s)} side={`${items.filter(({ id }) => isDone(id)).length} of ${items.length} done`} open={s.stage === "start" ? when === "new" : (s.stage === "notice" && when !== "new") || items.some(({ id }) => /^(asked|promise)-/.test(id) && !isDone(id))}>
-      <ul className="rows">
+      <ul role="list" className="rows">
         {items.map(({ id, what, why, link, by }) => (
           <li key={id}>
             {by && <h3 className={cn("mb-1 text-sm font-semibold", !isDone(id) && by <= today() && "text-careful")}>{by < today() ? `The day was ${longDay(by)}` : `By ${longDay(by)}`}</h3>}
@@ -200,7 +200,7 @@ function Days({ plan, company, started }: { plan: FirstDays; company: string; st
         <div key={part.when}>
           <h3 className="font-semibold">{part.when}</h3>
           <p className="text-quiet">{part.goal}</p>
-          <ul className="rows">
+          <ul role="list" className="rows">
             {part.steps.map((step) => <li key={step.do}>{step.do}{step.from && <span className="block text-sm text-quiet">{step.from.from}: {step.from.quote ? <>&ldquo;{step.from.quote}&rdquo;</> : step.from.note}</span>}</li>)}
           </ul>
         </div>

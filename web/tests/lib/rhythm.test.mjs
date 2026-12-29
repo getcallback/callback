@@ -72,3 +72,8 @@ test("every class is a step of the set, or allowed with a reason", () => {
   }
   assert.deepEqual(found, Object.fromEntries(Object.entries(ALLOWED).map(([file, [, names]]) => [file, names.split(" ").sort()])));
 });
+
+test("a list without its marks still says that it is a list, which Safari and VoiceOver otherwise leave out", () => {
+  const silent = listTree(fileURLToPath(src), { match: /\.tsx$/ }).flatMap((file) => [...readFileSync(file, "utf8").matchAll(/<(?:ul|ol)\b[^>]*/g)].map(([tag]) => tag).filter((tag) => !/role="list"|list-(?:disc|decimal)/.test(tag)).map((tag) => `${path.basename(file)}: ${tag}`));
+  assert.deepEqual(silent, []);
+});

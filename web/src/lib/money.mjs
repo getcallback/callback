@@ -143,7 +143,7 @@ function plainNumber(said, unit) {
 
 const PER = /** @type {[string, string][]} */ ([
   ["year", "per annum|annum|p\\.?\\s?a\\.?|annual(?:ly|i[sz]ed)?|year(?:ly)?|yr|jahr(?:es[a-zà-öø-ɏ]*)?|jährlich|(?:par |/\\s?)an|annuel(?:le)?s?|anual(?:es)?|año|ano|annu[oia]|ral|rocznie|jaar(?:lijks)?|år|年収|年俸|年薪|연봉"],
-  ["month", "month(?:ly)?|mn?ths?|mo|(?:per |p?/\\s?)m(?:on)?(?![-/²\\d])|mtl\\.|p\\.\\s?m\\.?|pm|pcm|monat(?:lich|s[a-zà-öø-ɏ]*)?|mois|mensuel(?:le)?s?|mes|mês|mensual(?:es)?|mensa(?:l|is)|mese|mensil[ei]|miesięcznie|mies|maand|mån(?:ad(?:en)?|ed(?:en|lig|slønn)?)?|月給|月収|月薪|월급"],
+  ["month", "month(?:ly)?|mn?ths?|mo|(?:per |p?/\\s?)m(?:on)?(?![-/²\\d])|mtl\\.|p\\.\\s?m\\.?|pm|pcm|monat(?:lich|s[a-zà-öø-ɏ]*)?|mois|mensuel(?:le)?s?|mes|mês|mensual(?:es)?|mensa(?:l|is)|mese|mensil[ei]|miesięcznie|mies|maand|mån(?:ad(?:en)?|ed(?:en|lig|slønn)?)?|pr md|月給|月収|月薪|월급"],
   ["fortnight", "bi-?weekly|fortnight(?:ly)?|every (?:two|2|other) weeks?"],
   ["half", "semi-?monthly|twice (?:a|per) month"],
   ["week", "week(?:ly)?|wk"],
@@ -330,7 +330,8 @@ export const paysByDay = (post) => BY_DAY.test(post);
  * @returns {Pay | Unsure | null}
  */
 export function readPay(text, { home = null, own = false, prefer = "fixed", day = false } = {}) {
-  const all = String(text ?? "");
+  // The dots of "kr." and "pr." end no sentence.
+  const all = String(text ?? "").replace(new RegExp(`(?<!${LETTER})(kr|pr)\\.(?=\\s?[a-z\\d])`, "gi"), "$1");
   const { text: quiet, payments, monthly } = withoutCounts(all);
   let mentions = mentionsIn(all, quiet, home);
   if (!mentions.length) return inDigits(all) === all ? null : readPay(inDigits(all), { home, own, prefer, day });

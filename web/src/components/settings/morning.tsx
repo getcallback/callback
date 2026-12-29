@@ -74,7 +74,7 @@ export function Morning({ schedule: loaded, signed }: { schedule: Schedule; sign
           {last && <div className="grid items-baseline gap-x-6 @sentence:grid-cols-names"><dt className="text-sm text-quiet">Last time</dt><dd><span suppressHydrationWarning>{when(last.at)}</span><span className="block text-sm text-quiet">{last.found ? `I found ${count(last.found, "new post")}, ${last.good || "none"} worth your time.` : "I found nothing new."}{last.closed > 0 && ` ${count(last.closed, "job")} on your list had closed.`}</span></dd></div>}
         </dl>
       )}
-      {last && last.problems.length > 0 && <Note kind="problem" title="Part of it did not work last time."><ul>{last.problems.map((line) => <li key={line}>{line}</li>)}</ul></Note>}
+      {last && last.problems.length > 0 && <Note kind="problem" title="Part of it did not work last time."><ul role="list">{last.problems.map((line) => <li key={line}>{line}</li>)}</ul></Note>}
       {problem && <Note kind="problem" title={problem} />}
       <Button variant="secondary" disabled={busy} onClick={turn}>{busy ? "One moment" : installed ? "Stop looking every morning" : "Look every morning"}</Button>
       <p className="text-sm text-quiet">{installed ? "If this computer is asleep or off then, I start when it is on again and you are signed in." : "Each search downloads about 110 MB. I notify you at most once a day, when something needs you."}</p>

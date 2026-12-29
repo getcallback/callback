@@ -50,7 +50,7 @@ export function Answers({ question: { id, choices, words, what, quote }, size, k
         <form onSubmit={(event) => { event.preventDefault(); void give(open.value, open.pick!.filter(({ on }) => on).map(({ name }) => name).join(", ")); }}>
           <fieldset>
             <legend className="text-sm font-medium">{open.label}</legend>
-            <ul className="my-2">
+            <ul role="list" className="my-2">
               {open.pick.map(({ name, on }) => (
                 <li key={name}><label className="flex min-h-11 cursor-pointer items-center gap-3"><input type="checkbox" checked={on} onChange={() => setOpen({ ...open, pick: open.pick!.map((one) => (one.name === name ? { ...one, on: !on } : one)) })} />{name}</label></li>
               ))}
@@ -127,7 +127,7 @@ export function Lines({ question: { what, why, otherwise, lines = [] }, heading:
     <>
       <Heading className="text-pretty font-medium">{open ? what : "Thank you. This is what your CV says now."}</Heading>
       {open && <p className="mt-1 text-pretty text-sm text-quiet">{why}</p>}
-      <ul className="divide-y divide-line">
+      <ul role="list" className="divide-y divide-line">
         {lines.map((line) => <OneLine key={line.id} line={line} answer={answers[line.id] ?? null} now={last === line.id} keep={keep} onAnswer={(answer) => answered(line.id, answer)} onWriting={onWriting} />)}
       </ul>
       {open && <p className="text-xs text-quiet">Without an answer: {otherwise}</p>}
@@ -180,7 +180,7 @@ export function Questions({ questions, onToday, className }: { questions: Asked[
   const title = open ? "A question for you" : "That is all I needed";
   const more = open > 1 ? `${open - 1} more` : null;
   const list = (
-    <ul className={onToday ? "space-y-5 pt-1" : "rows"}>
+    <ul role="list" className={onToday ? "space-y-5 pt-1" : "rows"}>
       {shown.map(({ question, answer }, at) => (
         <Row key={question.id} question={question} answer={answer} onBegin={() => begin(question)} onChange={(next) => {
           if (!next) begin(question); // one they take back stands here before the page is read again

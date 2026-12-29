@@ -95,7 +95,7 @@ function CodeReading({ feedback: f, turn: { code, ran, cannot } }: { feedback: C
       {ran && <Part title="What I ran"><Tests ran={ran} /></Part>}
       {f.traces.length > 0 && (
         <Part title="What I followed">
-          <ul className="rows">
+          <ul role="list" className="rows">
             {f.traces.map((trace) => (
               <li key={trace.input}>
                 <p className="whitespace-pre-wrap break-words code">{trace.input}</p>

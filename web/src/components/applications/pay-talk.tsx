@@ -73,7 +73,7 @@ export function PayPart({ n, company, talk, named }: { n: string; company: strin
       {figures.length > 0 && (
         <details className="border-y border-line" open={talk.sure !== "post"}>
           <summary className="py-3 font-semibold">Where this comes from</summary>
-          <ul className="rows pb-3 text-sm">{figures.map((figure) => <Found key={figure.url + figure.what} figure={figure} />)}</ul>
+          <ul role="list" className="rows pb-3 text-sm">{figures.map((figure) => <Found key={figure.url + figure.what} figure={figure} />)}</ul>
         </details>
       )}
       {others.length > 0 && <p className="text-sm text-quiet">These have numbers too, but do not show them to me, so I left them out: {others.map(({ site, url }, i) => <span key={url}>{i > 0 && ", "}<Site href={url}>{site}</Site></span>)}.</p>}

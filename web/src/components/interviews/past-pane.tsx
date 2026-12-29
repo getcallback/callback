@@ -53,7 +53,7 @@ function Unfinished({ session, name, onGone }: { session: Practice; name: string
       {problem && <div ref={showHere}><Note kind="problem" title={problem} /></div>}
       <p className="text-lg">{answered.length ? "Your answers are saved. Continue to answer more, or to see how you did so far." : "The first question waits for your answer."}</p>
       {answered.length > 0 && (
-        <ol className="rows">
+        <ol role="list" className="rows">
           {byQuestion(answered).map((tries, i) => {
             const { question, feedback } = tries.at(-1)!;
             return <li key={i} className="flex items-baseline justify-between gap-6 text-sm"><span className="line-clamp-3 font-medium">{i + 1}. <Coded text={question} /></span>{feedback && <Grade feedback={feedback} />}</li>;

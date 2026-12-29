@@ -71,7 +71,7 @@ function Promised({ application: { n, company, promised } }: { application: Appl
   };
   return (
     <Band title={`What you promised ${company}`}>
-      <ul className="rows">
+      <ul role="list" className="rows">
         {promised.map(({ what, by }) => (
           <li key={what} className="flex items-baseline justify-between gap-6">
             <div className="min-w-0"><p className="break-words">{what}</p>{by && <p className="text-sm text-quiet">You said by {onDay(by).replace(/^on /, "")}.</p>}</div>

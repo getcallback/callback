@@ -8,7 +8,7 @@ const Asked = ({ ask, children }: { ask: string; children: React.ReactNode }) =>
 
 /** What my study of the job says they ask about, and which work of theirs answers it. */
 export const Likely = ({ questions, gaps, why = false }: Pick<Target, "questions" | "gaps"> & { why?: boolean }) => (
-  <ul className="rows">
+  <ul role="list" className="rows">
     {questions.map((q) => <Asked key={q.question} ask={q.question}>{q.use}{why && <span className="mt-1 block text-sm text-quiet">{q.why}</span>}</Asked>)}
     {gaps.map((g) => <Asked key={g.gap} ask={g.gap}>{g.answer}</Asked>)}
   </ul>
@@ -23,15 +23,15 @@ export function ReadBefore({ plan, target: { questions, gaps }, pay, asks }: { p
       <div className="mt-4 space-y-6">
         {plan && <Under title="Say this first">
           <p className="mt-3 border-l-2 border-line pl-4 text-lg leading-relaxed"><WithGaps text={plan.anchor} /></p>
-          <ul className="mt-3 space-y-1">{plan.remember.map((line) => <li key={line} className="letters"><WithGaps text={line} /></li>)}</ul>
+          <ul role="list" className="mt-3 space-y-1">{plan.remember.map((line) => <li key={line} className="letters"><WithGaps text={line} /></li>)}</ul>
         </Under>}
         {(plan || more > 0) && <Under title="They will likely ask">
-          {plan ? <ul className="rows">{plan.likely.map((q) => <Asked key={q.question} ask={q.question}>&ldquo;<WithGaps text={q.open_with} />&rdquo;</Asked>)}</ul> : <Likely questions={questions} gaps={gaps} why />}
+          {plan ? <ul role="list" className="rows">{plan.likely.map((q) => <Asked key={q.question} ask={q.question}>&ldquo;<WithGaps text={q.open_with} />&rdquo;</Asked>)}</ul> : <Likely questions={questions} gaps={gaps} why />}
           {plan && more > 0 && <FoldRow title={`${more} more they may ask, and what answers ${more === 1 ? "it" : "them"}`}><Likely questions={questions} gaps={gaps} why /></FoldRow>}
         </Under>}
-        <Under title="Ask them"><ul className="rows">{(plan?.ask_them ?? asks).map((q) => <li key={q}><p className="letters">{q}</p></li>)}</ul></Under>
+        <Under title="Ask them"><ul role="list" className="rows">{(plan?.ask_them ?? asks).map((q) => <li key={q}><p className="letters">{q}</p></li>)}</ul></Under>
         {pay && <Under title="Pay, if it comes up">
-          <ul className="rows">
+          <ul role="list" className="rows">
             <Asked ask="When they ask what pay you want">&ldquo;{pay.say}&rdquo;</Asked>
             <Asked ask="When they ask what you earn now">&ldquo;{pay.now}&rdquo;</Asked>
           </ul>

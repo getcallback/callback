@@ -57,7 +57,7 @@ export function JobPart({ application, kit, people, post, study, pay }: { applic
       </div>
       <div>
         <h3 className="font-semibold">What they ask for, and your proof</h3>
-        <ul className="rows">
+        <ul role="list" className="rows">
           {evaluation.needs.map((need) => (
             <li key={need.need} className="grid items-baseline gap-x-6 gap-y-1 text-sm @sentence:grid-cols-[13rem_minmax(0,1fr)_auto]">
               <span className="font-semibold">{need.need}{need.importance === "must" && <span className="block text-xs font-normal text-quiet">Must have</span>}</span>
@@ -89,14 +89,14 @@ export function JobPart({ application, kit, people, post, study, pay }: { applic
               </div>
             )}
             <div className="grid gap-x-10 gap-y-6 wrap-anywhere @sentence:grid-cols-2">
-              <div><h3 className="font-semibold">What to ask them first</h3><ul className="rows text-sm">{(evaluation.ask_first ?? []).map((ask) => <li key={ask}>{ask}</li>)}</ul></div>
+              <div><h3 className="font-semibold">What to ask them first</h3><ul role="list" className="rows text-sm">{(evaluation.ask_first ?? []).map((ask) => <li key={ask}>{ask}</li>)}</ul></div>
               <div><h3 className="font-semibold">Your level</h3><p className="mt-3 text-sm">{evaluation.level_plan}</p></div>
-              <div><h3 className="font-semibold">What could go wrong</h3><ul className="rows text-sm">{evaluation.risks.map((risk) => <li key={risk}>{risk}</li>)}</ul></div>
-              <div><h3 className="font-semibold">Is it real?</h3><p className="mt-3 text-sm">{real(evaluation, application.url)}</p>{evaluation.legitimacy.tier !== "High Confidence" && <ul className="rows text-sm">{evaluation.legitimacy.signals.map((sign) => <li key={sign}>{sign}</li>)}</ul>}</div>
+              <div><h3 className="font-semibold">What could go wrong</h3><ul role="list" className="rows text-sm">{evaluation.risks.map((risk) => <li key={risk}>{risk}</li>)}</ul></div>
+              <div><h3 className="font-semibold">Is it real?</h3><p className="mt-3 text-sm">{real(evaluation, application.url)}</p>{evaluation.legitimacy.tier !== "High Confidence" && <ul role="list" className="rows text-sm">{evaluation.legitimacy.signals.map((sign) => <li key={sign}>{sign}</li>)}</ul>}</div>
             </div>
           </div>
         </details>
-        {pages.length > 0 && <details className="border-t border-line"><summary className="py-3 font-semibold">Where I found what I say about them</summary><ul className="pb-4 text-sm">{pages.map((href) => <li key={href}><a href={href} target="_blank" rel="noreferrer" className="link block truncate py-1 @max-reading:py-3">{href.replace(/^https?:\/\/(www\.)?/, "")}</a></li>)}</ul></details>}
+        {pages.length > 0 && <details className="border-t border-line"><summary className="py-3 font-semibold">Where I found what I say about them</summary><ul role="list" className="pb-4 text-sm">{pages.map((href) => <li key={href}><a href={href} target="_blank" rel="noreferrer" className="link block truncate py-1 @max-reading:py-3">{href.replace(/^https?:\/\/(www\.)?/, "")}</a></li>)}</ul></details>}
         {saved}
       </div>
       {/[\p{L}\p{N}]/u.test(application.company) && <p className="flex flex-wrap gap-x-6 gap-y-2 text-sm font-semibold text-link">

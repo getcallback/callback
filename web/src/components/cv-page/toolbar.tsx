@@ -149,7 +149,7 @@ export function Toolbar({ now, canUndo, canRedo, canBullet, hasSummary, canUp, c
       <Tool {...redo} className={tiny} />
       <Menu name="Add to the page" words="Add" icon={Plus} can>
         {(close) => (
-          <ul className="max-h-[50dvh] overflow-y-auto">
+          <ul role="list" className="max-h-[50dvh] overflow-y-auto">
             {PARTS.filter(([part]) => (part !== "bullet" || canBullet) && (part !== "summary" || !hasSummary)).map(([part, name]) => (
               <li key={part}><button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => { close(); onAdd(part); }} className={item}>{name}</button></li>
             ))}
@@ -171,7 +171,7 @@ export function Toolbar({ now, canUndo, canRedo, canBullet, hasSummary, canUp, c
       <Menu name="More tools" icon={Ellipsis} can>
         {(close) => {
           const opens = (id: string, name: string, Icon: LucideIcon, className: string) => <li className={className}><button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => { close(); document.getElementById(id)?.showPopover(); }} className={item}><Icon aria-hidden className="size-4 text-quiet" />{name}</button></li>;
-          return <ul className="max-h-[50dvh] overflow-y-auto">
+          return <ul role="list" className="max-h-[50dvh] overflow-y-auto">
             {[...(canRedo ? [{ ...redo, className: "@min-[19.5rem]/page:hidden" }] : []), ...(can ? others : [])].map(({ name, keys, icon: Icon, can: able, on, act, className }) => (
               <li key={name} className={className}><button type="button" aria-disabled={!able} aria-pressed={on} onMouseDown={(event) => event.preventDefault()} onClick={() => { if (!able) return; close(); act(); }} className={item}><Icon aria-hidden className="size-4 text-quiet" /><span className="grow">{name}</span>{keys && keys.length < 13 && <kbd className="font-sans text-xs text-quiet finger:hidden">{keys}</kbd>}</button></li>
             ))}

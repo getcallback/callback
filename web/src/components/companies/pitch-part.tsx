@@ -34,7 +34,7 @@ export function PitchPart({ company, pitch }: { company: string; pitch: Pitch | 
           {pitch.conviction < WORTH_SENDING && <p><strong>{pitch.role}.</strong> {pitch.need}</p>}
           <div>
             <h4 className="font-semibold">What shows it</h4>
-            <ul className="rows text-sm">{pitch.evidence.map(({ fact, source }) => <li key={fact}>{fact} <Source href={source} /></li>)}</ul>
+            <ul role="list" className="rows text-sm">{pitch.evidence.map(({ fact, source }) => <li key={fact}>{fact} <Source href={source} /></li>)}</ul>
           </div>
           <div>
             <h4 className="font-semibold">Your first 90 days</h4>

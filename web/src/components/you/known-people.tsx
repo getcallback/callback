@@ -44,7 +44,7 @@ export function KnownPeople({ company, n = null, known, open = false, children }
   return (
     <section>
       <h3 className="text-lg font-semibold">People you know there</h3>
-      <ul className="rows">{(all ? people : people.slice(0, SHOWN)).map((person) => <Row key={person.name} person={person} company={company} n={n} onSent={reload} />)}</ul>
+      <ul role="list" className="rows">{(all ? people : people.slice(0, SHOWN)).map((person) => <Row key={person.name} person={person} company={company} n={n} onSent={reload} />)}</ul>
       {!all && people.length > SHOWN && <Button variant="secondary" className="mt-3" onClick={() => setAll(true)}>Show all {people.length}</Button>}
       {children && <details open={picked || open} className="mt-4"><summary className="text-sm font-medium">Or write to someone else there</summary><div className="mt-3">{children}</div></details>}
     </section>

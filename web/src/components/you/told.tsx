@@ -76,19 +76,19 @@ export const ToldMe = ({ learned, answers, unanswered }: Told) => (
     {learned.length > 0 && (
       <div>
         <h3 className="text-sm font-semibold">Learned from what you do</h3>
-        <ul className="rows">{learned.map((q) => <Row key={q.id} question={q} title={q.rule!} detail={`${q.what.split(/(?<=[.!?]) /)[0]} You said yes on ${longDay(q.answer!.at)}.`} />)}</ul>
+        <ul role="list" className="rows">{learned.map((q) => <Row key={q.id} question={q} title={q.rule!} detail={`${q.what.split(/(?<=[.!?]) /)[0]} You said yes on ${longDay(q.answer!.at)}.`} />)}</ul>
       </div>
     )}
     {answers.length > 0 && (
       <div>
         {learned.length > 0 && <h3 className="text-sm font-semibold">Your answers</h3>}
-        <ul className="rows">{answers.map((q) => <Row key={q.id} question={q} asked={q.kind === "talk" ? q.what : q.quote ?? q.what} title={`${ended(q.answer!.say)}${q.answer!.words ? ` ${q.answer!.words}` : ""}`} detail={longDay(q.answer!.at)} />)}</ul>
+        <ul role="list" className="rows">{answers.map((q) => <Row key={q.id} question={q} asked={q.kind === "talk" ? q.what : q.quote ?? q.what} title={`${ended(q.answer!.say)}${q.answer!.words ? ` ${q.answer!.words}` : ""}`} detail={longDay(q.answer!.at)} />)}</ul>
       </div>
     )}
     {unanswered.length > 0 && (
       <div>
         <h3 className="text-sm font-semibold">Not answered, so I continued without it</h3>
-        <ul className="rows">{unanswered.map((q) => <Row key={q.id} question={q} title={q.kind === "unsaid" ? q.quote! : q.what} detail={q.otherwise} />)}</ul>
+        <ul role="list" className="rows">{unanswered.map((q) => <Row key={q.id} question={q} title={q.kind === "unsaid" ? q.quote! : q.what} detail={q.otherwise} />)}</ul>
       </div>
     )}
   </div>
