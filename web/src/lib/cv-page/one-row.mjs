@@ -110,7 +110,7 @@ export function onOneRow(doc = document) {
     up(place);
     if (!place.classList.contains("up")) { say(cut); up(place); }
   }
-  shrink(0.6); // small type is better than a second row
+  shrink(0.45); // small type is better than a second row, and the page they edit says that it is small
 }
 
 /** What stands on a page with room moves apart until it ends near the foot of the paper. @param {number} height of the paper without its margins @param {Document} [doc] */
