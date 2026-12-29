@@ -85,6 +85,8 @@ test('the places they name are looked in, and the ones they no longer name are n
   assert.deepEqual(after('Remote from Germany'), ['Worldwide', 'Global', 'Germany'], 'their own country goes only for another');
   assert.deepEqual(after('Remote from the United States'), after('Remote from United States'));
   assert.deepEqual(after('hybrid is fine'), ['India']);
+  assert.deepEqual(after('PAN India. My home town is Nashik'), ['India', 'Nashik'], 'no Panama and no Malaysia');
+  assert.deepEqual(after('Remote (EST hours)'), ['India', 'Worldwide', 'Global']);
 });
 
 test('a place abroad named later is one the posts are read for, and no longer once it is taken away', (t) => {

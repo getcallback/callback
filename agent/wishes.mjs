@@ -90,7 +90,8 @@ const NOT = /\b(?:not|never|no|except|excluding|without|avoid)\b(?! more than)[^
 const REMOTE = /\bremote|\bwfh\b|\bfrom home\b/i;
 const ANYWHERE = ['Worldwide', 'Global']; // how posts say it
 const NAME = /\p{Lu}[\p{L}'-]*(?: (?:(?:de|da|do|del|la|am) )?\p{Lu}[\p{L}'-]*)*/gu;
-const NO_PLACE = /^(?:an?|any|anywhere|at|full|flexible|from|happy|home|hybrid|i|in|no|office|on|on-?site|only|open|or|prefer\w*|remote\w*|the|wfh|will\w*|within|work\w*|yes|(?:mon|tues|wednes|thurs|fri|satur|sun)days?)\b\s*/i;
+// "PAN India" is all of India and no Panama, "EST" a clock and no Estonia, and "My" no Malaysia.
+const NO_PLACE = /^(?:also|an?|any|anywhere|at|close|from|full|flexible|happy|home|hours?|hybrid|i|in|metros?|my|near|no|office|on|on-?site|only|open|or|pan|prefer\w*|remote\w*|the|tier|time|wfh|will\w*|within|work\w*|world|yes|e[sd]t|p[sd]t|c[es]t|ist|gmt|utc|(?:mon|tues|wednes|thurs|fri|satur|sun)days?)\b\s*/i;
 const codes = Array.from({ length: 676 }, (_, i) => String.fromCharCode(65 + Math.floor(i / 26), 65 + (i % 26)));
 const names = new Intl.DisplayNames('en', { type: 'region', fallback: 'none' });
 const STATES = /\b(?:New (?:Jersey|Mexico)|Georgia)\b/gi; // in the US, and each reads like a country
