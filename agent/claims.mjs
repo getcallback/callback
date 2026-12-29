@@ -21,6 +21,9 @@ const names = (ways, text) => ways.some((way) => way.test(text));
 /** The degree a headline or a sentence names that `education` does not have. */
 export const unheldDegree = (said, education) => DEGREES.filter(([, , ways]) => !names(ways, education)).map(([, claimed]) => said.match(new RegExp(`\\b(?:${claimed})\\b`, 'i'))?.[0]).find(Boolean) ?? null;
 
+/** Whether `said` names a degree and `own` has none of those it names: "a Bachelor's or a Master's" needs only one of them. */
+export const noSuchDegree = (said, own) => { const named = DEGREES.filter(([, claimed]) => new RegExp(`\\b(?:${claimed})(?!\\w)`, 'i').test(said)); return named.length > 0 && !named.some(([, , ways]) => names(ways, own)); };
+
 export const RANK = /\b(?:intern|junior|senior|staff|principal|lead|head|chief|director|vp|president|founder|founding|co-?founder|manager|architect|fellow|c[etp]o)\b/gi;
 /** A job title a sentence can claim: "tech lead", "principal engineer", "head of data". */
 const TITLE = /\b(?:(?:tech(?:nical)?|team) lead|(?:junior|senior|staff|principal|lead|chief|founding|distinguished)(?: [\p{L}/&-]+){0,2} (?:engineer|developer|scientist|analyst|designer|architect|researcher|manager)|(?:head|director|vp) of [\p{L}-]+|engineering manager|c[te]o)\b/giu;
