@@ -30,9 +30,12 @@ import { useApply } from "./use-apply";
 const LINK = "link-alone";
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
+/** Not all of it: a form can ask what I have not seen. */
+const BY_HAND = "What forms like this ask is below, ready to copy.";
+
 /** Why the form could not be filled in, and whether trying again can help. */
 function stopWords({ code, name }: { code: string; name?: string }, site: string, says: string | null): { title: string; text: string; again?: string } {
-  const byHand = "Everything you need is below, ready to copy. When you have submitted it, tell me here.";
+  const byHand = `${BY_HAND} When you have submitted it, tell me here.`;
   switch (code) {
     case "own-account": return { title: `${name} forms are yours to fill in`, text: `${name} asks you to make an account with the company first, and I never sign in for you. ${byHand}` };
     case "by-hand": return { title: "You do this site yourself", text: `Your settings say I never fill in forms on ${name}. ${byHand}` };
@@ -65,7 +68,6 @@ const NOTES: Record<string, string> = {
 };
 
 const COPYING = "Press a line to copy it. Then Enter copies the next one.";
-const BY_HAND = "What forms like this ask is below, ready to copy.";
 /** What became of a page after the first. The window is theirs, and it is open in each of these. */
 function laterWords({ code, name }: NonNullable<ApplyState["later"]>, more: boolean, typed: number, left: number): { heading: string; text: string } {
   switch (code) {
