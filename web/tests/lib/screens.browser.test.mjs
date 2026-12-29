@@ -137,6 +137,16 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await page.close();
   });
 
+  await t.test("a company with one very long word for a name stays inside its button and its row", async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    for (const [screen, name] of [["/applications/call", '[aria-label="Which one is it?"] button'], ["/you", 'main li a[href^="/companies?company="] span']]) {
+      await page.goto(new URL(screen, url).href, { waitUntil: "networkidle" });
+      await page.locator(name).first().evaluate((el) => { el.textContent = "Donaudampfschiff".repeat(6); });
+      assert.equal(await tooWide(page), 0, screen);
+    }
+    await page.close();
+  });
+
   await t.test("for somebody who wants less movement the page turns dark at once, with every text", { timeout: 30_000 }, async () => {
     const page = await browser.newPage({ colorScheme: "light", reducedMotion: "reduce" });
     await page.goto(url, { waitUntil: "networkidle" });
