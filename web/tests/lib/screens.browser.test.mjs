@@ -137,6 +137,7 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
         const over = await tooWide(page);
         if (over > 0) bad.push(`${screen}: ${over}px too wide for ${width}`);
       }
+      if (await page.evaluate(() => [...document.querySelectorAll("main a.inline-flex.justify-center")].some((link) => getComputedStyle(link).textAlign !== "center"))) bad.push(`${screen}: the second line of a link that is a button stands at the side`);
     }
     assert.deepEqual(bad, []);
     await page.close();
