@@ -199,11 +199,12 @@ test('another CV in place of the first one keeps what they told me themselves', 
   await saveAnswer({ id: 'where', picked: [], said: 'Pune, two days a week' }, root);
   await saveAnswer({ id: 'own1', picked: ['Research'] }, root);
   await saveAnswer({ id: 'lowest', said: '30 LPA' }, root);
+  await saveAnswer({ id: 'start', picked: ['left'] }, root);
   const started = [];
   await begin({ text: CV.replace('12%', '14%'), file: 'new.pdf' }, root, (names) => { started.push(...names); });
   assert.deepEqual(started, ['copy', 'introduce', 'answer:where'], 'words I had not understood yet are read again, beside the new CV');
   const { answers, details, fixes, cv } = loadMeeting(root);
-  assert.deepEqual([Object.keys(answers), details.years, fixes, cv], [['work', 'where', 'lowest'], 5, [{ words: 'It was 14%.', earlier: true }], null], 'only the question the old CV raised is gone');
+  assert.deepEqual([Object.keys(answers), details.years, fixes, cv], [['work', 'where', 'lowest'], 5, [{ words: 'It was 14%.', earlier: true }], null], 'only the question the old CV raised is gone, and that they left the company it named: a newer CV can name another one');
   let prompt;
   await copy(root, async (input) => { prompt = input.prompt; return { markdown: CV.replace('12%', '14%'), check: [] }; });
   assert.match(prompt, /<their_words>\nAbout the CV they gave before this one: It was 14%\.\n<\/their_words>/, 'what they put right goes into the new copy too');
