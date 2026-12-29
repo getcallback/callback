@@ -63,7 +63,9 @@ const PERIODS = { hourly: 'hour', daily: 'day', nightly: 'day', weekly: 'week', 
 const PERIOD = /^(?:second|sec|minute|min|hour|day|week|month|quarter|year)$/;
 /** The numbers of a level, a release or a rule say which one it is. */
 const WHICH = /^(?:level|tier|phase|grade|version|v|class|type|section|layer|series|stage|round|severity|article|no|q|fy)$/;
-const says = (word) => word.length > 2 && !LINK.test(word) && !CARRIES.has(word) && !isPast(word) && !secondsIn(word);
+/** "And then it was under 1 second" is where it went, and "it was 9 seconds" where it came from. */
+const THEN = /\b(?:then|after (?:this|that|it)|afterwards),? (?:\p{L}+ ){0,3}(?:was|were|took)(?: (?:only|just))?$/iu;
+const says = (word) => word.length > 2 && !/^(?:down|ours|mine)$/.test(word) && !LINK.test(word) && !CARRIES.has(word) && !CARRIES.has(word.replace(/s$/, '')) && !isPast(word) && !secondsIn(word);
 
 /**
  * A text as its figures and its words, each with its place (`at`), so that what stands beside a figure can be found. A pause counts as three words.
@@ -114,7 +116,7 @@ export function read(text) {
       currency: kind === 'money' ? moneyIn(token[0])[0]?.currency : null, years: /^y/i.test(time ?? ''), lasted: lead.match(/\b(for|in|over)(?: (?:about|around|over|nearly|almost|more than|the (?:last|past)))?\s+$/i)?.[1].toLowerCase(), who: /^y/i.test(time ?? '') ? rest.match(/.*\b(?:who|which|that|where)\b([^.;:]*)$/is)?.[1] : null, across: kind === 'count' && /\bover$/i.test(front), back: /\bof (?:the|those|these)$/i.test(rest), crew: /\b(?:team|group|squad|crew) of$/i.test(rest), alone: loose && !nouns.length, scaled: Boolean(scale), joined: /^-\p{L}/u.test(tail) && !time,
       per: tail.match(/^(?:\s+[\p{L}-]+){0,4}?\s*(?:\b(?:per|(?<!\b(?:in|within|for|after) )an?|each|every)\s+|\/\s?)(second|sec|s|minute|min|hour|day|week|month|quarter|year)\b/iu)?.[1].toLowerCase().replace(/^(?:s|sec|min)$/, (short) => (short === 'min' ? 'minute' : 'second')) ?? null,
       span: /\b(?:for|in|over)$/i.test(rest), others: /^(?:\s+[\p{L}-]+)?\s+(?:for|by|with|from) (?:an?|the|our|other)\b/iu.test(tail), against: /\b(?:against|versus|vs\.?|instead of)$/i.test(rest), since: /(?:[,(]|\b(?:down|up))\s*from$/i.test(rest),
-      role: /^(?:\s+[\p{L}-]+){0,3}\s*(?:->|→)/u.test(tail) || /\b(?:from|(?:was|were)(?: taking| at)?|against|versus|vs\.?|instead of)$|\b(?:before (?:this|that|it)|earlier)\b[^.,;]{0,30}$/i.test(rest) || /^[^.;\d]{0,30}\bnow\b/i.test(tail) ? 'from' : /(?:\b(?:to|now(?: (?:it )?(?:is|takes?|at))?)|->|→)$|\bafter (?:this|that|it)\b[^.,;]{0,20}$/i.test(rest) ? 'to'
+      role: THEN.test(rest) || /^ now\b(?![^.;]*\d)/i.test(tail) ? 'to' : /^(?:\s+[\p{L}-]+){0,3}\s*(?:->|→)/u.test(tail) || /\b(?:from|(?:was|were)(?: taking| at)?|against|versus|vs\.?|instead of)$|\b(?:before (?:this|that|it)|earlier)\b[^.,;]{0,30}$/i.test(rest) || /^[^.;\d]{0,30}\bnow\b[^.;]*\d/i.test(tail) ? 'from' : /(?:\b(?:to|now(?: (?:it )?(?:is|takes?|at))?)|->|→)$|\bafter (?:this|that|it)\b[^.,;]{0,20}$/i.test(rest) ? 'to'
         : /\b(?:by|down|up)$/i.test(rest) || new RegExp(`^\\s*(?:${CHANGE}|down|up|${MOVE})\\b`, 'i').test(tail) ? 'by' : null,
     });
   });
@@ -258,7 +260,7 @@ function proofs(line, own) {
     const same = (part, one) => (said.kind === 'time' && inTheirWords(line, said, part.line, one)) || (isNow && one.pair && one.role === 'to' && sharedWords(line, part.line) >= 2);
     // One end of "from 110 minutes to 6" is no "in 2 months", "$4K a month" no sum without a month, and a sum that the line gives too, for its own month, is not this one.
     const oneClause = ({ line: text }, ...two) => { const [a, b] = two.map(({ said: own }) => [text.indexOf(own), own.length]).sort((x, y) => x[0] - y[0]); return a[0] >= 0 && !/[,;:]|\band\b/i.test(text.slice(a[0] + a[1], b[0])); };
-    const unalike = (part, one, other) => !other.pair && ((said.pair && one.pair && other.span && near(said.was ?? said.now, one.was ?? one.now)) || (said.per && one.per === said.per && !other.per && oneClause(part, one, other)) || figures.some((own) => own !== said && own.per && own.per === other.per && own.kind === other.kind && near(own.value, other.value)));
+    const unalike = (part, one, other) => !other.pair && ((said.pair && one.role === 'to' && !one.pair && near(said.was, other.value)) || (said.pair && one.pair && other.span && near(said.was ?? said.now, one.was ?? one.now)) || (said.per && one.per === said.per && !other.per && oneClause(part, one, other)) || figures.some((own) => own !== said && own.per && own.per === other.per && own.kind === other.kind && near(own.value, other.value)));
     // "$40 a month" is no $40 that stands beside a "$1.1K a month".
     const onceOnly = (part, one) => said.per && !one.per && !one.pair && one.kind !== 'count' && part.figures.some((other) => other.kind === one.kind && other.per === said.per && oneClause(part, one, other));
     const first = top.filter(({ part, one }) => !onceOnly(part, one)).find(({ part, one }) => same(part, one) || (one.did && shares(said, one) > 0 && ` ${flat(line)} `.includes(` ${flat(one.did)} `)) || !rivals.some((other) => other.part === part && !unlike(said, other.one) && !unalike(part, one, other.one) && (same(part, other.one) || (shares(said, other.one) >= shares(said, one) && inPlace(part, other.one) > inPlace(part, one) * 1.1))));

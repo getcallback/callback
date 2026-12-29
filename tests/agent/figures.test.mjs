@@ -175,6 +175,16 @@ test('where they give a figure of before and one of now, "now" says which one a 
   assert.deepEqual(['The bakery now throws away around 35 kg of bread a day, against around 60 kg before', 'The bakery now throws away around 60 kg of bread a day, against around 35 kg before', 'The bakery now throws away around 35 kg of bread a week'].map(wrong), [false, true, true]);
 });
 
+test('a change is the same one whichever end of it stands first, and "then it was 1 second" is where it went', () => {
+  const own = '- Cut the time to settle a refund from 3 days to 4 hours\n- In August the ledger was down for 40 minutes\n- Bus page: it took 6 seconds to open. I made it one query, and then it was under 1 second';
+  const change = changeCheck(historyLines(own));
+  for (const line of ['Brought refunds down to 4 hours from 3 days', 'Settling a refund took 3 days and takes 4 hours now', 'Brought the bus page from 6 seconds to under 1 second']) {
+    assert.equal(wrongFigures([line], own, historyLines(own)).wrong, null, line);
+    assert.equal(change(line), null, line);
+  }
+  assert.deepEqual(['Brought refunds down to 3 days from 4 hours', 'Settling a refund takes 40 minutes now', 'Brought the bus page from 1 second to 6 seconds'].map((line) => change(line)), ['turned', 'other', 'other']);
+});
+
 test('"by half in a year" says how long it took, and not how often', () => {
   const own = '- Introduced code reviews, and bugs found by customers fell by half in one year\n- The import handles 300 files a year';
   for (const line of ['After code reviews the bugs that customers found fell by half in a year', 'The import handles 300 files a year']) assert.equal(wrongFigures([line], own, historyLines(own)).wrong, null, line);
