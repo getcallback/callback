@@ -17,7 +17,7 @@ import { asksNotice, namesAnother, namesPlace, noticeAnswer, officeAnswer, other
 import { isDay } from "../you/start.mjs";
 
 /** Lever's place box carries its own menu's messages in its label, and forms mark required fields with a star. */
-const plainLabel = (label) => String(label ?? "").replace(/\s*No location found\. Try entering a different location.*$/i, "").replace(/[\s*\u2731]+$/, "").trim();
+const plainLabel = (label) => String(label ?? "").replace(/\s*No location found\. Try entering a different location.*$/i, "").replace(/^[\s*\u2731]+|([\s*\u2731]|\(required\))+$/gi, "").trim();
 
 /** Where the saved answer for this field is. A form can ask the same thing twice: the second field takes the second answer. */
 export function answerIndex(answers, fields, field) {
@@ -39,7 +39,10 @@ export function fitted(field, answer) {
   if (field.type === "checkbox") return /^(yes|no)$/i.test(text) ? text.toLowerCase() : null;
   if (field.type === "number") return /^-?\d+(\.\d+)?$/.test(text) ? text : null;
   if (field.type === "date") return isDay(text) ? text : null;
-  return field.maxLength && text.length > field.maxLength ? null : text;
+  if (!field.maxLength || text.length <= field.maxLength) return text;
+  // A phone box of ten digits has no room for the country code, and wants the number after it.
+  const local = text.match(/^\+\d{1,3}[\s-]+([\d\s()-]+)$/)?.[1].replace(/\D/g, "");
+  return local && local.length <= field.maxLength ? local : null;
 }
 
 const words = (value) => (typeof value === "string" ? value.trim() : "");
@@ -63,8 +66,8 @@ function profileFacts(profile) {
     { name: "First name", asks: /^(legal )?first name$|^given name$/, value: first },
     { name: "Last name", asks: /^(legal )?last name$|^surname$|^family name$/, value: rest.join(" ") },
     { name: "Full name", asks: /^(your |full |legal |full legal |your full )?name$|^first (and )?last name$/, value: name },
-    { name: "Email", asks: /^(your |personal |contact )?e ?mail( address)?$/, value: words(candidate?.email) },
-    { name: "Phone", asks: /^(your |contact |mobile |cell )?(phone|mobile|telephone)( phone)?( number)?$|^contact number$/, value: words(candidate?.phone) },
+    { name: "Email", asks: /^(your |personal |contact )?e ?mail( address| id)?$/, value: words(candidate?.email) },
+    { name: "Phone", asks: /^(your |contact |mobile |cell )?(phone|mobile|telephone)( phone)?( number| no)?$|^contact number$/, value: words(candidate?.phone) },
     { name: "Location", asks: /^(your )?(current )?location( city| city country)?$|^where (are you|do you) (currently )?(based|located|live)$|^(current )?city (and )?country$/, value: words(candidate?.location) },
     { name: "City", asks: /^(your |current )?city$/, value: city },
     { name: "Country", asks: /^(your |current )?country( of residence)?$/, value: words(location?.country) },

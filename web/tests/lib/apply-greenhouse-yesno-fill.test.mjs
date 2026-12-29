@@ -29,6 +29,7 @@ function recordingSession() {
         selectOption: async (arg) => { calls.push({ selector, method: "selectOption", arg }); },
         check: async (arg) => { calls.push({ selector, method: "check", arg }); },
         getAttribute: async () => null,
+        isEditable: async () => true,
         setChecked: async () => { calls.push({ selector, method: "setChecked" }); },
         isChecked: async () => false,
       };

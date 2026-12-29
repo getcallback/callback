@@ -38,6 +38,7 @@ test("the name, email and phone of another person are never the ones of the pers
   const filled = (...labels) => matchFields({ fields: labels.map((label, i) => field(label, { id: i })), kit, profile }).map(({ value }) => value);
   const [mail, phone] = [profile.candidate.email, profile.candidate.phone];
   assert.deepEqual(filled("First name", "Last name", "Email", "Phone", "LinkedIn", "Reference name", "Company", "Email address", "Mobile"), ["Ada", "Test Person", mail, phone, "https://linkedin.com/in/ada-test", "", "", "", ""]);
+  assert.deepEqual(filled("Email ID", "Mobile No."), [mail, phone], "as forms in India say it");
   assert.deepEqual(filled("Full name", "Email", "Phone number", "Name", "Email", "Phone"), ["Ada Test Person", mail, phone, "", "", ""]);
   assert.deepEqual(filled("Your name", "Your email", "Name", "Email"), ["Ada Test Person", mail, "", ""]);
   assert.deepEqual(filled("Last name", "First name", "Legal first name", "Email", "Phone", "City", "Emergency contact name", "Phone", "GitHub", "Your full name"), ["Test Person", "Ada", "Ada", mail, phone, "Testville", "", "", "", "Ada Test Person"]);
@@ -212,6 +213,7 @@ test("an answer has to fit its field", () => {
   assert.equal(fitted(field("", { type: "number" }), "45 days"), null);
   assert.deepEqual(["2027-02-28", "2027-02-31"].map((day) => fitted(field("", { type: "date" }), day)), ["2027-02-28", null]);
   assert.equal(fitted(field("", { maxLength: 5 }), "too long"), null);
+  assert.deepEqual([15, 10, 8].map((maxLength) => fitted(field("", { maxLength }), "+91 90000 00001")), ["+91 90000 00001", "9000000001", null], "a phone box without room for the country code");
   const q = match([field("Why do you want to work here?", { maxLength: 5 })])["Why do you want to work here?"];
   assert.deepEqual([q.value, q.why, q.suggestion], ["", "fit", "Your forms are honest."]);
 });
@@ -242,7 +244,7 @@ test("matching by meaning only points at answers that exist", async () => {
 });
 
 test("what a form asks beyond the prepared answers is written, except what is personal", () => {
-  const questions = matchFields({ fields: [field("Describe an agent you shipped ✱", { type: "textarea" }), field("Current salary"), field("Can you work from Testville?"), field("Current location No location found. Try entering a different locationLoading")], kit, profile });
+  const questions = matchFields({ fields: [field("Describe an agent you shipped ✱", { type: "textarea" }), field("* Current salary (required)"), field("Can you work from Testville?"), field("Current location No location found. Try entering a different locationLoading")], kit, profile });
   assert.deepEqual(questions.map((q) => q.label), ["Describe an agent you shipped", "Current salary", "Can you work from Testville?", "Current location"]);
   const asked = unwritten(questions);
   assert.deepEqual(asked.map((q) => q.id), ["Describe an agent you shipped ✱", "Can you work from Testville?"]);

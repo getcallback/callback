@@ -270,21 +270,32 @@ describe("with a real form", { skip: !process.env.APPLY_UPLOAD_BROWSER_TEST, con
     assert.equal((await post({ do: "show" })).state.shown, true);
   });
 
-  test("a form that is handed over after they left the page stays open", async (t) => {
+  test("a form that is handed over long after they left the page stays open", async (t) => {
     await post({ do: "open" });
     const now = await until("ready");
     for (const q of now.questions.filter((one) => one.must && !one.value)) await post({ do: "answer", id: q.id, value: q.options[0] ?? "1" });
     const wait = setTimeout;
     let left = false;
-    t.mock.method(globalThis, "setTimeout", (fn, ms, ...rest) => (ms === 20_000 ? wait(() => { left = true; fn(); }, 4_000) : wait(fn, ms, ...rest)));
+    t.mock.method(globalThis, "setTimeout", (fn, ms, ...rest) => (ms === 20_000 ? wait(() => { left = true; fn(); }, 500) : wait(fn, ms, ...rest)));
     await post({ do: "fill" });
     await post({ do: "leave" });
     const form = globalThis.__coApplySessions.get("local");
     while (!form.handedOff && !page.isClosed()) await new Promise((resolve) => { wait(resolve, 50); });
-    assert.equal(left, false, "it was handed over within the time to come back");
-    await new Promise((resolve) => { wait(resolve, 4_200); });
+    assert.equal(left, true, "the time to come back was over while I filled it in");
+    await new Promise((resolve) => { wait(resolve, 1_200); });
     assert.equal(page.isClosed(), false);
     assert.equal((await state()).shown, true);
+  });
+
+  test("what a form asks only after an answer is listed, with my words when I have them", async () => {
+    await post({ do: "open" });
+    let now = await until("ready");
+    await page.evaluate(() => document.addEventListener("change", (e) => { if (e.target.name === "visa") e.target.closest("fieldset").insertAdjacentHTML("afterend", '<label>Your notice period * <input required></label><label>Email address <input></label><label>Full name <input></label><label>Your visa ends on <input value="2031"></label>'); }));
+    for (const q of now.questions.filter((one) => one.must && !one.value)) await post({ do: "answer", id: q.id, value: q.options[0] ?? "1" });
+    await post({ do: "fill" });
+    now = await until("filled");
+    assert.deepEqual(now.questions.slice(-3).map(({ label, required, value, missed }) => [label, required, value, missed]), [["Your notice period", true, "", false], ["Email address", false, "ada@example.test", true], ["Full name", false, "", false]]);
+    assert.equal(now.questions.find((q) => q.label === "First name").missed, false, "what I read before is still known");
   });
 
   test("closing the form's window is noticed", async () => {

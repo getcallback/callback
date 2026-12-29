@@ -17,8 +17,9 @@ export type ExtractedForm = { title: string; url: string; fields: ApplyField[] }
 
 // Read the form's STRUCTURE and TAG each control with a `data-co-field` id on the LIVE page, which the session keeps
 // open, so the fill can find each field again. Runs in the page, so it cannot import anything.
-export async function extractForm(ctx: Page | Frame): Promise<ExtractedForm> {
-  const data = await ctx.evaluate(() => {
+// `known`: what I read here before. Such a field keeps its id, also when the page drew it anew, and the id of any other one starts with "new".
+export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): Promise<ExtractedForm> {
+  const data = await ctx.evaluate((known) => {
     const normalize = (s: string | null | undefined) => (s || "").replace(/\s+/g, " ").trim();
     // Only for what is shown. A trailing star is read on the full text, before this cut.
     const clean = (s: string | null | undefined) => normalize(s).slice(0, 160);
@@ -39,7 +40,7 @@ export async function extractForm(ctx: Page | Frame): Promise<ExtractedForm> {
     const pure = (node: Element | null): string => {
       if (!node) return "";
       const c = node.cloneNode(true) as Element;
-      c.querySelectorAll?.("input, select, textarea, option, button, a[class*='btn' i], [role=option], [class*='menu' i]").forEach((n) => n.remove());
+      c.querySelectorAll?.("input, select, textarea, option, button, a[class*='btn' i], [role=option], [class*='menu' i], [class*='select2' i]").forEach((n) => n.remove());
       return normalize(c.textContent);
     };
     // A heading that also wraps the radios: drop each option's label, so a star after the question stays at the end.
@@ -146,7 +147,43 @@ export async function extractForm(ctx: Page | Frame): Promise<ExtractedForm> {
       return current === document.body;
     }
 
+    /** The words just before a control, on a plain page that has no labels. Not past another control, a label (it can be of either) or a heading of the page. */
+    function wordsBefore(el: Element): string {
+      const walk = document.createTreeWalker(document.body);
+      walk.currentNode = el;
+      let words = "";
+      for (let node = walk.previousNode(); node; node = walk.previousNode()) {
+        const at = node.nodeType === Node.TEXT_NODE ? node.parentElement! : node as Element;
+        if ((el as HTMLInputElement).type === "file" && at.closest("label, button") && onlyUpload(at.closest("label, button")!.textContent || "")) continue; // its own button
+        if (at.closest("label, h1, h2, button, select, textarea, script, style, [contenteditable]") || (node === at && at.matches("input, form, table"))) break;
+        if (node !== at && isVisibleNode(at)) words = node.textContent + words;
+        else if (/[\p{L}\p{N}]/u.test(words) && getComputedStyle(at).display !== "inline") break;
+      }
+      return normalize(words).length <= 300 ? words : "";
+    }
+
+    /** The words right after a box to tick: <input type="radio"> Yes <input type="radio"> No */
+    function wordsAfter(el: Element): string {
+      let words = "";
+      for (let node = el.nextSibling; node && (node.nodeType === Node.TEXT_NODE || (node as Element).matches?.("b, i, em, strong, span, font, a")); node = node.nextSibling) words += node.textContent;
+      return words;
+    }
+
+    /** The control that a page hides behind another it draws in its place (Chosen, an editor), with its label. */
+    function behind(el: Element): { label: string; over: Element } | null {
+      const over = el.nextElementSibling;
+      const label = Array.from((el as HTMLSelectElement).labels ?? []).find(isVisibleNode);
+      return label && over && !drawn(el) && drawn(over) ? { label: pure(label), over } : null;
+    }
+    const editors = new Map<Element, { label: string; of: Element }>();
+    for (const of of Array.from(document.querySelectorAll("textarea"))) {
+      const hidden = behind(of);
+      const inside = hidden ? of.parentElement!.querySelectorAll("[contenteditable]") : [];
+      if (hidden && inside.length === 1) editors.set(inside[0], { label: hidden.label, of });
+    }
+
     function labelFor(el: Element): string {
+      if (editors.has(el)) return editors.get(el)!.label;
       const isFile = (el as HTMLInputElement).type === "file";
       const ok = (s: string | null | undefined) => (isFile && onlyUpload(s || "") ? "" : named(s));
       const group = isFile && el.closest('[role="group"]');
@@ -158,7 +195,8 @@ export async function extractForm(ctx: Page | Frame): Promise<ExtractedForm> {
       if (ok(aria)) return aria!;
       const labelledby = el.getAttribute("aria-labelledby");
       if (labelledby) {
-        const t = labelledby.split(/\s+/).map((id) => document.getElementById(id)?.textContent || "").join(" ");
+        // A list can name itself after its label, with what it says now behind it.
+        const t = labelledby.split(/\s+/).map((id) => document.getElementById(id)).filter((node) => node && !el.contains(node)).map((node) => node!.textContent).join(" ");
         if (ok(t)) return t;
       }
       const id = (el as HTMLElement).id;
@@ -185,6 +223,8 @@ export async function extractForm(ctx: Page | Frame): Promise<ExtractedForm> {
       }
       const ph = (el as HTMLInputElement).placeholder;
       if (ok(ph)) return ph;
+      const beside = ["radio", "checkbox"].includes((el as HTMLInputElement).type) ? wordsAfter(el) : wordsBefore(el);
+      if (ok(beside)) return beside;
       return ok(readable((el as HTMLInputElement).name)); // "": the page gives it no name
     }
 
@@ -232,9 +272,10 @@ export async function extractForm(ctx: Page | Frame): Promise<ExtractedForm> {
           if (t && t.length > 2 && !optSet.has(t.toLowerCase()) && !isUuid(t) && !isGenericPh(t)) return t;
         }
       }
-      return "";
+      return named(wordsBefore(firstRadio));
     }
 
+    const tagged = new Map(Array.from(document.querySelectorAll("[data-co-field]"), (el) => [el, el.getAttribute("data-co-field")!] as const));
     // Tags of an earlier pass point at controls this pass may not offer, and an old co0 would share its id with the new.
     for (const stale of Array.from(document.querySelectorAll("[data-co-field], [data-co-option], [data-co-consent], [data-co-trap]"))) {
       stale.removeAttribute("data-co-field");
@@ -245,29 +286,39 @@ export async function extractForm(ctx: Page | Frame): Promise<ExtractedForm> {
     // Claude may be asked to read this form too, and it must not see them either.
     for (const node of Array.from(document.querySelectorAll("input, textarea, select"))) if (isTrap(node)) node.setAttribute("data-co-trap", "1");
 
+    // Only a star at an end, or "(required)", is the required mark, read on the full label.
+    const starred = (label: string) => /^[*\u2731](?!\s*(required|indicates|mandatory|=))|[*\u2731]$|\(required\)$/i.test(normalize(label));
+    const choices = (el: Element) => Array.from((el as HTMLSelectElement).options ?? []).map((o) => clean(o.textContent)).filter((o) => o && !/^((please )?(select|choose)|--)/i.test(o));
     const fields: Array<Record<string, unknown>> = [];
     const seenRadio = new Set<Element>();
     const seenCheckbox = new Set<Element>();
-    const els = Array.from(document.querySelectorAll("input, textarea, select"));
+    // A list that is a button (Headless UI). Only with a name and in a form, because a page has other menus too. Radix keeps a real list beside it, which is read instead.
+    const listButton = (el: Element) => el.matches('button[role="combobox"], button[aria-haspopup="listbox"]') && !!el.closest("form") && !el.parentElement!.querySelector("select") && !!labelFor(el);
+    // A box for text with its own bold and lists is no textarea. One without a name can be a chat window, so it is passed over.
+    const rich = (el: Element) => (el as HTMLElement).isContentEditable && !el.parentElement?.isContentEditable;
+    const els = Array.from(document.querySelectorAll("input, textarea, select, [contenteditable], button")).filter((el) => (el.matches("button") ? listButton(el) : !el.hasAttribute("contenteditable") || (rich(el) && labelFor(el))));
     let n = 0;
 
     for (const el of els) {
       const tag = el.tagName.toLowerCase();
       const itype = ((el as HTMLInputElement).type || "").toLowerCase();
-      if (!isEligibleControl(el)) continue;
+      if (!isEligibleControl(el)) {
+        // Listed without a mark on it: what is written behind the drawn one would not be seen, so this one is theirs to do.
+        const hidden = el.matches("select, textarea") && ![...editors.values()].some(({ of }) => of === el) ? behind(el) : null;
+        if (hidden) fields.push({ id: `co${n++}`, type: tag === "select" ? "select" : "textarea", label: title(hidden.label), required: (el as HTMLSelectElement).required || starred(hidden.label), options: choices(el) });
+        continue;
+      }
 
       // react-select renders an extra <input> next to the real role=combobox one, which carries the question's label.
       const inReactSelect = (el as Element).closest('[class*="select__"], .select-shell');
-      const isCombobox = el.getAttribute("role") === "combobox";
+      const isCombobox = el.getAttribute("role") === "combobox" || tag === "button";
       if (inReactSelect && tag === "input" && !isCombobox) continue;
 
       const domRequired = (el as HTMLInputElement).required || el.getAttribute("aria-required") === "true";
-      // Only a trailing star is the required mark, read on the full label. Ashby draws the mark with CSS, so there
-      // only a class on the question's label says it.
-      const mark = fieldGroup(el)?.querySelector("label, legend");
-      const marked = !!mark && /(^|[_\s-])required([_\s-]|$)/i.test(mark.getAttribute("class") || "")
-        && [null, el].includes(document.getElementById((mark as HTMLLabelElement).htmlFor || ""));
-      const requiredFor = (label: string) => domRequired || marked || /[*\u2731]\s*$/.test(normalize(label));
+      // Ashby draws the mark with CSS, so there only a class on the question's label says it.
+      const marked = [(el as HTMLInputElement).labels?.[0], fieldGroup(el)?.querySelector("label, legend")].some((mark) => !!mark && /(^|[_\s-])required([_\s-]|$)/i.test(mark.getAttribute("class") || "")
+        && [null, el].includes(document.getElementById((mark as HTMLLabelElement).htmlFor || "")));
+      const requiredFor = (label: string) => domRequired || marked || starred(label);
       const nativeId = (el as HTMLElement).id || undefined;
       const nativeName = (el as HTMLInputElement).name || undefined;
       const fid = `co${n++}`;
@@ -393,13 +444,14 @@ export async function extractForm(ctx: Page | Frame): Promise<ExtractedForm> {
       el.setAttribute("data-co-field", fid);
 
       if (tag === "select") {
-        const options = Array.from((el as HTMLSelectElement).options).map((o) => clean(o.textContent)).filter((o) => o && !/^(select|choose|--)/i.test(o));
+        const options = choices(el);
         const selectRaw = labelFor(el);
         const selectLabel = title(selectRaw);
-        fields.push({ id: fid, type: "select", label: selectLabel, required: requiredFor(selectRaw), options, nativeId, nativeName });
+        // A list that takes more than one choice is asked as boxes to tick.
+        fields.push({ id: fid, type: (el as HTMLSelectElement).multiple ? "checkbox" : "select", label: selectLabel, required: requiredFor(selectRaw), options, nativeId, nativeName });
         continue;
       }
-      const type = tag === "textarea" ? "textarea" : ["email", "tel", "url", "number", "date", "checkbox", "file", "password"].includes(itype) ? itype : "text";
+      const type = tag === "textarea" || rich(el) ? "textarea" : ["email", "tel", "url", "number", "date", "checkbox", "file", "password"].includes(itype) ? itype : "text";
       const ml = (el as HTMLInputElement).maxLength;
       const labelRaw = labelFor(el);
       const label = title(labelRaw);
@@ -414,8 +466,42 @@ export async function extractForm(ctx: Page | Frame): Promise<ExtractedForm> {
         nativeName,
       });
     }
+    // A part that keeps its boxes to itself (shadow DOM) is out of reach here. What the form needs in it is listed without a mark, so it is theirs to do.
+    const inside = (root: Document | ShadowRoot | Element): Element[] => Array.from(root.querySelectorAll("*")).flatMap((host) => (host.shadowRoot ? [...Array.from(host.shadowRoot.querySelectorAll("input, textarea, select")), ...inside(host.shadowRoot)] : []));
+    for (const el of Array.from(document.forms).flatMap(inside) as HTMLInputElement[]) {
+      const label = normalize(pure(el.labels?.[0] ?? null) || el.getAttribute("aria-label") || el.placeholder || (el.getRootNode() as ShadowRoot).textContent).slice(0, 300);
+      if (isVisibleNode(el) && el.type !== "hidden" && (el.required || starred(label))) fields.push({ id: `co${n++}`, type: ["textarea", "file", "checkbox", "radio"].includes(el.type) ? el.type : el.matches("select") ? "select" : "text", label, required: true, options: choices(el) });
+    }
+    // A needed question over a list or a drop area that is drawn from nothing I know. It is listed the same way, or nobody hears of it.
+    const real = "input:not([type=hidden]), textarea, select";
+    for (const node of Array.from(document.querySelectorAll('form label, form legend, form [class*="label" i]'))) {
+      const label = pure(node);
+      if (label.length > 200 || !/[*\u2731]$|\(required\)$/i.test(label) || !isVisibleNode(node) || node.querySelector('label, [class*="label" i]') || node.parentElement?.closest('[class*="label" i]')) continue;
+      let box = node.parentElement!;
+      while (box.tagName !== "FORM" && box.parentElement!.tagName !== "FORM" && pure(box) === label && !box.querySelector(real)) box = box.parentElement!;
+      const bare = (text: unknown) => normalize(String(text).replace(/[*\u2731]|\(required\)/gi, ""));
+      if (box.tagName === "FORM" || box.querySelector(`${real}, [data-co-field]`) || fields.some((field) => bare(field.label) === bare(label))) continue;
+      if (pure(box) === label && !box.querySelector("button, [role=button], [tabindex]")) continue; // nothing to answer in
+      fields.push({ id: `co${n++}`, type: /\b(cv|resume|upload|file)\b/i.test(label) ? "file" : "text", label, required: true });
+    }
+    if (known.length) {
+      const plain = (label: unknown) => String(label).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+      const parts = fields.map((field) => document.querySelectorAll(`[data-co-field="${field.id}"]`));
+      const left = known.map(({ id, label }) => ({ id, label: plain(label) }));
+      const take = (is: (one: { id: string; label: string }) => boolean) => { const at = left.findIndex(is); return at < 0 ? null : left.splice(at, 1)[0].id; };
+      const same = parts.map(([el]) => take(({ id }) => !!el && id === tagged.get(el)));
+      const ids = same.map((id, i) => id ?? take(({ label }) => label === plain(fields[i].label)));
+      // With less than half of it here, this is another page, and an answer for "Email" is not for every box of that name.
+      const again = left.length <= known.length / 2;
+      fields.forEach((field, i) => {
+        field.id = (again && ids[i]) || `new${i}`;
+        parts[i].forEach((el) => (again ? el.setAttribute("data-co-field", String(field.id)) : el.removeAttribute("data-co-field"))); // a page without a mark is one that nobody read yet
+      });
+      // Claude can have marked a control that this reading passes over.
+      if (again) for (const [el, id] of tagged) if (!el.hasAttribute("data-co-field") && left.some((one) => one.id === id)) el.setAttribute("data-co-field", id);
+    }
     return { title: document.title, fields };
-  });
+  }, known.map(({ id, label }) => ({ id, label })));
 
   return { title: data.title, url: ctx.url(), fields: data.fields as ApplyField[] };
 }

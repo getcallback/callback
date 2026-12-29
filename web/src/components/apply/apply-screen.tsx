@@ -13,6 +13,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import type { Application } from "@/lib/agent/types";
 import { AI_IS_THEIRS } from "@/lib/apply/ai-directed-field.mjs";
 import { fillPress } from "@/lib/apply/fill-press.mjs";
+import { filledWords } from "@/lib/apply/filled-words.mjs";
 import type { ApplyQuestion, ApplyState } from "@/lib/apply/types";
 import { cn } from "@/lib/cn";
 import { say } from "@/lib/keep-focus";
@@ -248,19 +249,19 @@ export function ApplyScreen({ application, says }: { application: Application; /
 
   if (phase === "filled") {
     const { later } = state;
-    // On a later page they have not seen the questions, so each one I left is told.
+    // The questions of a later page, and those the form asked after an answer, they have not seen. So each one I left is told.
     const todo = questions.filter((q) => q.missed || (q.required && !q.value && !q.there));
-    const blank = later ? questions.filter((q) => q.yours && !q.value && !q.there && !todo.includes(q)) : [];
+    const blank = questions.filter((q) => (later || q.id.startsWith("new")) && q.yours && !q.value && !q.there && !todo.includes(q));
     const differs = questions.filter((q) => q.there && q.suggestion);
     const inForm = questions.filter((q) => (q.value || (later && !q.yours)) && !q.missed);
-    const refused = state.cv.state === "refused";
+    const typed = inForm.filter((q) => q.value).length;
     const more = state.notes.includes("multi-step");
     const fill = fillPress(state);
     const { heading, text } = state.closed ? { heading: "The form’s window is closed", text: "If you pressed Submit, tell me. If you did not, I can open the form again." }
-      : !state.shown ? { heading: refused ? "The form did not take your CV" : "Some answers did not go in", text: refused ? "The rest is filled in. Attach the CV below yourself, then check the form and press Submit." : "The rest is filled in. Finish what is below in the form, then press Submit there." }
+      : !state.shown ? filledWords(state, typed, todo.length)
       : state.next && (!later?.code || later.code === "nothing") ? { heading: "The next page is open", text: "I can fill in this one too. I never press Next or Submit." }
-      : later ? laterWords(later, more, inForm.filter((q) => q.value).length, todo.length + differs.length)
-      : { heading: more ? "The first page is filled in, and not sent yet" : "Your form is filled in, and not sent yet", text: `${/^(unasked|missing)$/.test(state.cv.state) ? "Your CV is not attached. " : ""}${state.questions.some((q) => q.letter === "refused") ? "Your letter is not attached. " : ""}${more ? "Check it in the other window and press Next there. When the next page is open, I can fill in that one too." : "Check the form in the other window and press Submit there. Keep this page open: when theirs thanks you, I save that you applied."}` };
+      : later ? laterWords(later, more, typed, todo.length + differs.length)
+      : filledWords(state, typed, todo.length);
     const show = fill?.first ? other : main;
     const fillIn = fill && (fill.first ? main : other)(fill.label, () => void run({ do: "next" }));
     return (

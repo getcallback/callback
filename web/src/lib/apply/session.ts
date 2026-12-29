@@ -1,13 +1,14 @@
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import type { Browser, BrowserContext, Page, Frame, Request, Response, Route } from "playwright-core";
 import { extractForm, type ApplyField, type ExtractedForm } from "./extract";
 import { parseGreenhouse, fetchGreenhouseSchema } from "./greenhouse";
-import { statusBlock, dismissConsent, tryApplyTrigger, blockedAfterAction, waitForBlankPopup, dropNewTabs, classifyEmpty, captchaWarning, multiStepInfo, readAnswers, verifyFill, type ApplyIssue } from "./diagnose";
+import { statusBlock, dismissConsent, tryApplyTrigger, blockedAfterAction, waitForBlankPopup, dropNewTabs, giveNewTabsBack, classifyEmpty, captchaWarning, multiStepInfo, readAnswers, verifyFill, type ApplyIssue } from "./diagnose";
 import { interpretForm } from "./agent-interpret";
 import type { Ask } from "./types";
 import { armSubmitBlock, handOver, releaseSubmitBlock, SUBMIT_WORDING } from "./drive-action.mjs";
-import { pickComboboxOption } from "./option-match.mjs";
+import { ONLY_A_START, pickComboboxOption } from "./option-match.mjs";
 import { checkboxOptionWanted, checkboxSelections, confirmCheckbox } from "./checkbox-options.mjs";
 import { isLetterLabel, isResumeLabel } from "./resume-label.mjs";
 import { cvUploadFile } from "./upload-name.mjs";
@@ -84,9 +85,10 @@ function formHasPassword(form: ExtractedForm): boolean {
 }
 
 // A sign-in dialog that opens after the extraction is missing from fieldsMeta, so look at the live page before the fill.
+// Many sites keep one hidden in their header on every page, and that one asks nothing.
 async function pageHasPassword(page: Page): Promise<boolean> {
   for (const frame of page.frames()) {
-    const count = await frame.locator('input[type="password"]').count().catch(() => 0);
+    const count = await frame.locator('input[type="password"]:visible').count().catch(() => 0);
     if (count > 0) return true;
   }
   return false;
@@ -112,14 +114,14 @@ export function looksLikeApplicationForm(form: ExtractedForm): boolean {
 
 /** Career sites often embed the form in an <iframe>, and the main frame then has 0 fields. Extract from EVERY frame and
  *  keep the richest one. */
-async function pickFormFrame(page: Page): Promise<{ frame: Frame; form: ExtractedForm }> {
+async function pickFormFrame(page: Page, known?: ApplyField[]): Promise<{ frame: Frame; form: ExtractedForm }> {
   let best: { frame: Frame; form: ExtractedForm } = {
     frame: page.mainFrame(),
     form: { title: "", url: page.url(), fields: [] },
   };
   for (const fr of page.frames()) {
     try {
-      const form = await extractForm(fr);
+      const form = await extractForm(fr, known);
       if (form.fields.length > best.form.fields.length) best = { frame: fr, form };
     } catch {
       /* detached frame, or closed to us: skip it */
@@ -228,10 +230,16 @@ export async function openSession(url: string, onPageOpen?: () => void): Promise
   prune();
   if (globalThis.__coIdleTimer) clearTimeout(globalThis.__coIdleTimer); // someone is active
   const browser = await headedBrowser();
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  // Not a size of our own: the page has to follow its window, or the end of the form, with Submit, is cut off on a small screen.
+  const context = await browser.newContext({ viewport: null });
   await installApplyEgressGuard(context);
   context.setDefaultTimeout(8000); // no single action hangs the whole open/fill
   const page = await context.newPage();
+  // Without this Playwright closes every one with "no", also the "Send it now?" they asked for themselves.
+  page.on("dialog", (dialog) => {
+    const theirs = [...SESSIONS.values()].some((s) => s.page === page && s.handedOff && !s.wall);
+    if (!theirs) void (dialog.type() === "beforeunload" ? dialog.accept() : dialog.dismiss()).catch(() => {});
+  });
   const abort = async (code: string): Promise<never> => {
     await context.close().catch(() => {});
     if (SESSIONS.size === 0) scheduleIdleClose();
@@ -440,10 +448,12 @@ function sends(request: Request, form: Set<Frame>): boolean {
 export async function blockSending(id: string): Promise<void> {
   const s = SESSIONS.get(id);
   if (!s) throw new Error("apply session not found (it may have expired)");
-  const form = new Set<Frame>();
-  for (let at: Frame | null = s.frame; at; at = at.parentFrame()) form.add(at);
   if (!s.wall) {
-    s.wall = (route) => (sends(route.request(), form) ? route.abort("aborted") : route.fallback());
+    s.wall = (route) => {
+      const form = new Set<Frame>();
+      for (let at: Frame | null = s.frame; at; at = at.parentFrame()) form.add(at);
+      return sends(route.request(), form) ? route.abort("aborted") : route.fallback();
+    };
     await s.context.route("**/*", s.wall);
   }
   // A page around the form can submit it too. A frame that cannot be held is one I do not type in.
@@ -454,7 +464,7 @@ export async function blockSending(id: string): Promise<void> {
 export async function allowSending(id: string): Promise<void> {
   const s = SESSIONS.get(id);
   if (!s) return;
-  await Promise.all(s.page.frames().map((frame) => releaseSubmitBlock(frame)));
+  await Promise.all([giveNewTabsBack(s.page), ...s.page.frames().map((frame) => releaseSubmitBlock(frame))]);
   if (s.wall) await s.context.unroute("**/*", s.wall).catch(() => {});
   s.wall = undefined;
 }
@@ -480,7 +490,46 @@ export async function readOpenPage(id: string): Promise<OpenPage | { code: "noth
   return { fields: form.fields, there: await readAnswers(frame), url: frame.url(), notes: [...issues.flatMap((issue) => issue?.code ?? []), ...(form.fields.some((f) => !(f.label || "").trim()) ? ["unlabeled-fields"] : [])] };
 }
 
+/** The choices of a list that is open: react-select, and any other that says what they are. */
+const CHOICES = '.select__menu .select__option:visible, [role="option"]:visible';
+
 type FillStep = { fieldId: string; ok: boolean };
+
+/** A page can load or draw its form again, and what I marked goes away with the old one. Finds it again, and holds it as the one before. */
+async function findAgain(s: Session, fields: ApplyField[]): Promise<void> {
+  const there = await s.frame.evaluate((ids) => ids.every((id) => document.querySelector(`[data-co-field="${id}"]`)), fields.map(({ id }) => id)).catch(() => false);
+  if (there) return;
+  const { frame } = await pickFormFrame(s.page, fields);
+  if (await unsupportedInAppAts(frame.url(), { handoffHosts: s.handoffHosts })) return;
+  s.frame = frame;
+  if (s.wall) await blockSending(s.id);
+}
+
+/** What the form asks only since my answers went in, such as the notice period of somebody who has a job, and what nothing stands in yet. */
+async function sinceAsked(s: Session, fields: ApplyField[]): Promise<ApplyField[]> {
+  const { fields: now } = await extractForm(s.frame, fields);
+  if (!now.some(({ id }) => fields.some((field) => field.id === id))) return []; // another page
+  const there = await readAnswers(s.frame);
+  return now.filter(({ id }) => id.startsWith("new") && !there[id]);
+}
+
+/** Do this with a file, and wait until the page is done with it: many sites send the CV off, read it, and write into the form what they found.
+ *
+ *  shortcut: a site that asks for the result less than once in a second is not waited for. The form is read back at the end, so that is told. */
+async function whenRead(page: Page, attach: () => Promise<void>): Promise<void> {
+  const open = new Set<Request>();
+  let last = 0;
+  const began = (request: Request) => { open.add(request); };
+  const over = (request: Request) => { if (open.delete(request)) last = Date.now(); };
+  page.on("request", began).on("requestfinished", over).on("requestfailed", over);
+  try {
+    await attach();
+    last = Date.now();
+    for (const end = last + 20_000; Date.now() < end && (open.size || Date.now() - last < 1_000);) await sleep(100);
+  } finally {
+    page.off("request", began).off("requestfinished", over).off("requestfailed", over);
+  }
+}
 
 /** Leave the last field, and keep the block on for a moment after that: a page hears of a change only when its field is left, and can
  *  check it first and submit then. Left as it was, the first click of the person anywhere on the page would set that off. */
@@ -493,7 +542,7 @@ async function settle(page: Page): Promise<void> {
 }
 
 /** Fill the real form with verified answers, and attach the CV (cvPath) and the letter to their own file fields.
- *  NEVER clicks a submit or apply control. */
+ *  NEVER clicks a submit or apply control. `more`: what the form asks beside `fieldsMeta` by the end. */
 export async function fillSession(
   id: string,
   answers: Record<string, string>,
@@ -501,11 +550,11 @@ export async function fillSession(
   cvPath?: string,
   cvUploadName?: string,
   letter?: { path: string; name: string } | null,
-): Promise<{ steps: FillStep[]; navigated: boolean; issues: ApplyIssue[] }> {
+): Promise<{ steps: FillStep[]; navigated: boolean; issues: ApplyIssue[]; more: ApplyField[] }> {
   const s = SESSIONS.get(id);
   if (!s) throw new Error("apply session not found (it may have expired)");
   if (formHasPassword({ title: s.title, url: s.url, fields: fieldsMeta }) || await pageHasPassword(s.page)) {
-    return { steps: [], navigated: false, issues: [{ level: "block", code: "login-wall" }] };
+    return { steps: [], navigated: false, issues: [{ level: "block", code: "login-wall" }], more: [] };
   }
   const byId = new Map(fieldsMeta.map((f) => [f.id, f]));
   const steps: FillStep[] = [];
@@ -518,22 +567,35 @@ export async function fillSession(
     }
   })();
 
+  await findAgain(s, fieldsMeta);
   // 1) Attach the CV and the letter, each to its own file fields. setInputFiles works even when the job board hides the
   //    real <input type=file> behind a dropzone. Other file fields (portfolio) are left to the person.
   const attached: Record<string, string> = {};
-  for (const meta of fieldsMeta) {
+  const uploads = fieldsMeta.flatMap((meta) => {
     const mine = meta.type !== "file" ? null : isResumeLabel(meta.label) ? cvPath && { path: cvPath, name: cvUploadName } : isLetterLabel(meta.label) ? letter : null;
-    if (!mine) continue;
-    let ok = false;
-    try {
-      // The employer sees the name of the uploaded file, so it goes under the name given.
-      await s.frame.locator(`[data-co-field="${cssAttr(meta.id)}"]`).first().setInputFiles(cvUploadFile(mine.path, mine.name));
-      ok = true;
-      attached[meta.id] = mine.name || path.basename(mine.path);
-    } catch {
-      // The control was replaced or is gone: leave it to the person rather than attach a file to an unrelated field.
-    }
-    steps.push({ fieldId: meta.id, ok });
+    return mine ? [{ id: meta.id, ...mine }] : [];
+  });
+  /** What the site wrote by itself from the CV, which is nobody's answer. In a window that is theirs already it can be theirs, so there it stays. */
+  let siteWrote: Record<string, string> = {};
+  if (uploads.length) {
+    const before = await readAnswers(s.frame).catch(() => ({}) as Record<string, string>);
+    await whenRead(s.page, async () => {
+      for (const { id: field, path: file, name } of uploads) {
+        let ok = false;
+        try {
+          // The employer sees the name of the uploaded file, so it goes under the name given.
+          await s.frame.locator(`[data-co-field="${cssAttr(field)}"]`).first().setInputFiles(cvUploadFile(file, name));
+          ok = true;
+          attached[field] = name || path.basename(file);
+        } catch {
+          // The control was replaced or is gone: leave it to the person rather than attach a file to an unrelated field.
+        }
+        steps.push({ fieldId: field, ok });
+      }
+    });
+    await findAgain(s, fieldsMeta);
+    const now = s.handedOff ? {} : await readAnswers(s.frame).catch(() => ({}));
+    siteWrote = Object.fromEntries(Object.entries(now).filter(([field, text]) => text !== before[field]));
   }
 
   for (const [fid, raw] of Object.entries(answers)) {
@@ -549,12 +611,14 @@ export async function fillSession(
     // A page can turn into a sign-in while I type. Nothing more goes in then.
     if (await pageHasPassword(s.page)) {
       await settle(s.page);
-      return { steps, navigated: false, issues: [{ level: "block", code: "login-wall" }] };
+      return { steps, navigated: false, issues: [{ level: "block", code: "login-wall" }], more: [] };
     }
     let ok = false;
     let gaveUp = false;
     try {
-      const loc = s.frame.locator(`[data-co-field="${cssAttr(fid)}"]`).first();
+      const find = () => s.frame.locator(`[data-co-field="${cssAttr(fid)}"]`).first();
+      if (!(await find().count())) await findAgain(s, fieldsMeta);
+      const loc = find();
       if (!(await loc.count())) throw new Error("the page took this field away"); // waiting does not bring it back
       if (meta.combobox) {
         // react-select: type to filter, then CLICK the matching option. Never press Enter: in a form it can submit.
@@ -563,24 +627,36 @@ export async function fillSession(
         await s.page.waitForTimeout(150);
         // No line breaks reach the keyboard: an Enter in a form can submit it.
         const typed = String(value).replace(/[\r\n]+/g, " ");
-        await loc.pressSequentially(typed, { delay: 15 }).catch(async () => {
+        // A list that can only be chosen from takes no letters. A space could choose in it.
+        if (await loc.isEditable().catch(() => false)) await loc.pressSequentially(typed, { delay: 15 }).catch(async () => {
           await s.page.keyboard.insertText(typed);
         });
-        await s.page.waitForTimeout(300);
-        const menu = '.select__menu .select__option, .select__menu-list [role="option"], [class*="menu" i] [role="option"]';
-        const options = s.frame.locator(menu);
-        const pick = pickComboboxOption(await options.allInnerTexts(), value);
+        // Suggestions can come from the site's server, so they get a moment.
+        let options = s.frame.locator(CHOICES);
+        let pick = -1;
+        for (const end = Date.now() + 3_000; pick < 0 && Date.now() < end;) {
+          await s.page.waitForTimeout(300);
+          const list = (await loc.getAttribute("aria-controls")) ?? (await loc.getAttribute("aria-owns"));
+          const own = list && s.frame.locator(`[id="${cssAttr(list)}"] [role="option"]:visible`);
+          options = own && (await own.count()) ? own : s.frame.locator(CHOICES);
+          pick = pickComboboxOption(await options.allInnerTexts(), value);
+        }
         if (pick >= 0) {
           await options.nth(pick).click();
         } else {
-          // No exact or single whole-word option: close the menu and leave the field to the person.
-          await s.page.keyboard.press("Escape").catch(() => {});
+          // No exact or single whole-word option: leave the field to the person. Not with Escape, which also closes the box a form can stand in.
+          await loc.blur().catch(() => {});
           gaveUp = true;
         }
       } else if (meta.type === "select") {
-        await loc.selectOption({ label: value }).catch(async () => {
+        // extract.ts shows the first 160 letters of a choice, so a longer one is found by its start.
+        const long = value.length < 159 ? -1 : (await loc.locator("option").allTextContents()).findIndex((text) => text.replace(/\s+/g, " ").trim().startsWith(value));
+        if (long >= 0) await loc.selectOption({ index: long });
+        else await loc.selectOption({ label: value }).catch(async () => {
           await loc.selectOption(value);
         });
+      } else if (meta.type === "checkbox" && meta.options?.length && (await loc.getAttribute("multiple")) !== null) {
+        await loc.selectOption(checkboxSelections(value, meta.options).map((label) => ({ label })));
       } else if (meta.type === "checkbox" && meta.options?.length) {
         const wanted = checkboxSelections(value, meta.options);
         const boxes = s.frame.locator(`[data-co-field="${cssAttr(fid)}"]`);
@@ -647,12 +723,13 @@ export async function fillSession(
       } else {
         const liveType = ((await loc.getAttribute("type").catch(() => "")) || "").toLowerCase();
         if (liveType === "password") continue;
-        const current = (await loc.inputValue().catch(() => "")).trim();
-        // Replace only a value that this session wrote. Another value on the form was typed there by the person, so it stays.
+        const current = (await loc.inputValue().catch(async () => ((await loc.getAttribute("contenteditable")) === null ? "" : loc.innerText()))).trim();
+        // Replace only a value that this session or the site wrote. Another value on the form was typed there by the person, so it stays.
+        // A country code is replaced only by a number with one.
         // Both sides are trimmed, so a padded answer still matches on the next run.
         const answer = value.trim();
         const remembered = s.written?.get(fid);
-        if (answer && (!current || current === remembered)) {
+        if (answer && (!current || (ONLY_A_START.test(current) && answer[0] === current[0]) || current === remembered || current === siteWrote[fid]?.trim())) {
           if (current !== answer) await loc.fill(answer);
           (s.written ??= new Map()).set(fid, answer);
         }
@@ -664,6 +741,7 @@ export async function fillSession(
     steps.push({ fieldId: fid, ok });
   }
   await settle(s.page);
+  await sleep(1_000); // a page can check, change or empty a field a moment after it was left. The block stays on for longer than this
   const endPath = (() => {
     try {
       return new URL(s.frame.url()).pathname;
@@ -671,11 +749,12 @@ export async function fillSession(
       return s.frame.url();
     }
   })();
+  const more = await sinceAsked(s, fieldsMeta).catch(() => []);
   // Read the form back, so the person hears of an answer that did not land before they take over.
   const issues = await verifyFill(s.frame, fieldsMeta, { ...answers, ...attached }).catch(() => [
     { level: "warn" as const, code: "fill-unverified" },
   ] as ApplyIssue[]);
-  return { steps, navigated: endPath !== startPath, issues };
+  return { steps, navigated: endPath !== startPath, issues, more };
 }
 
 /** Hand the filled form to the person, who reviews and submits it. The window was kept off the screen during the first fill,
@@ -688,7 +767,8 @@ export async function handoffSession(id: string): Promise<void> {
     try {
       const cdp = await s.context.newCDPSession(s.page);
       const { windowId, bounds } = await cdp.send("Browser.getWindowForTarget");
-      if (!s.handedOff) await cdp.send("Browser.setWindowBounds", { windowId, bounds: { left: 80, top: 60, width: 1280, height: 920, windowState: "normal" } });
+      const [wide, high] = await s.page.evaluate(() => [screen.availWidth, screen.availHeight]).catch(() => [0, 0]);
+      if (!s.handedOff) await cdp.send("Browser.setWindowBounds", { windowId, bounds: { left: 80, top: 60, width: Math.min(1280, (wide || 1360) - 80), height: Math.min(920, (high || 980) - 60), windowState: "normal" } });
       else if (bounds.windowState === "minimized") await cdp.send("Browser.setWindowBounds", { windowId, bounds: { windowState: "normal" } });
       await cdp.detach().catch(() => {});
     } catch {

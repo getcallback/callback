@@ -1,7 +1,7 @@
 import type { Page, Frame, Locator } from "playwright-core";
 import type { ApplyField } from "./extract";
 import type { ApplyIssue } from "./issue";
-import { pickComboboxOption } from "./option-match.mjs";
+import { ONLY_A_START, pickComboboxOption, sameAnswer } from "./option-match.mjs";
 import { checkboxSelections } from "./checkbox-options.mjs";
 import { unsupportedInAppAts } from "./unsupported-ats.mjs";
 import { pickApplicationHref } from "./apply-link.mjs";
@@ -65,15 +65,20 @@ export async function dismissConsent(page: Page): Promise<void> {
   }
 }
 
-/** Keep every click in OUR page: many "Apply" links are <a target="_blank">, and a new tab is not followed. */
+/** Keep every click in OUR page: many "Apply" links are <a target="_blank">, and a new tab is not followed. What it takes away, giveNewTabsBack brings back. */
 export async function dropNewTabs(page: Page): Promise<void> {
   for (const fr of page.frames()) {
     await fr
       .evaluate(() => {
-        document.querySelectorAll('a[target="_blank"], a[target="_new"], form[target]').forEach((el) => el.removeAttribute("target"));
+        document.querySelectorAll('a[target="_blank"], a[target="_new"], form[target]').forEach((el) => {
+          el.setAttribute("data-co-target", el.getAttribute("target")!);
+          el.removeAttribute("target");
+        });
         // a script's "apply" handler opens a window itself
         try {
-          (window as unknown as { open: (u?: string) => Window | null }).open = (u?: string) => {
+          const own = window as unknown as { open: unknown; __coOpen?: unknown };
+          own.__coOpen ??= own.open;
+          own.open = (u?: string) => {
             if (u) location.href = u;
             return null;
           };
@@ -83,6 +88,19 @@ export async function dropNewTabs(page: Page): Promise<void> {
       })
       .catch(() => {});
   }
+}
+
+/** The page is theirs now. Its privacy notice opens beside the filled form again, and not in place of it. */
+export async function giveNewTabsBack(page: Page): Promise<void> {
+  await Promise.all(page.frames().map((frame) => frame.evaluate(() => {
+    for (const el of document.querySelectorAll("[data-co-target]")) {
+      el.setAttribute("target", el.getAttribute("data-co-target")!);
+      el.removeAttribute("data-co-target");
+    }
+    const own = window as unknown as { open: unknown; __coOpen?: unknown };
+    if (own.__coOpen) own.open = own.__coOpen;
+    delete own.__coOpen;
+  }).catch(() => {})));
 }
 
 /** The posting URL when this href is a refused host: Workday, iCIMS, UKG or one in apply.handoff_hosts. Without
@@ -236,7 +254,7 @@ export async function classifyEmpty(page: Page, url: string, handoffHosts?: stri
     .evaluate(() => {
       const t = (document.title || "").toLowerCase();
       const body = (document.body?.innerText || "").toLowerCase().slice(0, 6000);
-      const hasPassword = !!document.querySelector('input[type="password"]');
+      const hasPassword = Array.from(document.querySelectorAll('input[type="password"]')).some((box) => box.checkVisibility({ visibilityProperty: true }));
       const challengeDom = !!document.querySelector(
         '#challenge-running, #challenge-form, .cf-browser-verification, iframe[src*="challenges.cloudflare.com"], .g-recaptcha, .h-captcha, #px-captcha, [class*="datadome" i], #cf-please-wait',
       );
@@ -321,28 +339,31 @@ export function comboboxDisplayMatches(actual: string, intended: string): boolea
 
 /** What each field says now, for a page the person had open before me: theirs, or filled in by the site. An empty one is left out. */
 export async function readAnswers(frame: Frame): Promise<Record<string, string>> {
-  return frame.evaluate(() => {
+  const found = await frame.evaluate(() => {
     const flat = (text: string | null | undefined) => (text ?? "").replace(/\s+/g, " ").trim();
     const found: Record<string, string> = {};
-    for (const el of Array.from(document.querySelectorAll("[data-co-field]"))) {
+    for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-co-field]"))) {
       const id = el.getAttribute("data-co-field")!;
       const field = el as HTMLInputElement;
       const choice = flat(el.getAttribute("data-co-option")) || "yes";
       let says = "";
-      if (el.tagName === "BUTTON") says = el.getAttribute("aria-pressed") === "true" ? choice : "";
+      if (el.tagName === "BUTTON" && !el.hasAttribute("data-co-option")) says = /^(please )?(select|choose)|^--/i.test(flat(el.innerText)) ? "" : flat(el.innerText);
+      else if (el.tagName === "BUTTON") says = el.getAttribute("aria-pressed") === "true" ? choice : "";
       else if (field.type === "radio" || field.type === "checkbox") says = field.checked ? choice : "";
       else if (field.type === "file") says = field.files?.[0]?.name ?? "";
+      else if (el.tagName === "SELECT" && el.hasAttribute("multiple")) says = Array.from((el as unknown as HTMLSelectElement).selectedOptions, (option) => flat(option.textContent)).join(", ");
       else if (el.tagName === "SELECT") {
         // The browser itself picks the first choice of a list, so that one is nobody's answer.
         const list = el as HTMLSelectElement;
         const text = flat(list.selectedOptions[0]?.textContent);
         says = list.value && (list.selectedIndex > 0 || list.selectedOptions[0].defaultSelected) && !/^(select|choose|please|--)/i.test(text) ? text : "";
       } else if (el.getAttribute("role") === "combobox") says = flat(el.closest('[class*="select-shell" i], [class*="select__control" i]')?.querySelector('[class*="single-value" i], [class*="singleValue" i], [class*="multi-value" i]')?.textContent) || field.value.trim();
-      else says = field.value.trim();
+      else says = (el.isContentEditable ? el.innerText : field.value).trim();
       if (says) found[id] = found[id] ? `${found[id]}, ${says}` : says;
     }
     return found;
   });
+  return Object.fromEntries(Object.entries(found).filter(([, says]) => !ONLY_A_START.test(says)));
 }
 
 /** Read the real form back after the fill: did every answer land, is a required field empty, does the page show an error?
@@ -355,8 +376,8 @@ export async function verifyFill(frame: Frame, fields: ApplyField[], answers: Re
       .filter((f) => f.type === "checkbox" && f.options.length)
       .map((f) => [f.id, checkboxSelections(answers[f.id] || "", f.options).map(normOption)]),
   );
-  type Combo = { label: string; intended: string; actual: string; required: boolean };
-  type R = { mismatches: string[]; requiredEmpty: string[]; unverified: string[]; flagged: boolean; comboboxes: Combo[] };
+  type Shown = { id: string; intended: string; actual: string; required: boolean };
+  type R = { mismatches: string[]; requiredEmpty: string[]; unverified: string[]; flagged: boolean; comboboxes: Shown[]; texts: Shown[] };
   let readFailed = false;
   const res = await frame
     .evaluate(
@@ -366,47 +387,44 @@ export async function verifyFill(frame: Frame, fields: ApplyField[], answers: Re
         const mismatches: string[] = [];
         const requiredEmpty: string[] = [];
         const unverified: string[] = [];
-        const comboboxes: { label: string; intended: string; actual: string; required: boolean }[] = [];
-        const note = (label: string, intended: string | undefined, actual: string, required: boolean) => {
-          if (intended && intended.trim()) {
-            if (norm(actual) !== norm(intended)) mismatches.push(label);
-          } else if (required && !norm(actual)) {
-            requiredEmpty.push(label);
-          }
-        };
+        const comboboxes: { id: string; intended: string; actual: string; required: boolean }[] = [];
+        const texts: typeof comboboxes = [];
         for (const f of meta) {
           const intended = answers[f.id];
           const el = document.querySelector(`[data-co-field="${f.id}"]`) as HTMLElement | null;
+          // Attaching can fail silently on a custom dropzone. A page that takes the file and empties the input, or takes it away,
+          // shows its name instead.
+          const named = f.type === "file" && !!intended && document.body.innerText.includes(intended);
           if (!el) {
+            if (named) continue;
             // A file field is filled from the CV path, not from the answers. Any other field we meant to fill, and every
             // required one, counts as unverified when it is gone.
             const answered = f.type !== "file" && typeof intended === "string" && intended.trim();
-            if (f.required || answered) unverified.push(f.label);
+            if (f.required || answered) unverified.push(f.id);
             continue;
           }
           if (f.type === "file") {
-            // Attaching can fail silently on a custom dropzone. A page that takes the file and empties the input shows
-            // its name instead.
             const filesEl = el as HTMLInputElement;
-            const has = !!(filesEl.files && filesEl.files.length > 0) || !!(intended && document.body.innerText.includes(intended));
-            if (f.required && !has) requiredEmpty.push(f.label);
-            else if (intended && !has) mismatches.push(f.label);
+            const has = !!(filesEl.files && filesEl.files.length > 0) || named;
+            if (f.required && !has) requiredEmpty.push(f.id);
+            else if (intended && !has) mismatches.push(f.id);
             continue;
           }
           if (f.type === "checkbox" && Array.isArray(f.options) && f.options.length) {
             const grp = Array.from(document.querySelectorAll(`[data-co-field="${f.id}"]`)) as HTMLInputElement[];
-            const selected = grp.filter((box) => box.checked).map((box) => norm(box.getAttribute("data-co-option") || box.value || ""));
+            const selected = el.tagName === "SELECT" ? Array.from((el as HTMLSelectElement).selectedOptions, (option) => norm(option.textContent))
+              : grp.filter((box) => box.checked).map((box) => norm(box.getAttribute("data-co-option") || box.value || ""));
             const wanted = checkboxWanted[f.id] || [];
             const same = selected.length === wanted.length && wanted.every((part) => selected.includes(part));
-            if (wanted.length && !same) mismatches.push(f.label);
-            if (f.required && selected.length === 0) requiredEmpty.push(f.label);
+            if (wanted.length && !same) mismatches.push(f.id);
+            if (f.required && selected.length === 0) requiredEmpty.push(f.id);
             continue;
           }
           if (f.type === "checkbox") {
             const on = (el as HTMLInputElement).checked;
-            if (intended && intended.trim() && checkedWord(intended) !== on) mismatches.push(f.label);
+            if (intended && intended.trim() && checkedWord(intended) !== on) mismatches.push(f.id);
             // An intended "false" matches an unchecked box, but a required box still has to be checked.
-            if (f.required && !on) requiredEmpty.push(f.label);
+            if (f.required && !on) requiredEmpty.push(f.id);
             continue;
           }
           if (f.type === "radio") {
@@ -415,25 +433,26 @@ export async function verifyFill(frame: Frame, fields: ApplyField[], answers: Re
             const actual = chosen ? (chosen.getAttribute("data-co-option") || chosen.value || "") : "";
             const matches = !!(intended && intended.trim() && chosen && (norm(actual) === norm(intended) || norm(chosen.value) === norm(intended)));
             if (intended && intended.trim()) {
-              if (!matches) mismatches.push(f.label);
+              if (!matches) mismatches.push(f.id);
             } else if (chosen) {
               // A selected radio with no intended answer was not one we listed.
-              mismatches.push(f.label);
-            } else if (f.required && !chosen) requiredEmpty.push(f.label);
+              mismatches.push(f.id);
+            } else if (f.required && !chosen) requiredEmpty.push(f.id);
             continue;
           }
           if (f.combobox) {
-            // react-select keeps the choice in a sibling .select__single-value and leaves the tagged input empty. A visible
-            // placeholder means empty; neither of the two means we cannot see the choice. Compared in Node, with the same
+            // react-select keeps the choice in a sibling .select__single-value and leaves the tagged input empty, and others keep
+            // it in the input. A visible placeholder means empty; neither of the two means we cannot see the choice. Compared in Node, with the same
             // matcher as the fill, so "Springfield" matches "Springfield, IL".
             const shell = el.closest('[class*="select-shell" i], [class*="select__container" i], [class*="select__control" i], [class*="value-container" i]') || el.parentElement?.parentElement || el.parentElement;
-            const sv = shell?.querySelector('.select__single-value, [class*="single-value" i], [class*="singleValue" i], [class*="multi-value" i]');
+            const sv = shell?.querySelector('.select__single-value, [class*="single-value" i], [class*="singleValue" i], [class*="multi-value" i], [class*="value-label" i]');
             const ph = shell?.querySelector('.select__placeholder, [class*="placeholder" i]');
-            const svText = (sv?.textContent || "").trim();
+            const own = el.tagName === "BUTTON" ? el.innerText.replace(/^\s*((please )?(select|choose)|--).*/i, "") : (el as HTMLInputElement).value;
+            const svText = (sv?.textContent || own || "").trim();
             const intendedText = typeof intended === "string" ? intended : "";
-            if (svText) comboboxes.push({ label: f.label, intended: intendedText, actual: svText, required: f.required });
-            else if (ph && (ph as HTMLElement).offsetParent !== null) comboboxes.push({ label: f.label, intended: intendedText, actual: "", required: f.required });
-            else if (f.required || intendedText.trim()) unverified.push(f.label);
+            if (svText) comboboxes.push({ id: f.id, intended: intendedText, actual: svText, required: f.required });
+            else if (ph && (ph as HTMLElement).offsetParent !== null) comboboxes.push({ id: f.id, intended: intendedText, actual: "", required: f.required });
+            else if (f.required || intendedText.trim()) unverified.push(f.id);
             continue;
           }
           if ((el as HTMLSelectElement).tagName === "SELECT") {
@@ -446,39 +465,41 @@ export async function verifyFill(frame: Frame, fields: ApplyField[], answers: Re
               .map((part) => (part || "").replace(/\s+/g, " ").trim())
               .filter((part) => !blankish(part));
             if (intended && intended.trim()) {
-              if (!texts.some((part) => norm(part) === norm(intended))) mismatches.push(f.label);
-            } else if (f.required && (blankish(value) || texts.length === 0)) requiredEmpty.push(f.label);
+              if (!texts.some((part) => norm(part) === norm(intended) || (intended.length >= 159 && norm(part).startsWith(norm(intended))))) mismatches.push(f.id);
+            } else if (f.required && (blankish(value) || texts.length === 0)) requiredEmpty.push(f.id);
             continue;
           }
-          note(f.label, intended, (el as HTMLInputElement).value || "", f.required);
+          texts.push({ id: f.id, intended: intended ?? "", actual: (el.isContentEditable ? el.innerText : (el as HTMLInputElement).value) || "", required: f.required });
         }
         const errSel = '[aria-invalid="true"], [role="alert"], [class*="error" i]:not([class*="clear" i]):not([class*="error-free" i])';
         const flagged = (Array.from(document.querySelectorAll(errSel)) as HTMLElement[]).some((e) => {
           const txt = (e.textContent || "").replace(/\s+/g, " ").trim();
           return txt.length > 2 && txt.length < 160 && e.offsetParent !== null;
         });
-        return { mismatches, requiredEmpty, unverified, flagged, comboboxes };
+        return { mismatches, requiredEmpty, unverified, flagged, comboboxes, texts };
       },
       { meta, answers, checkboxWanted },
     )
     .catch(() => {
       readFailed = true;
-      return { mismatches: [], requiredEmpty: [], unverified: meta.map((f) => f.label), flagged: false, comboboxes: [] } as R;
+      return { mismatches: [], requiredEmpty: [], unverified: meta.map((f) => f.id), flagged: false, comboboxes: [], texts: [] } as R;
     });
 
-  for (const box of res.comboboxes ?? []) {
+  for (const [shown, same] of [[res.comboboxes, comboboxDisplayMatches], [res.texts, sameAnswer]] as const) for (const box of shown ?? []) {
     const intended = box.intended.trim();
     if (intended) {
-      if (!comboboxDisplayMatches(box.actual, intended)) res.mismatches.push(box.label);
+      if (!same(box.actual, intended)) res.mismatches.push(box.id);
     } else if (box.required && !box.actual.trim()) {
-      res.requiredEmpty.push(box.label);
+      res.requiredEmpty.push(box.id);
     }
   }
 
   const out: ApplyIssue[] = [];
-  if (res.mismatches.length) out.push({ level: "warn", code: "fill-mismatch", labels: res.mismatches });
-  if (res.requiredEmpty.length) out.push({ level: "warn", code: "required-empty", labels: res.requiredEmpty });
-  if (res.unverified.length) out.push({ level: "warn", code: "fill-unverified", labels: res.unverified });
+  // Two fields can have the same words, so the id says which one it is.
+  const about = (code: string, ids: string[]) => { if (ids.length) out.push({ level: "warn", code, ids, labels: ids.map((id) => meta.find((f) => f.id === id)!.label) }); };
+  about("fill-mismatch", res.mismatches);
+  about("required-empty", res.requiredEmpty);
+  if (res.unverified.length) about("fill-unverified", res.unverified);
   else if (readFailed) out.push({ level: "warn", code: "fill-unverified" });
   if (res.flagged) out.push({ level: "warn", code: "validation" });
   return out;

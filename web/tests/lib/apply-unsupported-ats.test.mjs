@@ -80,6 +80,7 @@ function pageForTrigger({ atsHref = null, applyHref = null } = {}) {
       url: () => "https://careers.acme.test/jobs/1",
       context: () => ({ pages: () => [] }),
       evaluate: async () => undefined,
+      on() {},
       goto: async (href) => {
         gotos.push(href);
       },
@@ -216,6 +217,7 @@ function careerPage(careerUrl, blockedHref, closed, options = {}) {
     url: () => current,
     isClosed: () => false,
     context: () => context,
+    on() {},
     goto: async (href) => {
       if (options.redirectOn && href === options.redirectOn) {
         if (options.redirectAfterWait) {

@@ -29,6 +29,9 @@ const { fillSession } = await import("../../src/lib/apply/session.ts");
 const resume = { id: "resume", type: "file", label: "Resume", required: true };
 const cover = { id: "cover", type: "file", label: "Cover letter", required: false };
 
+/** A page that asks its server for nothing. */
+const quiet = { on() { return this; }, off() { return this; } };
+
 async function withSession(frame, page, fn) {
   const id = `fixture-${crypto.randomUUID()}`;
   globalThis.__coApplySessions.set(id, { id, frame, page });
@@ -53,7 +56,7 @@ for (const exactFails of [false, true]) {
       }),
       evaluate: async () => ({ mismatches: [], requiredEmpty: [], flagged: false }),
     };
-    const page = { screenshot: async () => Buffer.from("fixture"), frames: () => [frame] };
+    const page = { ...quiet, frames: () => [frame] };
     const result = await withSession(frame, page, (id) => fillSession(id, {}, [cover, resume], "/fixture/cv.pdf"));
     assert.deepEqual(uploads, exactFails ? [] : [{ selector: '[data-co-field="resume"]', file: "/fixture/cv.pdf" }]);
     assert.equal(result.steps.length, 1);
@@ -73,7 +76,7 @@ test("the letter goes to the field for the letter, and the CV to its own", async
     evaluate: async () => ({ mismatches: [], requiredEmpty: [], flagged: false }),
   };
   const fields = [cover, resume, { id: "other", type: "file", label: "Letter of recommendation" }];
-  await withSession(frame, { screenshot: async () => Buffer.from("fixture"), frames: () => [frame] }, (id) => fillSession(id, {}, fields, cv, "Jane-CV.pdf", { path: letter, name: "Jane-Letter-Acme.pdf" }));
+  await withSession(frame, { ...quiet, frames: () => [frame] }, (id) => fillSession(id, {}, fields, cv, "Jane-CV.pdf", { path: letter, name: "Jane-Letter-Acme.pdf" }));
   assert.deepEqual(uploads, { cover: ["Jane-Letter-Acme.pdf", "007-letter.pdf"], resume: ["Jane-CV.pdf", "cv.pdf"] });
 });
 
@@ -95,7 +98,7 @@ test("CV upload carries the display name and leaves the file on disk as it was",
     }),
     evaluate: async () => ({ mismatches: [], requiredEmpty: [], flagged: false }),
   };
-  const page = { screenshot: async () => Buffer.from("fixture"), frames: () => [frame] };
+  const page = { ...quiet, frames: () => [frame] };
   const result = await withSession(frame, page, (id) => fillSession(id, {}, [resume], onDisk, "Jane-Doe-Data-Engineer-CV.pdf"));
   assert.equal(result.steps[0].ok, true);
   assert.equal(uploads.length, 1);
@@ -117,7 +120,7 @@ test("CV upload without a display name still sends the path", async () => {
     }),
     evaluate: async () => ({ mismatches: [], requiredEmpty: [], flagged: false }),
   };
-  const page = { screenshot: async () => Buffer.from("fixture"), frames: () => [frame] };
+  const page = { ...quiet, frames: () => [frame] };
   await withSession(frame, page, (id) => fillSession(id, {}, [resume], "/fixture/cv.pdf"));
   assert.deepEqual(uploads, ["/fixture/cv.pdf"]);
 });
@@ -149,8 +152,12 @@ test("a re-rendered resume field never receives its CV through the cover input",
 
   // ATS hydration replaces an input after extraction, losing data-co-field.
   await page.locator("#resume").evaluate((el) => el.outerHTML = '<input id="resume" type="file">');
+  const again = await withSession(page.mainFrame(), page, (id) => fillSession(id, {}, form.fields, pdf));
+  assert.equal(await page.locator("#cover").evaluate((el) => el.files.length), 0, "the CV must not land in the cover-letter field");
+  assert.equal(await page.locator("#resume").evaluate((el) => el.files.length), 1, "its words say which one it is");
+  assert.equal(again.steps[0].ok, true);
+  await page.locator("#resume").evaluate((el) => { el.labels[0].remove(); el.remove(); });
   const failed = await withSession(page.mainFrame(), page, (id) => fillSession(id, {}, form.fields, pdf));
   assert.equal(await page.locator("#cover").evaluate((el) => el.files.length), 0, "the CV must not land in the cover-letter field");
-  assert.equal(await page.locator("#resume").evaluate((el) => el.files.length), 0);
   assert.equal(failed.steps[0].ok, false);
 });
