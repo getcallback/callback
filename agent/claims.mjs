@@ -4,7 +4,7 @@
  */
 import { extractSkills } from '../engine/skill-extract.mjs';
 import { inDigits, moneyIn } from '../web/src/lib/money.mjs';
-import { changeCheck } from './figures.mjs';
+import { changeCheck, givesChanges } from './figures.mjs';
 import { fullWords } from './full-words.mjs';
 import { yearsOn } from './grow.mjs';
 import { borrowedNumber, DAY, flat, foreignLines, historyLines, historyParts, inventedLink, inventedMotive, inventedNumber, knownNumbers, leakedPay, madeUpQuotes, MONTH, nameIn, newNames, numbers, overclaims, partsOf, plainNumber, plainPauses, problems, saysMore, saysTheyDid, sentences, sharedWords, speaksOfThem, standsIn, straight, toCheck, withoutGaps } from './grounding.mjs';
@@ -230,10 +230,15 @@ function movedTool(part, { lines, parts, given }) {
   return about.length > 0 && tools.some((tool) => lines.some((line) => extractSkills(line).has(tool)) && !about.some((one) => extractSkills(one).has(tool)));
 }
 
-/** A change or an amount of their work that their history gives otherwise. In a sentence about the company it is the company's. */
-function otherChange(sentence, { given, changes }) {
-  if (given === null || (!saysTheyDid(sentence) && /\b(?:I|you|yours?)\b/i.test(sentence))) return false;
-  const found = changes(sentence);
+/** "I own a budget of €1.8 million" is said of now, and is as much a claim as "I had". */
+const HAS_NOW = /\bI (?:(?:now|also|currently|still) )?(?:own|run|lead|manage|hold|handle|am responsible for)\b/;
+export const saysOfWork = (sentence) => saysTheyDid(sentence) || HAS_NOW.test(sentence);
+/** A change or an amount of their work that their history gives otherwise. In a sentence about the company it is the company's. `before`: the sentence in front, which says of what "it now takes 4 hours" is. */
+function otherChange(sentence, { given, changes, theirs, company }, before) {
+  const mine = given === null ? '' : partsOf(sentence).join(', ');
+  if (!mine || (!saysOfWork(mine) && /\b(?:I|you|yours?)\b/i.test(mine))) return false;
+  if ((!speaksOfThem(mine) || READ.test(mine)) && ((company && new RegExp(called(company), 'u').test(mine)) || theirs(mine))) return false;
+  const found = changes(mine, `${before} ${sentence}`);
   return found === 'turned' ? 'it turns the change round. Say it from what it was to what it is now, as their history does' : Boolean(found);
 }
 const SPOKEN = /\b(?:called|calls|said|says|told|wrote|described|praised)\b[^"\n]{0,40}"(?=\p{L})([^"\n]+)"/iu;
@@ -268,12 +273,12 @@ function claimed(text, { own, said = own, given = null, company = '', to = '', t
   const projects = (cv?.projects ?? []).map(({ name }) => name);
   const lines = [...historyLines(own).filter((line) => !/^#/.test(line)), ...(cv?.certifications ?? []).map(({ title }) => `Certificate: ${title}`), ...(cv?.awards ?? []).map(({ title, org }) => `Award: ${title}, ${org ?? ''}`), ...jobs.filter((job) => job.company && jobs.some((other) => other.company === job.company && other.role !== job.role)).map((job) => `Promoted at ${job.company}`)];
   // I cannot read a history in another language, so there nothing is wrong for sure.
-  const known = { cv, own, said, given, company, to: `${company} ${to}`, typed, offer, asked, root, jobs, lines, studied: (cv?.education ?? []).map((one) => Object.values(one).join(' ')), foreign: foreignLines(lines).length > lines.length / 2, leads: LED_TEAM.test(own), learned: onlyLearned(lines), projects, parts: historyParts(facts), changes: changeCheck([...historyLines(own), ...sentences(typed.replaceAll('\\n', '\n'))]), named: projects.filter((name) => nameIn(name).test(text)) };
+  const known = { cv, own, said, given, company, to: `${company} ${to}`, typed, offer, asked, root, jobs, lines, studied: (cv?.education ?? []).map((one) => Object.values(one).join(' ')), foreign: foreignLines(lines).length > lines.length / 2, leads: LED_TEAM.test(own), learned: onlyLearned(lines), projects, parts: historyParts(facts), changes: changeCheck([...historyLines(own), ...sentences(typed.replaceAll('\\n', '\n'))]), theirs: givesChanges(historyLines(given ?? '')), named: projects.filter((name) => nameIn(name).test(text)) };
   const byPart = (part) => BY_PART.flatMap((check) => check(part, known)).filter(Boolean);
-  return sentences(text).flatMap((sentence) => {
+  return sentences(text).flatMap((sentence, i, all) => {
     const mine = fullWords(asMine(sentence));
     const [, want] = (given !== null && mine.match(ASKED)) || [];
-    return [...(given === null || speaksOfThem(mine) ? partsOf(mine) : []).flatMap(byPart), ...[businessResult, manyMore, movedFigure, otherChange, shortQuote].map((check) => check(mine, known)), given !== null && offerTalk(mine, known), Boolean(want) && byPart(`I had been ${want}`).length > 0]
+    return [...(given === null || speaksOfThem(mine) ? partsOf(mine) : []).flatMap(byPart), ...[businessResult, manyMore, movedFigure, otherChange, shortQuote].map((check) => check(mine, known, all[i - 1] ?? '')), given !== null && offerTalk(mine, known), Boolean(want) && byPart(`I had been ${want}`).length > 0]
       .filter(Boolean).map((why) => ({ why: why !== true && why, claim: plainPauses(sentence).replace(/[.!?]+$/, '').trim() }));
   });
 }

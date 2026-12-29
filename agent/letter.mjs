@@ -6,10 +6,10 @@ import { fileURLToPath } from 'node:url';
 import { kebab } from '../engine/lib/output-names.mjs';
 import { PAGE_WIDTHS } from '../engine/lib/page-format.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
-import { byDates, noSuchDegree, toSettle } from './claims.mjs';
+import { byDates, noSuchDegree, saysOfWork, toSettle } from './claims.mjs';
 import { factProblems, theirFiles } from './cv.mjs';
 import { changeCheck, stillInvented, wrongFigures } from './figures.mjs';
-import { flat, historyLines, inventedPay, isTheirTool, leakedPay, numbers, sameCount, saysMore, saysTheyDid, sentences, sharedWords, thingsIn, yearsGiven, yearsIn } from './grounding.mjs';
+import { flat, historyLines, inventedPay, isTheirTool, leakedPay, numbers, sameCount, saysMore, sentences, sharedWords, thingsIn, yearsGiven, yearsIn } from './grounding.mjs';
 import { loadKit } from './kits.mjs';
 import { approvedCv, paperFor, privatePay, readProfile } from './person.mjs';
 import { run } from './run.mjs';
@@ -63,7 +63,7 @@ export async function claimsWithoutProof(text, { kit, post = '', said = '' }, ro
   };
   // "The work I want to do at Snowflake" names the company. "I built it in Snowflake" names the tool.
   const theCompany = (claim) => flat(kit.company ?? '').split(' ').includes(flat(claim)) && flat(text).split(flat(claim)).slice(0, -1).every((before) => /\b(?:at|join|joining|for)\s$/.test(before));
-  const found = toSettle(text, { own, given, company: kit.company, to: `${kit.title} ${kit.place}`, root }).filter((claim) => typeof claim !== 'string' || ((saysTheyDid(claim) || !isTheirs(claim)) && !theCompany(claim)));
+  const found = toSettle(text, { own, given, company: kit.company, to: `${kit.title} ${kit.place}`, root }).filter((claim) => typeof claim !== 'string' || ((saysOfWork(claim) || !isTheirs(claim)) && !theCompany(claim)));
   if (!/\d/.test(inDigits(text))) return found;
   const folder = mkdtempSync(path.join(tmpdir(), 'callback-words-'));
   try {

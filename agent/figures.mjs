@@ -316,21 +316,31 @@ export function wrongFigures(lines, source, history = historyLines(source)) {
   return { wrong: wrong.join(' ') || null, unsure: found.filter(({ counted }) => counted.some(({ why }) => why === 'unsure')).map(({ line }) => line) };
 }
 
+/** The figures that `changeCheck` looks at. */
+const isChange = ({ role, kind, words }) => role || kind === 'money' || (words && (kind === '%' || kind === 'x'));
+/** Whether these lines give each change and amount of a sentence, for the same thing. @param {string[]} lines */
+export function givesChanges(lines) {
+  let own;
+  return (sentence) => proofs(sentence, own ??= readHistory(lines)).counted.every(({ said, why }) => !why || !isChange(said));
+}
 /**
  * For sentences of a letter or a message, which also speak of other things than their work: only a change, a part or an amount, such as "by half", "two thirds of", "from 3 days to 4 hours" or "₹18 lakh".
  * A number that stands nowhere in their history is for `borrowedNumber` and the fact check. Each sentence gives null when their history gives it too, "turned" when it gives the same change the other way round, and "other" when it gives none, or gives it for something else.
  * @param {string[]} history its lines
  */
 export function changeCheck(history) {
-  const told = ({ role, kind, words }) => role || kind === 'money' || (words && kind === '%');
+  const topic = (text) => (inDigits(text).match(/\p{L}+/gu) ?? []).filter((word) => says(word.toLowerCase())).join(' ');
   let own;
   let known;
-  return (sentence) => {
-    if (!read(sentence).figures.some(told)) return null;
+  return (said, before = '') => {
+    const { figures, words } = read(said);
+    if (!figures.some(isChange)) return null;
+    // "They now take 4 hours" says of what only in the words before it.
+    const sentence = words.size && !/^\W*(?:(?:and|but|now|so|today),? )?(?:it|they|that|this)\b/i.test(said) ? said : `${topic(before)} ${said}`;
     own ??= readHistory(history);
     known ??= knownNumbers(history.join('\n'));
-    const odd = proofs(sentence, own).counted.filter(({ said, why }) => why && told(said) && (said.words || known.has(said.n)));
+    const odd = proofs(sentence, own).counted.filter(({ said, why }) => why && isChange(said) && (said.words || known.has(said.n)));
     const turned = odd.some(({ said }) => said.was && own.some(({ figures }) => figures.some((one) => one.kind === said.kind && one.was && near(one.was, said.value) && near(one.value, said.was))));
-    return turned ? 'turned' : odd.length ? 'other' : null;
+    return turned ? 'turned' : odd.length && read(sentence).words.size ? 'other' : null;
   };
 }

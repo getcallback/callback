@@ -253,6 +253,19 @@ test('a change is theirs only as their history gives it: the same way round, in 
   }
 });
 
+test('a change of the company is no claim about them, and "they now take 4 hours" is about the sentence before it', async () => {
+  put('cv.md', '# CV -- Nikhil Rao\n\n## Work Experience\n\n### Zorvex Pay -- Pune\n\n**Software Engineer**\nJul 2022 - Present\n\n- Cut the time to settle a refund from 3 days to 4 hours\n- In August the ledger was down for 40 minutes\n- Own a budget of €1.8 million a year\n- Raised test coverage from 35% to 82%\n');
+  put('article-digest.md', '');
+  put('config/profile.yml', 'candidate:\n  years_of_experience: 4\n');
+  put('data/cv-approved.json', JSON.stringify(firstCv(readFileSync(path.join(root, 'cv.md'), 'utf8'))));
+  const own = theirWords(aboutThem());
+  const post = 'Quarrystone cut fraud by half for 1,200 shops. Refunds take 5 days and should take 1 hour.';
+  const about = { own, given: `${own}\n${post}\nQuarrystone`, figures: own, secret: [], company: 'Quarrystone', to: 'Engineer' };
+  const both = async (said) => [toSettle(said, about), await claimsWithoutProof(said, { kit: { company: 'Quarrystone', title: 'Engineer', place: 'Pune' }, post })];
+  for (const said of ['Quarrystone cut fraud by half for 1,200 shops.', 'Cutting fraud by half for 1,200 shops is hard.', 'You want refunds in 1 hour, not in 5 days, and I cut ours from 3 days to 4 hours.', 'Refunds used to take three days. They now take four hours.', 'I more than doubled test coverage.', 'I own a budget of €1.8 million a year.']) assert.deepEqual(await both(said), [[], []], said);
+  for (const [said, claim] of [['Refunds used to take three days. They now take 40 minutes.', 'They now take 40 minutes'], ['I cut fraud by half.'], ['I tripled test coverage.'], ['I own a budget of $1.8 million a year.']]) assert.deepEqual(await both(said), [[claim ?? said.slice(0, -1)], [claim ?? said.slice(0, -1)]], said);
+});
+
 test('a name without its accents, a degree with a dot and a notice in months are still theirs', async () => {
   put('cv.md', '# CV -- Nikhil Rao\n\n## Work Experience\n\n### Café Fédéral -- Pune\n\n**Software Engineer**\nJul 2022 - Present\n\n- Built the tracking API with the São Paulo office\n\n## Education\n\n- BTech in Information Technology, Example Institute (2020)\n');
   put('article-digest.md', '# What they told me\n\n- My notice period is 60 days.\n');
