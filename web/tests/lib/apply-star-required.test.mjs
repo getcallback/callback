@@ -28,6 +28,12 @@ const directOption = `${"G".repeat(160)} yes`;
 
 test("a trailing star marks the field required", async (t) => {
   const pageHtml = html.replace("</form>", `
+  <label for="first-star">* Full name</label>
+  <input id="first-star" name="first-star" type="text">
+  <label for="in-words">City (required)</label>
+  <input id="in-words" name="in-words" type="text">
+  <label for="legend-star">* Required if you live abroad</label>
+  <input id="legend-star" name="legend-star" type="text">
   <label for="long-star">${longStar}</label>
   <input id="long-star" name="long-star" type="text">
   <label for="inner-star">${innerStar}</label>
@@ -101,6 +107,7 @@ test("a trailing star marks the field required", async (t) => {
     assert.equal(byLabel["Phone *"], true);
     assert.equal(byLabel["What is 2 * 3"], false);
     assert.equal(byLabel.Email, true);
+    assert.deepEqual([byLabel["* Full name"], byLabel["City (required)"], byLabel["* Required if you live abroad"]], [true, true, false]);
     assert.equal(byLabel[longStar], true);
     assert.equal(byLabel[innerStar], false);
     const longQ = form.fields.find((f) => f.type === "radio" && f.label === longRadio);

@@ -264,12 +264,12 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
       if (inReactSelect && tag === "input" && !isCombobox) continue;
 
       const domRequired = (el as HTMLInputElement).required || el.getAttribute("aria-required") === "true";
-      // Only a trailing star is the required mark, read on the full label. Ashby draws the mark with CSS, so there
+      // Only a star at an end, or "(required)", is the required mark, read on the full label. Ashby draws the mark with CSS, so there
       // only a class on the question's label says it.
       const mark = fieldGroup(el)?.querySelector("label, legend");
       const marked = !!mark && /(^|[_\s-])required([_\s-]|$)/i.test(mark.getAttribute("class") || "")
         && [null, el].includes(document.getElementById((mark as HTMLLabelElement).htmlFor || ""));
-      const requiredFor = (label: string) => domRequired || marked || /[*\u2731]\s*$/.test(normalize(label));
+      const requiredFor = (label: string) => domRequired || marked || /^[*\u2731](?!\s*(required|indicates|mandatory|=))|[*\u2731]$|\(required\)$/i.test(normalize(label));
       const nativeId = (el as HTMLElement).id || undefined;
       const nativeName = (el as HTMLInputElement).name || undefined;
       const fid = `co${n++}`;

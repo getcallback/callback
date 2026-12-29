@@ -17,7 +17,7 @@ import { namesAnother, namesPlace, noticeAnswer, officeAnswer, othersIn, payAnsw
 import { isDay } from "../you/start.mjs";
 
 /** Lever's place box carries its own menu's messages in its label, and forms mark required fields with a star. */
-const plainLabel = (label) => String(label ?? "").replace(/\s*No location found\. Try entering a different location.*$/i, "").replace(/[\s*\u2731]+$/, "").trim();
+const plainLabel = (label) => String(label ?? "").replace(/\s*No location found\. Try entering a different location.*$/i, "").replace(/^[\s*\u2731]+|([\s*\u2731]|\(required\))+$/gi, "").trim();
 
 /** Where the saved answer for this field is. A form can ask the same thing twice: the second field takes the second answer. */
 export function answerIndex(answers, fields, field) {

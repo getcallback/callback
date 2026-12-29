@@ -242,7 +242,7 @@ test("matching by meaning only points at answers that exist", async () => {
 });
 
 test("what a form asks beyond the prepared answers is written, except what is personal", () => {
-  const questions = matchFields({ fields: [field("Describe an agent you shipped ✱", { type: "textarea" }), field("Current salary"), field("Can you work from Testville?"), field("Current location No location found. Try entering a different locationLoading")], kit, profile });
+  const questions = matchFields({ fields: [field("Describe an agent you shipped ✱", { type: "textarea" }), field("* Current salary (required)"), field("Can you work from Testville?"), field("Current location No location found. Try entering a different locationLoading")], kit, profile });
   assert.deepEqual(questions.map((q) => q.label), ["Describe an agent you shipped", "Current salary", "Can you work from Testville?", "Current location"]);
   const asked = unwritten(questions);
   assert.deepEqual(asked.map((q) => q.id), ["Describe an agent you shipped ✱", "Can you work from Testville?"]);
