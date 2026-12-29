@@ -83,6 +83,21 @@ test('a phone number in groups prints a CV again, and is nothing that was not tr
   assert.equal(countOutdated(home), before + 1);
 });
 
+test('a detail they save in the moment I begin to print is not put back to the older one', async (t) => {
+  const home = mkdtempSync(path.join(tmpdir(), 'callback-moment-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  await makeDemo(home, { pdfs: false });
+  mkdirSync(path.join(home, 'output'), { recursive: true });
+  writeFileSync(path.join(home, 'output', 'approved-cv.pdf'), '');
+  const main = path.join(home, 'data', 'cv-approved.json');
+  const cv = JSON.parse(readFileSync(main, 'utf8'));
+  const save = (phone) => writeFileSync(main, JSON.stringify({ ...cv, candidate: { ...cv.candidate, phone } }));
+  save('+91 90000 00001');
+  const numbers = ['+91 90000 00002'];
+  await refreshCvs(() => { if (numbers.length) save(numbers.pop()); }, home);
+  assert.equal(JSON.parse(readFileSync(main, 'utf8')).candidate.phone, '+91 90000 00002');
+});
+
 test('a new CV with a career break, dated like the jobs around it, is not old at once', async (t) => {
   const home = mkdtempSync(path.join(tmpdir(), 'callback-break-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));

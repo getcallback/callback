@@ -62,28 +62,30 @@ export function withDetails(cv, approved, study, root) {
 
 const detailsOf = ({ candidate, experience = [], education = [] }) => [...SHOWN.map((field) => candidate[field]), ...experience.flatMap(({ dates, location }) => [dates, location]), ...education.map(({ year }) => year)].map((one) => one || null);
 
-/** Every CV that still shows older details, and every letter whose words about their permit are no longer true. One already sent stays as the employer has it. `only`: the number of one application. */
+/** Every CV that still shows older details, and every letter whose words about their permit are no longer true. One already sent stays as the employer has it. `only`: the number of one application. `was`: the file as it was just before I read it. */
 function outdated(root, only = null) {
   const file = (name) => path.join(root, name);
   const [json, html, pdf] = ['data/cv-approved.json', 'output/approved-cv.html', 'output/approved-cv.pdf'].map(file);
+  const saved = readText(json);
   const approved = approvedCv(root);
   if (!approved) return [];
   const { location } = readProfile(root);
   const asWritten = withDates(approved, readText(file('cv.md'))); // a new CV gets its dates this way too, or it would be old at once
   const isOld = () => statSync(json).mtimeMs > statSync(pdf).mtimeMs || JSON.stringify(detailsOf(readJson(json))) !== JSON.stringify(detailsOf(approved));
-  const first = !only && existsSync(pdf) && isOld() ? [{ files: { json, html, pdf }, cv: approved, name: 'Your main CV', most: pagesFor(null) }] : [];
+  const first = !only && existsSync(pdf) && isOld() ? [{ files: { json, html, pdf }, was: saved, cv: approved, name: 'Your main CV', most: pagesFor(null) }] : [];
   return [...first, ...loadApplications(root).filter((entry) => (!only || entry.n === only) && (entry.stage === 'ready' || entry.stage === 'looked')).flatMap((entry) => {
     const { cv: made, evaluation, letter_permit: said } = loadKit(entry.n, root) ?? {};
     const { line } = permitWords(evaluation?.where, location);
     const letter = Boolean(said) && said !== line && { n: entry.n, line };
     // One that says something untrue is kept off every form, and gets these details when it is written again.
+    const was = made?.json && readText(file(made.json));
     const cv = made?.json && !made.untrue?.length && readJson(file(made.json));
     const now = cv && withDetails(cv, asWritten, evaluation, root);
     const is = now ? detailsOf(now) : [];
     const pairs = (cv ? detailsOf(cv) : []).map((was, i) => [was, is[i]]).filter((both) => new Set(both.map((one) => JSON.stringify(one))).size > 1);
     const untrue = pairs.filter(([was, now]) => was && spacedPhone(String(was)) !== now).map((both) => { const [line, instead] = both.map((one) => one?.display ?? one?.url ?? one); return { line, instead }; });
     const old = pairs.length > 0;
-    return !old && !letter ? [] : [{ n: entry.n, letter, ...(old && { files: { json: file(made.json), html: file(made.html), pdf: file(made.pdf) }, cv: now, untrue, name: `Your CV for ${entry.company}`, most: pagesFor(made) }) }];
+    return !old && !letter ? [] : [{ n: entry.n, letter, ...(old && { files: { json: file(made.json), html: file(made.html), pdf: file(made.pdf) }, was, cv: now, untrue, name: `Your CV for ${entry.company}`, most: pagesFor(made) }) }];
   })];
 }
 
@@ -97,16 +99,15 @@ export async function refreshCvs(step, root = getCallbackRoot(), only = null) {
   const failed = new Map();
   let done = 0;
   for (let next; (next = outdated(root, only).filter(({ files, letter }) => letter || !failed.has(files.json))).length;) {
-    const [{ n, files, cv, name, most, letter, untrue }] = next;
+    const [{ n, files, was: before, cv, name, most, letter, untrue }] = next;
     step(`Putting your new details on your CVs, ${next.length} to go`);
     // First, and whether or not the page still fits: what the letter says of it is no longer true.
     if (letter) saveKit(letter.n, lettersWith(letter.line), root);
     if (!files || failed.has(files.json)) continue;
-    const before = readFileSync(files.json, 'utf8');
     const draft = draftFiles(root);
     try {
       const { wrong, needs } = await buildCv(cv, draft, most, '', files.html);
-      // Someone who edited this CV in the meantime keeps their edit, and it is printed on the next turn.
+      // Someone who edited this CV since I read it keeps their edit, and it is printed on the next turn.
       if (readFileSync(files.json, 'utf8') !== before) continue;
       if (wrong && n) saveKit(n, (kit) => ({ cv: { ...kit.cv, untrue } }), root);
       if (wrong) failed.set(files.json, needs ?? (/pages; the allowed maximum/.test(wrong) ? `${name} no longer fits with your new details. Open it, take a line out and save it.` : `${name} did not pass my checks with your new details. Open it, change a line and save it, and I say what is wrong.`));
