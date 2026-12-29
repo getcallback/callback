@@ -33,7 +33,8 @@ import { boardReader, employerFinder } from './confirm.mjs';
 import { passedBecause, whatHappened } from './corrections.mjs';
 import { inventedNumber, inventedQuote } from './grounding.mjs';
 import { jobId, loadPost, loadReads, savePost, saveRead } from './job-reads.mjs';
-import { ENDED } from './jobs.mjs';
+import { loadNameBook } from './companies.mjs';
+import { avoider, ENDED } from './jobs.mjs';
 import { readText } from './kits.mjs';
 import { secondLook } from './left-out.mjs';
 import { marketRules } from './market.mjs';
@@ -138,10 +139,17 @@ export function waitingJobs(pipeline) {
   return jobs;
 }
 
+/** The waiting list without the companies they avoid: they can say so after I found the post, and the post can write the name in another way. */
+function toWeigh(root) {
+  const waiting = waitingJobs(readText(path.join(root, 'data', 'pipeline.md')));
+  const avoids = avoider(readText(path.join(root, 'data', 'blacklist.md')), loadNameBook(root, waiting.map(({ company }) => company)));
+  return waiting.filter(({ company, url }) => !avoids(company, url));
+}
+
 /** How many posts I found and no look has read yet. */
 export function leftToRead(root) {
   const reads = loadReads(root);
-  return waitingJobs(readText(path.join(root, 'data', 'pipeline.md'))).filter(({ id }) => !reads.has(id)).length;
+  return toWeigh(root).filter(({ id }) => !reads.has(id)).length;
 }
 
 /** Jobs already in the tracker that never went through the waiting list. One that has ended is not worth a reading. */
@@ -484,7 +492,7 @@ async function main() {
   const root = getCallbackRoot();
   const reads = loadReads(root);
   const notes = profileNotes(root);
-  const waiting = waitingJobs(readText(path.join(root, 'data', 'pipeline.md')));
+  const waiting = toWeigh(root);
   const listed = new Set(waiting.map((job) => job.id));
   const toRead = (job) => !reads.has(job.id) || worthAnotherTry(reads.get(job.id));
   const tracked = trackedJobs(loadTrackerRows(root).rows).filter((job) => !listed.has(job.id) && toRead(job));

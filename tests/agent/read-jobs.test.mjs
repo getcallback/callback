@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { bestToRead, checkRead, choose, describes, fetchPost, firstPosted, leftFor, oneEach, openPost, oraclePost, placesAbroad, readerPrompt, readPost, saysClosed, trackedJobs, waitingJobs, worthAnotherTry, sortTitles } from '../../agent/read-jobs.mjs';
+import { bestToRead, checkRead, choose, describes, fetchPost, firstPosted, leftFor, leftToRead, oneEach, openPost, oraclePost, placesAbroad, readerPrompt, readPost, saysClosed, trackedJobs, waitingJobs, worthAnotherTry, sortTitles } from '../../agent/read-jobs.mjs';
 import { fitScore, fitWords, mostAgainst, scoreChange, scoreWords } from '../../agent/score.mjs';
 import { closingWords, pastClosing } from '../../agent/trust.mjs';
 
@@ -78,6 +78,16 @@ test('waiting jobs: only open rows, once each, with place and date', () => {
     '- [ ] local:jds/x.md | Acme | Local',
   ].join('\n'));
   assert.deepEqual(jobs.map((j) => [j.title, j.place, j.posted]), [['AI Engineer', 'Pune', '2026-12-01'], ['No place', '', '2026-12-02']]);
+});
+
+test('a post that waits is not read once they avoid its company, however the post writes the name', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'callback-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'data'));
+  writeFileSync(path.join(root, 'data', 'pipeline.md'), ['Fernbank', 'Fernbank Pvt Ltd', 'Tidewell', ''].map((company, i) => `- [ ] https://jobs.example.com/${i} | ${company} | Backend Engineer | Pune`).join('\n'));
+  assert.equal(leftToRead(root), 4);
+  writeFileSync(path.join(root, 'data', 'blacklist.md'), '| Company | Since | Scope | Reason |\n|---|---|---|---|\n| Fernbank | 2026-01-01 | company |  |\n');
+  assert.equal(leftToRead(root), 2);
 });
 
 test('one opening is read once, however many cities it is posted in, and only from the list', async () => {
