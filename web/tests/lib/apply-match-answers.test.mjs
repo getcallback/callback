@@ -269,6 +269,10 @@ test("a start they gave as a month answers when they can start, and never a fiel
   const free = { ...profile, cover_letter: { start_from: "June 2027" } };
   const q = match([field("When can you start?"), field("Earliest start date", { type: "date" }), field("Notice period"), field("Notice period (days)", { type: "number" })], { profile: free });
   assert.deepEqual(Object.values(q).map(({ value }) => value), ["June 2027", "", "June 2027", ""]);
+  for (const other of ["Start date of current employment", "What is the start date of your current job?", "Is there anything that affects your start date?", "Can you confirm that your start date is flexible?"]) {
+    const { value, suggestion } = match([field(other)], { profile: free })[other];
+    assert.deepEqual([value, suggestion], ["", undefined], other);
+  }
   const none = (location) => match([field("Notice period")], { profile: { ...profile, location: { ...profile.location, ...location }, cover_letter: { notice_period_days: 0 } } })["Notice period"].value;
   assert.deepEqual([none({}), none({ needs_visa_in: ["United States"] })], ["None, I can start now", "None"], "nobody starts now where a permit comes first");
   const left = { ...profile, cover_letter: { notice_period_days: 0, start_from: "March 2027" } };

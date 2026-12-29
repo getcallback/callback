@@ -216,7 +216,7 @@ export function matchFields({ fields: read, kit, profile, asks = null, history =
     const visa = RIGHT_TO_WORK.test(category ?? "");
     const once = asksPay(label) ? payAnswer(field, profile, { answers: answers.filter((a) => asksPay(a.question)), asks })
       : visa ? visaAnswer(category, field, profile, { ...kit, beside }) : officeAnswer(field, profile, { place: placeOf(kit), company: kit?.company }) ?? noticeAnswer(field, profile, today);
-    const said = once ? once.value : category && category !== "salary" ? statedAnswer(category, field, profile) : null;
+    const said = once ? once.value : category && !/^(?:salary|start-date)$/.test(category) ? statedAnswer(category, field, profile) : null;
     const stated = fitted(field, said);
     const isLetter = isLetterLabel(label);
     const draft = saved?.answer || (isLetter ? fullLetter(kit, profile) : "");
