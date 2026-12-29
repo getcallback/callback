@@ -2,6 +2,9 @@
 //
 // Run from web/: node --experimental-strip-types --test tests/lib/apply-arrives.test.mjs
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { chromium } from "playwright-core";
 import { toolRequired } from "../../../tests/required-tools.mjs";
@@ -11,21 +14,25 @@ const { extractForm } = await import("../../src/lib/apply/extract.ts");
 const { fillSession } = await import("../../src/lib/apply/session.ts");
 const { classifyEmpty } = await import("../../src/lib/apply/diagnose.ts");
 
+const folder = mkdtempSync(join(tmpdir(), "apply-arrives-"));
+const cv = join(folder, "cv.pdf");
+writeFileSync(cv, "%PDF-1.4\n");
 let browser;
 before(async () => { browser = await chromium.launch({ channel: "chrome", headless: true }).catch((err) => { if (toolRequired("browser")) throw err; }); });
-after(() => browser?.close());
+after(async () => { await browser?.close(); rmSync(folder, { recursive: true, force: true }); });
 
 /** Open a page, and fill in the answers by the first words of each label. `said`: what the app is told of each label. */
-async function fill(t, html, answers) {
+async function fill(t, html, answers, { cv, server } = {}) {
   const page = await browser.newPage();
   t.after(() => page.close());
   page.setDefaultTimeout(1500);
-  await page.setContent(html);
+  await page.route("https://jobs.example.test/**", (route) => (route.request().isNavigationRequest() ? route.fulfill({ contentType: "text/html", body: html }) : server(route)));
+  await page.goto("https://jobs.example.test/7");
   const { fields } = await extractForm(page.mainFrame());
   const values = Object.fromEntries(Object.entries(answers).map(([label, value]) => [fields.find((f) => f.label.startsWith(label)).id, value]));
   globalThis.__coApplySessions.set("one", { id: "one", url: "about:blank", title: "", fields, page, frame: page.mainFrame(), context: page.context(), createdAt: Date.now() });
   t.after(() => globalThis.__coApplySessions.delete("one"));
-  const done = await fillSession("one", values, fields);
+  const done = await fillSession("one", values, fields, cv, cv && "Tara-Quill-CV.pdf");
   const inForm = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll("[name]")].map((el) => [el.name, el.value])));
   return { ...done, page, fields, inForm, said: Object.fromEntries(done.issues.map((issue) => [issue.code, issue.labels ?? []])) };
 }
@@ -39,4 +46,18 @@ chrome("a sign-in box that the site keeps hidden in its header stops nothing", a
   assert.deepEqual([inForm.name, issues], ["Tara Quill", []]);
   await page.setContent(`${header}<h1>Data Engineer</h1>`);
   assert.equal((await classifyEmpty(page, "https://jobs.example.test/7", [])).code, "no-form");
+});
+
+chrome("what a site writes into the form from the CV does not take the place of my answers", async (t) => {
+  const html = `<form><label>Resume <input type="file" id="cv"></label>${NAME}<label>Email <input name="email"></label><label>Current company <input name="org"></label></form>
+    <script>document.querySelector("#cv").onchange = async () => { const read = await (await fetch("/read", { method: "POST" })).json(); for (const [name, says] of Object.entries(read)) document.forms[0][name].value = says; };</script>`;
+  const server = async (route) => { await new Promise((resolve) => { setTimeout(resolve, 1500); }); await route.fulfill({ json: { name: "TARA QUILL LISBON", email: "", org: "Farco" } }); };
+  const { inForm, issues } = await fill(t, html, { "Full name": "Tara Quill", Email: "tara@example.test" }, { cv, server });
+  assert.deepEqual([inForm, issues], [{ name: "Tara Quill", email: "tara@example.test", org: "Farco" }, []]);
+});
+
+chrome("an answer that a page throws away a moment later is not told as filled in", async (t) => {
+  const html = '<label>Current location <input name="place" onblur="setTimeout(() => { this.value = \'\'; }, 200)"></label>';
+  const { inForm, said } = await fill(t, html, { "Current location": "Lisbon" });
+  assert.deepEqual([inForm.place, said], ["", { "fill-mismatch": ["Current location"] }]);
 });

@@ -1,4 +1,5 @@
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import type { Browser, BrowserContext, Page, Frame, Request, Response, Route } from "playwright-core";
 import { extractForm, type ApplyField, type ExtractedForm } from "./extract";
@@ -483,6 +484,24 @@ export async function readOpenPage(id: string): Promise<OpenPage | { code: "noth
 
 type FillStep = { fieldId: string; ok: boolean };
 
+/** Do this with a file, and wait until the page is done with it: many sites send the CV off, read it, and write into the form what they found.
+ *
+ *  shortcut: a site that asks for the result less than once in a second is not waited for. The form is read back at the end, so that is told. */
+async function whenRead(page: Page, attach: () => Promise<void>): Promise<void> {
+  const open = new Set<Request>();
+  let last = 0;
+  const began = (request: Request) => { open.add(request); };
+  const over = (request: Request) => { if (open.delete(request)) last = Date.now(); };
+  page.on("request", began).on("requestfinished", over).on("requestfailed", over);
+  try {
+    await attach();
+    last = Date.now();
+    for (const end = last + 20_000; Date.now() < end && (open.size || Date.now() - last < 1_000);) await sleep(100);
+  } finally {
+    page.off("request", began).off("requestfinished", over).off("requestfailed", over);
+  }
+}
+
 /** Leave the last field, and keep the block on for a moment after that: a page hears of a change only when its field is left, and can
  *  check it first and submit then. Left as it was, the first click of the person anywhere on the page would set that off. */
 async function settle(page: Page): Promise<void> {
@@ -522,19 +541,30 @@ export async function fillSession(
   // 1) Attach the CV and the letter, each to its own file fields. setInputFiles works even when the job board hides the
   //    real <input type=file> behind a dropzone. Other file fields (portfolio) are left to the person.
   const attached: Record<string, string> = {};
-  for (const meta of fieldsMeta) {
+  const uploads = fieldsMeta.flatMap((meta) => {
     const mine = meta.type !== "file" ? null : isResumeLabel(meta.label) ? cvPath && { path: cvPath, name: cvUploadName } : isLetterLabel(meta.label) ? letter : null;
-    if (!mine) continue;
-    let ok = false;
-    try {
-      // The employer sees the name of the uploaded file, so it goes under the name given.
-      await s.frame.locator(`[data-co-field="${cssAttr(meta.id)}"]`).first().setInputFiles(cvUploadFile(mine.path, mine.name));
-      ok = true;
-      attached[meta.id] = mine.name || path.basename(mine.path);
-    } catch {
-      // The control was replaced or is gone: leave it to the person rather than attach a file to an unrelated field.
-    }
-    steps.push({ fieldId: meta.id, ok });
+    return mine ? [{ id: meta.id, ...mine }] : [];
+  });
+  /** What the site wrote by itself from the CV, which is nobody's answer. In a window that is theirs already it can be theirs, so there it stays. */
+  let siteWrote: Record<string, string> = {};
+  if (uploads.length) {
+    const before = await readAnswers(s.frame).catch(() => ({}) as Record<string, string>);
+    await whenRead(s.page, async () => {
+      for (const { id: field, path: file, name } of uploads) {
+        let ok = false;
+        try {
+          // The employer sees the name of the uploaded file, so it goes under the name given.
+          await s.frame.locator(`[data-co-field="${cssAttr(field)}"]`).first().setInputFiles(cvUploadFile(file, name));
+          ok = true;
+          attached[field] = name || path.basename(file);
+        } catch {
+          // The control was replaced or is gone: leave it to the person rather than attach a file to an unrelated field.
+        }
+        steps.push({ fieldId: field, ok });
+      }
+    });
+    const now = s.handedOff ? {} : await readAnswers(s.frame).catch(() => ({}));
+    siteWrote = Object.fromEntries(Object.entries(now).filter(([field, text]) => text !== before[field]));
   }
 
   for (const [fid, raw] of Object.entries(answers)) {
@@ -649,11 +679,11 @@ export async function fillSession(
         const liveType = ((await loc.getAttribute("type").catch(() => "")) || "").toLowerCase();
         if (liveType === "password") continue;
         const current = (await loc.inputValue().catch(() => "")).trim();
-        // Replace only a value that this session wrote. Another value on the form was typed there by the person, so it stays.
+        // Replace only a value that this session or the site wrote. Another value on the form was typed there by the person, so it stays.
         // Both sides are trimmed, so a padded answer still matches on the next run.
         const answer = value.trim();
         const remembered = s.written?.get(fid);
-        if (answer && (!current || current === remembered)) {
+        if (answer && (!current || current === remembered || current === siteWrote[fid]?.trim())) {
           if (current !== answer) await loc.fill(answer);
           (s.written ??= new Map()).set(fid, answer);
         }
@@ -665,6 +695,7 @@ export async function fillSession(
     steps.push({ fieldId: fid, ok });
   }
   await settle(s.page);
+  await sleep(1_000); // a page can check, change or empty a field a moment after it was left. The block stays on for longer than this
   const endPath = (() => {
     try {
       return new URL(s.frame.url()).pathname;
