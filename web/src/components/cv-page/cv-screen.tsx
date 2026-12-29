@@ -14,7 +14,7 @@ import { cn } from "@/lib/cn";
 import { say } from "@/lib/keep-focus";
 import { useDraft } from "@/lib/use-draft";
 import { useMac } from "@/lib/use-mac";
-import { addTo, afterSave, getAt, lineHolding, linesOf, lookOf, setAt, withEdits } from "@/lib/cv-page/edits.mjs";
+import { addTo, afterSave, getAt, hide, lineHolding, linesOf, lookOf, sectionOf, setAt, withEdits } from "@/lib/cv-page/edits.mjs";
 import { openKept } from "@/lib/cv-page/kept.mjs";
 import { paperText, plain } from "@/lib/cv-page/paper.mjs";
 import type { Check, Cv, CvFile, LeftOut, Problem, Row, Stays } from "@/lib/cv-page/types";
@@ -221,6 +221,12 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
     setStays({ ...stays!, still: [], old, same: true });
   };
 
+  /** A line in a section they hid brings the section back, or there is nothing to show. */
+  const showLine = (path: string) => {
+    const key = sectionOf(cv, path);
+    if (cv.hidden?.includes(key)) change(hide(cv, key, false));
+    setPicked({ need: null, path, enter: true });
+  };
   /** The lines I refused, ready in the box where they can tell me more. */
   const carry = () => {
     const lines = failure!.problems!.filter(({ path, why, open }) => path && (open || !why)).map(({ path }) => plain(getAt(cv, path!)));
@@ -276,7 +282,7 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
                 ? <p>If it is true, change it under <Link href="/you/work#all" className="link">Your work</Link> first, then save here again. If it is not, take it out. Your edits here stay.</p>
                 : <p>If it is true, <Link href="/you/work" onClick={carry} className="link">add it to Your work</Link>. I put the line there for you. If it is not, take it out. Your edits here stay.</p>)}
               {failure.problems?.map(({ path, title, why }) => (
-                <p key={title + why} className="mt-1"><span className="font-semibold text-ink">{title}</span> {why} {path && <button type="button" onClick={() => setPicked({ need: null, path, enter: true })} className="link">Show the line</button>}</p>
+                <p key={title + why} className="mt-1"><span className="font-semibold text-ink">{title}</span> {why} {path && <button type="button" onClick={() => showLine(path)} className="link">Show the line</button>}</p>
               ))}
               {failure.vouch && [...new Set(unproven.map(({ before }) => before))].filter(Boolean).map((before) => <p key={before} className="mt-1">Your work says: “{before}”</p>)}
               {failure.vouch && <p className="mt-1">If it is not true, take it out. Your edits here stay.</p>}

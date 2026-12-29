@@ -7,12 +7,12 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { say } from "@/lib/keep-focus";
 import { VARIABLES, styleOf, tighter } from "@/lib/cv-page/design.mjs";
-import { addAfter, addBullet, addTo, cutAcross, format, getAt, has, isBullet, joinWithPrevious, linkable, moveItem, moveWords, nthOf, pastedLines, placeOf, putIn, putLines, removeItem, runsAt, setRuns, splitBullet, textAt } from "@/lib/cv-page/edits.mjs";
+import { addAfter, addBullet, addTo, cutAcross, format, getAt, has, isBullet, joinWithPrevious, linkable, moveItem, moveTogether, moveWords, nthOf, pastedLines, placeOf, putIn, putLines, removeItem, removeTogether, runsAt, setRuns, splitBullet, textAt, together } from "@/lib/cv-page/edits.mjs";
 import { offPage, putBack, type Off } from "@/lib/cv-page/left-out.mjs";
 import { SHEETS, cut, lineHtml, onPage, orderOf, paperHtml, plain, runsOf, toHtml, usualName } from "@/lib/cv-page/paper.mjs";
 import { between, onOneRow, paint, shortPlace, spread } from "@/lib/cv-page/one-row.mjs";
 import { dressed, runsFrom } from "@/lib/cv-page/pasted.mjs";
-import type { Cv, CvFile, Format, Row, Run } from "@/lib/cv-page/types";
+import type { Cv, CvFile, Format, Row, Run, Together } from "@/lib/cv-page/types";
 import { useRouter } from "@/lib/use-router";
 import { caretIn, length, lineOf, pickedIn, select, selectAcross, spotAt, textLines, type Part } from "./caret";
 import { Toolbar, type NewPart, type Now, type Zoom } from "./toolbar";
@@ -149,6 +149,8 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
   const [tip, setTip] = useState<{ text: string; to?: string; box: Box; /** They clicked it, so it stays while they go to its link. */ stays: boolean } | null>(null);
   /** How what is picked looks. Null when the caret is on no line. */
   const [look, setLook] = useState<Now | null>(null);
+  /** What they picked over several lines, to move or remove as one. Undefined for one line, and null when it does not stand together. */
+  const [those, setThose] = useState<Together | null>();
   /** A look they chose with the caret between two words: what they type there gets it. */
   const coming = useRef<{ path: string; at: number; formats: Format[] } | null>(null);
   /** The page that did not fit, however tight. */
@@ -329,7 +331,16 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
     const inside = el?.dataset.path?.startsWith(item) ? el.dataset.path.slice(item.length) : "";
     commit(moved.cv, keep ? moved.item + inside : undefined, (keep && el && caretIn(el)?.end) || 0);
   };
-  const step = (by: 1 | -1) => { const item = itemOf(focused() ?? doc?.activeElement ?? null); if (item) move(item, placeOf(item).at + by); };
+  /** Several lines move as one, and stay picked. */
+  const moveThose = (block: Together, by: number) => {
+    const parts = pickedIn(doc!);
+    const moved = moveTogether(now(), block, by);
+    if (!moved) return;
+    say("Moved.");
+    commit(moved);
+    pickAcross(parts.map((part) => ({ ...part, path: part.path.replace(/\d+/g, (n, at) => (at === block.list.length + 1 ? String(Number(n) + by) : n)) })));
+  };
+  const step = (by: 1 | -1) => { if (those !== undefined) return void (those && moveThose(those, by)); const item = itemOf(focused() ?? doc?.activeElement ?? null); if (item) move(item, placeOf(item).at + by); };
   const remove = (item: string) => {
     const { list, at } = placeOf(item);
     const next = removeItem(now(), item);
@@ -338,6 +349,13 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
     const first = at === 0 && list !== "order" && (getAt(next, list) as unknown[]).length > 0;
     say("Removed.");
     commit(next, first ? `${list}.0` : above ?? `${list}.${at - 1}`, first ? 0 : Infinity);
+  };
+
+  const removeThose = (block: Together) => {
+    const all = lines();
+    const above = all[all.findIndex((el) => el.dataset.path!.startsWith(`${block.list}.${block.from}`)) - 1]?.dataset.path;
+    say("Removed.");
+    commit(removeTogether(now(), block), above, Infinity);
   };
 
   /** While they pick more than one line, the whole page can be edited, or a browser lets nothing leave the line it began in. Every change is made in the CV then, and the page is drawn again, each line on its own. */
@@ -563,6 +581,7 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
     const look: Format | null = !command ? null : key === "b" ? { bold: true } : key === "i" ? { italic: true } : key === "u" ? { underline: true } : key === "\\" ? { clear: true } : event.shiftKey && event.code === "Period" ? { scale: 1.08 } : event.shiftKey && event.code === "Comma" ? { scale: 1 / 1.08 } : null;
     if (look) { done(); return act(look); }
     if (command && key === "k") { done(); return document.querySelector<HTMLElement>("[popovertarget=cv-link]")?.click(); } // it has no sheet where no link can stand
+    if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown") && (wide() || itemOf(target))) { done(); return step(event.key === "ArrowUp" ? -1 : 1); }
     if (wide()) {
       const parts = pickedIn(doc!);
       const back = event.key === "ArrowLeft" || event.key === "ArrowUp";
@@ -570,7 +589,6 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
       if (event.key === "Escape" || (event.key.startsWith("Arrow") && !event.shiftKey && !command)) { done(); const { path, start, end } = parts.at(back ? 0 : -1)!; wide()!.removeAttribute("contenteditable"); select(lineAt(path)!, back ? start : end); }
       return;
     }
-    if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown") && itemOf(target)) { done(); return step(event.key === "ArrowUp" ? -1 : 1); }
     if (!el) {
       const item = target.dataset?.item;
       if (item && (event.key === "Backspace" || event.key === "Delete")) { done(); remove(item); }
@@ -653,27 +671,30 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
     paste(event.clipboardData);
   });
   /** Words they drag move as one change: left to itself the browser takes them out of one line and the CV refuses them in the other. What comes from elsewhere goes in as if pasted, and a file never takes the place of the page. */
-  const dragged = useRef<Part | null>(null);
+  const dragged = useRef<Part | Together | null>(null);
   const onDrag = useEffectEvent((event: DragEvent) => {
     if (event.type === "dragend") return void (dragged.current = null);
     if (event.type === "dragstart") {
       picking.current = false;
       const parts = pickedIn(doc!).filter(({ start, end }) => start < end);
-      dragged.current = parts.length === 1 ? parts[0] : null;
+      dragged.current = parts.length === 1 ? parts[0] : together(parts.map(({ path }) => path));
       if (!dragged.current) event.preventDefault();
       return;
     }
     const spot = spotAt(doc!, event.clientX, event.clientY);
     const el = lineOf(spot?.[0]);
-    if (event.type === "dragover" && el) return; // the browser shows where they would land
+    const block = dragged.current && "list" in dragged.current ? dragged.current : null;
+    const there = block && el?.dataset.path!.startsWith(`${block.list}.`) ? Number.parseInt(el.dataset.path!.slice(block.list.length + 1), 10) : null;
+    if (event.type === "dragover" && el && (!block || there !== null)) return; // the browser shows where they would land
     event.preventDefault();
     if (event.type === "dragover") { if (event.dataTransfer) event.dataTransfer.dropEffect = "none"; return; }
     const from = dragged.current;
     dragged.current = null;
+    if (block) return void (there !== null && moveThose(block, there < block.from ? there - block.from : Math.max(0, there - block.to)));
     if (!el || !spot || !event.dataTransfer) return;
     el.focus();
     doc!.getSelection()!.collapse(...spot);
-    if (!from) return paste(event.dataTransfer);
+    if (!from || "list" in from) return paste(event.dataTransfer);
     const [path, at] = [el.dataset.path!, caretIn(el)!.end];
     const moved = moveWords(now(), from, path, at);
     if (moved) commit(moved.cv, path, moved.start, moved.end);
@@ -708,6 +729,8 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
     if (!drawn.current) return;
     if (!picking.current) settle();
     tellLook();
+    const block = wide() ? together(pickedIn(doc!).map(({ path }) => path)) : undefined;
+    setThose((was) => (JSON.stringify(was) === JSON.stringify(block) ? was : block));
   });
   /** The place stands there in full while they are in it. It waits until the mouse is up, or the row moves under the pointer. */
   const later = useRef(false);
@@ -760,6 +783,7 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
   const item = active ? itemOf(lineAt(active) ?? itemAt(active)) : null;
   const place = item ? placeOf(item) : null;
   const count = !place ? 0 : place.list === "order" ? orderOf(cv).filter((key) => onPage(cv, key)).length : (getAt(cv, place.list) as unknown[] | undefined)?.length ?? 0;
+  const many = those && { up: those.from > 0, down: those.to < ((getAt(cv, those.list) as unknown[] | undefined)?.length ?? 0) - 1 };
   const at = ({ top, left, width, height }: Box) => ({ top: top * scale, left: left * scale, width: width * scale, height: height * scale });
   const lineWord = (n: number) => (n === 1 ? "1 line" : `${n} lines`);
   const fits = !fit ? "Measuring the page" : fit.over ? (main ? `${lineWord(fit.over)} over ${pages > 1 ? "two pages" : "one page"}. For each job I pick what fits` : `Too long by ${lineWord(fit.over)}`) : fit.fill > 100 ? "Fits on two pages" : "Fits on one page";
@@ -767,7 +791,7 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
   return (
     <div className="flex min-h-0 min-w-0 flex-col">
       <div className="sticky top-0 z-20 border-b border-line bg-page px-5 py-1 md:top-2 lg:static">
-        <Toolbar now={look} canUndo={canUndo} canRedo={canRedo} canBullet={/^(?:experience|projects|more)\./.test(active ?? "")} hasSummary={onPage(cv, "summary")} canUp={Boolean(place && place.at > 0)} canDown={Boolean(place && place.at < count - 1)} canRemove={Boolean(item) && !(place?.list === "order" && orderOf(cv)[place.at] === "experience")} zoom={zoom} onUndo={onUndo} onRedo={onRedo} onFormat={act} onStep={step} onRemove={() => { if (item) remove(item); }} onAdd={add} off={off} onBack={bringBack} onZoom={setZoom} />
+        <Toolbar now={look} canUndo={canUndo} canRedo={canRedo} canBullet={/^(?:experience|projects|more)\./.test(active ?? "")} hasSummary={onPage(cv, "summary")} canUp={those === undefined ? Boolean(place && place.at > 0) : Boolean(many?.up)} canDown={those === undefined ? Boolean(place && place.at < count - 1) : Boolean(many?.down)} canRemove={those !== undefined ? Boolean(those) : Boolean(item) && !(place?.list === "order" && orderOf(cv)[place.at] === "experience")} zoom={zoom} onUndo={onUndo} onRedo={onRedo} onFormat={act} onStep={step} onRemove={() => { if (those) removeThose(those); else if (item) remove(item); }} onAdd={add} off={off} onBack={bringBack} onZoom={setZoom} />
         <div className="flex items-center justify-between gap-x-6">
         <p className="flex min-h-8 min-w-24 flex-1 finger:min-h-11 flex-wrap items-center gap-x-4 text-sm">
           <span className={cn("inline-flex items-center gap-2", fit?.over && !main ? "font-semibold text-problem" : "text-ink")}>{Boolean(fit?.over) && !main && <TriangleAlert aria-hidden className="size-4" />}<span>{fits}</span></span>

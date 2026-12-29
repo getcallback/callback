@@ -6,7 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { cleanDesign, readable, styleOf, tighter } from "../../src/lib/cv-page/design.mjs";
-import { addAfter, addBullet, addTo, afterSave, byFacts, cutAcross, factsIn, format, has, hide, joinWithPrevious, lineSaying, moveItem, moveWords, onlyListed, pastedLines, putIn, putLines, removeItem, runsAt, setRuns, splitBullet, strangerOn, textAt, withEdits, withoutFigure } from "../../src/lib/cv-page/edits.mjs";
+import { addAfter, addBullet, addTo, afterSave, byFacts, cutAcross, factsIn, format, has, hide, joinWithPrevious, lineSaying, moveItem, moveTogether, moveWords, onlyListed, pastedLines, putIn, putLines, removeItem, removeTogether, runsAt, setRuns, splitBullet, strangerOn, textAt, together, withEdits, withoutFigure } from "../../src/lib/cv-page/edits.mjs";
 import { historyOf, inBold, namedIn, offPage, putBack, putOnPage, standing } from "../../src/lib/cv-page/left-out.mjs";
 import { orderOf, paperHtml, paperText, runsOf, toHtml, toMarkdown } from "../../src/lib/cv-page/paper.mjs";
 import { between, elsewhere, shownUrl, siteText } from "../../src/lib/cv-page/one-row.mjs";
@@ -40,6 +40,7 @@ test("the page in the editor is the page that prints", (t) => {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const theirs = { ...CV, more: [{ id: "own1", name: "Outside work & more", lines: ["**Rows** a boat", "Sings"] }], hidden: ["awards", "summary"] };
   for (const cv of [CV, { ...CV, order: orderOf({ order: ["education", "experience", "awards"] }) }, { ...CV, certifications: [], order: orderOf({ order: ["experience", "awards"] }) }, { ...CV, candidate: { ...CV.candidate, permit: "May work in Germany without a sponsor" }, summary: "Teacher who built a **timetable tool** \u2013 used by 25 teachers." },
+    { ...theirs, hidden: ["own1"] },
     { ...theirs, summary: "Hidden", order: orderOf({ ...theirs, order: ["skills", "own1", "experience"] }), design: { size: 8.4, bullet: "dash", color: "#1d4ed8" }, marks: { Sings: [[0, 5, { c: "#1d4ed8" }]] } }]) {
     writeFileSync(path.join(dir, "cv.json"), JSON.stringify(cv));
     execFileSync(process.execPath, [path.join(ROOT, "engine/build-cv-html.mjs"), path.join(dir, "cv.json"), path.join(dir, "cv.html"), path.join(ROOT, "templates/one-page/cv-template.one-page.html")], { stdio: "pipe" });
@@ -229,6 +230,11 @@ test("what a save would leave out is asked for when they wrote something in it",
 test("a hidden section proves nothing, and has no line to look at", () => {
   assert.equal(lineSaying(CV, "Used by 2 teams"), "projects.0.bullets.1");
   assert.equal(lineSaying({ ...CV, hidden: ["projects"] }, "Used by 2 teams"), null);
+  const theirs = { ...CV, more: [{ id: "own1", name: "Outside work", lines: ["Rows a boat"] }], hidden: ["own1"] };
+  assert.equal(lineSaying(theirs, "Rows a boat"), null);
+  assert.deepEqual(withEdits(CV, theirs, [CV]).hidden, ["own1"], "one of theirs stays hidden once it is saved");
+  const without = removeItem(theirs, `order.${orderOf(theirs).indexOf("own1")}`);
+  assert.deepEqual([without.more, addTo(without, "own").cv.more[0].id, without.hidden], [[], "own1", []], "a new one is not hidden because an old one was");
   assert.deepEqual([byFacts(CV, "BSc in Physics, Pune University"), byFacts({ ...CV, hidden: ["education"] }, "BSc in Physics, Pune University")], ["studies", null]);
 });
 
@@ -424,4 +430,23 @@ test("the lines without a number are the ones about work that name no figure, in
   const bare = (text) => withoutFigure({ ...cv, projects: [], experience: [{ ...cv.experience[0], bullets: [text] }] }).length > 0;
   assert.deepEqual(["Trained 2000 teachers in the new tool", "Led five engineers through the move", "Doubling the speed of the search page"].map(bare), [false, false, false]);
   assert.deepEqual(["Moved the search page to Go in March 2024", "Ran the office of the school (2021)"].map(bare), [true, true]);
+});
+
+test("several bullets, or several whole jobs, move and go as one, and keep their looks", () => {
+  const blue = { c: "#0000ff" };
+  const cv = { candidate: { name: "Mira Okafor" }, experience: [{ role: "Engineer", company: "Lumen & Co", bullets: ["one", "two", "three", "four"] }, { role: "Tester", company: "Birch", bullets: ["five"] }, { role: "Clerk", company: "Alder", bullets: ["six"] }], marks: { three: [[0, 5, blue]] } };
+  const bullets = (page, n = 0) => page.experience[n].bullets;
+  const picked = together(["experience.0.bullets.1", "experience.0.bullets.2"]);
+  assert.deepEqual(picked, { list: "experience.0.bullets", from: 1, to: 2 });
+  const up = moveTogether(cv, picked, -1);
+  assert.deepEqual([bullets(up), bullets(moveTogether(cv, picked, 1))], [["two", "three", "one", "four"], ["one", "four", "two", "three"]]);
+  assert.equal(runsAt(up, "experience.0.bullets.1")[0].look.c, blue.c);
+  assert.deepEqual([moveTogether(cv, picked, -2), moveTogether(cv, picked, 2)], [null, null], "not past the end of the list");
+  assert.deepEqual(bullets(removeTogether(cv, picked)), ["one", "four"]);
+  assert.deepEqual(bullets(removeTogether(cv, { ...picked, from: 0, to: 3 })), [""], "a job keeps one line to click");
+
+  const jobs = together(["experience.1.role", "experience.1.bullets.0", "experience.2.role"]);
+  assert.deepEqual(jobs, { list: "experience", from: 1, to: 2 });
+  assert.deepEqual(moveTogether(cv, jobs, -1).experience.map(({ role }) => role), ["Tester", "Clerk", "Engineer"]);
+  assert.equal(together(["summary", "experience.0.role"]), null, "what does not stand together stays");
 });

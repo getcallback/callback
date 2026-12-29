@@ -708,7 +708,7 @@ function renderHtml(template, payload, templatePath) {
   html = html.replace(TITLE_BLOCK_RE, (_, indent) => (titleBlock ? `\n${indent}${titleBlock}` : ''));
 
   // A section without entries goes, with its heading, and so does one they hid.
-  const more = (Array.isArray(payload.more) ? payload.more : []).filter(({ id, name, lines } = {}) => /^own\d+$/.test(id) && name && Array.isArray(lines));
+  const more = (Array.isArray(payload.more) ? payload.more : []).filter(({ id, name, lines } = {}) => /^own\d+$/.test(id) && name && Array.isArray(lines) && !payload.hidden?.includes?.(id));
   html = html.replace(/(?=<!--\s+END\s+-->)/, () => more.map(({ id }) => `<!-- OWN -->\n  {{SECTION_${id.toUpperCase()}}}`).join(''));
   for (const own of more) substitutions[`SECTION_${own.id.toUpperCase()}`] = ownSection(own);
   const hidden = Object.fromEntries((Array.isArray(payload.hidden) ? payload.hidden : []).map((key) => [key, key === 'summary' ? '' : []]));

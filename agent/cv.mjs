@@ -312,7 +312,7 @@ const LINES = { a4: 52, letter: 48 };
 export const roomFor = (approved, pages = 1) => {
   const { experience = [], education = [], more = [], page_format: format } = approved;
   const sections = ['experience', 'projects', 'skills', 'awards', 'certifications', 'education'].filter((name) => approved[name]?.length && !approved.hidden?.includes(name)).length;
-  return Math.max(12, pages * (LINES[format] ?? LINES.a4) - 2 * sections - more.reduce((sum, { lines }) => sum + 2 + lines.length, 0) - experience.reduce((sum, job) => sum + (job.context ? 2 : 1), 0) - education.length);
+  return Math.max(12, pages * (LINES[format] ?? LINES.a4) - 2 * sections - more.reduce((sum, { id, lines }) => sum + (approved.hidden?.includes(id) ? 0 : 2 + lines.length), 0) - experience.reduce((sum, job) => sum + (job.context ? 2 : 1), 0) - education.length);
 };
 
 const outputOf = (err) => `${err.stdout ?? ''}\n${err.stderr ?? ''}`;
