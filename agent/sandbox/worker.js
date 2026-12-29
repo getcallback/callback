@@ -17,7 +17,11 @@ function same(a, b) {
   if (typeof a === 'number' && typeof b === 'number') return a === b || Math.abs(a - b) <= Math.max(1e-9, 1e-6 * Math.max(Math.abs(a), Math.abs(b))) || (a !== a && b !== b);
   if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return a === b;
   if (Array.isArray(a) !== Array.isArray(b)) return false;
-  if (a instanceof Map || a instanceof Set || a instanceof Date) return a.constructor === b.constructor && (a instanceof Date ? +a === +b : same([...a], [...b]));
+  if (a instanceof Date) return b instanceof Date && +a === +b;
+  if (a instanceof Map || a instanceof Set) { // what is in it, whatever went in first
+    const rest = a.constructor === b.constructor ? [...b] : [];
+    return a.size === rest.length && [...a].every((one) => { const at = rest.findIndex((other) => same(one, other)); return at >= 0 && rest.splice(at, 1); });
+  }
   const keys = Object.keys(a);
   return keys.length === Object.keys(b).length && keys.every((key) => key in b && same(a[key], b[key]));
 }

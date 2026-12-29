@@ -83,6 +83,12 @@ test('input() says that nobody types here', async () => {
   assert.deepEqual([asks.error, asks.line], ['EOFError: EOF when reading a line', 2]);
 });
 
+test('a Set and a Map are the same in any order, and an array is not', async () => {
+  const code = 'const a = () => new Set([2, 1]), b = () => new Map([[2, new Set([1])], [1, null]]), c = () => [2, 1];';
+  const cases = [['a()', 'new Set([1, 2])'], ['b()', 'new Map([[1, null], [2, new Set([1])]])'], ['a()', 'new Set([1, 3])'], ['a()', 'new Set([1])'], ['c()', '[1, 2]']].map(([run, expect]) => ({ run, expect }));
+  assert.deepEqual(oks(await runCases({ language: 'JavaScript', code, cases })), [true, true, false, false, false]);
+});
+
 test('their code cannot reach the network, this computer or the app', async (t) => {
   const asked = [];
   const server = createServer((req, res) => { asked.push(req.url); res.setHeader('access-control-allow-origin', '*').end('hello'); });
