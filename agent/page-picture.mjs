@@ -3,7 +3,7 @@ import { mkdir, readFile, rename, stat, utimes, writeFile } from 'node:fs/promis
 import path from 'node:path';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 
-const WIDTH = 1000; // twice what the widest screen shows, for sharp letters
+const WIDTH = 1400; // twice what the widest page shows, for sharp letters
 
 const drawing = new Map(); // each version of a file is drawn once, however many ask
 
@@ -38,7 +38,7 @@ const changedAt = async (file) => Math.round((await stat(file)).mtimeMs);
 
 /** @param {string} pdf its full path @returns {Promise<Buffer>} a PNG */
 export async function pagePicture(pdf, root = getCallbackRoot()) {
-  const picture = path.join(root, 'data', 'cache', `${path.basename(pdf)}.png`);
+  const picture = path.join(root, 'data', 'cache', `${path.basename(pdf)}.${WIDTH}.png`);
   const at = await changedAt(pdf);
   if (at === await changedAt(picture).catch(() => null)) return readFile(picture);
   const key = `${pdf} ${at}`;

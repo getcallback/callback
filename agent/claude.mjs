@@ -72,7 +72,7 @@ const AWAY = [['signedOut', OUT, SIGNED_OUT], ['offline', NO_LINE, OFFLINE], ['b
 const away = (name, cause) => Object.assign(new Error(AWAY.find(([known]) => known === name)[2], { cause }), { [name]: true });
 /** The same reason again from words that hold it: what a script said last, or what a piece of work waits for. Null when it is another one. */
 export function awayIn(text, cause) {
-  const [used, model = '', until] = text.match(/Claude account is used up(?: for (Opus|Sonnet))?(?: until (.+?))?\.\s*$/m) ?? [];
+  const [used, model = '', until] = text.match(/Claude (?:account|plan) is used up(?: for (Opus|Sonnet))?(?: until (.+?))?\.\s*$/m) ?? [];
   if (used) return new ClaudeLimitError(`${model} limit${until ? ` · resets ${until}` : ''}`);
   const [name] = AWAY.find(([, ...words]) => words.some((said) => text.includes(said))) ?? [];
   return name ? away(name, cause) : null;
@@ -81,7 +81,7 @@ export function awayIn(text, cause) {
 export const claudeIsAway = (err) => err instanceof ClaudeLimitError || AWAY.some(([name]) => err[name]);
 /** How a call that gave no answer ended, in one word for the list of calls. */
 const endOf = (err) => (err instanceof ClaudeLimitError ? 'limit' : [...AWAY.map(([name]) => name), 'slow', 'refused'].find((name) => err[name]) ?? 'failed');
-export const whyAway = (err) => AWAY.find(([name]) => err[name])?.[1] ?? `Your Claude account is used up${err.model ? ` for ${err.model}` : ''}${err.resets ? ` until ${backWords(err.resets)}` : ''}.`;
+export const whyAway = (err) => AWAY.find(([name]) => err[name])?.[1] ?? `Your Claude plan is used up${err.model ? ` for ${err.model}` : ''}${err.resets ? ` until ${backWords(err.resets)}` : ''}.`;
 
 function isLimitMessage(text) {
   return LIMIT_RE.test(String(text ?? ''));

@@ -12,7 +12,7 @@ export function Page({ back, title, intro, action, children }: {
       {back && <Back {...back} />}
       <header className="mb-10 flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
         <div className="max-w-reading">
-          <h1 className="text-2xl font-semibold">{title}</h1>
+          <h1 className="text-2xl font-semibold in-data-[window=mac]:sr-only">{title}</h1>
           {intro && <p className="mt-1 text-quiet">{intro}</p>}
         </div>
         {action}
@@ -31,7 +31,7 @@ export function Section({ id, title, intro, action, children, className }: {
         <h2 className="text-lg font-semibold">{title}</h2>
         {action}
       </div>
-      {intro && <p className="-mt-2 mb-3 max-w-reading text-sm text-quiet">{intro}</p>}
+      {intro && <p className="-mt-2 mb-3 text-sm text-quiet">{intro}</p>}
       {children}
     </section>
   );

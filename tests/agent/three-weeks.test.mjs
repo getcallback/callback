@@ -140,7 +140,7 @@ test('three weeks: she decides what is hers, I do the rest, and most days need l
     clock(day);
     alone.length = 0;
     const working = [];
-    const result = await morning(root, { look: async () => { WORLD[day]?.(); return { closed: 0 }; }, start: () => working.push(work()), everyMs: 5, alert: async (text) => alerts.push([day, text]), ask: async ({ prompt }) => ({ habits: [{ seen: 'You cut the first sentence of three letters.', rule: 'Start a letter with the work, not with why they are writing.', examples: [1, 2, 3].map((edit) => ({ edit, before: OPENING.trim(), after: '' })) }].filter(() => prompt.includes(OPENING.trim())) }) });
+    const result = await morning(root, { look: async () => { WORLD[day]?.(); return { closed: 0 }; }, start: () => working.push(work()), everyMs: 5, alert: async (text, place) => alerts.push([day, text, place]), ask: async ({ prompt }) => ({ habits: [{ seen: 'You cut the first sentence of three letters.', rule: 'Start a letter with the work, not with why they are writing.', examples: [1, 2, 3].map((edit) => ({ edit, before: OPENING.trim(), after: '' })) }].filter(() => prompt.includes(OPENING.trim())) }) });
     await Promise.all(working); // it is long done when she is back in the evening
     assert.deepEqual(result.problems, [], `day ${day}`);
     const did = [...alone];
@@ -229,6 +229,8 @@ test('three weeks: she decides what is hers, I do the rest, and most days need l
 
   assert.equal(new Set(alerts.map(([day]) => day)).size, alerts.length, 'one alert a day at most');
   assert.equal(new Set(alerts.map(([, text]) => text)).size, alerts.length, 'and never the same one');
+  const opens = (words) => alerts.find(([, text]) => text.startsWith(words))?.[2];
+  assert.deepEqual([opens('Saltmarsh interviews you tomorrow'), opens('Saltmarsh interviews you today'), opens('One new job is ready')], ['/interviews?application=4&round=manager', '/applications/4#next', '/'], 'an alert opens what it is about: a practice of the round they are invited to, then the interview, and otherwise Today');
   assert.ok(asked.length <= 12, `${asked.length} questions`);
   const back = days.find((d) => d.day === AWAY[1] + 1);
   assert.match(back.away.title, /^You were away for 8 days/);

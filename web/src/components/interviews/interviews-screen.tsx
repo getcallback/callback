@@ -1,14 +1,12 @@
 "use client";
 
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "@/lib/use-router";
-import { ArrowLeft } from "lucide-react";
-import { cn } from "@/lib/cn";
 import { statusName } from "@/lib/statuses.mjs";
 import { useAddress } from "@/lib/use-address";
 import { useOnce } from "@/lib/use-once";
 import { useTitle } from "@/lib/use-title";
-import { dayAndPlace, isMissing, openTitle, pastWords, roundWords } from "@/lib/interviews/words.mjs";
+import { dayAndPlace, dayWords, isMissing, isUntold, openTitle, pastWords, roundWords, talkNow } from "@/lib/interviews/words.mjs";
 import type { Application } from "@/lib/agent/types";
 import { unnamed } from "@/lib/applications.mjs";
 import type { Exercise, JobRow, PastRow, RoundSet, Start, Story, Tracks } from "@/lib/interviews/types";
@@ -22,19 +20,17 @@ import { RealForm } from "./real-form";
 import { RoundPane } from "./round-pane";
 import { PlanFilePane, StoryPane } from "./story-pane";
 import { startExercise, startPractice } from "./start";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Filter } from "@/components/ui/field";
-import { BACK } from "@/components/ui/back";
 import { Tile } from "@/components/ui/tile";
-import { backTo, escapes, readOn, TWO_PANES, walkRows } from "@/components/ui/pick-list";
+import { backTo, ListHead, ListLine, ListLines, PickList } from "@/components/ui/pick-list";
 import { Tabs } from "@/components/ui/tabs";
 
-type Row = { key: string; tile?: string; title: string; sub: string; side?: string };
-/** One with no rows and nothing to say about that is not shown. */
-type Group = { title: string; rows: Row[]; empty?: string; tracks?: boolean };
-type View = "practise" | "past" | "stories";
+type Row = { id: string; company?: string; title: string; sub: string; side?: string };
+type Part = { id: string; name?: string; rows: Row[] };
+type View = "practise" | "applications" | "past" | "stories";
 
-const viewOf = (key: string): View => (/^(past-|real$)/.test(key) ? "past" : /^(story-|plan$)/.test(key) ? "stories" : "practise");
+const viewOf = (key: string, jobs: JobRow[]): View => (/^(past-|real$)/.test(key) ? "past" : /^(story-|plan$)/.test(key) ? "stories" : jobs.some((job) => `job-${job.n}` === key) ? "applications" : "practise");
 
 /** `application` is the name other pages link with. */
 const NAMES = { application: "job", round: "round", story: "story", past: "past" } as const;
@@ -55,145 +51,142 @@ const hrefOf = (key: string) => `/interviews?${new URLSearchParams(addressOf(key
 
 type InterviewsData = { rounds: RoundSet; tracks: Tracks; jobs: JobRow[]; past: PastRow[]; stories: Story[]; plan: string; exercise: Exercise | null; /** Every one, for what a company wrote. */ applications: Pick<Application, "n" | "company" | "title" | "stage">[] };
 
-function groupsOf(view: View, { rounds, jobs: all, past, stories, plan, exercise }: Omit<InterviewsData, "tracks" | "applications">): Group[] {
+/** A talk of today is over some hours before its day is. */
+const untoldOf = (jobs: JobRow[], past: PastRow[]) => jobs.filter((job) => talkNow({ day: job.date, starts: `${job.date}T${job.time}`, met: job.met }) === "over" && isUntold(job, past));
+/** The ones with no interview yet. They can be very many, so they are a list behind the first one. */
+const notYet = (jobs: JobRow[], past: PastRow[]) => { const untold = untoldOf(jobs, past); return jobs.filter((job) => !job.closed && !job.booked && !untold.includes(job)); };
+
+function partsOf(view: View, { rounds, jobs: all, past, stories, plan, exercise }: Omit<InterviewsData, "tracks" | "applications">): Part[] {
   const jobs = all.filter((job) => !job.closed);
   const stopped = (n: string | null) => past.filter((entry) => entry.kind === "practice" && !entry.ended && entry.n === n);
-  const jobRow = (job: JobRow): Row => ({ key: `job-${job.n}`, tile: job.company, title: job.title, sub: unnamed(job.company), side: job.date ? callWords(job.date, job.time, job.there) : job.booked ? statusName(job.status) : stopped(job.n).length ? "Continue" : undefined });
+  // Once they have applied, they know it by its company.
+  const jobRow = (job: JobRow, side?: string): Row => ({ id: `job-${job.n}`, company: job.company, title: job.company === "?" ? job.title : job.company, sub: job.company === "?" ? unnamed(job.company) : job.title, side: side ?? (job.date ? callWords(job.date, job.time, job.there) : job.booked ? statusName(job.status) : stopped(job.n).length ? "Continue" : undefined) });
   if (view === "past") {
     const row = (entry: PastRow): Row => ({
-      key: `past-${entry.id}`, title: entry.title, sub: dayAndPlace(entry),
+      id: `past-${entry.id}`, title: entry.title, sub: dayAndPlace(entry),
       side: entry.kind === "real" && entry.done ? undefined : pastWords(entry),
     });
     return [
-      { title: "Real interviews", rows: [{ key: "real", title: "Go over what they asked", sub: "Tell me how it went. I will find the gaps." }, ...past.filter((p) => p.kind === "real").map(row)] },
-      { title: "Practice", rows: past.filter((p) => p.kind === "practice" && (p.ended || p.answers > 0)).map(row), empty: "Rounds you practise show here, with what to work on." },
+      { id: "real", name: "Real interviews", rows: past.filter((p) => p.kind === "real").map(row) },
+      { id: "practice", name: "Practice", rows: past.filter((p) => p.kind === "practice" && (p.ended || p.answers > 0)).map(row) },
     ];
   }
   if (view === "stories") {
     return [
-      { title: "Your stories", rows: stories.length
-        ? stories.map((s) => ({ key: `story-${s.title}`, title: s.title, sub: s.theme || s.tags.join(", "), side: [s.situation, s.task, s.action, s.result, s.reflection].some(isMissing) ? "Unfinished" : undefined }))
-        : [{ key: "round-behaviour", title: "Practise telling one", sub: "When it is a good one, I offer to keep it here." }] },
-      ...(plan ? [{ title: "Your plan", rows: [{ key: "plan", title: "Practice plan", sub: "As you wrote it" }] }] : []),
+      { id: "stories", name: "Your stories", rows: stories.map((s) => ({ id: `story-${s.title}`, title: s.title, sub: s.theme || s.tags.join(", "), side: [s.situation, s.task, s.action, s.result, s.reflection].some(isMissing) ? "Unfinished" : undefined })) },
+      { id: "plan", name: "Your plan", rows: plan ? [{ id: "plan", title: "Practice plan", sub: "As you wrote it" }] : [] },
     ];
   }
+  if (view === "applications") return [{ id: "applications", rows: notYet(all, past).map((job) => jobRow(job)) }];
+  const untold = untoldOf(jobs, past);
   return [
-    { title: `If you have ${exercise?.minutes} minutes`, rows: exercise ? [{ key: "exercise", title: exercise.title, sub: exercise.spot ? "It went badly before" : "A short exercise", side: exercise.id ? "Continue" : "Start here" }] : [] },
-    { title: "Coming up", rows: [...jobs.filter((job) => job.booked).map(jobRow), { key: "wrote", title: "Paste what a company wrote", sub: "I keep the day and plan your practice." }] },
-    { title: "For any job", tracks: true, rows: rounds.likely.map((round) => {
+    { id: "untold", name: "How did it go?", rows: untold.map((job) => jobRow(job, dayWords(job.met!))) },
+    { id: "exercise", name: `If you have ${exercise?.minutes} minutes`, rows: exercise ? [{ id: "exercise", title: exercise.title, sub: exercise.spot ? "It went badly before" : "A short exercise", side: exercise.id ? "Continue" : "Start here" }] : [] },
+    { id: "coming", name: "Coming up", rows: jobs.filter((job) => job.booked && !untold.includes(job)).map((job) => jobRow(job)) },
+    { id: "rounds", name: "For any job", rows: rounds.likely.map((round) => {
       const last = past.find((entry) => entry.kind === "practice" && entry.round === round.id && entry.done);
       // An interview they have booked says itself which round to start with, and it can be another one.
       const first = round.id === rounds.start.id && !exercise && !jobs.some((job) => job.booked);
-      return { key: `round-${round.id}`, title: round.name, sub: `About ${round.minutes} minutes`, side: stopped(null).some((entry) => entry.round === round.id) ? "Continue" : first ? "Start here" : last ? `Last time: ${roundWords(last).toLowerCase()}` : undefined };
+      return { id: `round-${round.id}`, title: round.name, sub: `About ${round.minutes} minutes`, side: stopped(null).some((entry) => entry.round === round.id) ? "Continue" : first ? "Start here" : last ? `Last time: ${roundWords(last).toLowerCase()}` : undefined };
     }) },
-    { title: "Your applications", rows: jobs.filter((job) => !job.booked).map(jobRow) },
   ];
 }
+
+const VIEWS: [View, string][] = [["practise", "Practise"], ["past", "Past"], ["stories", "Stories"]];
+const OTHERS = "Your applications";
+/** What each view can be given, always in the same place. */
+const ADD: Record<Exclude<View, "applications">, { id: string; title: string }> = {
+  practise: { id: "wrote", title: "Paste what a company wrote" },
+  past: { id: "real", title: "Go over what they asked" },
+  stories: { id: "round-behaviour", title: "Practise telling a story" },
+};
+const NONE: Record<View, string> = {
+  practise: "", // there are always rounds to practise
+  applications: "The ones with no interview yet show here.",
+  past: "Rounds you practise and interviews you had show here, with what to work on.",
+  stories: "When you tell a good one in a practice, I offer to keep it here.",
+};
+
+const line = ({ company, title, sub, side }: Row) => (
+  <>
+    {company && <Tile name={company} />}
+    <span className="min-w-0 flex-1">
+      <span className="line-clamp-2 text-sm font-medium">{title}</span>
+      <span className="flex flex-wrap justify-between gap-x-4 text-xs text-quiet"><span className="min-w-0 truncate">{sub}</span><span>{side}</span></span>
+    </span>
+  </>
+);
 
 export function InterviewsScreen(data: InterviewsData) {
   const router = useRouter();
   const [address, change] = useAddress("/interviews");
   const picked = keyIn(address);
   const asked = address.get("view");
-  const view: View = picked ? viewOf(picked) : asked === "past" || asked === "stories" ? asked : "practise";
+  const others = useMemo(() => notYet(data.jobs, data.past), [data.jobs, data.past]);
+  const view: View = picked ? viewOf(picked, others) : asked === "past" || asked === "stories" || asked === "applications" ? asked : "practise";
   const [problem, setProblem] = useState<string | null>(null);
   useTitle(openTitle(address, data));
   const { rounds, tracks, jobs, past, stories, plan, exercise } = data;
   // A round that is not likely for this work is one press away, and shows by itself when a link opens it.
   const [open, setAll] = useState(false);
   const all = open || rounds.others.some((round) => `round-${round.id}` === picked);
-  const groups = useMemo(() => groupsOf(view, { rounds: all ? { ...rounds, likely: [...rounds.likely, ...rounds.others.filter((round) => round.id !== "full")] as RoundSet["likely"] } : rounds, jobs, past, stories, plan, exercise }).filter((group) => group.rows.length > 0 || group.empty), [view, rounds, all, jobs, past, stories, plan, exercise]);
-  const rows = groups.flatMap((group) => group.rows);
+  const parts = useMemo(() => partsOf(view, { rounds: all ? { ...rounds, likely: [...rounds.likely, ...rounds.others.filter((round) => round.id !== "full")] as RoundSet["likely"] } : rounds, jobs, past, stories, plan, exercise }), [view, rounds, all, jobs, past, stories, plan, exercise]);
+  const rows = parts.flatMap((part) => part.rows);
   // A closed application has no row here, and still opens from its own page.
-  // With nothing picked, open the newest thing on a wide screen: a past round or an interview before a form.
+  // With nothing picked, a wide screen opens the first row, and of the rounds the one to start with.
   // A debrief can name a story they have renamed or deleted since, and Back can lead to a round they deleted. Another one in its place would mislead.
-  const lost = /^(story|past)-/.test(picked ?? "") && !rows.some((row) => row.key === picked);
-  const chosen = lost ? undefined : (rows.find((row) => row.key === picked) ?? (picked?.startsWith("job-") ? { key: picked } : null) ?? rows.find((row) => (row.key.startsWith("round-") ? row.key === `round-${rounds.start.id}` : !/^(real|wrote)$/.test(row.key))) ?? rows[0])?.key;
-  const list = useRef<HTMLDivElement>(null);
-  const pane = useRef<HTMLDivElement>(null);
-  // A link can open a row far down its list.
-  useLayoutEffect(() => {
-    const row = list.current!.querySelector<HTMLElement>("[aria-current=true]");
-    list.current!.scrollTop = row ? row.offsetTop - list.current!.clientHeight / 3 : 0;
-  }, [view]);
+  const lost = /^(story|past)-/.test(picked ?? "") && !rows.some((row) => row.id === picked);
+  const chosen = lost ? undefined : picked && (/^(job-|real$|wrote$)/.test(picked) || rows.some((row) => row.id === picked)) ? picked : rows.find((row) => !row.id.startsWith("round-") || row.id === `round-${rounds.start.id}`)?.id;
 
   const pick = (key: string | null) => change({ ...NOTHING, ...(key ? addressOf(key) : { view }) });
 
+  /** The kind of work they chose stays, wherever they go on this page. */
+  const to = (at: Record<string, string>) => `/interviews?${new URLSearchParams({ ...at, ...(address.has("track") && { track: rounds.track }) })}`;
   /** Read the lists again and show this, in one move. A refresh beside a change of address can bring back the old list. */
-  const reopen = (at: Record<string, string>) => router.replace(`/interviews?${new URLSearchParams({ ...at, ...(address.has("track") && { track: rounds.track }) })}`);
+  const reopen = (at: Record<string, string>) => router.replace(to(at));
 
-  const views: [View, string][] = [["practise", "Practise"], ["past", "Past"], ["stories", "Stories"]];
   const once = useOnce();
   const start: Start = (round, n, more) => once(async () => setProblem(await startPractice(router, { round, n, track: rounds.track, ...more })));
   const [kind, value] = [chosen?.split("-")[0], chosen?.slice(chosen.indexOf("-") + 1) ?? ""];
   const every = [...rounds.likely, ...rounds.others];
   const round = kind === "round" ? every.find((r) => r.id === value) : undefined;
   const story = kind === "story" ? stories.find((s) => s.title === value) : undefined;
+  /** The first of the rounds that were not there has the keyboard, because the button is gone. */
+  const showAll = () => {
+    setAll(true);
+    backTo(document.body, `round-${rounds.others.find((other) => other.id !== "full")!.id}`);
+  };
+  const add = view !== "applications" && ADD[view];
   return (
-    <div className={TWO_PANES}>
-      <div className={cn("flex min-h-0 flex-col lg:border-r lg:border-line", picked && "max-lg:hidden")}>
-        <div className="page-top px-5 pb-3">
-          <h1 className="text-2xl font-semibold">Interviews</h1>
-          <Tabs label="Show" className="mt-3" value={view} options={views} onChange={(id) => change({ ...NOTHING, view: id })} />
+    <PickList
+      label={VIEWS.find(([id]) => id === view)?.[1] ?? OTHERS} back={add ? "Interviews" : OTHERS} chosenId={chosen} open={picked !== null} hrefOf={(id) => (id ? hrefOf(id) : `/interviews?view=${view}`)} onPick={pick}
+      parts={parts.map((part) => (part.id === "rounds" ? {
+        ...part,
+        beside: <Filter aria-label="Kind of work" value={rounds.track} onChange={(event) => router.replace(`/interviews?track=${event.target.value}`)} className="-my-2">{Object.entries(tracks).map(([id, { name }]) => <option key={id} value={id}>{name}</option>)}</Filter>,
+        more: !all && <Button variant="ghost" size="sm" className="mt-1" onClick={showAll}>Show {rounds.others.length - 1} more rounds</Button>,
+      } : part))}
+      head={!add ? <ListHead title={OTHERS} about="Practise for one of these, with questions from its post and your CV." back={{ href: to({ view: "practise" }), label: "Interviews" }} /> : <>
+        <h1 className="text-2xl font-semibold in-data-[window=mac]:sr-only">Interviews</h1>
+        <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2">
+          <Tabs label="Show" value={view} options={VIEWS} onChange={(id) => change({ ...NOTHING, view: id })} />
+          <a href={hrefOf(add.id)} aria-current={chosen === add.id ? "true" : undefined} onClick={(event) => { if (event.metaKey || event.ctrlKey || event.shiftKey) return; event.preventDefault(); pick(add.id); }} className={buttonVariants({ variant: "ghost", size: "sm", className: "-ml-3 aria-current:text-ink" })}>{add.title}</a>
         </div>
-        <div ref={list} className="relative min-h-0 flex-1 overflow-y-auto px-2 pb-4" onKeyDown={(event) => { if ((event.target as HTMLElement).matches("[data-row]")) walkRows(event, list.current!, pane.current!, pick); }}>
-          {groups.map((group) => (
-            <section key={group.title} aria-label={group.title}>
-              <div className="flex items-center px-3 pb-1 pt-6">
-                <h2 className="text-sm font-semibold">{group.title}</h2>
-                {group.tracks && <Filter aria-label="Kind of work" value={rounds.track} onChange={(event) => router.replace(`/interviews?track=${event.target.value}`)} className="-my-2">{Object.entries(tracks).map(([id, { name }]) => <option key={id} value={id}>{name}</option>)}</Filter>}
-              </div>
-              {group.rows.length === 0 && group.empty && <p className="px-3 py-1 text-sm text-quiet">{group.empty}</p>}
-              <ul>
-                {group.rows.map((row) => {
-                  const on = row.key === chosen;
-                  return (
-                    <li key={row.key}>
-                      <a
-                        href={hrefOf(row.key)}
-                        data-row={row.key}
-                        aria-current={on ? "true" : undefined}
-                        onClick={(event) => {
-                          if (event.metaKey || event.ctrlKey || event.shiftKey) return;
-                          event.preventDefault();
-                          readOn(event, pane.current!);
-                          pick(row.key);
-                        }}
-                        className={cn("row flex gap-3", on && "max-lg:not-hover:bg-transparent")}
-                      >
-                        {row.tile && <Tile name={row.tile} />}
-                        <span className="min-w-0 flex-1">
-                          <span className="line-clamp-2 text-sm font-medium">{row.title}</span>
-                          <span className="flex flex-wrap justify-between gap-x-4 text-xs text-quiet">
-                            <span className="min-w-0 truncate">{row.sub}</span>
-                            <span>{row.side}</span>
-                          </span>
-                        </span>
-                      </a>
-                    </li>
-                  );
-                })}
-              </ul>
-              {group.tracks && !all && <Button variant="ghost" size="sm" className="mt-1" onClick={() => { setAll(true); backTo(list.current!, `round-${rounds.others.find((other) => other.id !== "full")!.id}`); }}>Show {rounds.others.length - 1} more rounds</Button>}
-            </section>
-          ))}
-        </div>
-      </div>
-      {/* As in every list beside what it opens (pick-list.tsx): what they write about is what they picked. */}
-      <div ref={pane} onInput={() => { if (!picked && chosen) pick(chosen); }} onKeyDown={(event) => escapes(event, list.current!, chosen, () => pick(null))} className={cn("relative min-h-0", !picked && "max-lg:hidden")}>
-        {picked && (
-          <div className="page-edge page-top lg:hidden"><h1 className="sr-only">Interviews</h1><button type="button" onClick={() => { pick(null); backTo(list.current!, picked); }} className={BACK}><ArrowLeft aria-hidden className="size-4" /> Interviews</button></div>
-        )}
-        {round && <RoundPane key={round.id} round={round} past={past} jobs={jobs} problem={problem} onStart={start} onPick={pick} />}
-        {kind === "job" && <JobPane key={value} n={value} row={jobs.find((job) => job.n === value)} past={past.filter((entry) => entry.n === value)} tracks={tracks} problem={problem} onStart={start} onDebrief={() => change({ ...NOTHING, open: "real", job: value })} />}
-        {kind === "past" && <PastPane key={value} id={value} name={past.find((entry) => entry.id === value)?.title ?? null} days={Object.fromEntries(jobs.map((job) => [job.n, job.date]))} onGone={() => reopen({ view: "past" })} />}
-        {chosen === "wrote" && <Pane title="Paste what a company wrote" facts={<span>When they invite you to an interview, I keep the day and plan your practice.</span>}><PasteReply applications={data.applications} main asked /></Pane>}
-        {chosen === "real" && <RealForm rounds={every} jobs={jobs} job={address.get("job")} />}
-        {story && <StoryPane key={story.title} story={story} round={every.find((r) => r.id === "behaviour")!} problem={problem} onStart={() => start("behaviour", null, { story: story.title })} onMoved={(title) => reopen(title ? { story: title } : { view: "stories" })} />}
-        {chosen === "plan" && <PlanFilePane plan={plan} />}
-        {chosen === "exercise" && exercise && <ExercisePane exercise={exercise} problem={problem} onStart={() => once(async () => setProblem(await startExercise(router, exercise)))} />}
-        {lost && <p className="grid h-full place-items-center px-5 text-sm text-quiet max-lg:py-10">{view === "past" ? "This one is not in your list any more. It has been deleted." : "This story is not in your list any more. It has been renamed or deleted."}</p>}
-      </div>
-    </div>
+      </>}
+      empty={<p className="text-sm text-quiet">{NONE[view]}</p>}
+      foot={view === "practise" && others.length > 0 && <ListLines><ListLine href={to({ view: "applications" })} label={OTHERS} count={others.length} /></ListLines>}
+      renderRow={line}
+    >
+      {/* On a phone the list and its heading are away while something is open. */}
+      {picked && <h1 className="sr-only @two/page:hidden">Interviews</h1>}
+      {round && <RoundPane key={round.id} round={round} past={past} jobs={jobs} problem={problem} onStart={start} onPick={pick} />}
+      {kind === "job" && <JobPane key={value} n={value} round={address.get("round")} jobs={jobs} past={past.filter((entry) => entry.n === value)} tracks={tracks} problem={problem} onStart={start} onDebrief={() => change({ ...NOTHING, open: "real", job: value })} />}
+      {kind === "past" && <PastPane key={value} id={value} name={past.find((entry) => entry.id === value)?.title ?? null} days={Object.fromEntries(jobs.map((job) => [job.n, job.date]))} onGone={() => reopen({ view: "past" })} />}
+      {chosen === "wrote" && <Pane title="Paste what a company wrote" facts={<span className="letters">When they invite you to an interview, I keep the day and plan your practice.</span>}><PasteReply applications={data.applications} main asked /></Pane>}
+      {chosen === "real" && <RealForm rounds={every} jobs={jobs} job={address.get("job")} />}
+      {story && <StoryPane key={story.title} story={story} round={every.find((r) => r.id === "behaviour")!} problem={problem} onStart={() => start("behaviour", null, { story: story.title })} onMoved={(title) => reopen(title ? { story: title } : { view: "stories" })} />}
+      {chosen === "plan" && <PlanFilePane plan={plan} />}
+      {chosen === "exercise" && exercise && <ExercisePane exercise={exercise} problem={problem} onStart={() => once(async () => setProblem(await startExercise(router, exercise)))} />}
+      {lost && <p className="grid h-full max-w-none place-items-center px-5 text-sm text-quiet @max-two/page:py-10">{view === "past" ? "This one is not in your list any more. It has been deleted." : "This story is not in your list any more. It has been renamed or deleted."}</p>}
+    </PickList>
   );
 }

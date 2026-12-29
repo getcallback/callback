@@ -1,8 +1,9 @@
 "use client";
 
-import { createContext, useContext, useEffect, useImperativeHandle, useId } from "react";
+import { createContext, useContext, useEffect, useImperativeHandle, useId, useRef } from "react";
 import { ChevronDown, Search as SearchIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { useCommand } from "@/lib/use-command";
 import { Microphone } from "./microphone";
 import { useDictation } from "./use-dictation";
 
@@ -31,9 +32,9 @@ export function Field({ label, hint, error, empty, children, className }: { labe
   return (
     <label className={cn("block", className)}>
       <span id={id} className="block text-sm font-medium">{label}</span>
-      {hint && <span id={`${id}hint`} className="block text-xs text-quiet">{hint}</span>}
+      {hint && <span id={`${id}hint`} className="letters block text-xs text-quiet">{hint}</span>}
       <Around value={{ label, name: id, about: [error && `${id}error`, hint && `${id}hint`].filter(Boolean).join(" "), wrong: Boolean(error) }}><span className="mt-2 block">{children}</span></Around>
-      {error && <span id={`${id}error`} role={empty ? undefined : "alert"} className="mt-1 block text-xs font-medium text-problem">{error}</span>}
+      {error && <span id={`${id}error`} role={empty ? undefined : "alert"} className="letters mt-1 block text-xs font-medium text-problem">{error}</span>}
     </label>
   );
 }
@@ -73,10 +74,12 @@ export function Select({ className, disabled, onChange, ...props }: React.Select
 
 /** The search box over a list. The list answers while they type, so on a phone Enter only puts the keyboard away, which covers it. */
 export function Search({ className, ...props }: React.InputHTMLAttributes<HTMLInputElement>) {
+  const box = useRef<HTMLInputElement>(null);
+  const keys = useCommand({ id: "search", title: props["aria-label"] ?? "Search this list", key: "alt+mod+f", run: () => box.current?.select() });
   return (
     <span className={cn("relative block", className)}>
       <SearchIcon aria-hidden className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-quiet" />
-      <input type="search" enterKeyHint="search" onKeyDown={(event) => { if (event.key === "Enter" && matchMedia("(pointer: coarse)").matches) event.currentTarget.blur(); }} className="press h-10 w-full rounded-xl bg-fill pl-10 pr-3 text-sm placeholder:text-quiet hover:bg-fill-strong focus:bg-page focus:hover:bg-page focus-visible:outline-4 focus-visible:outline-offset-0 focus-visible:outline-accent/20 focus-visible:shadow-[inset_0_0_0_1px_var(--accent)] finger:h-11" {...props} />
+      <input ref={box} type="search" aria-keyshortcuts={keys} enterKeyHint="search" onKeyDown={(event) => { if (event.key === "Enter" && matchMedia("(pointer: coarse)").matches) event.currentTarget.blur(); }} className="press h-10 w-full rounded-xl bg-fill pl-10 pr-3 text-sm placeholder:text-quiet hover:bg-fill-strong focus:bg-page focus:hover:bg-page focus-visible:outline-4 focus-visible:outline-offset-0 focus-visible:outline-accent/20 focus-visible:shadow-[inset_0_0_0_1px_var(--accent)] finger:h-11" {...props} />
     </span>
   );
 }

@@ -7,10 +7,12 @@ import { Textarea } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
 import { cn } from "@/lib/cn";
 import { useDraft } from "@/lib/use-draft";
+import { fieldsOf, inFile, NotLikeThat, withFields, wordsOf } from "@/lib/you/fields.mjs";
 import type { Entry } from "@/lib/you/types";
 import { send } from "./post";
+import { WorkFields, type Shown } from "./work-fields";
 
-type Draft = Entry & { on: boolean };
+type Draft = Entry & { on: boolean; /** What they changed in a thing of several lines, such as a whole job. */ fields?: Shown[] };
 /** What is on their CV now, and what is only in their history, because the page has no place for it. */
 export type Added = { added: string[]; kept: string[]; /** How many CVs that are not sent yet it would help. Null where the page offers to write them again itself. */ cvs: number | null };
 
@@ -28,8 +30,15 @@ export function Lines({ entries, talk = false, found = false, onAdded, onNone, c
   const picked = drafts.filter((d) => d.on);
   /** A line without its tick is a no: I keep it, so that no employer reads it. */
   const put = async (picked: Draft[]) => {
+    let written: Omit<Entry, "facts">[];
+    try {
+      written = picked.map(({ section, role, title, entry, instead, fields }) => ({ section, role, title, entry: fields ? withFields(entry, fields, section) : entry, instead }));
+    } catch (err) {
+      if (!(err instanceof NotLikeThat)) throw err;
+      return setProblem(err.message);
+    }
     setAdding(true);
-    const { data, error } = await send<Added>("/api/you/add", { talk, found: found ? entries.map(({ entry }) => entry) : undefined, left: entries.filter((_, i) => !picked.includes(drafts[i])).map(({ entry }) => entry), entries: picked.map(({ section, role, title, entry, instead }) => ({ section, role, title, entry, instead })) }, "PUT");
+    const { data, error } = await send<Added>("/api/you/add", { talk, found: found ? entries.map(({ entry }) => entry) : undefined, left: entries.filter((_, i) => !picked.includes(drafts[i])).map(({ entry }) => entry), entries: written }, "PUT");
     setAdding(false);
     setProblem(error);
     return data;
@@ -38,8 +47,8 @@ export function Lines({ entries, talk = false, found = false, onAdded, onNone, c
   const none = async () => { if (!await put([])) return; const left = await onNone(); if (left !== null && left !== false) settle(); };
   return (
     <>
-      <p>{found ? "Nothing is added until you press the button. I keep a line under Your work, and use it in every CV I write for a job that asks for it." : "Nothing goes on your CV until you press the button."} Change any word, or take out the tick beside a line that no employer should read.{drafts.some(({ entry }) => entry.slice(nameIn(entry).length).includes("**")) && " The ** signs only mark bold words, so leave them as they are."}</p>
-      <ol className="rows mt-1">{drafts.map((draft, i) => <Line key={i} draft={draft} onEdit={(change) => edit(entries[i].entry, change)} />)}</ol>
+      <p>{found ? "I keep a line under Your work, and use it in every CV for a job that asks for it." : "Nothing goes on your CV until you add it."} Change any word, and deselect a line that no employer should read.</p>
+      <ol className="rows mt-1">{drafts.map((draft, i) => <Line key={i} draft={draft} proposed={entries[i].entry} onEdit={(change) => edit(entries[i].entry, change)} />)}</ol>
       {children}
       {problem && <Note kind="problem" title={problem} className="mt-4" />}
       <div className="mt-6 flex flex-wrap gap-2">
@@ -53,18 +62,20 @@ export function Lines({ entries, talk = false, found = false, onAdded, onNone, c
 /** The dash that marks a line in the file, and the name of a project, which stands above it. Neither is anything they have to read or keep. */
 const nameIn = (line: string) => line.match(/^- (?:\*\*[^*]+\*\*(?: \([^)]*\))? -- )?/)?.[0] ?? "";
 
-function Line({ draft, onEdit }: { draft: Draft; onEdit: (change: Partial<Draft>) => void }) {
+/** `proposed`: the line as I wrote it, whose bold words stay bold while they change others. */
+function Line({ draft, proposed, onEdit }: { draft: Draft; proposed: string; onEdit: (change: Partial<Draft>) => void }) {
   const [place, title, project] = draft.role?.split(" | ") ?? [];
-  const kept = nameIn(draft.entry);
+  const kept = nameIn(proposed);
   return (
     <li>
-      <label className="flex gap-3 font-semibold">
+      <label className="flex gap-3 font-semibold finger:py-3">
         <input type="checkbox" checked={draft.on} onChange={(e) => onEdit({ on: e.target.checked })} className="mt-1" />
         <span className={cn("min-w-0", !draft.on && "opacity-55")}>{draft.title}<span className="sr-only">, </span> <span className="font-normal text-quiet">goes under {title ? `${project ?? title}, ${place.split(" -- ")[0]}` : draft.section}</span></span>
       </label>
       <div className={cn("pl-8", !draft.on && "opacity-55")}>
-        {draft.instead && <p className="mt-2 text-sm text-quiet">Your CV says now: {draft.instead.slice(nameIn(draft.instead).length).replaceAll("**", "")}</p>}
-        <Textarea aria-label={`The ${draft.instead ? "new line" : "lines"} for ${draft.title}`} value={draft.entry.slice(kept.length)} disabled={!draft.on} onChange={(e) => onEdit({ entry: kept + e.target.value })} rows={Math.min(12, Math.ceil(draft.entry.length / 62) + draft.entry.split("\n").length)} className="mt-2 min-h-0 field-sizing-content text-sm" />
+        {draft.instead && <p className="mt-2 text-sm text-quiet">Your CV says now: {wordsOf(draft.instead.slice(nameIn(draft.instead).length))}</p>}
+        {proposed.includes("\n") ? <fieldset disabled={!draft.on} aria-label={`The lines for ${draft.title}`} className="mt-2"><WorkFields fields={draft.fields ?? fieldsOf(proposed, draft.section)} part={draft.section} onChange={(fields) => onEdit({ fields })} /></fieldset>
+          : <Textarea aria-label={`The ${draft.instead ? "new line" : "line"} for ${draft.title}`} value={wordsOf(draft.entry.slice(kept.length))} disabled={!draft.on} onChange={(e) => onEdit({ entry: kept + inFile(proposed.slice(kept.length), e.target.value) })} rows={Math.min(12, Math.ceil(draft.entry.length / 62) + 1)} className="mt-2 min-h-0 field-sizing-content text-sm" />}
         <details className="mt-1 text-sm">
           <summary className="font-medium text-link">Where each fact came from<span className="sr-only">, for {draft.title}</span></summary>
           <ul className="space-y-2">{draft.facts.map((fact) => <li key={fact.fact}>{fact.fact}<q className="block border-l-2 border-line pl-4 text-quiet">{fact.quote}</q></li>)}</ul>

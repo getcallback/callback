@@ -13,8 +13,12 @@ export const IN_REACH = ["/", "/jobs", "/applications", "/interviews"];
 
 export const SETTINGS = /** @type {const} */ ({ href: "/settings", label: "Settings" });
 
+/** One press away from everywhere, because the phone does not wait. It lies under Applications and is a place of its own. */
+export const CALL = /** @type {const} */ ({ href: "/applications/call", label: "A recruiter is calling" });
+
 /** @param {string} href @param {string} pathname */
 export function isHere(href, pathname) {
+  if (pathname === CALL.href) return href === CALL.href;
   return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
 }
 

@@ -18,7 +18,7 @@ import { fitWords, WORTH_APPLYING } from './score.mjs';
 import { offerVisa } from './sponsor.mjs';
 import { askForPapers } from './offer-papers.mjs';
 import { openTests } from './test-task.mjs';
-import { besideOffer, cadence, calledOff, countriesOf, daysFrom, dueWords, invitations, nextMessage, offerAnswered, plus, standing, standsAt, whoWaits } from './timeline.mjs';
+import { besideOffer, cadence, calledOff, countriesOf, daysFrom, dueWords, invitations, nextMessage, offerAnswered, plus, saidYes, standing, standsAt, whoWaits } from './timeline.mjs';
 import { hasClosed, OLD_AFTER_DAYS } from './trust.mjs';
 import { isWork, listWork } from './work.mjs';
 
@@ -64,7 +64,7 @@ export function nextStep({ stage, status, score, skip = false, due = null, offer
   if (stage === 'ready' && asked?.back) return `Reply to ${asked.name ?? 'them'} first`;
   if (stage === 'ready' && asked?.wait) return `Give ${asked.name ?? 'them'} until ${asked.until}, then apply`;
   if (stage === 'ready' && !doubt) return weak ? 'See what is missing' : 'Check it and apply';
-  return doubt || (score !== null && score < WORTH_APPLYING) ? 'Decide if you want it' : 'Get ready to apply';
+  return doubt || (score !== null && score < WORTH_APPLYING) ? 'Decide if you want it' : 'Get my application ready';
 }
 
 /** Is the next move the user's? The rest is waiting on the employer, or over. `theirs`: they answered this offer, and its last day is not today or tomorrow. */
@@ -249,7 +249,9 @@ export function loadApplications(root = getCallbackRoot(), { followUps = new Map
     // A company that made them an offer hears a no from them, also when they never said who writes it. Where they work now hears it with their resignation.
     const no = signed_with && /^offer$/i.test(row.status) && !kit?.out_since && !kit?.keeps ? { purpose: 'withdraw', on: today, why: `${choice}. Once ${staying ? 'what you agreed there is in writing' : 'no background check or visa is open there any more'}, tell them no.` } : null;
     const offer = read(kit);
-    const answer_by = answerBy(kit, offer);
+    // Once they have said yes, no day runs any more.
+    const agreed = offer ? saidYes(kit, entry) : null;
+    const answer_by = agreed ? null : answerBy(kit, offer);
     const asks_for = scam ? { stop: scam } : no ?? nextMessage({ status: at, entry, kit, offer: hand, today });
     const until = signed_with && /^offer$/i.test(row.status) ? waitsUntil(kit, answer_by, changed.get(String(row.num)) ?? row.date) : null;
     // Nobody holds a place for them after that day, so what they have to do themselves goes before this no.
@@ -269,7 +271,7 @@ export function loadApplications(root = getCallbackRoot(), { followUps = new Map
     const due = message?.on <= today && !(test && message.purpose === 'chase') ? message.on : null; // they wait for the test, so nobody asks them for news
     const wrote = Boolean(kit?.replies?.[0] && !kit.replies[0].kept);
     const newest = kit?.messages?.[0];
-    const { sent, word, asked: request, draft: newestDraft, owes: waiting } = standing(kit, entry);
+    const { sent, word, heard, asked: request, draft: newestDraft, owes: waiting } = standing(kit, entry);
     const ofOffer = stage === 'offer' ? besideOffer(kit, entry, false) : null;
     const draft = ofOffer ? ofOffer.draft : newestDraft;
     // An answer from before an interview has nothing left to settle once it is over, whatever comes after it.
@@ -306,7 +308,7 @@ export function loadApplications(root = getCallbackRoot(), { followUps = new Map
       person: /^applied$/i.test(row.status) && !kit?.replies?.length && !rests && !scam ? personToWrite(kit, applied, today) : null,
       no_answer, put_aside: no_answer && kit.outcome.by_itself ? kit.outcome.at : null,
       write_first: asks && stage === 'ready' && !doubt && !asks.has(keyOf(plainName(row.company))) ? writeBefore(kit, job?.known) : null,
-      offer: offer && { ...offer, answered: offerAnswered(kit, entry), asked: Boolean(ofOffer?.asked) }, reading, countries: countriesOf(kit), answer_by, answer_at, in_hand: hand, against: wrote && Boolean(kit.replies[0].against?.length), times: wrote && !scam && kit.replies[0].interview?.times?.length ? kit.replies[0].interview.times.filter((time) => !(Date.parse(time.starts) <= Date.now())).map((time) => ({ ...time, minutes: kit.replies[0].interview.minutes })) : null,
+      offer: offer && { ...offer, answered: offerAnswered(kit, entry), asked: Boolean(ofOffer?.asked) }, reading, countries: countriesOf(kit), heard, agreed, answer_by, answer_at, in_hand: hand, against: wrote && Boolean(kit.replies[0].against?.length), times: wrote && !scam && kit.replies[0].interview?.times?.length ? kit.replies[0].interview.times.filter((time) => !(Date.parse(time.starts) <= Date.now())).map((time) => ({ ...time, minutes: kit.replies[0].interview.minutes })) : null,
     };
   }).filter((entry) => entry.n).sort((a, b) => STAGES.indexOf(a.stage) - STAGES.indexOf(b.stage) || turn(a) - turn(b) || runsOut(a, today).localeCompare(runsOut(b, today)) || String(a.interview_on ?? '9').localeCompare(String(b.interview_on ?? '9')) || a.late - b.late || Boolean(b.closing) - Boolean(a.closing) || a.doubt - b.doubt || (b.score ?? 0) - (a.score ?? 0))), calls);
 }

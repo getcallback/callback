@@ -1,10 +1,13 @@
 import type { Metadata, Viewport } from "next";
-import { connection } from "next/server";
+import { headers } from "next/headers";
 import { AppShell } from "@/components/app-shell";
 import { RouteProgressHost } from "@/components/route-progress-host";
 import { FollowTheme } from "@/components/theme";
 import { LogoProvider } from "@/components/ui/tile";
+import { Keys } from "@/components/window/keys";
+import { MacWindow } from "@/components/window/window";
 import { readLogos } from "@/lib/agent/server";
+import { isWindow } from "@/lib/commands.mjs";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -19,21 +22,23 @@ export const viewport: Viewport = {
   // globals.css keeps what is pressed or read clear of a phone's camera and of the line at its foot (env(safe-area-inset-*)).
   viewportFit: "cover",
   // THEME_SCRIPT puts the real theme's color here before the first paint.
-  themeColor: "#f2f4f2",
+  themeColor: "#f3f3f3",
 };
 
 // Before the first paint: the theme, and the same color for the browser's own bars.
-const THEME_SCRIPT = `(function(){try{var t=localStorage.getItem('callback:theme');var s=t==='light'||t==='dark'?t:null;var d=s==='dark'||(!s&&window.matchMedia('(prefers-color-scheme: dark)').matches);if(d)document.documentElement.classList.add('dark');var m=document.querySelector('meta[name="theme-color"]');if(!m){m=document.createElement('meta');m.setAttribute('name','theme-color');document.head.appendChild(m);}m.setAttribute('content',d?'#0b0e0d':'#f2f4f2');}catch(e){}})();`;
+const THEME_SCRIPT = `(function(){try{var t=localStorage.getItem('callback:theme');var s=t==='light'||t==='dark'?t:null;var d=s==='dark'||(!s&&window.matchMedia('(prefers-color-scheme: dark)').matches);if(d)document.documentElement.classList.add('dark');var m=document.querySelector('meta[name="theme-color"]');if(!m){m=document.createElement('meta');m.setAttribute('name','theme-color');document.head.appendChild(m);}m.setAttribute('content',d?'#161616':'#f3f3f3');}catch(e){}})();`;
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  await connection();
+  const inWindow = isWindow((await headers()).get("user-agent"));
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" data-window={inWindow ? "mac" : undefined} suppressHydrationWarning>
       <body className="font-sans">
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
         <RouteProgressHost />
         <FollowTheme />
-        <LogoProvider value={await readLogos()}><AppShell>{children}</AppShell></LogoProvider>
+        <Keys />
+        {inWindow && <MacWindow />}
+        <LogoProvider value={await readLogos()}><AppShell inWindow={inWindow}>{children}</AppShell></LogoProvider>
       </body>
     </html>
   );

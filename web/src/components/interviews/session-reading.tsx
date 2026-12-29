@@ -3,6 +3,7 @@
 import { createContext, useContext, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "@/lib/use-router";
+import { showHere } from "@/lib/use-opener";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Fold } from "@/components/ui/fold";
 import { Head } from "@/components/ui/head";
@@ -10,6 +11,7 @@ import { Note } from "@/components/ui/note";
 import { Skeleton } from "@/components/ui/skeleton";
 import { byQuestion, dayWords, restWords, roundWords } from "@/lib/interviews/words.mjs";
 import type { NewStory, Practice, PracticeDebrief, Real, RealDebrief, Verdict } from "@/lib/interviews/types";
+import { useCommand } from "@/lib/use-command";
 import { DeleteButton } from "./delete-button";
 import { today } from "@/components/applications/band";
 import { unnamed } from "@/lib/applications.mjs";
@@ -47,6 +49,10 @@ export function SessionReading({ session, day = null, roundName, act, error, gon
   const rest = practice && session.ended && new Date(session.ended).toLocaleDateString("en-CA") === today() ? restWords(day, true) : null;
   const again = async () => setProblem(await startPractice(router, { ...(practice ? { round: session.round, story: session.story ?? undefined, short: session.short, spot: session.spot } : { after: session.id }), n: job?.n ?? null, track: session.track }));
 
+  const next = (session.round || job?.n) && (practice ? "Practise again" : "Practise for the next round");
+  const onward = over && !rest && (practice && session.short ? { href: "/", title: "Back to Today" } : { href: job?.n ? placeOf(session) : "/interviews", title: "Go to the next round" });
+  const keys = useCommand(onward ? { id: "go-on", title: onward.title, main: true, run: () => router.push(onward.href) } : next && !rest && { id: "practise", title: next, main: true, run: again });
+
   const title = practice ? `${roundName}: how you did` : unnamed(`Your interview at ${job?.company ?? "?"}`);
   const head = (
     <Head
@@ -59,15 +65,14 @@ export function SessionReading({ session, day = null, roundName, act, error, gon
         <span>{dayWords(practice ? new Date(session.at).toLocaleDateString("en-CA") : session.date)}</span>
       </>}
     >
-      {over && !rest && (practice && session.short ? <Link href="/" className={buttonVariants({ variant: "primary" })}>Back to Today</Link>
-        : <Link href={job?.n ? placeOf(session) : "/interviews"} className={buttonVariants({ variant: "primary" })}>Go to the next round</Link>)}
-      {(session.round || job?.n) && <Button variant={over || rest ? "secondary" : "primary"} onClick={again}>{practice ? "Practise again" : "Practise for the next round"}</Button>}
-      <DeleteButton url={`/api/interviews/${session.id}`} onDeleted={leave} onProblem={setProblem} />
+      {onward && <Link href={onward.href} aria-keyshortcuts={keys} className={buttonVariants({ variant: "primary" })}>{onward.title}</Link>}
+      {next && <Button variant={over || rest ? "secondary" : "primary"} aria-keyshortcuts={over || rest ? undefined : keys} onClick={again}>{next}</Button>}
     </Head>
   );
   const body = (
     <>
-      {(error ?? problem) && <Note kind="problem" title={(error ?? problem)!} action={gone && <Button size="sm" variant="secondary" onClick={leave}>Back to Interviews</Button>} />}
+      {/* The button that brought it can be far below. */}
+      {(error ?? problem) && <div ref={showHere}><Note kind="problem" title={(error ?? problem)!} action={gone && <Button size="sm" variant="secondary" onClick={leave}>Back to Interviews</Button>} /></div>}
       {rest && <Note title={rest} />}
       {/* It is there before the wait and after it, so a screen reader hears that the wait is over. */}
       <p role="status" className="sr-only">{session.debrief && !working.debrief ? "How you did is on this page now." : ""}</p>
@@ -92,11 +97,12 @@ export function SessionReading({ session, day = null, roundName, act, error, gon
       ) : (
         <Fold title="What you told me"><p className="whitespace-pre-line break-words text-sm">{session.told}</p></Fold>
       )}
+      <div className="-mx-4"><DeleteButton url={`/api/interviews/${session.id}`} onDeleted={leave} onProblem={setProblem} /></div>
     </>
   );
   return (
     <Level value={inList ? "h3" : "h2"}>
-      {inList ? <Beside name={title} head={head}>{body}</Beside> : <article>{head}<div className="page-edge pb-24 pt-6 md:pt-10"><div className="max-w-reading space-y-10">{body}</div></div></article>}
+      {inList ? <Beside name={title} head={head}>{body}</Beside> : <article>{head}<div className="page-edge pb-24 pt-6 @reading:pt-10"><div className="max-w-reading space-y-10">{body}</div></div></article>}
     </Level>
   );
 }
@@ -151,7 +157,7 @@ function PracticeDebriefBody({ debrief: d, before, back }: { debrief: PracticeDe
           <ul className="rows">
             {d.stories.map(({ story, use_for, add }) => (
               <li key={story}>
-                <Link href={`/interviews?story=${encodeURIComponent(story)}`} className="link max-md:link-alone">{story}</Link>
+                <Link href={`/interviews?story=${encodeURIComponent(story)}`} className="link @max-reading:link-alone">{story}</Link>
                 <p className="text-sm">{use_for}</p>
                 {add && <p className="text-sm text-quiet">Still needs: {add}</p>}
               </li>

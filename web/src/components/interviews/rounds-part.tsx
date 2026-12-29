@@ -13,12 +13,12 @@ import { onDay } from "@/components/applications/band";
 import { useOpener } from "@/lib/use-opener";
 import { useRewrite } from "@/lib/use-rewrite";
 import { unnamed } from "@/lib/applications.mjs";
-import { FoldRow } from "./pane";
+import { FoldRow, Part } from "./pane";
 import { send } from "./use-session";
 
 /** The rounds this job is likely to hold, in order, and where I learned each one. They can put me right here. */
-export function RoundsPart({ target, rounds, tracks, past, onStart, onChanged }: {
-  target: Target; rounds: RoundSet; tracks: Tracks; past: PastRow[]; onStart: (round: RoundId) => void; onChanged: () => Promise<void>;
+export function RoundsPart({ target, rounds, tracks, past, fold, onStart, onChanged }: {
+  target: Target; rounds: RoundSet; tracks: Tracks; past: PastRow[]; fold: boolean; onStart: (round: RoundId) => void; onChanged: () => Promise<void>;
 }) {
   const words = useRewrite(`rounds-${target.n}`, target.told_rounds);
   const { open: telling, setOpen: setTelling } = words;
@@ -57,9 +57,8 @@ export function RoundsPart({ target, rounds, tracks, past, onStart, onChanged }:
     );
   };
   return (
-    <section>
-      <h3 className="text-lg font-semibold">The rounds I expect</h3>
-      <p className="mt-1 text-sm text-quiet">{FROM[main]}</p>
+    <Part title="The rounds I expect" fold={fold}>
+      <p className="text-sm text-quiet">{FROM[main]}</p>
       <ol className="rows">{rounds.likely.map(row)}</ol>
       <FoldRow title="Other rounds you can practise"><ul className="rows">{rounds.others.map(row)}</ul></FoldRow>
       {!target.told_rounds && !rounds.likely.some((round) => round.held) && (
@@ -72,7 +71,7 @@ export function RoundsPart({ target, rounds, tracks, past, onStart, onChanged }:
         ? <Tell words={words} told={target.told_rounds} track={rounds.track} tracks={tracks} company={target.company} saving={saving} now={now} onClose={close} onOther={() => { close(); void onChanged(); }} onSave={correct} />
         : <Button ref={tell} size="sm" variant="ghost" className="-ml-3 mt-1" onClick={() => setTelling(true)}>Change these rounds</Button>}
       {problem && <p role="alert" className="mt-3 text-sm font-medium text-problem">{problem}</p>}
-    </section>
+    </Part>
   );
 }
 

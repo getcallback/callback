@@ -113,6 +113,6 @@ export function aboutFiles(files, copy) {
       ...few(files.map(({ say }) => say), (more) => `${more === 1 ? 'One more is' : `${more} more are`} in the same folders, with "damaged" in the name.`),
       `${one ? 'It is' : 'They are'} missing here now. ${copy ? `Your copy from ${dayWords(localToday(new Date(copy)))} may have ${it}. Bring ${it} back before you save a new copy.` : `There is no copy of your files to bring ${it} back from, so ask me again for what you miss. Save a copy now, and the next time I can bring such a file back.`}`,
     ],
-    button: copy ? `Bring ${it} back` : 'Keep a copy',
+    button: copy ? `Bring ${it} back` : 'Save a copy',
   }];
 }

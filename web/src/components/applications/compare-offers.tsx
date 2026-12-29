@@ -1,40 +1,50 @@
+"use client";
+
 import { useState } from "react";
 import Link from "next/link";
 import { askAgent } from "@/components/job-list/use-work";
 import { SwitchAccount } from "@/components/settings/claude";
 import { Button } from "@/components/ui/button";
+import { Head } from "@/components/ui/head";
 import { Note } from "@/components/ui/note";
-import type { Application, Weighed } from "@/lib/agent/types";
+import type { Weighed } from "@/lib/agent/types";
 import { unnamed } from "@/lib/applications.mjs";
-import { apart, offerRows } from "@/lib/offers.mjs";
+import { cn } from "@/lib/cn";
+import { apart, offerRows, readOffers } from "@/lib/offers.mjs";
+import { PANE } from "./pane-shape";
 import { isRunning, usePageWork } from "./use-page-work";
 
-const ROW = "py-3 pr-4 last:pr-0 md:pr-6 font-normal text-quiet";
-const Cell = ({ main, notes, colSpan }: { main: string; notes: string[]; colSpan?: number }) => <td colSpan={colSpan} className="py-3 pr-4 last:pr-0 md:pr-6 font-medium">{main}{notes.map((note) => <span key={note} className="block font-normal text-quiet">{note}</span>)}</td>;
-
 /** Offers I have read, beside each other: which one I would take, then where they differ. The choice is theirs. */
-export function CompareOffers({ applications, weighed }: { applications: Application[]; weighed: Weighed | null }) {
-  const offers = applications.flatMap(({ offer, ...entry }) => (offer && entry.stage === "offer" ? [{ ...entry, offer }] : []));
-  if (offers.length < 2) return null;
+export function CompareOffers({ offers, weighed }: { offers: ReturnType<typeof readOffers>; weighed: Weighed | null }) {
   const { rows, same } = apart(offerRows(offers));
-  const said = weighed?.said;
+  const names = offers.map(({ company }) => unnamed(company));
+  // Two fit on a phone when the name of each fact stands over them. Three need the whole width, so there the table slides.
+  const two = offers.length === 2;
   return (
-    <details id="beside">
-      <summary className="flex flex-wrap items-baseline justify-between gap-x-6 text-lg font-semibold"><h2>Your offers beside each other</h2>{said && <span className="text-sm font-normal text-quiet">{unnamed(said.close ? `I would lean to ${said.company}` : `I would take ${said.company}`)}</span>}</summary>
-      <div className="mt-3">
-      {weighed && <Weigh said={weighed.said} />}
-      {offers.length > 3 && <p className="text-sm text-quiet md:hidden">Slide the table sideways to see all {offers.length}.</p>}
-      <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Your offers beside each other">
-      <table className="w-full text-left text-sm">
-        <thead><tr className="border-b border-line"><td className="w-1/4" />{offers.map(({ n, company }) => <th key={n} scope="col" className="py-3 pr-4 last:pr-0 md:pr-6"><Link href={`/applications/${n}`} className="-my-3 block py-3 text-link underline-offset-4 hover:underline">{company}</Link></th>)}</tr></thead>
-        <tbody>
-          {rows.map(({ name, cells }) => <tr key={name} className="border-b border-line align-baseline"><th scope="row" className={ROW}>{name}</th>{cells.map((cell, i) => <Cell key={offers[i].n} {...cell} />)}</tr>)}
-          {same.map(({ name, cells: [{ main, notes }] }) => <tr key={name} className="border-b border-line align-baseline"><th scope="row" className={ROW}>{name}</th><Cell main={main} notes={[...notes, offers.length === 2 ? "The same in both" : "The same in all of them"]} colSpan={offers.length} /></tr>)}
-        </tbody>
-      </table>
-      </div>
-      </div>
-    </details>
+    <article id="beside" className={PANE}>
+      <Head level="h2" title="Your offers beside each other" under={new Intl.ListFormat("en").format(names)} />
+      <div className="page-edge pt-6 @two/page:pb-24"><div className="max-w-page">
+        {weighed && <Weigh said={weighed.said} />}
+        {!two && <p className="text-sm text-quiet @reading:hidden">Slide the table sideways to see all {offers.length}.</p>}
+        <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Your offers beside each other">
+          <table role="table" className={cn("w-full table-fixed text-left text-sm", !two && "min-w-reading")}>
+            <thead role="rowgroup"><tr role="row" className={cn("border-b border-line", two && "@max-sentence:grid @max-sentence:grid-cols-2 @max-sentence:gap-x-4")}><td className={cn("w-1/4", two && "@max-sentence:hidden")} />{offers.map(({ n, company }) => <th key={n} role="columnheader" scope="col" className="py-3 pr-4 text-base last:pr-0 @reading:pr-6"><Link href={`/applications/${n}`} className="link-alone">{unnamed(company)}</Link></th>)}</tr></thead>
+            <tbody role="rowgroup">
+              {[...rows, ...same.map(({ name, cells: [cell] }) => ({ name, cells: [{ ...cell, notes: [...cell.notes, two ? "The same in both" : "The same in all of them"] }] }))].map(({ name, cells }, row) => (
+                <tr key={name} role="row" className={cn("border-b border-line align-baseline", two && "@max-sentence:grid @max-sentence:grid-cols-2 @max-sentence:gap-x-4 @max-sentence:py-3")}>
+                  <th role="rowheader" scope="row" className={cn("py-3 pr-4 font-normal text-quiet @reading:pr-6", two && "@max-sentence:col-span-2 @max-sentence:py-0")}>{name}</th>
+                  {cells.map(({ main, notes }, i) => (
+                    <td key={offers[i].n} role="cell" colSpan={cells.length === 1 ? offers.length : undefined} className={cn("py-3 pr-4 font-medium last:pr-0 @reading:pr-6", two && "@max-sentence:py-1", two && cells.length === 1 && "@max-sentence:col-span-2", row === 0 && "text-lg font-semibold")}>
+                      {main}{notes.map((note) => <span key={note} className="block text-sm font-normal text-quiet">{note}</span>)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div></div>
+    </article>
   );
 }
 
@@ -56,7 +66,7 @@ function Weigh({ said }: { said: Weighed["said"] }) {
           </>
         ) : work?.status === "waiting" ? <div className="flex flex-wrap items-center gap-4"><p className="text-quiet">I weigh them for you once Claude is back.</p><SwitchAccount /></div>
         : <>
-          <p className="max-w-sentence text-quiet">I can weigh them against what you told me you want, and say which one I would take and what would change my mind.</p>
+          <p className="text-quiet">I go by what you told me you want, and say what would change my mind.</p>
           <Button className="mt-3" variant="secondary" onClick={async () => setProblem(await askAgent("weigh", "offers", "Your offers beside each other"))}>Tell me which one you would take</Button>
         </>}
       {!said && wrong && <Note className="mt-3" kind="problem" title={wrong} />}

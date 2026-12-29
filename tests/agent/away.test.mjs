@@ -68,15 +68,15 @@ test('work goes on soon after they sign in, a refused sign-in is tried again aft
   assert.deepEqual(await waited(400, { error: OLD }), [8000, true], 'an old Claude Code is left alone until there is a newer one, however long that takes');
   assert.deepEqual([await waited(3, { error: NO_LINE }), await waited(1, { error: NO_LINE, held: 4 })], [[60, true], [180, true]], 'a connection that comes and goes is given longer each time');
   assert.deepEqual([await waited(1, { error: BUSY }), await waited(1, { error: BUSY, held: 3 }), await waited(1, { error: BUSY, held: 9 })], [[300, true], [1200, true], [3600, true]]);
-  const used = { error: 'Your Claude account is used up until 5:36pm.' };
+  const used = { error: 'Your Claude plan is used up until 5:36pm.' };
   assert.deepEqual([await waited(9, { ...used, resets: '5:36pm' }), await waited(9, used)], [[140, true], [3600, true]]);
-  const opus = { error: 'Your Claude account is used up for Opus until Dec 28 at 3:30am.', resets: 'Dec 28 at 3:30am' };
+  const opus = { error: 'Your Claude plan is used up for Opus until Dec 28 at 3:30am.', resets: 'Dec 28 at 3:30am' };
   assert.deepEqual(await waited(9, [opus, { ...used, resets: '5:36pm' }, opus]), [140, true], 'what waits for Opus for days does not hold up the rest');
   assert.deepEqual(await waited(9, { ...used, endedAt: new Date(start + 86_400_000).toISOString() }), [20, true], 'a clock that was a day ahead and is put right does not add a day');
   assert.deepEqual([await waited(9, used, 60_000), await waited(9, undefined, 60_000)], [[60, false], [60, false]], 'it leaves the waiting to the newer worker');
 });
 
-test('a look that a used-up plan stopped goes on with the reading, and does not get the hiring pages again', windows, async (t) => {
+test('a look that a used-up plan stopped goes on with the reading, and does not get the careers pages again', windows, async (t) => {
   const { root, asked } = folder(t, 3, '{"is_error":true,"result":"You have hit your session limit · resets 11pm (Asia/Kolkata)"}');
   const env = { CALLBACK_ROOT: root, PATH: `${path.join(root, 'bin')}:/usr/bin:/bin`, HTTPS_PROXY: 'http://127.0.0.1:9' };
   const code = `import { doWork } from ${JSON.stringify(new URL('../../agent/tasks.mjs', import.meta.url).href)};
@@ -88,7 +88,7 @@ test('a look that a used-up plan stopped goes on with the reading, and does not 
   const said = JSON.parse(stdout);
   assert.deepEqual([said.name, said.resets, asked()], ['ClaudeLimitError', '11 pm', 1]);
   assert.deepEqual(said.steps[0], ['Reading the new jobs', ['Acme did not answer.']]);
-  assert.ok(!said.steps.some(([text]) => /hiring pages/.test(text)));
+  assert.ok(!said.steps.some(([text]) => /careers pages/.test(text)));
 });
 
 test('one search reads 40 posts in all, however often a used-up plan stops it', windows, async (t) => {

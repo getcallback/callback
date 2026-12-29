@@ -557,3 +557,21 @@ test('a job with only its length has that as its dates, and one with no time at 
   assert.match(leftOff(cv(''), cv(''))[0], /^I have no dates for “Paper Kite Web”\. From when to when/);
   assert.deepEqual(leftOff(cv('2 months'), cv('2 months')), []);
 });
+
+test('a line put in the place of another one changes that line alone, also in a file from Windows', () => {
+  const twice = CV.replace('- Runs Python services', '- Runs Python services\n- Wrote tests');
+  const put = (cv, role) => placeEntry(cv, { section: 'Work Experience', role, title: 'x', entry: '- Wrote 40 tests', instead: '- Wrote tests' });
+  assert.equal(put(twice, 'Northwind -- Pune | Engineer'), twice.replace(/- Wrote tests(?=\n\n## Projects)/, '- Wrote 40 tests'), 'the other job says the same and keeps its line');
+  assert.equal(put(twice, 'Northwind -- Pune | Senior Engineer'), twice.replace('- Wrote tests', '- Wrote 40 tests'));
+  const windows = CV.replaceAll('\n', '\r\n');
+  assert.equal(put(windows, 'Northwind -- Pune | Engineer'), windows.replace('- Wrote tests', '- Wrote 40 tests'));
+  assert.equal(placeEntry(CV, { section: 'Work Experience', role: 'Northwind -- Pune | Engineer', title: 'x', entry: '- Moved it', instead: '' }), CV.replace('- Wrote tests', '- Wrote tests\n- Moved it'), 'no line to replace is not the first empty line');
+  assert.equal(placeEntry(windows, { section: 'Work Experience', role: 'Northwind -- Pune | Engineer', title: 'x', entry: '- Moved it' }), windows.replace('- Wrote tests', '- Wrote tests\r\n- Moved it'));
+});
+
+test('every job of two sections with one name is read, and a line that goes on below its sign is read to its end', () => {
+  const cv = `${CV}\n## Work Experience\n\n### Lark -- Pune\n\n**Intern**\n2020 - 2021\n\n- Moved the shops\n  to one till\n\n  Left in May\n- Sold it\n\n## Skills\n\n- **Search:** Go,\n  Rust\n`.replace('A small thing', 'A small thing\n  that flies');
+  const { experience, projects, skills } = firstCv(cv);
+  assert.deepEqual(experience.map(({ role, bullets }) => [role, bullets]), [['Senior Engineer', ['Runs Python services']], ['Engineer', ['Wrote tests']], ['Intern', ['Moved the shops to one till', 'Sold it']]]);
+  assert.deepEqual([projects[0].description, skills[0].items], ['A small thing that flies', 'Go | Rust']);
+});

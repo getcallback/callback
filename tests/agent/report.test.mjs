@@ -28,12 +28,12 @@ test('nothing private gets into a report, wherever it stands in what the report 
   const log = [`${now} cv--lumen-labs Error: ${all}`, `    at ${all}`, `  [cause]: '${all}'`, `${now} ${all} TypeError: ${all}`, `${now} lumen--labs Error: ${all}`, `${now} ${all}`, all, ''].join('\n');
   for (const file of ['work/worker.log', 'work/morning.log', 'first-meeting.log']) writeFileSync(path.join(root, 'data', file), log);
   const item = { kind: 'letter', subject: all, label: all, input: { note: all }, step: all, status: 'failed', error: all, addedAt: now, startedAt: now, endedAt: now, result: all, resets: all };
-  const items = [item, { ...item, kind: all }, { ...item, endedAt: `${now} ${all}` }, { ...item, endedAt: all }, { ...item, status: 'waiting', error: `Your Claude account is used up until ${all}.` }, { ...item, id: all, startedAt: all }];
+  const items = [item, { ...item, kind: all }, { ...item, endedAt: `${now} ${all}` }, { ...item, endedAt: all }, { ...item, status: 'waiting', error: `Your Claude plan is used up until ${all}.` }, { ...item, id: all, startedAt: all }];
   items.forEach((one, i) => writeFileSync(path.join(root, 'data', 'work', `letter--${i}.json`), JSON.stringify({ id: `letter--${i}`, ...one })));
 
   const text = await reportText(`${all} Chrome/143.0 ${all}`, root, { version: async () => `2.1.34 ${all}`, release: `6.8.0-${all}` });
   for (const word of [...PRIVATE, ...all.split(/[\s/@.,]+/).filter((part) => part.length > 3 && part !== 'callback')]) assert.ok(!text.toLowerCase().includes(word.toLowerCase()), `${word} is in:\n${text}`);
-  assert.deepEqual(errorsIn(text).map((line) => line.split(/, (?:once|\d+ times)/)[0]).sort(), ['- First meeting: a mistake in the code', '- First meeting: other', '- Look for new jobs: a mistake in the code', '- Look for new jobs: other', '- Other work: other', '- Write the CV: other', '- Write the cover letter: other', '- Write the cover letter: the Claude account is used up']);
+  assert.deepEqual(errorsIn(text).map((line) => line.split(/, (?:once|\d+ times)/)[0]).sort(), ['- First meeting: a mistake in the code', '- First meeting: other', '- Look for new jobs: a mistake in the code', '- Look for new jobs: other', '- Other work: other', '- Write the CV: other', '- Write the cover letter: other', '- Write the cover letter: the Claude plan is used up']);
   const bare = await reportText(all, root, { version: async () => all, release: all });
   assert.match(bare, /^Claude Code gave no version$/m);
   assert.match(bare, /^Browser: other$/m);
@@ -92,7 +92,7 @@ test('each error of mine has its kind, by the words I really say', async (t) => 
   const closed = Object.assign(new Error("EACCES: permission denied, open 'x'"), { code: 'EACCES' });
   for (const [said, kind] of [
     [OUT, 'Claude is signed out'], [SIGNED_OUT, 'Claude is signed out'], [BUSY, 'Claude is busy'], [MISSING, 'Claude Code is missing'], [OLD, 'Claude Code is too old'], [NO_LINE, 'no connection to Claude'], [OFFLINE, 'no connection to Claude'],
-    [reasonFor(new ClaudeLimitError('resets 5pm')), 'the Claude account is used up'], [await asked('limit'), 'the Claude account is used up'], [await asked('refuses'), 'Claude refused'], [await asked('nothing'), 'Claude stopped early'],
+    [reasonFor(new ClaudeLimitError('resets 5pm')), 'the Claude plan is used up'], [await asked('limit'), 'the Claude plan is used up'], [await asked('refuses'), 'Claude refused'], [await asked('nothing'), 'Claude stopped early'],
     [await asked('answers'), 'the drafts failed my checks'], [full, 'no room on the disk'], [reasonFor(full), 'no room on the disk'], [closed, 'not allowed to write'], [reasonFor(closed), 'not allowed to write'],
     [new TypeError('x is undefined'), 'a mistake in the code'], [reasonFor(new TypeError('x is undefined')), 'other'], [BEHIND, 'Callback is too old for Claude'],
   ]) assert.equal(await kindOf(String(said)), kind, String(said));

@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { awardsForRoom, buildCv, changesWork, countedThere, cvPayload, cvSchema, draftFiles, factFixes, headlineProblem, isMade, joined, largerType, longHeadline, lookOf, mixed, notProven, overTwoLines, publishCv, roomFor, roomForMore, saidTwice, sameNeeds, sameOpening, toldAfter, unheldTitles, unproven, unprovenVerbs, whyNoCv, withAwards, withoutLines, withoutLong, withTold, workLeft, writeCv, yearsOfTools } from '../../agent/cv.mjs';
 import { firstCv, sectionOrder, withDates } from '../../agent/grow.mjs';
 import { approvedCv, pagesFor, pagesOf } from '../../agent/person.mjs';
-import { goesOn, jobsOf, pageText } from '../../agent/cv-text.mjs';
+import { datedJob, goesOn, jobsOf, pageText } from '../../agent/cv-text.mjs';
 import { plainLines } from '../../agent/untrue.mjs';
 
 const approved = {
@@ -725,4 +725,9 @@ test('years in a headline stand only beside tools they used at work for that lon
   const wrong = (headline, facts = '') => yearsOfTools(headline, their, facts);
   assert.match(wrong('Software Developer, about 8 years: Java, PHP, React'), /8 years of PHP and of React, and their jobs show fewer/);
   assert.deepEqual([wrong('Software Developer, about 8 years: Java'), wrong('Software Developer: Java, React'), wrong('Software Developer, 8 years'), wrong('Software Developer, 8 years: Java, PHP', '- PHP for 8 years, also for friends')], [null, null, null, null]);
+});
+
+test('dates for a job without any leave the other job with that title at that company as it is', () => {
+  const cv = '## Experience\n\n### Kite -- Pune\n\n**Engineer**\n2018 - 2019\n\n- A\n\n### Kite -- Berlin\n\n**Engineer**\n\n- B\n';
+  assert.equal(datedJob(cv, { company: 'Kite', role: 'Engineer' }, '2021 - 2022'), cv.replace('**Engineer**\n\n- B', '**Engineer**\n2021 - 2022\n\n- B'));
 });

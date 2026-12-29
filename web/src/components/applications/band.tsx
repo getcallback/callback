@@ -6,8 +6,8 @@ import { unnamed } from "@/lib/applications.mjs";
 export function Band({ title, why, children }: { title: string; why?: React.ReactNode; children?: React.ReactNode }) {
   return (
     <div className="panel bg-canvas">
-      <h2 className="text-balance text-xl font-semibold md:text-2xl">{unnamed(title)}</h2>
-      {why && <div className="mt-3 max-w-reading text-pretty text-quiet">{why}</div>}
+      <h2 className="text-balance text-xl font-semibold @reading:text-2xl">{unnamed(title)}</h2>
+      {why && <div className="letters mt-3 text-pretty text-quiet">{why}</div>}
       {children && <div className="mt-6 space-y-6 empty:hidden">{children}</div>}
     </div>
   );

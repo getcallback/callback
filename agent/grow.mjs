@@ -277,13 +277,17 @@ export function thinLines(cv, told = '') {
 export function placeEntry(cv, { section, role, title, entry, instead = null }) {
   const [open] = entry.match(BLANKS) ?? [];
   if (open) throw new Error(`Fill in ${open} first, or take it out. Nothing goes on your CV with a blank in it.`);
+  // As `addEntry` does: with its own line ends, no line of a file from Windows is the one I look for.
+  if (cv.includes('\r\n')) return placeEntry(cv.replaceAll('\r\n', '\n'), { section, role, title, entry, instead })?.replaceAll('\n', '\r\n') ?? null;
   const others = cv.split('\n').filter((line) => line !== instead || line === entry.trim());
   if (flat(others.join('\n')).includes(flat(entry))) return null;
-  if (instead && cv.split('\n').includes(instead)) return cv.split('\n').map((line) => (line === instead ? entry.trim() : line)).join('\n');
-  if (!role) return addEntry(cv, { section, dedupKey: title, entry });
-  const block = blocks(cv).find((b) => b.role === role);
-  if (!block) throw new Error(`"${role}" is no longer on your CV. Read it again.`);
   const lines = cv.split('\n');
+  const block = role ? blocks(cv).find((b) => b.role === role) : null;
+  // Two jobs can say the same, and only the one it is about gets the new line.
+  const at = !instead ? -1 : [block ? lines.slice(0, block.last + 1).lastIndexOf(instead) : -1, lines.indexOf(instead)].find((i) => i >= 0) ?? -1;
+  if (at >= 0) return lines.with(at, entry.trim()).join('\n');
+  if (!role) return addEntry(cv, { section, dedupKey: title, entry });
+  if (!block) throw new Error(`"${role}" is no longer on your CV. Read it again.`);
   lines.splice(block.last + 1, 0, ...(block.lines ? [] : ['']), entry.trim());
   return lines.join('\n');
 }
@@ -306,7 +310,7 @@ export function onPage(page, was, now) {
   const words = (a) => flat(leaves(a).filter(Boolean).join(' ').replaceAll('**', '').replace(/[(),]/g, ' '));
   const same = (a, b) => words(a) === words(b);
   // On a page with bold words, a new line keeps its own.
-  const lines = JSON.stringify(page).includes('**') ? now.split('\n').map((line) => line.replace(/^[-*] (?:\*\*[^*]+\*\*\s*(?:\([^)]*\))?\s*(?:--|\u2014)\s*)?/, '')) : [];
+  const lines = JSON.stringify(page).includes('**') ? now.split(/\r?\n/).map((line) => line.replace(/^[-*] (?:\*\*[^*]+\*\*\s*(?:\([^)]*\))?\s*(?:--|\u2014)\s*)?/, '')) : [];
   const inBold = (text) => lines.find((line) => line.replaceAll('**', '').trim() === text) ?? text;
   const more = (list) => (fresh[list] ?? []).filter((one) => !(old?.[list] ?? []).some((other) => same(one, other)));
   const jobIn = (jobs, { company, role }) => jobs?.find((job) => same([job.company, job.role], [company, role]));
@@ -675,7 +679,7 @@ export function firstCv(cv) {
     },
     sections: { experience: jobs.some((job) => !isIntern(job)) ? 'Professional Experience' : 'Experience', projects: 'Projects', education: 'Education', skills: 'Skills', ...(awards.length ? { awards: awards.join(', ') } : {}) },
     experience,
-    projects: bullets(MADE).map((line) => { const [, title, badge = '', description = ''] = line.match(/^\*\*(.+?)\*\*\s*(?:\(([^)]*)\))?\s*(?:--|\u2014|:)?\s*(.*)$/) ?? [null, plain(line)]; return { name: plain(title), badge, description: plain(description) }; }),
+    projects: bullets(MADE).map((line) => { const [, title, badge = '', description = ''] = line.match(/^\*\*(.+?)\*\*\s*(?:\(((?:[^()]|\([^()]*\))*)\))?\s*(?:--|\u2014|:)?\s*(.*)$/) ?? [null, plain(line)]; return { name: plain(title), badge, description: plain(description) }; }),
     skills: [...bullets(/skill/i), ...(spoken ? [`**Languages:** ${spoken}`] : [])].map((line) => { const [, category = '', items] = line.match(/^\*\*(.+?):?\*\*:?\s*(.*)$/) ?? [null, '', line]; return { category, items: plain(items).split(/,\s*(?![^(]*\))/).join(' | ') }; }),
     awards: bullets(AWARDS).map((line) => ({ ...datedAtEnd(plain(line)), org: '' })),
     certifications: bullets(/certif|\bcourses\b/i).map((line) => ({ title: plain(line), url: line.match(/\((https?:[^)]+)\)/)?.[1] ?? '' })),

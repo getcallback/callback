@@ -60,16 +60,16 @@ export function YourWork({ initial, hasGithub, folders, open }: { initial: Found
   const found = view.reading || view.problem || lines.length || view.stories.length || view.left.length;
   return (
     <>
-      <div ref={top} tabIndex={-1} className="max-w-reading scroll-mt-6 focus-visible:outline-none!">
+      <div ref={top} tabIndex={-1} className="scroll-mt-6 focus-visible:outline-none!">
         <div role="status">{said}{added && <AddedNote added={view.cvs.length ? { ...added, cvs: null } : added} />}</div>
         {error && <Note kind="problem" title={error} className="mb-6" />}
         {view.cvs.length > 0 && <Update cvs={view.cvs} act={act} onSaid={setSaid} />}
       </div>
       {found ? (
         <Section id="found" title={view.reading ? "I am looking through your work" : lines.length ? `I found ${many(view.entries.length, "line")} for your CV` : view.problem ? "I have not finished looking" : view.stories.length ? `I found ${many(view.stories.length, "story", "stories")} for your interviews` : "What I could not read"}>
-          <div className="max-w-reading">
-            {view.reading && <p data-said data-wait className="text-quiet"><span className="animate-breathe">{view.step ?? "I start in a moment"}.</span> This takes a minute or two. You can close this page: what I find waits here, and Today says so.</p>}
-            {view.problem && <Note kind={view.problem.limit ? "plain" : "problem"} title={view.problem.message} action={view.problem.limit ? <SwitchAccount /> : <Button size="sm" variant="secondary" onClick={() => act({ do: "again" })}>Try again</Button>}>{view.problem.limit && `I go on by myself ${whenBack(view.problem.message)}. `}What I have read stays read.</Note>}
+          <div>
+            {view.reading && <p data-said data-wait className="text-quiet"><span className="animate-breathe">{view.step ?? "I start in a moment"}.</span> This takes a minute or two. What I find waits here, and Today says so.</p>}
+            {view.problem && <Note kind={view.problem.limit ? "plain" : "problem"} title={view.problem.message} action={view.problem.limit ? <SwitchAccount /> : <Button size="sm" variant="secondary" onClick={() => act({ do: "again" })}>Try again</Button>}>{view.problem.limit && `I continue by myself ${whenBack(view.problem.message)}. `}What I have read stays read.</Note>}
             {!view.reading && lines.length > 0 && (
               <>
                 {view.entries.length > lines.length && <p className="mb-3 text-quiet">The strongest {lines.length} come first. The others follow when you have settled these.</p>}
@@ -100,7 +100,7 @@ export function YourWork({ initial, hasGithub, folders, open }: { initial: Found
               <details open={!lines.length && !view.stories.length} className="mt-6 text-sm">
                 <summary className="font-medium">{many(view.left.length, "thing")} I could not read</summary>
                 <ul className="space-y-2">{view.left.map(({ id, name, why }) => <li key={id}><span className="font-medium">{name}</span> <span className="text-quiet">{why}</span></li>)}</ul>
-                <Button size="sm" variant="ghost" className="mt-2" onClick={() => act({ do: "seen" })}>Clear this</Button>
+                <Button size="sm" variant="ghost" className="mt-2" onClick={() => act({ do: "seen" })}>Remove {view.left.length === 1 ? "it" : "them"}</Button>
               </details>
             )}
           </div>
@@ -108,9 +108,9 @@ export function YourWork({ initial, hasGithub, folders, open }: { initial: Found
       ) : null}
       <Section id="add" title="Add something you did">
         <Add quiet={!view.reading && lines.length > 0} onPlace={(where) => { setPlace(where); requestAnimationFrame(() => document.getElementById("look")?.scrollIntoView({ block: "start" })); }} onChange={look} />
-      </Section>
-      <Section id="look" title="Or let me find it" intro="It is easy to forget what you have done. I look at what is there, you say what I may read, and I tell you the exact lines to add.">
-        <Finder key={place} place={place} hasGithub={hasGithub} folders={folders} open={open} reading={view.reading} act={act} onRead={toTop} />
+        <div id="look" className="mt-4">
+          <Finder key={place} place={place} hasGithub={hasGithub} folders={folders} open={open} reading={view.reading} act={act} onRead={toTop} />
+        </div>
       </Section>
     </>
   );

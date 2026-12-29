@@ -2,22 +2,25 @@
 
 Callback is a talent agent for software and AI engineers. It should feel like safe hands and ambition: quiet, soft and exact, like a very good private office. The best example of every rule here is the Jobs screen, `web/src/components/job-list/`.
 
+It is the Mail of a job search: places at the left, a list, and what is open. Somebody who has a Mac knows it before they read a word, so where the Mac has a way to do something, it is done that way.
+
 ## The one idea
 
 **The work is the picture.** What stands out on a screen is something real: a company's own logo, their CV as a sheet of paper, the letter beside it. The app around it stays almost colourless so those can be seen. Nothing decorates.
 
 ## Colour
 
-The palette is Evergreen: neutral surfaces with a trace of green, and one deep green. Green only ever means real, ready or go, so it covers a few hundredths of a screen. What is true of most rows of a list is not said there: a row shows what sets it apart, one thing at most, and the job itself says the rest. Tokens live in `web/src/app/globals.css`. Use the names, never a hex value.
+The surfaces are true greys, as in macOS, and there is one deep green, Evergreen. Green only ever means real, ready or go, so it covers a few hundredths of a screen. In the dark three greys lie one above the other, each a little lighter: the menu, the page, and what floats over it. What is true of most rows of a list is not said there: a row shows what sets it apart, one thing at most, and the job itself says the rest. Tokens live in `web/src/app/globals.css`. Use the names, never a hex value.
 
 | Name | For |
 |---|---|
-| `canvas`, `page` | The room, with the menu in it; the sheet you read on |
+| `canvas`, `page` | The menu, and the desk that paper lies on; the page you read on |
 | `soft`, `raised` | A quiet panel on the page; a menu or dialog above it |
 | `fill`, `fill-strong` | A field, a quiet button, a row under the pointer; the chosen row |
 | `ink`, `quiet` | Text; less important text |
 | `accent`, `wash` | Links, the chosen filter and Verified where a job is read; the tint behind a chosen filter |
 | `action`, `action-ink` | The one main button |
+| `chosen`, `chosen-ink` | The chosen row of a list while the keyboard is on it. Without the keyboard it is `fill-strong` |
 | `line`, `edge` | A rule between things; the edge of a tick box |
 | `careful`, `problem` | Check first; went wrong. Always with a word, never colour alone |
 | `code-word`, `code-value` | In the code editor only: the language's own words; strings and numbers |
@@ -28,23 +31,23 @@ One small set of sizes, spaces, widths, corners and movements, used the same way
 
 | What | The set | For |
 |---|---|---|
-| Type | 13, 15, 16, 19, 28, 42 (`xs`, `sm`, `base`, `lg`, `2xl`, `3xl`) | A second line under something larger; lists; reading; the title of a section; of a page; the one thing on Today. A long title is 24 (`xl`) on a phone |
+| Type | 13, 15, 16, 19, 28, 42 (`xs`, `sm`, `base`, `lg`, `2xl`, `3xl`) | A second line under something larger; lists; reading; the title of a section; of a page; the one thing on Today. A long title is 24 (`xl`) in a narrow pane. 11 (`2xs`) is only for the name under a sign in the strip |
 | Weight | 400, 500, 600 | Reading; what can be pressed; titles |
 | Space | 4, 8, 12, 16, 20, 24 | Inside a thing: 8 between buttons, 12 under a title and in a row, 16 between fields, 24 above the buttons |
 | | 40, 48, 96 | Between the parts of a page; at its edge; at its end |
 | Height | 32, 36, 40, 44, 56 | A small button; a row of the menu; a button; a field, and anything pressed on a phone; the bar on a phone |
 | | 96, 160, 256 | A box for a short text, a long one, a page |
-| Width | 24, 36, 44, 59rem (`field`, `sentence`, `reading`, `page`) | A short field; a few lines; anything read; a whole page |
-| Corner | 3, 6, 10, 12, 16, 22 (`paper`, `sm`, `lg`, `xl`, `2xl`, `3xl`) | Paper; a tick box; a logo or a small button; a button, a field, a row; a quiet panel; the page and its largest panel |
+| Width | 24, 36, 44, 59rem (`field`, `sentence`, `reading`, `page`) | A short field; a few lines; what belongs to a text; a whole page. The text itself is never wider than 50 to 75 of its own letters. A paragraph does that by itself, and other words take `letters` |
+| Corner | 3, 6, 10, 12, 16, 22 (`paper`, `sm`, `lg`, `xl`, `2xl`, `3xl`) | Paper; a tick box; a logo or a small button; a button, a field, a row; a quiet panel; a dialog and the largest panel |
 | Movement | 160ms | An answer to a press. Opening a page of news, once: 420ms. Nothing under reduced motion |
 
 The same thing looks the same everywhere, so use the part that is there:
 
-- **A page** has one left edge and one right edge (`page-edge`, `Page`), and its first line starts 40px from the top, 24px on a phone (`page-top`), so titles do not jump from page to page.
+- **A page** has one left edge and one right edge (`page-edge`, `Page`), and its first line starts 32px from the top, 24px on a phone (`page-top`), so titles do not jump from page to page.
 - **A list** is `rows`: 12px above and below, a line between them. A row that opens something is `row`, and has no lines.
 - **What opens** is `Fold` for a part of a page, with its fact at the far end, and a plain `<details>` for anything smaller. The mark at its left comes by itself.
 - **The one thing a page is about** sits on a `panel`. A quieter one is `rounded-2xl bg-soft px-5 py-4`.
-- **What a page is for** is `foot` when the page is longer than the screen: its button stays at the foot of the screen while they read. On a phone a job does this by itself for as long as there is something to say no to (`Reader`).
+- **What a page is for** is `foot` when the page is longer than the screen: its button stays at the foot of the screen while they read. The buttons of a job stay at the top, and on a phone at the foot for as long as there is something to say no to (`Reader`). In a window that is very low nothing stays.
 - **The way back** is `Back`. It goes where the browser's own Back goes, so a list is as they left it.
 - **A link** inside a sentence is `link`. One that stands by itself is `link-alone`: its words are in the same place, and on a phone it is as big as a finger.
 - **Words somebody said** stand behind a grey line: `border-l-2 border-line pl-4`.
@@ -54,6 +57,7 @@ The same thing looks the same everywhere, so use the part that is there:
 ## Shape
 
 - What sits inside is never rounder than what holds it.
+- One hairline stands between the menu, the list and what is open. The page has no frame of its own.
 - Depth is a thin ring and a faint shadow (`shadow-ring`). Only menus and dialogs float (`shadow-float`). Only paper looks like paper (`shadow-paper`), and it lies on `canvas`, never on white. A CV sheet appears once its words are drawn.
 - Space separates first, a line second, a box last.
 
@@ -66,10 +70,50 @@ The system font: SF Pro on a Mac or an iPhone. Apple's licence keeps its font fi
 - Give each screen the layout its job needs. Never the same grid of cards twice.
 - One main button per screen. Everything else is a quiet button or a plain link.
 - Every screen works at 390px wide, by keyboard, and in both themes.
-- On a phone people read and decide. The menu is at the bottom, where a thumb is: four places, and the rest under More. Nothing stays at the top.
+- **The window decides only about the menu.** Under 640px (`strip`) it is a bar at the bottom, where a thumb is: four places, and the rest under More. From there it is a strip of signs at the left, each with its name under it, so half a screen beside the form of an employer has every place one press away. From 1,280px (`words`) it has its words.
+- **The page decides about everything in it**, by the room the menu leaves (`@container page`). From 54rem a list stands beside what it opens (`@two/page:`), from 64rem a page without a list has a second column (`@beside/page:`), and from 92rem there is room for all three (`@three/page:`). Code asks the same question with `fits` in `web/src/lib/room.ts`.
+- **What is inside a pane goes by that pane**: `@sentence:` and `@reading:`. So nothing gets narrower when the window gets wider.
+- When a pane comes or goes, what somebody reads stays where it is on the screen (`useSamePlace`).
+- On a phone people read and decide. Nothing stays at the top.
 - `finger:` is for what is pressed by one: a phone, also on its side, and a tablet. Such a thing is 44 high. What stays at the bottom starts at `--floor`, above the menu and the line at the foot of a phone.
-- The menu and the list take space too, so anything beside them goes by the width of its own pane (`@container`), not of the window. A second column inside a screen starts at 1200px (`lg`).
+- `web/tests/lib/sizes.browser.test.mjs` opens every page at every size, right before and after each of these steps.
 - Try a job title of 150 letters and a single word of 90. Text wraps and never pushes the page sideways.
+
+## In its own window on a Mac
+
+The window draws what every Mac app has: the sidebar, the toolbar, the menu bar and the sheets, with the glass and the signs of the system. The page draws only what lies between them, so it looks like Mail beside Notes, and nothing stands twice.
+
+- **Letters and measures are those of a Mac.** 11 for what is said beside, 13 for a row or a button, 15 to read, 17 and 22 for titles. A small button is 28 high, and the others are 32. All of it is in one place, under `html[data-window="mac"]` in `globals.css`, so a page needs no size of its own for it.
+- **The toolbar says the title and has Back.** A page there keeps its `h1` for a screen reader only (`in-data-[window=mac]:sr-only`), and `Back` hides itself. The title of what is open stays, because the toolbar speaks of the place.
+- **A chosen row** has the colour that the person chose for their Mac, and is grey behind another window.
+- **What a page can do** is in the menu bar with its key, because every such button is a command (`useCommand`). What it cannot do now is grey there and never hidden.
+- **Settings** is a window of its own under ⌘ and the comma, with its six parts in the toolbar, one at a time, and as high as the part.
+- **A CV or a letter is a file.** Space shows it, and it can be shared, printed and dragged into an email.
+- **A question with one way on** is a sheet of the window (`ask`). Escape is always no.
+- **The hand** is only for a link among words and for what opens in the browser. Everything else keeps the arrow.
+
+Nothing exists only in the window. In a browser the page has its own menu, title and Back.
+
+## In a list
+
+A page with a list opens on the few things to look at first, five or at most ten, so it is seen whole. Under them each other list is one line with its name and its number (`ListLine`), and a place of its own that Back leaves again (`ListHead`). The search on the first page goes through all of the lists. A row says who it is, what it is, its score, and at most one word that matters.
+
+A list beside what it opens is `PickList`, and nothing else. It brings the keys of a list on a Mac, so no page writes its own:
+
+| Key | Does |
+|---|---|
+| Tab | Stops at one row only, the chosen one, and goes on to what is open |
+| Up, Down, Page Up, Page Down, Home, End | Another row, and what is open follows |
+| Letters | The next row that begins with them, by its title, its company or its name. A pause of a second starts anew |
+| Space, Shift and Space | Read on in what is open, while the keyboard stays in the list |
+| Return, Right | Into what is open, to its title |
+| Left, Escape | From there back to the same row |
+| Down, in the search over the list | To the row that is open |
+
+- No letter does anything else. What changes something is a command (`useCommand`), with its own key and an Undo.
+- When a row goes or comes back, the keyboard goes along to the one that is open then.
+- A row counts as opened after 1.5 seconds, or at once with Return or a click (`onRead`). A walk past it marks nothing.
+- The rows are links, so each opens in a window of its own too.
 
 ## Under the pointer
 

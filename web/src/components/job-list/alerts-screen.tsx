@@ -33,7 +33,7 @@ const keepWords = (id: string) => { const words = pastedFor.get(id); if (words) 
 
 /** The alerts they gave me: what came of each job, the newest first and the earlier ones closed. */
 export function AlertsScreen({ at, alerts }: { at: string; alerts: JobAlert[] }) {
-  if (!alerts.length) return <Empty title="You gave me no job alert yet.">Sites such as LinkedIn and Naukri email you new jobs, and I may not open those sites. Give me such an email, and I look for its jobs at the employers. I keep what I find here for 30 days.</Empty>;
+  if (!alerts.length) return <Empty title="You gave me no job alert yet.">LinkedIn, Naukri and others email you jobs, and I may not open their sites. Give me such an email, and I look for its jobs at the companies. What I find stays here for 30 days.</Empty>;
   const [newest, ...earlier] = alerts;
   const name = ({ from, at: given }: JobAlert) => [and.format(from) || "An email", midSentence(dayWords(given))].join(", ");
   return (
@@ -63,14 +63,14 @@ function Alert({ at, alert: { id, from, unread, jobs, work: first } }: { at: str
   return (
     <div className="space-y-10">
       <div className="space-y-4 empty:hidden">
-        {live && <div data-said data-wait><p className="font-medium">{step ?? "I start with it as soon as I finish what I am doing"}.</p><p className="text-sm text-quiet">You can leave this page and I will continue.</p></div>}
-        {waiting && <Note title={work!.error!} action={<SwitchAccount />}>I go on with this alert {whenBack(work!.error)}.</Note>}
+        {live && <div data-said data-wait><p className="font-medium">{step ?? "I start with it as soon as I finish what I am doing"}.</p><p className="text-sm text-quiet">You can leave this page.</p></div>}
+        {waiting && <Note title={work!.error!} action={<SwitchAccount />}>I continue with this alert {whenBack(work!.error)}.</Note>}
         {!live && !waiting && (failed ? <Note kind="problem" title="I did not get to the end of this alert." action={<Button size="sm" variant="secondary" onClick={read}>Try again</Button>}>{failed}</Note>
-          : open && <Note title="I am not done with this alert." action={<Button size="sm" variant="secondary" onClick={read}>Go on</Button>}>What I found so far is saved.</Note>)}
+          : open && <Note title="I am not done with this alert." action={<Button size="sm" variant="secondary" onClick={read}>Continue with this alert</Button>}>What I found so far is saved.</Note>)}
         {!open && !jobs.length && <Note title="I found no jobs in this email." action={<Link href="/applications?wrote" onClick={() => keepWords(id)} className={buttonVariants({ size: "sm", variant: "secondary" })}>Paste what a company wrote</Link>}>If a company wrote it to you, paste it there, and I say what it means.</Note>}
       </div>
       <Group title="New on your list" jobs={of("added")} />
-      <Group title="For you to open" intro="I could not find these at their employer. Open the post yourself, copy all of it, and paste it here. Then I read it like any other job." jobs={of("missing")} row={(job) => <ToOpen key={job.key} job={job} />} />
+      <Group title="For you to open" intro="I could not find these at the company itself. Open the post yourself, copy all of it, and paste it here. Then I read it like any other job." jobs={of("missing")} row={(job) => <ToOpen key={job.key} job={job} />} />
       <Group title="You had these already" jobs={of("known")} />
       <Group title="No longer open" jobs={of("closed")} />
       <Group title={live ? "Still to look for" : "Not looked for yet"} jobs={of(null)} />

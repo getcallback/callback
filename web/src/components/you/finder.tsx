@@ -60,17 +60,19 @@ export function Finder({ place, hasGithub, folders, open, reading, act, onRead }
 
   if (!at) {
     return (
-      <ul className="rows max-w-reading">
-        <Way title="Your GitHub" about="All your repositories, private ones too when GitHub’s own program is signed in on this computer."><Button variant="secondary" disabled={reading} onClick={() => look("github")}>Look at my GitHub</Button></Way>
-        <Way title="A folder on this computer" about="Repositories, papers, reports, certificates and old CVs."><Button variant="secondary" disabled={reading} onClick={() => setAt("folder")}>Choose a folder</Button></Way>
-        <Way title="A talk about your work" about={open ? `${open === 1 ? "One question waits" : `${open} questions wait`} for you, about a minute each.` : "I ask you about your work, one question at a time, about a minute each. Stop whenever you like."}><Link href="/you/talk" className={buttonVariants({ variant: "secondary" })}>Ask me</Link></Way>
-      </ul>
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="mr-2 text-sm text-quiet">Or let me find it:</p>
+        <Button size="sm" variant="secondary" disabled={reading} onClick={() => look("github")}>Look at my GitHub</Button>
+        <Button size="sm" variant="secondary" disabled={reading} onClick={() => setAt("folder")}>Look in a folder</Button>
+        <Link href="/you/talk" className={buttonVariants({ size: "sm", variant: "secondary" })}>{open ? `Answer ${open === 1 ? "one question" : `${open} questions`}` : "Ask me"}</Link>
+      </div>
     );
   }
   return (
     <div ref={here} tabIndex={-1} className="max-w-reading focus-visible:outline-none!">
       {at === "folder" && !list && (
         <form onSubmit={(event) => { event.preventDefault(); if (folder.trim()) void look("folder", folder); }}>
+          <p className="mb-3 text-sm text-quiet">It can hold repositories, papers, reports, certificates and old CVs. I read only what you select.</p>
           {folders.length > 0 && <div className="mb-4 flex flex-wrap gap-2">{folders.map((one) => <Button key={one} variant="secondary" disabled={busy} title={one} onClick={() => look("folder", one)}>{nameOf(one)}</Button>)}</div>}
           <div className="flex flex-wrap items-end gap-2">
             <Field label={folders.length ? "Or another folder or file" : "Which folder or file?"} className="min-w-0 max-w-field flex-1 basis-64"><Input autoFocus={!folders.length} value={folder} onChange={(event) => setFolder(event.target.value)} placeholder="~/Documents/papers" autoCapitalize="none" spellCheck={false} /></Field>
@@ -82,7 +84,7 @@ export function Finder({ place, hasGithub, folders, open, reading, act, onRead }
       {problem && <Note kind="problem" title={problem} className="mt-4" />}
       {list === "none" && (
         <>
-          <Note title="I cannot see your private repositories yet." action={<Button size="sm" variant="secondary" disabled={busy} onClick={() => look("github")}>Look again</Button>}>Get GitHub’s own program from <a href="https://cli.github.com" target="_blank" rel="noreferrer" className="link">cli.github.com</a>, run <code>gh auth login</code> in a terminal, and press this. I never see your password.</Note>
+          <Note title="I cannot see your private repositories yet." action={<Button size="sm" variant="secondary" disabled={busy} onClick={() => look("github")}>Look again</Button>}>Get GitHub’s own program from <a href="https://cli.github.com" target="_blank" rel="noreferrer" className="link">cli.github.com</a>, run <code>gh auth login</code> in Terminal, and look again. I never see your password.</Note>
           {hasGithub && <Button className="mt-4" variant="secondary" disabled={busy} onClick={lookPublic}>Look at what is public</Button>}
           {looked && <Note className="mt-4" title={looked.problem ?? (looked.lines ? "What I found is at the top of this page." : "I found no new line for your CV in your public work.")}>{looked.questions > 0 && <p>I have {looked.questions === 1 ? "a question" : `${looked.questions} questions`} about it. <Link href="/you/talk" className="link">Answer {looked.questions === 1 ? "it" : "them"}</Link></p>}</Note>}
           {looked?.page && <FirstScreen page={looked.page} />}
@@ -93,13 +95,6 @@ export function Finder({ place, hasGithub, folders, open, reading, act, onRead }
     </div>
   );
 }
-
-const Way = ({ title, about, children }: { title: string; about: string; children: React.ReactNode }) => (
-  <li className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
-    <div className="min-w-0 flex-1 basis-64"><h3 className="font-medium">{title}</h3><p className="text-sm text-quiet">{about}</p></div>
-    {children}
-  </li>
-);
 
 /** Rows of a group on show before they ask for all of it. */
 const FEW = 8;
@@ -121,7 +116,7 @@ function Picker({ list, busy, onRead }: { list: Listing; busy: boolean; onRead: 
           const ticked = ids.filter((id) => on.has(id)).length;
           return (
             <fieldset key={name} aria-label={name}>
-              <label className="flex items-baseline gap-3 py-2 font-semibold">
+              <label className="flex items-baseline gap-3 py-2 font-semibold finger:min-h-11">
                 <input type="checkbox" checked={ticked === ids.length} ref={(box) => { if (box) box.indeterminate = ticked > 0 && ticked < ids.length; }} onChange={(event) => flip(ids, event.target.checked)} />
                 <span className="min-w-0 flex-1 wrap-anywhere">{name}</span><span className="text-sm font-normal text-quiet">{ticked} of {ids.length}</span>
               </label>
@@ -140,7 +135,7 @@ function Picker({ list, busy, onRead }: { list: Listing; busy: boolean; onRead: 
       {list.more && <p className="mt-4 text-sm text-quiet">There is more in this folder than I show. Give me a folder inside it for the rest.</p>}
       {groups.length > 0 && (
         <div className="foot mt-6">
-          <p className="mb-3 text-sm text-quiet">{on.size > AT_ONCE ? `I read up to ${AT_ONCE} at a time. Take out the tick beside ${on.size - AT_ONCE} of them.` : [repositories && "Of a repository, Claude gets the notes, the names of its files and packages, and what you wrote with your changes. It never gets your code.", documents && (repositories ? "Of a document, it gets the text." : "Of a document, Claude gets the text."), !on.size && "Tick what I may read."].filter(Boolean).join(" ")}</p>
+          <p className="mb-3 text-sm text-quiet">{on.size > AT_ONCE ? `I read up to ${AT_ONCE} at a time. Deselect ${on.size - AT_ONCE} of them.` : [repositories && "Of a repository, Claude gets the notes, the names of its files and packages, and what you wrote with your changes. It never gets your code.", documents && (repositories ? "Of a document, it gets the text." : "Of a document, Claude gets the text."), !on.size && "Select what I may read."].filter(Boolean).join(" ")}</p>
           <Button disabled={busy || !on.size || on.size > AT_ONCE} onClick={() => onRead([...on])}>{busy ? "Starting" : on.size === 1 ? "Read it" : on.size ? `Read these ${on.size}` : "Read them"}</Button>
         </div>
       )}

@@ -76,7 +76,7 @@ function problems({ phone }) {
   return found;
 }
 
-test("every screen works in light, in dark and on a phone", { skip: liveServerSkip("SCREENS_TEST_URL", "SCREENS_TEST_ROOT"), timeout: 240_000 }, async (t) => {
+test("every screen works in light, in dark and on a phone", { skip: liveServerSkip("SCREENS_TEST_URL", "SCREENS_TEST_ROOT"), timeout: 600_000 }, async (t) => {
   const { chromium } = await import("playwright-core");
   const browser = await chromium.launch({ channel: "chrome", headless: true });
   t.after(() => browser.close());
@@ -133,7 +133,7 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
       await page.locator(".skeleton").first().waitFor({ state: "detached", timeout: 15_000 });
       // The letters of Linux are wider than those of a Mac, and what is folded has to fit once it is opened.
       await page.evaluate(() => { document.documentElement.style.fontSize = "32px"; document.body.style.fontFamily = "Helvetica, Arial, sans-serif"; document.querySelectorAll("main details").forEach((part) => { part.open = true; }); });
-      for (const width of screen === "/" ? [390] : [390, 320]) { // on the narrowest phone the words beside a score on Today need more room than there is
+      for (const width of [390, 320]) {
         await page.setViewportSize({ width, height: 844 });
         const over = await tooWide(page);
         if (over > 0) bad.push(`${screen}: ${over}px too wide for ${width}`);
@@ -141,6 +141,29 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
       if (await page.evaluate(() => [...document.querySelectorAll("main a.inline-flex.justify-center")].some((link) => getComputedStyle(link).textAlign !== "center"))) bad.push(`${screen}: the second line of a link that is a button stands at the side`);
     }
     assert.deepEqual(bad, []);
+    await page.close();
+  });
+
+  await t.test("with letters twice as large the CV on a phone is mostly paper, and what has no room is under More", async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    for (const screen of screens.filter((at) => /\/cv$/.test(at))) {
+      await page.goto(new URL(screen, url).href, { waitUntil: "networkidle" });
+      await page.evaluate(() => { document.documentElement.style.fontSize = "32px"; document.body.style.fontFamily = "Helvetica, Arial, sans-serif"; });
+      for (const width of [390, 320]) {
+        await page.setViewportSize({ width, height: 844 });
+        const [paper, title, state] = await page.evaluate(() => {
+          const [desk, head, bar] = ["[data-desk]", "#cv > header", "nav.bar"].map((at) => document.querySelector(at).getBoundingClientRect());
+          const says = document.querySelector("#cv header p > span");
+          return [desk.height / (bar.top - head.bottom), document.querySelector("#cv h1").getBoundingClientRect().height, says.scrollWidth - says.clientWidth];
+        });
+        assert.ok(paper > 0.4 && title < 60 && state <= 0, `${screen} at ${width}: ${paper} is paper, a title ${title}px high, ${state}px of the state cut`);
+      }
+      await page.frameLocator("iframe").locator('[data-path="experience.0.bullets.0"]').click();
+      await page.getByRole("button", { name: "More tools" }).click();
+      const more = await page.locator(":popover-open button").evaluateAll((all) => all.filter((one) => one.checkVisibility()).map((one) => one.innerText.trim()));
+      for (const name of ["Bold", "Italic", "Move up", "Colour of the words", "Copy as text"]) assert.ok(more.some((one) => one.startsWith(name)), `${name}: ${more}`);
+      assert.ok(more.some((one) => /^(Open|Make) the PDF/.test(one)), more.join());
+    }
     await page.close();
   });
 
@@ -261,17 +284,66 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await page.close();
   });
 
-  await t.test("when feedback comes is chosen with the keyboard before the first answer, and kept", async () => {
+  await t.test("a stage they picked by mistake goes back with one key", async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-    await page.goto(new URL(`/interviews/${practice}`, url).href);
-    const choice = page.getByRole("group", { name: "When do you want feedback?" });
-    await choice.getByRole("radio", { name: "Feedback after each answer", checked: true }).focus();
-    await page.keyboard.press("ArrowDown");
-    const straight = choice.getByRole("radio", { name: "Straight through, feedback at the end", checked: true });
-    await straight.waitFor();
-    await page.reload();
-    await straight.waitFor();
+    await page.goto(new URL("/applications/5", url).href, { waitUntil: "networkidle" });
+    const stage = page.getByRole("combobox", { name: "Where this stands" });
+    const still = stage.and(page.locator(":not([aria-disabled])")); // nothing is being saved
+    const was = await stage.inputValue();
+    await stage.selectOption("Assessment");
+    const saved = page.getByText("Saved. This now says “Their test”.", { exact: true }); // a screen reader hears it with its button
+    await saved.waitFor();
+    await still.waitFor();
+    await page.keyboard.press("ControlOrMeta+z");
+    await saved.waitFor({ state: "detached" });
+    await still.waitFor(); // until then the page does not know it yet
+    assert.equal(await stage.inputValue(), was);
     await page.close();
+  });
+
+  await t.test("when feedback comes is chosen on the page before the practice, kept, and sent along with it", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const asked = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/api/interviews"));
+    await page.route("**/api/interviews", (route) => (route.request().method() === "POST" ? route.fulfill({ json: { id: practice } }) : route.continue()));
+    const choice = page.getByRole("combobox", { name: "When do you want feedback?" });
+    const chosen = () => choice.evaluate((select) => select.selectedOptions[0].text);
+    await page.goto(new URL("/interviews?round=behaviour", url).href, { waitUntil: "networkidle" });
+    assert.equal(await chosen(), "Feedback after each answer");
+    await choice.selectOption("Straight through, feedback at the end");
+    await page.goto(new URL("/interviews?round=manager", url).href, { waitUntil: "networkidle" });
+    assert.equal(await chosen(), "Straight through, feedback at the end", "asked once, for every round");
+    await page.keyboard.press("ControlOrMeta+Enter");
+    assert.equal((await asked).postDataJSON().straight, true);
+    await page.close();
+  });
+
+  await t.test("a link can name the round to practise for an application, and one it does not know changes nothing", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const next = async (round) => {
+      await page.goto(new URL(`/interviews?application=5${round}`, url).href, { waitUntil: "networkidle" });
+      return page.getByText(/^Next: /).innerText();
+    };
+    const usual = await next("");
+    assert.match(await next("&round=behaviour"), /^Next: Behaviour\./);
+    assert.equal(await next("&round=juggling"), usual);
+    await page.close();
+  });
+
+  await t.test("the green button of a practice is in one place, and what is typed is still there after a reload", async () => {
+    for (const [width, height] of [[1320, 860], [390, 844]]) {
+      const page = await browser.newPage({ viewport: { width, height } });
+      const top = async (name) => Math.round((await page.getByRole("button", { name }).boundingBox()).y);
+      await page.goto(new URL(`/interviews/${practice}`, url).href, { waitUntil: "networkidle" });
+      const box = page.getByRole("textbox", { name: "What you say as you work" });
+      const empty = await top("Send answer");
+      await box.fill("I would double it, and try it on zero first.\n".repeat(30));
+      assert.equal(await top("Send answer"), empty);
+      await page.reload({ waitUntil: "networkidle" });
+      await page.waitForFunction(() => /^I would double it/.test(document.querySelector("main textarea").value));
+      assert.equal(await top("Send answer"), empty);
+      await box.fill("");
+      await page.close();
+    }
   });
 
   await t.test("a second press sends nothing, also while the page the first one brought is on its way", async () => {
@@ -289,6 +361,13 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     if (await button.count()) await button.click();
     await button.waitFor({ state: "detached" });
     assert.equal(sent, 1);
+    // The same for the key that takes it back.
+    const note = page.getByText("You wrote to them today.", { exact: true });
+    await note.waitFor();
+    await page.keyboard.press("ControlOrMeta+z");
+    await page.keyboard.press("ControlOrMeta+z");
+    await note.waitFor({ state: "detached" });
+    assert.equal(sent, 2);
     await page.unrouteAll({ behavior: "wait" }); // Chrome goes down with a page that still has a request held back
     await page.close();
   });
@@ -317,8 +396,18 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await page.waitForURL("**/applications/1#next");
     assert.deepEqual(saved.splice(0), ["/api/applications", "/api/work"]);
 
+    // What they began on the page for any interview is there on the page of that one, and the other way round.
+    const told = page.getByRole("textbox", { name: "How did it go, and what did they say?" });
     await page.goto(new URL("/interviews?open=real", url).href, { waitUntil: "networkidle" });
-    await page.getByLabel("What happened in the interview").fill("They asked how I would keep a queue in order, and I said one worker for each key.");
+    const about = await page.getByLabel("Which job").inputValue();
+    await told.fill("They asked how I would keep a queue in order,");
+    await page.goto(new URL(`/interviews?open=real&job=${about}`, url).href, { waitUntil: "networkidle" });
+    await page.waitForFunction(() => document.querySelector("main textarea").value === "They asked how I would keep a queue in order,");
+    await told.fill("");
+    await told.fill("They asked how I would keep a queue in order, and I said one worker for each key.");
+    await page.goto(new URL("/interviews?open=real", url).href, { waitUntil: "networkidle" });
+    await page.waitForFunction(() => /one worker for each key/.test(document.querySelector("main textarea").value));
+    await told.focus();
     await page.keyboard.press("ControlOrMeta+Enter");
     await page.keyboard.press("ControlOrMeta+Enter");
     await page.waitForURL(`**/interviews/${practice}`);
@@ -390,6 +479,25 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await page.close();
   });
 
+  await t.test("the applications with no interview yet are a list behind the first one, and the way back keeps the kind of work", async () => {
+    const page = await browser.newPage({ viewport: { width: 1320, height: 860 } });
+    await page.goto(new URL("/interviews?track=backend", url).href, { waitUntil: "networkidle" });
+    const line = page.getByRole("link", { name: /^Your applications/ });
+    const count = Number((await line.innerText()).match(/\d+/)[0]);
+    await line.press("Enter");
+    await page.getByRole("heading", { name: "Your applications", level: 1 }).waitFor();
+    assert.equal(await page.locator("[data-row]").count(), count);
+    await page.waitForFunction(() => document.activeElement.matches("[data-row]"), null, { timeout: 5_000 });
+    const row = await page.locator("[data-row]").first().getAttribute("data-row");
+    await page.getByRole("link", { name: "Interviews", exact: true }).last().click();
+    await page.getByRole("heading", { name: "Coming up" }).waitFor();
+    assert.equal(await page.getByRole("combobox", { name: "Kind of work" }).inputValue(), "backend");
+    // A link from another page opens it on the list that has it.
+    await page.goto(new URL(`/interviews?application=${row.slice(4)}`, url).href, { waitUntil: "networkidle" });
+    assert.equal(await page.locator("[aria-current=true][data-row]").getAttribute("data-row"), row);
+    await page.close();
+  });
+
   await t.test("a list of jobs that did not come whole says so, and a press brings the rest", async () => {
     const file = path.join(root, "data", "job-reads.jsonl");
     const was = fs.readFileSync(file, "utf8");
@@ -401,10 +509,10 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
       fs.writeFileSync(file, was + more.join(""));
       await page.goto(new URL("/jobs?view=rest&q=Quillmoor", url).href, { waitUntil: "networkidle" });
       await page.getByText("I could not load all of your jobs.").waitFor();
-      await page.getByRole("button", { name: "Show all 40" }).waitFor();
+      await page.getByRole("heading", { name: "Could not read 40" }).waitFor();
       down = false;
       await page.getByRole("button", { name: "Try again" }).click();
-      await page.getByRole("button", { name: "Show all 41" }).waitFor();
+      await page.getByRole("heading", { name: "Could not read 41" }).waitFor();
       assert.equal(await page.getByText("I could not load all of your jobs.").count(), 0);
     } finally {
       fs.writeFileSync(file, was);
@@ -445,14 +553,145 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await page.locator("[role=option], [aria-current=true]").first().waitFor();
     await page.keyboard.press("Tab");
     assert.match(await page.evaluate(() => document.activeElement.textContent), /skip/i);
-    const heading = () => page.locator("h2").first().textContent();
+    const heading = () => page.locator("article h2").textContent();
     const before = await heading();
     await page.locator("[role=option][aria-selected=true], [aria-current=true]").first().focus();
     await page.keyboard.press("ArrowDown");
-    await page.waitForFunction((was) => document.querySelector("h2")?.textContent !== was, before, { timeout: 5_000 });
+    await page.waitForFunction((was) => document.querySelector("article h2")?.textContent !== was, before, { timeout: 5_000 });
     await page.locator("[data-row]").nth(3).focus();
     await page.keyboard.press("ArrowDown");
     assert.equal(await page.evaluate(() => [...document.querySelectorAll("[data-row]")].indexOf(document.activeElement)), 4, "the arrows go on from the row the keyboard is on, not from the one that is open");
+    await page.close();
+  });
+
+  await t.test("in every list Tab stops at one row, letters find one, Space reads on, the right arrow goes in and the left one comes back", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 560 } });
+    const now = () => page.evaluate(() => {
+      const [at, rows] = [document.activeElement, [...document.querySelectorAll("[data-row]")]];
+      return { at: rows.indexOf(at), open: rows.findIndex((row) => row.getAttribute("aria-current") === "true"), stops: rows.filter((row) => row.tabIndex === 0).map((row) => rows.indexOf(row)), title: at.tagName === "H2", down: document.querySelector("article")?.scrollTop ?? 0 };
+    });
+    for (const list of ["/jobs", "/companies", "/interviews"]) {
+      await page.goto(new URL(list, url).href, { waitUntil: "networkidle" });
+      await page.locator('[data-row][tabindex="0"]').focus();
+      await page.keyboard.press("ArrowDown");
+      await page.waitForFunction(() => document.activeElement.getAttribute("aria-current") === "true");
+      const row = (await now()).at;
+      assert.deepEqual(await now(), { at: row, open: row, stops: [row], title: false, down: 0 }, list);
+      await page.waitForFunction(() => { const text = document.querySelector("article"); return text && text.scrollHeight > text.clientHeight + 200; }); // it has come
+      await page.keyboard.press("Space");
+      await page.waitForFunction(() => document.querySelector("article").scrollTop > 200);
+      assert.equal((await now()).at, row, `${list}: the keyboard stays in the list`);
+      await page.keyboard.press("Shift+Space");
+      await page.waitForFunction(() => document.querySelector("article").scrollTop === 0);
+      const end = await page.evaluate(() => [...document.querySelectorAll("[data-row]")].at(-1).querySelector(".font-medium").textContent);
+      await page.waitForTimeout(100);
+      await page.keyboard.type(end);
+      assert.match(await page.evaluate(() => document.activeElement.innerText), new RegExp(end), `${list}: found by its letters, a space among them`);
+      const found = (await now()).at;
+      await page.keyboard.press("ArrowRight");
+      await page.waitForFunction(() => document.activeElement.tagName === "H2");
+      await page.keyboard.press("ArrowLeft");
+      await page.waitForFunction(() => document.activeElement.matches("[data-row]"));
+      assert.equal((await now()).at, found);
+    }
+    // With one pane the list opens nothing on the way, and Tab still finds the row they are on.
+    await page.setViewportSize({ width: 700, height: 560 });
+    await page.goto(new URL("/companies", url).href, { waitUntil: "networkidle" });
+    await page.locator('[data-row][tabindex="0"]').focus();
+    await page.keyboard.press("PageDown");
+    const { at, stops } = await now();
+    assert.ok(at > 2);
+    assert.deepEqual(stops, [at]);
+    assert.equal(new URL(page.url()).search, "");
+    await page.close();
+  });
+
+  await t.test("a job counts as opened after a moment, or at once with Enter, and not when they only pass it", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const read = () => page.evaluate(() => JSON.parse(localStorage.getItem("callback:opened-jobs") ?? "[]"));
+    const row = () => page.evaluate(() => document.activeElement.dataset.row);
+    await page.goto(new URL("/jobs", url).href, { waitUntil: "networkidle" });
+    await page.locator('[data-row][tabindex="0"]').focus();
+    for (let n = 0; n < 3; n += 1) await page.keyboard.press("ArrowDown");
+    assert.deepEqual(await read(), []);
+    const stayed = await row();
+    await page.waitForFunction(() => localStorage.getItem("callback:opened-jobs"), null, { timeout: 5_000 });
+    assert.ok((await read()).includes(stayed));
+    await page.keyboard.press("ArrowUp");
+    const entered = await row();
+    await page.keyboard.press("Enter");
+    assert.ok((await read()).includes(entered));
+    await page.close();
+  });
+
+  await t.test("Jobs opens on a few of different companies, every other list has a line there, and Back comes back", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(new URL("/jobs", url).href, { waitUntil: "networkidle" });
+    const first = page.getByRole("region", { name: "Look at these first" }).locator("[data-row]");
+    const companies = await first.evaluateAll((rows) => rows.map((row) => row.querySelector(".text-xs").textContent.split(",")[0]));
+    assert.equal(companies.length, 5);
+    assert.equal(new Set(companies).size, 5);
+    const line = page.getByRole("link", { name: /^Not for me/ });
+    const count = Number((await line.innerText()).match(/\d+/)[0]);
+    await line.focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("heading", { level: 1, name: "Not for me" }).waitFor();
+    await page.waitForFunction(() => document.activeElement.matches("[data-row]"));
+    assert.equal(await page.locator("[data-row]").count(), count);
+    assert.equal(new URL(page.url()).search, "?view=passed");
+    await page.goBack();
+    await first.first().waitFor();
+    // The search looks through every list at once, each under its own name.
+    const title = await page.evaluate(async () => (await (await fetch("/api/jobs")).json()).rows.find((row) => row.view === "passed").title);
+    await page.getByRole("searchbox", { name: "Search these jobs" }).fill(title);
+    await page.getByRole("region", { name: "Not for me" }).getByText(title).waitFor();
+
+    // Companies has the same shape.
+    await page.goto(new URL("/companies", url).href, { waitUntil: "networkidle" });
+    const suits = page.getByRole("region", { name: "Look at these first" }).locator("[data-row]");
+    assert.ok(await suits.count() <= 10);
+    await page.getByRole("link", { name: /^Avoid/ }).click();
+    await page.getByRole("heading", { level: 1, name: "Avoid" }).waitFor();
+    const avoided = await page.locator("[data-row] .font-medium").first().textContent();
+    await page.goBack();
+    await suits.first().waitFor();
+    assert.equal(await suits.filter({ hasText: avoided }).count(), 0, "the first page has none they avoid");
+    await page.getByRole("searchbox", { name: "Search these companies" }).fill(avoided);
+    await page.locator("[data-row]", { hasText: avoided }).filter({ hasText: "You avoid it" }).waitFor();
+    await page.close();
+  });
+
+  await t.test("after a no the next job is open, and what I did stands under the list and not in its page", async () => {
+    for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+      const page = await browser.newPage({ viewport });
+      await page.goto(new URL("/jobs", url).href, { waitUntil: "networkidle" });
+      await page.locator("[data-row]").nth(1).click();
+      const [title, next] = [await page.locator("article h2").innerText(), await page.locator("[data-row]").nth(2).locator(".line-clamp-2").textContent()];
+      await page.waitForTimeout(600);
+      await page.getByRole("button", { name: "Not for me", exact: true }).click();
+      await page.locator("article h2", { hasText: next }).waitFor();
+      const said = page.getByText(/ is in Not for me\.$/).filter({ visible: true });
+      const [note, text] = [await said.boundingBox(), await page.locator("article h3").first().boundingBox()];
+      assert.ok(note.y + note.height <= viewport.height);
+      assert.ok(viewport.width < 600 ? note.y > text.y : note.x + note.width < text.x, "it covers nothing of the next job");
+      await page.getByRole("button", { name: "Why not?" }).filter({ visible: true }).click();
+      await page.getByRole("textbox", { name: "Why not?" }).filter({ visible: true }).waitFor();
+      const saved = page.waitForResponse((answer) => answer.request().method() === "PUT");
+      await page.getByRole("button", { name: "Undo" }).filter({ visible: true }).click();
+      await page.locator("article h2", { hasText: title }).waitFor();
+      await saved;
+      await page.close();
+    }
+  });
+
+  await t.test("from the search an arrow leads to what it found", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(new URL("/companies?list=all", url).href, { waitUntil: "networkidle" });
+    const last = await page.locator("[data-row] .font-medium").last().innerText();
+    await page.getByRole("searchbox", { name: "Search these companies" }).fill(last);
+    await page.waitForFunction(() => document.querySelectorAll("[data-row]").length === 1);
+    await page.keyboard.press("ArrowDown");
+    assert.match(await page.evaluate(() => document.activeElement.innerText), new RegExp(last));
     await page.close();
   });
 
@@ -463,8 +702,9 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     const link = page.locator('main a[href="/applications/1"]').first();
     await link.focus();
     await page.keyboard.press("Enter");
-    await page.waitForFunction(() => document.activeElement.tagName === "H1");
-    assert.match(await on(), new RegExp(`^H1 ${await page.locator("h1").textContent()}$`));
+    await page.waitForURL("**/applications/1");
+    await page.waitForFunction(() => document.activeElement.tagName === "H2");
+    assert.equal(await on(), `H2 ${await page.locator("main article h2").first().textContent()}`);
     assert.notEqual(await page.title(), "Applications | Callback");
     // The button goes, and something I am at stands there. Then what came of it.
     const show = (html) => page.evaluate((html) => { document.getElementById("trial").innerHTML = html; }, html);
@@ -516,6 +756,23 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await page.close();
   });
 
+  await t.test("Enter in a line of their work starts a new one that has the keyboard before the next letter, and Backspace takes it away", async () => {
+    const page = await browser.newPage();
+    await page.goto(new URL("/you/work", url).href, { waitUntil: "networkidle" });
+    await page.locator("summary", { hasText: "Work Experience" }).click();
+    await page.getByRole("button", { name: "Edit: Fernway Systems" }).click();
+    const lines = page.getByRole("group", { name: "What you did" }).getByRole("textbox");
+    const [first, count] = [await lines.first().inputValue(), await lines.count()];
+    await lines.first().evaluate((box) => { box.focus(); box.setSelectionRange(box.value.length, box.value.length); });
+    const at = await page.evaluate(() => { document.execCommand("insertText", false, "\n"); return document.activeElement.getAttribute("aria-label"); });
+    assert.equal(at, `What you did, line 2 of ${count + 1}`);
+    await page.keyboard.type("New");
+    assert.deepEqual([await lines.nth(0).inputValue(), await lines.nth(1).inputValue()], [first, "New"]);
+    for (let i = 0; i < 4; i++) await page.keyboard.press("Backspace");
+    assert.deepEqual([await lines.count(), await lines.first().evaluate((box) => box === document.activeElement)], [count, true]);
+    await page.close();
+  });
+
   await t.test("Home and End go to the ends of a list, and another list says how long it is", async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await page.goto(new URL("/jobs", url).href, { waitUntil: "networkidle" });
@@ -527,10 +784,8 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await page.keyboard.press("Home");
     assert.equal((await at())[0], 0);
     await listen(page);
-    const list = page.getByRole("combobox", { name: "List" });
-    const { value, label } = await list.evaluate((el) => { const other = [...el.options].find((one) => !one.selected && one.value !== "new"); return { value: other.value, label: other.label.replace(/ \(.*/, "") }; });
-    await list.selectOption(value);
-    assert.equal((await said(page, label)).length, 1);
+    await page.getByRole("link", { name: "Harder to get" }).click();
+    assert.equal((await said(page, "in Harder to get")).filter((one) => one.includes("Harder to get")).length, 1);
     await page.close();
   });
 
@@ -541,6 +796,46 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await page.getByRole("searchbox", { name: "Which company?" }).pressSequentially("Zebra Co", { delay: 60 });
     assert.equal((await said(page, "Zebra Co")).length, 1);
     assert.equal(await page.locator("main [aria-live=polite]").count(), 0, "nothing else says it at each letter");
+    await page.close();
+  });
+
+  await t.test("on a call, Return goes on to the notes and writes nothing there", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(new URL("/applications/call", url).href, { waitUntil: "networkidle" });
+    await page.keyboard.type("Zebra Co");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("3 rounds");
+    assert.equal(await page.evaluate(() => document.activeElement.value), "3 rounds");
+    await page.close();
+  });
+
+  await t.test("Go to: two letters and Return lead there, Escape gives the keyboard back, and a paste waits in its box", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const mod = await page.evaluate(() => /mac/i.test(navigator.platform)) ? "Meta" : "Control";
+    await page.goto(new URL("/applications/call", url).href, { waitUntil: "networkidle" });
+    const box = page.getByRole("combobox", { name: "Go to, or paste anything" });
+    await page.getByRole("searchbox", { name: "Which company?" }).focus();
+    await page.keyboard.press(`${mod}+k`);
+    await box.press("Escape");
+    assert.equal(await page.evaluate(() => document.activeElement.type), "search");
+    await page.keyboard.press(`${mod}+k`);
+    await box.pressSequentially("oa");
+    const first = page.locator("#goto [role=option]").first();
+    await first.filter({ hasText: "Oakline Health" }).waitFor();
+    assert.equal(await box.getAttribute("aria-activedescendant"), await first.getAttribute("id"));
+    await box.press("Enter");
+    await page.waitForURL("**/applications/2");
+    const words = "Hi,\n\nWe would like to invite you to an interview on Tuesday 5 January at 3 pm.\n\nBest regards,\nAnita\nOakline Health";
+    await page.evaluate((text) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData("text/plain", text);
+      document.body.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+    }, words);
+    await page.getByRole("heading", { name: "This is a message from Oakline Health about your interview." }).waitFor();
+    await page.keyboard.press("Enter");
+    await page.waitForFunction((text) => document.activeElement.value === text, words);
+    assert.ok(!page.url().includes("Anita"), "their words are in no address");
+    await page.evaluate(() => localStorage.clear());
     await page.close();
   });
 
@@ -590,14 +885,31 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await page.close();
   });
 
+  await t.test("words typed over two lines of the CV are one step to undo, and the page prints whole on its own paper", async () => {
+    const page = await browser.newPage({ viewport: { width: 700, height: 860 } });
+    await page.goto(new URL("/you/cv", url).href, { waitUntil: "networkidle" });
+    const lines = page.frameLocator("iframe").locator('[data-path^="experience.0.bullets."]');
+    const before = await lines.allTextContents();
+    await lines.nth(0).click();
+    await lines.nth(1).click({ modifiers: ["Shift"] });
+    await page.keyboard.type("Other words");
+    assert.equal((await lines.allTextContents()).length, before.length - 1);
+    await page.keyboard.press("ControlOrMeta+z");
+    assert.deepEqual(await lines.allTextContents(), before);
+    const pdf = await page.pdf({ preferCSSPageSize: true });
+    assert.equal(pdf.toString("latin1").match(/\/Type\s*\/Page\b/g).length, 1);
+    assert.match(pdf.toString("latin1"), /\/MediaBox\s*\[0 0 59[45][.\d]* 84[12][.\d]*\]/, "A4, whatever the dialog starts with");
+    await page.close();
+  });
+
   await t.test("in the colours of the computer a button has an edge, and what is chosen and ticked shows", async () => {
     const page = await browser.newPage({ forcedColors: "active" });
     await page.goto(new URL("/interviews", url).href, { waitUntil: "networkidle" });
-    const edge = (name) => page.getByRole("button", { name, exact: true }).evaluate((el) => parseFloat(getComputedStyle(el).borderTopWidth));
+    const edge = (name) => page.getByRole("group", { name: "Show" }).getByRole("button", { name, exact: true }).evaluate((el) => parseFloat(getComputedStyle(el).borderTopWidth));
     assert.ok(await edge("Past") >= 1);
     assert.ok(await edge("Practise") > await edge("Past"), "the one that is chosen");
-    await page.goto(new URL("/applications", url).href, { waitUntil: "networkidle" });
-    assert.ok(await page.getByRole("link", { name: "A recruiter is calling" }).last().evaluate((el) => parseFloat(getComputedStyle(el).borderTopWidth)) >= 1, "and a link that is a button");
+    await page.goto(new URL("/applications/4", url).href, { waitUntil: "networkidle" });
+    assert.ok(await page.getByRole("link", { name: "Read your message and send it" }).evaluate((el) => parseFloat(getComputedStyle(el).borderTopWidth)) >= 1, "and a link that is a button");
     await page.goto(new URL("/settings", url).href, { waitUntil: "networkidle" });
     assert.equal(await page.locator("input[type=checkbox]").first().evaluate((el) => getComputedStyle(el).appearance), "auto");
     await page.close();
@@ -642,7 +954,7 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
   });
 
   await t.test("a page that is slow to come shows its shape, and Back shows the list before it is read again", async () => {
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
     await page.goto(new URL("/applications", url).href, { waitUntil: "networkidle" });
     let hold = Promise.withResolvers();
     await page.route(/_rsc=/, async (route) => { if (!route.request().headers()["next-router-prefetch"]) await hold.promise; await route.continue(); });
@@ -654,9 +966,23 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     const again = page.waitForRequest((request) => /\/applications\?_rsc=/.test(request.url()) && !request.headers()["next-router-prefetch"]);
     await page.goBack({ waitUntil: "commit" });
     await page.getByRole("heading", { level: 1, name: "Applications" }).waitFor({ timeout: 5_000 }); // the answer is still held back
+    await page.locator("[data-row]").first().waitFor({ timeout: 5_000 });
     await again;
     hold.resolve();
     await page.close();
+
+    // Beside the list only what opens has a shape, and the list stays.
+    const wide = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await wide.goto(new URL("/applications", url).href, { waitUntil: "networkidle" });
+    const held = Promise.withResolvers();
+    await wide.route(/_rsc=/, async (route) => { if (!route.request().headers()["next-router-prefetch"]) await held.promise; await route.continue(); });
+    const row = wide.locator("[data-row]").nth(2);
+    await row.click();
+    await wide.locator("main .skeleton").first().waitFor({ timeout: 5_000 });
+    assert.deepEqual([await row.isVisible(), await row.getAttribute("aria-current")], [true, "true"], "the row they pressed is chosen at once");
+    held.resolve();
+    await wide.locator("main .skeleton").first().waitFor({ state: "detached" });
+    await wide.close();
   });
 
   await t.test("once Callback has stopped, a press moves no line at the top", async () => {
@@ -727,7 +1053,7 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
       await phone.waitForFunction(([at, y]) => location.pathname + location.search === at && scrollY === y, want, { timeout: 15_000 }).catch(() => {});
       assert.deepEqual(await place(), want, why);
     };
-    for (const [list, rows] of [["/jobs", "[data-row]"], ["/companies?list=all", "[data-row]"], ["/interviews", "[data-row]"], ["/applications", "a[href^='/applications/']"]]) {
+    for (const [list, rows] of [["/jobs", "[data-row]"], ["/companies?list=all", "[data-row]"], ["/interviews", "[data-row]"], ["/applications", "[data-row]"]]) {
       await phone.goto(new URL(list, url).href, { waitUntil: "networkidle" });
       await phone.evaluate(() => scrollTo(0, 240));
       const was = await place();
@@ -747,8 +1073,8 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await phone.goto(new URL("/applications", url).href, { waitUntil: "networkidle" });
     for (const way of ["main", "nav"]) {
       await phone.evaluate(() => scrollTo(0, 240));
-      await phone.locator("a[href^='/applications/']").nth(4).click();
-      await phone.locator("main h1", { hasNotText: "Applications" }).waitFor();
+      await phone.locator("[data-row]").nth(4).click();
+      await phone.locator("main article h2").first().waitFor();
       await phone.locator(`${way} >> role=link[name="Applications"]`).click();
       await until(["/applications", 240], `the ${way} takes them back to their place`);
     }
@@ -756,7 +1082,7 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await until(["/applications", 0], "the place they are in goes to its top");
     await phone.close();
     const wide = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-    for (const list of ["/jobs", "/companies?list=all", "/interviews"]) {
+    for (const list of ["/jobs", "/companies?list=all", "/interviews", "/applications"]) {
       await wide.goto(new URL(list, url).href, { waitUntil: "networkidle" });
       const steps = await wide.evaluate(() => history.length);
       for (const n of [1, 2, 3]) await wide.locator("[data-row]").nth(n).click();

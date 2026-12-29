@@ -48,7 +48,7 @@ If it stops, it says why. Paste the same line again, and it goes on from there.
 Callback is an app now, with its own window: in the Applications folder of your user folder on a Mac, in the Start menu on Windows, and in the list of apps on Linux. It opens by itself the first time, and takes you through this:
 
 1. **Claude Code.** If it is not on your computer, one button installs it.
-2. **Your Claude plan.** One button opens Claude's own page in your browser. You sign in there, and Callback goes on by itself. It never sees your password.
+2. **Your Claude plan.** One button opens Claude's own page in your browser. You sign in there, and Callback continues by itself. It never sees your password.
 3. **Your CV.** Without one, you can tell it about your work instead. It asks a few short questions and looks for jobs meanwhile.
 
 In a trial on 25 December 2026, the first real job was ready about 10 minutes after the CV, with its own CV, letter and answers.

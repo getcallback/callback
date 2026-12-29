@@ -15,7 +15,7 @@ import { loadYaml } from '../engine/lib/yaml-document.mjs';
 import { getCallbackRoot, getProfilePath, resolveTrackerPath, resolveTrackerPathForWrite } from '../engine/path-resolver.mjs';
 import { NEW_TRACKER_CONTENT } from '../engine/tracker-parse.mjs';
 import { countWords } from '../web/src/lib/dictation.mjs';
-import { homeCurrency, likely, moneyIn, moneyOf, readPay, sayMoney } from '../web/src/lib/money.mjs';
+import { homeCurrency, likely, moneyIn, moneyOf, namesPay, readPay, sayMoney } from '../web/src/lib/money.mjs';
 import { hasLeft, noSuchDay, setField, startInFull, startWhen } from '../web/src/lib/you/notes.mjs';
 import { answersFor, contactFrom, isDay, isEmail, isNew, longDate, notesFor, officeWords, placeName, readForm, RIGHTS, rightWords, rulesFor, TOLD, TRACKS } from '../web/src/lib/you/start.mjs';
 import { avoidCompany } from './companies.mjs';
@@ -216,8 +216,8 @@ function payPicks(guesses, lowest, country) {
   const currency = homeCurrency(country);
   // A guess in money I have no name for would stand there as dollars.
   const over = (moneyOf(country) ? guesses : []).filter((amount) => !lowest || (lowest.currency === currency && amount >= lowest.low));
-  return over.length || !lowest ? { options: over.map((amount) => pick(payGuess(amount, country))), hint: !over.length ? '' : `This is my own guess of what good employers${country ? ` in ${placeName(country)}` : ''} pay for work and experience like yours.` }
-    : { options: shares(lowest, [1.1, 1.2, 1.3]).map((words) => pick(words)), hint: 'These are a little above the lowest you would take.' };
+  return over.length || !lowest ? { options: over.map((amount) => pick(payGuess(amount, country))), hint: !over.length ? '' : `My own guess for work and experience like yours${country ? ` in ${placeName(country)}` : ''}.` }
+    : { options: shares(lowest, [1.1, 1.2, 1.3]).map((words) => pick(words)), hint: 'A little above the lowest you would take.' };
 }
 
 /** What a limit rules out, without the "No" it starts with in their files: "six-day weeks". */
@@ -251,23 +251,23 @@ export function questionsOf(m) {
   // The example is one of the figures beside it. One from another stage of a career tells someone new that this is not for them.
   const example = `Such as ${guesses.options[0]?.name ?? (homeCurrency(base) === 'INR' ? (isNew(facts) ? '8 LPA' : '45 LPA') : sayMoney(isNew(facts) ? 50_000 : 95_000, homeCurrency(base)))}`;
   const list = [
-    { id: 'work', name: 'Work', many: true, ask: 'What work should I look for?', why: `I ticked what I see in ${m.file === TOLD ? TOLD : 'your CV'}. Change it, or say it in your own words.`, box: 'Something else, or more exactly',
+    { id: 'work', name: 'Work', many: true, ask: 'What work should I look for?', why: `I ticked what I see in ${m.file === TOLD ? TOLD : 'your CV'}.`, box: 'Something else, or more exactly',
       options: [...(intro.own ? [pick(`own:${intro.own.role}`, intro.own.role)] : []), ...[...TRACKS].sort((a, b) => rank(intro.tracks, a.id) - rank(intro.tracks, b.id)).map((t) => pick(t.id, t.name, t.about))],
       suggested: [...(intro.own ? [`own:${intro.own.role}`] : []), ...intro.tracks.slice(0, intro.own ? 1 : 2)], needed: !intro.tracks.length && !intro.own },
-    { id: 'where', name: 'Where', many: true, ask: 'Where do you want to work?', why: `${abroad ? `${whoSaid(m, abroad.quote)} “${abroad.quote}”, so I ticked that. ` : ''}Pick all you would say yes to. I start looking as soon as I know this, and each search is a download of about 110 MB.`, box: 'Another place, or more exactly',
+    { id: 'where', name: 'Where', many: true, ask: 'Where do you want to work?', why: `${abroad ? `${whoSaid(m, abroad.quote)} “${abroad.quote}”, so I ticked that. ` : ''}Pick all you would say yes to. Then I start to look, and each search downloads about 110 MB.`, box: 'Another place, or more exactly',
       options: [...goals, ...[...new Set([abroad?.country, ...facts.from, home])].filter((name) => name !== undefined).map((name) => pick(remoteTick(name, home), name ? `Remote, from ${placeName(name)}` : 'Remote')), ...cities.map((city) => pick(`city:${city}`, placeName(city))).filter(({ value }) => !goals.some((goal) => goal.value === value)), ...(home && !cities.includes(home) ? [anywhere(home)] : [])],
       suggested: abroad ? [`city:${abroad.country}`] : ['remote', ...(intro.city ? [`city:${intro.city}`] : [])], needed: !home },
     ...Object.keys(facts.permits).map((country) => {
       const right = country === home ? homeRight(intro, home) : null;
       const said = (quote) => `${whoSaid(m, quote)} “${quote}”`;
       return { id: `permit:${country}`, name: 'Work permit', ask: `Do you need a work permit in ${placeName(country)}?`, box: '', options: RIGHTS.map(({ id, name }) => pick(id, name)), suggested: right ? [right] : [], needed: false,
-        why: `${right && intro.permit ? `${said(intro.permit.quote)}, so I ticked what usually goes with that. ` : ''}Forms ask this, and only you know. A citizen or a permanent resident needs none.`,
-        ...(country === home && { day: { value: answers[`permit:${home}`]?.ends ?? facts.dayTold?.on ?? '', hint: facts.dayTold ? `${said(facts.dayTold.quote)}. Change the day if I have it wrong.` : 'Leave it empty when it has none. I use it to tell you in time what has to happen before that day.' } }) };
+        why: `${right && intro.permit ? `${said(intro.permit.quote)}, so I ticked what usually goes with that. ` : ''}Forms ask this. A citizen or a permanent resident needs none.`,
+        ...(country === home && { day: { value: answers[`permit:${home}`]?.ends ?? facts.dayTold?.on ?? '', hint: facts.dayTold ? `${said(facts.dayTold.quote)}. Change the day if I have it wrong.` : 'Leave it empty if it has none. I tell you in time what has to happen before that day.' } }) };
     }),
     ...intro.questions.flatMap((q, i) => (CAN_WAIT.includes(q.kind) ? [] : [{ id: `own${i + 1}`, name: q.name || KINDS[q.kind], ask: q.ask, why: q.why, box: 'In your own words', options: q.options.map((o) => pick(o)), suggested: [], needed: false }])),
     { id: 'pay', name: 'Pay', ask: 'What pay should I ask for?', why: `For a year, before tax.${base === 'India' ? ' Fixed pay is the part without bonus or stock.' : ''} I write this when an application asks what you expect.`, box: guesses.options.length ? 'Another amount' : example,
       ...guesses, suggested: [], needed: false },
-    { id: 'lowest', name: 'Lowest', ask: 'What is the lowest you would take?', why: crossed ? `You said ${facts.floor} before, and that is more than the pay you want me to ask for.` : `${aboutGoal}I skip jobs that pay less${aboutGoal ? ' than the lowest' : ''}. I never write this in an application.`, box: goal ? 'Another number' : example, options: lowestPicks(goal), suggested: [], needed: false },
+    { id: 'lowest', name: 'Lowest', ask: 'What is the lowest you would take?', why: crossed ? `You said ${facts.floor} before, and that is more than the pay you want me to ask for.` : `${aboutGoal}I skip jobs that pay less${aboutGoal ? ' than the lowest' : ''}. I never tell an employer.`, box: goal ? 'Another number' : example, options: lowestPicks(goal), suggested: [], needed: false },
     { id: 'never', name: 'Never', many: true, ask: 'Which jobs should I never show you?', why: intro.employer ? `I ticked ${intro.employer}, because it is the newest job on your CV.` : '', box: 'Anything else you do not want',
       options: [...(intro.employer ? [pick(`avoid:${intro.employer}`, `Jobs at ${intro.employer}`)] : []), ...rulesFor(home).map((rule) => pick(rule, capital(ruledOut(rule))))], suggested: intro.employer ? [`avoid:${intro.employer}`] : [], needed: false },
     { id: 'start', name: 'Can start', ask: 'When could you start a new job?', why: `Counted from the day you sign.${intro.employer ? ` If you still work at ${intro.employer}, that is your notice period.` : ''}`, box: 'Or a month, such as June 2027',
@@ -348,6 +348,7 @@ export async function saveAnswer({ id, skipped = false, from, ...given }, root =
       throw Object.assign(new Error(`You answered this somewhere else too: “${now}”. I kept that one. To have the answer you gave here instead, press the button again.`), { now });
     }
     if (id.startsWith('start') && noSuchDay(said)) throw new Error(noSuchDay(said));
+    if (id === 'start' && namesPay(said)) throw new Error('That reads like pay. Write when you can start, such as “in 2 months” or “June 2027”.');
     // The answers to a second question are plain words, so a tapped one is read like a typed one.
     if (question.follows) [picked, said] = [[], [...picked, said].filter(Boolean).join('. ')];
     if (skipped && question.needed) throw new Error('I cannot start looking without this one.');

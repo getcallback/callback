@@ -76,7 +76,7 @@ export async function findOwners(doubts, { root = getCallbackRoot(), step = () =
     if (answer.linked || await reach()) saveOwners({ [key]: { ...answer, at: new Date(now).toISOString() } }, root);
     if (answer.linked) linked += 1;
     done += 1;
-    step(`Checking whose hiring pages these are: ${done} of ${asked.length}`);
+    step(`Checking whose careers pages these are: ${done} of ${asked.length}`);
   });
   return { asked: asked.length, linked };
 }

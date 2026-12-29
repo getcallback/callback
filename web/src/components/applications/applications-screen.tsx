@@ -1,108 +1,218 @@
 "use client";
 
-import { Fragment, useEffect, useRef, useState } from "react";
+import { startTransition, useEffect, useMemo, useOptimistic, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import Link from "next/link";
+import { usePathname, useSearchParams } from "next/navigation";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Filter, Search } from "@/components/ui/field";
 import { Fit } from "@/components/ui/fit";
+import { Head } from "@/components/ui/head";
 import { KeepPlace } from "@/components/ui/keep-place";
 import { Empty } from "@/components/ui/note";
+import { ListHead, PickList } from "@/components/ui/pick-list";
 import { Tile } from "@/components/ui/tile";
-import { ToPart } from "@/components/ui/to-part";
 import type { Application, Weighed } from "@/lib/agent/types";
-import { grouped, rowOf, underOffers, unnamed } from "@/lib/applications.mjs";
-import { useOpener } from "@/lib/use-opener";
+import { arranged, rowOf, showRest, SORTS, unnamed } from "@/lib/applications.mjs";
+import { readOffers } from "@/lib/offers.mjs";
+import { fits } from "@/lib/room";
+import { searchFor } from "@/lib/search.mjs";
+import { useRouter } from "@/lib/use-router";
 import { today } from "./band";
-import { CompareOffers } from "./compare-offers";
+import { PANE, PaneShape } from "./pane-shape";
 import { PasteReply } from "./paste-reply";
 import { Copy } from "./words";
 
 /** What they sent, for an unemployment office. `undated`: how many are not in it, because I do not know their day. */
 export type SentList = { count: number; undated: number; text: string };
 
-/** `work`: where getting it ready stands, while it is not done. */
-function Row({ entry, work }: { entry: Application; work?: string }) {
+/** A list they can see whole needs no search, and no other order. */
+const AT_A_GLANCE = 8;
+/** An answer from this computer is there sooner. Until then what they read stays. */
+const SLOW_MS = 400;
+/** Two rows closer to each other than this come from a key that is held down. */
+const HELD_MS = 150;
+const LIST = "/applications";
+const PASTE = "Paste what a company wrote";
+const BESIDE = "offers";
+
+/** How this window last had the list, so that it is the same when they come back to it. */
+const kept = { sort: SORTS[0][0], all: false };
+
+type Row = (Application & { id: string; entry: true }) | { id: string; entry: false; title: string; companies: string[]; lean: string | null };
+
+/** The company, the job, and what is next: the same three in every group. `work`: where getting it ready stands, while it is not done. */
+function Entry({ entry, work }: { entry: Application; work?: string }) {
   const { act, fact, careful } = rowOf(entry, today(), work);
   return (
-    <li>
-      {/* Each page asked for ahead reads every application, and 60 of those in a row hold up the one they press. */}
-      <Link href={`/applications/${entry.n}`} prefetch={false} className="row grid min-h-14 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 @reading:grid-cols-[auto_minmax(0,1fr)_40%]">
-        <Tile name={entry.company} className="@max-reading:row-span-2 @max-reading:self-start" />
-        <span className="min-w-0"><span className="line-clamp-2 text-sm font-medium">{entry.title}</span><span className="block truncate text-xs text-quiet">{unnamed(entry.company)}</span></span>
-        {/* The fit is for deciding. Once it is ready or sent, it has done its work. */}
-        {entry.stage === "looked" && !act && !fact && !careful ? <Fit score={entry.score} className="justify-self-end text-sm" />
-          : (
-            <span className="min-w-0 text-sm @max-reading:col-start-2 @max-reading:mt-1">
-              {act && <span className="block font-medium">{act}</span>}
-              {(careful || fact) && <span className="line-clamp-3 text-xs text-quiet">{careful && <span className="mr-1 inline-block font-medium text-careful">{careful}{fact && ". "}</span>}{fact && <span className="inline-block">{fact}</span>}</span>}
-            </span>
-          )}
-      </Link>
-    </li>
+    <>
+      <Tile name={entry.company} />
+      <span className="min-w-0 flex-1">
+        <span className="flex justify-between gap-x-4">
+          <span className="line-clamp-2 min-w-0 text-sm font-medium">{unnamed(entry.company)}</span>
+          {/* The fit is for deciding. Once it is ready or sent, it has done its work. */}
+          {entry.stage === "looked" && <Fit score={entry.score} className="shrink-0 text-sm" />}
+        </span>
+        <span className="line-clamp-2 text-xs text-quiet">{entry.title}</span>
+        {(act || fact || careful) && <span className="line-clamp-3 text-pretty text-xs">{act && <span className="font-medium">{act}{(fact || careful) && ". "}</span>}{careful && <span className="font-medium text-careful">{careful}{fact && ". "}</span>}{fact && <span className="text-quiet">{fact}</span>}</span>}
+      </span>
+    </>
   );
 }
 
-/** `wrote`: the user came to paste what a company wrote. */
-export function ApplicationsScreen({ applications, weighed, wrote, office, preparing }: { applications: Application[]; weighed: Weighed | null; wrote: boolean; /** Null for somebody who is not out of work. */ office: SentList | null; /** What I am getting ready, or stopped halfway. */ preparing: { job: string; status: string; company: string }[] }) {
-  const [pasting, setPasting] = useState(wrote);
-  const paste = useRef<HTMLElement>(null);
-  const opener = useOpener(pasting);
-  useEffect(() => { if (wrote) setPasting(true); }, [wrote]);
-  useEffect(() => { if (pasting) paste.current?.querySelector("textarea")?.focus(); }, [pasting]);
-  const groups = grouped(applications);
+/** The list of applications beside the one that is open. `weighed`: which offer I would take. */
+export function ApplicationsScreen({ applications, weighed, office, preparing, children }: { applications: Application[]; weighed: Weighed["said"]; office: SentList | null; /** What I am getting ready, or stopped halfway. */ preparing: { job: string; status: string; company: string }[]; children: React.ReactNode }) {
+  const router = useRouter();
+  const path = usePathname();
+  const asked = useSearchParams().has("wrote");
+  const here = path.slice(LIST.length + 1) || null;
+  /** Its row is marked at once, and the page comes a moment later. */
+  const [picked, pick] = useOptimistic(here);
+  const [pasting, setPasting] = useState(asked);
+  useEffect(() => setPasting(asked), [asked]);
+  const [sort, setSort] = useState(kept.sort);
+  const [query, setQuery] = useState("");
+  const [all, setAll] = useState(kept.all);
+  useEffect(() => { Object.assign(kept, { sort, all }); }, [sort, all]);
+
+  const many = applications.length > AT_A_GLANCE;
+  const offers = readOffers(applications);
+  const { parts, rest } = arranged(applications, { sort, all: all || query.trim() !== "", today: today() });
+  // Before anything else the offers, because they are decided together.
+  const usual = arranged(applications, { sort: SORTS[0][0], all: true, today: today() }).parts[0]?.items[0]?.n;
+  const first = offers.length > 1 ? BESIDE : usual;
+  const chosen = picked ?? first;
+  // What they opened from elsewhere is in the list, whatever has come of it.
+  if (!all && rest.some(({ items }) => items.some(({ n }) => n === chosen))) setAll(true);
+
+  const rows = useMemo(() => new Map(applications.map((entry): [string, Row] => [entry.n, { ...entry, id: entry.n, entry: true }])), [applications]);
+  const fit = searchFor(query);
+  const beside: Row[] = offers.length > 1 && !query.trim() ? [{ id: BESIDE, entry: false, title: "Your offers beside each other", companies: offers.map(({ company }) => unnamed(company)), lean: weighed && (weighed.close ? `I would lean to ${weighed.company}` : `I would take ${weighed.company}`) }] : [];
+  const listed = [
+    ...(beside.length ? [{ id: BESIDE, rows: beside }] : []),
+    ...parts.map(({ id, title, items }) => { const found = items.filter(({ company, title }) => fit(`${unnamed(company)} ${title}`)); return { id, name: title, count: found.length, rows: found.map(({ n }) => rows.get(n)!) }; }),
+  ];
+  const workOf = (entry: Application) => preparing.find(({ job }) => job === entry.job_id)?.status;
   const making = preparing.filter(({ status }) => status !== "failed").map(({ company }) => company);
-  const list = (items: Application[]) => <ul className="-mx-3 mt-1">{items.map((entry) => <Row key={entry.n} entry={entry} work={preparing.find(({ job }) => job === entry.job_id)?.status} />)}</ul>;
-  const under = underOffers(groups);
+
+  // Beside the list there is always one open. The address says which, so what they do there is about that one.
+  useEffect(() => {
+    if (here || asked || !first) return;
+    const look = () => { if (fits("two")) router.replace(`${LIST}/${first}`); };
+    look();
+    const room = new ResizeObserver(look);
+    room.observe(document.getElementById("main-content")!);
+    return () => room.disconnect();
+  }, [here, asked, first, router]);
+
+  const moving = picked !== here;
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!moving) return;
+    const timer = setTimeout(() => setSlow(true), SLOW_MS);
+    return () => { clearTimeout(timer); setSlow(false); };
+  }, [moving]);
+  // On a phone the list stays until the page is there. Without it the window has no place to keep for Back.
+  const open = here !== null || pasting || slow;
+
+  const paste = useRef<HTMLElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (pasting) paste.current?.querySelector("textarea")?.focus(); }, [pasting]);
+  const stepped = useRef(false);
+  /** On a phone it covers the list, so Back has to close it. */
+  const openPaste = () => {
+    setPasting(true);
+    stepped.current = !fits("two");
+    window.history[stepped.current ? "pushState" : "replaceState"](null, "", `${path}?wrote`);
+  };
+  const closePaste = () => {
+    flushSync(() => setPasting(false));
+    opener.current?.focus();
+    if (stepped.current) window.history.back();
+    else window.history.replaceState(null, "", path);
+    stepped.current = false;
+  };
+
+  const newest = useRef({ at: -Infinity });
+  const go = (id: string | null) => {
+    if (pasting && (id === null || id === here)) return closePaste();
+    if (id === null) {
+      // The browser has the list as they left it, when that is where they came from.
+      const { entries, currentEntry } = "navigation" in window ? { entries: window.navigation.entries(), currentEntry: window.navigation.currentEntry } : { entries: [], currentEntry: null };
+      return currentEntry && entries[currentEntry.index - 1]?.url === new URL(LIST, location.href).href ? window.history.back() : router.push(LIST);
+    }
+    if (id === here) return;
+    setPasting(false);
+    const { at } = newest.current;
+    const mine = newest.current = { at: performance.now() };
+    startTransition(async () => {
+      pick(id);
+      // Only the page of the row where they stop is asked for, or they would wait for every page on the way.
+      if (mine.at - at < HELD_MS) await new Promise((done) => setTimeout(done, HELD_MS));
+      if (newest.current !== mine) return;
+      // Beside the list a click is no step of its own, or Back would go through every one they looked at.
+      startTransition(() => router[fits("two") ? "replace" : "push"](`${LIST}/${id}`));
+    });
+  };
+
   return (
-    <div className="page-edge page-top pb-24"><div className="max-w-page">
-      <KeepPlace />
-      <ToPart />
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-        <h1 className="min-w-0 text-2xl font-semibold">Applications</h1>
-        <div className="flex flex-wrap gap-2">
-          <Link href="/applications/call" className={buttonVariants({ variant: "secondary" })}>A recruiter is calling</Link>
-          <Button ref={opener} variant="secondary" aria-expanded={pasting} onClick={() => setPasting(!pasting)}>Paste what a company wrote</Button>
-        </div>
-      </div>
-      {pasting && (
-        <section ref={paste} aria-label="Paste what a company wrote" onKeyDown={(event) => { if (event.key === "Escape") setPasting(false); }} className="panel mt-6 bg-canvas">
-          <PasteReply applications={applications} main asked />
-        </section>
-      )}
-      {!groups.length && !pasting && (
-        <Empty title={making.length ? "I am getting your first applications ready." : "You have not started any applications."} action={<Link href={making.length ? "/activity" : "/jobs"} className={buttonVariants()}>{making.length ? "See how far I am" : "See your best jobs"}</Link>}>
-          {making.length ? `${making.join(", ")}. Each one is here once its CV and letter are done.` : <>Pick a job and press &ldquo;Get ready to apply&rdquo;. I will write the CV, the letter and the answers, and they will be here.</>}
+    <PickList
+      alone={!applications.length && !pasting}
+      label="Applications"
+      asked={query}
+      back="Applications"
+      parts={listed}
+      chosenId={pasting ? undefined : chosen}
+      open={open}
+      hrefOf={(id) => (id ? `${LIST}/${id}` : LIST)}
+      onPick={go}
+      head={<>
+        {!open && <KeepPlace />}
+        <ListHead title="Applications" action={many && <Filter aria-label="Sort by" value={sort} onChange={(e) => setSort(e.target.value)} className="-mr-3 in-data-[window=mac]:-ml-3">{SORTS.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</Filter>}>
+          {many && <Search aria-label="Search your applications" placeholder="Search company or job" value={query} onChange={(e) => setQuery(e.target.value)} className="mt-3" />}
+          <Button ref={opener} variant="secondary" size="sm" aria-expanded={pasting} onClick={pasting ? closePaste : openPaste} className="mt-3">{PASTE}</Button>
+        </ListHead>
+      </>}
+      empty={!applications.length ? (
+        <Empty title={making.length ? "I am getting your first applications ready." : "No applications yet."} action={<Link href={making.length ? "/activity" : "/jobs"} className={buttonVariants()}>{making.length ? "See how far I am" : "See your best jobs"}</Link>}>
+          {making.length ? `${making.join(", ")}. Each one is here once its CV and letter are done.` : "Choose a job, and I write the CV, the letter and the answers."}
         </Empty>
+      ) : query.trim() ? <>
+        <p className="font-semibold">No application with these words.</p>
+        <Button variant="secondary" size="sm" className="mt-4" onClick={() => setQuery("")}>Clear the search</Button>
+      </> : <p className="font-semibold">Nothing is open.</p>}
+      foot={<>
+        {rest.length > 0 && <Button variant="ghost" size="sm" className="mt-4 -ml-3 text-left" onClick={() => setAll(true)}>{showRest(rest)}</Button>}
+        {office && office.count > 0 && (
+          <details className="mt-6 text-sm">
+            <summary className="font-medium">For the unemployment office</summary>
+            <p className="my-3">Many offices ask where you applied. This is what you told me you sent. Your office may want more, so check its own form. If you have not asked for benefit yet, ask early, even when you are not sure you can get it.</p>
+            {office.undated > 0 && <p className="my-3">{office.undated === 1 ? "One more is" : `${office.undated} more are`} not in the list, because I do not know the day you sent {office.undated === 1 ? "it" : "them"}.</p>}
+            <Copy text={office.text} label="Copy the list" />
+          </details>
+        )}
+      </>}
+      stateOf={(row) => (row.entry ? `${workOf(row)}` : "")}
+      renderRow={(row) => (row.entry ? <Entry entry={row} work={workOf(row)} /> : (
+        <>
+          <Tile name={String(row.companies.length)} />
+          <span className="min-w-0 flex-1"><span className="block text-sm font-medium">{row.title}</span><span className="line-clamp-2 text-xs text-quiet">{row.lean ?? new Intl.ListFormat("en").format(row.companies)}</span></span>
+        </>
+      ))}
+    >
+      {/* On a phone the title of the list is not there while one of them is open. */}
+      {open && <h1 className="sr-only @two/page:hidden">Applications</h1>}
+      {pasting && (
+        <article ref={paste} aria-label={PASTE} onKeyDown={(event) => { if (event.key !== "Escape") return; event.stopPropagation(); closePaste(); }} className={PANE}>
+          <Head level="h2" title={PASTE} />
+          <div className="page-edge pt-6 @two/page:pb-24"><div className="max-w-reading space-y-6">
+            <PasteReply applications={applications} main asked />
+            <p className="text-sm text-quiet">They called you? <Link href="/applications/call" className="link">Write down what they said</Link></p>
+          </div></div>
+        </article>
       )}
-      <div className="@container mt-10 space-y-10">
-        {groups.map(({ id, title, about, folded, items }) => (
-          <Fragment key={id}>
-          <section aria-labelledby={`stage-${id}`}>
-            {folded ? (
-              <details>
-                <summary className="text-lg font-semibold" id={`stage-${id}`}>{title} ({items.length})</summary>
-                {about && <p className="text-sm text-quiet">{about}</p>}
-                {list(items)}
-              </details>
-            ) : (
-              <>
-                <h2 id={`stage-${id}`} className="text-lg font-semibold">{title}</h2>
-                {about && <p className="text-sm text-quiet">{about}</p>}
-                {list(items)}
-              </>
-            )}
-          </section>
-          {id === under && <CompareOffers applications={applications} weighed={weighed} />}
-          </Fragment>
-        ))}
-      </div>
-      {office && office.count > 0 && (
-        <details className="mt-10 max-w-reading text-sm">
-          <summary className="font-medium">For the unemployment office</summary>
-          <p className="my-3">Many offices ask where you applied. This is what you told me you sent. Your office may want more, so check its own form. If you have not asked for benefit yet, ask early, even when you are not sure you can get it.</p>
-          {office.undated > 0 && <p className="my-3">{office.undated === 1 ? "One more is" : `${office.undated} more are`} not in the list, because I do not know the day you sent {office.undated === 1 ? "it" : "them"}.</p>}
-          <Copy text={office.text} label="Copy the list" />
-        </details>
-      )}
-    </div></div>
+      {!pasting && slow && <PaneShape />}
+      <div className={pasting || slow ? "hidden" : moving ? "contents @max-two/page:hidden" : "contents"}>{children}</div>
+    </PickList>
   );
 }

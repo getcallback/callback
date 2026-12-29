@@ -10,6 +10,7 @@ export function Title({ level: Level = "h1", children, className }: { level?: "h
     const at = title.current;
     if (!at || (document.activeElement && document.activeElement !== document.body)) return;
     at.focus({ preventScroll: true });
+    if (!window.scrollY) return; // they see the page from its top, and what stands above the title with it
     // From the top of the page when there is room under it, and at the title when there is not.
     const down = at.getBoundingClientRect().top + window.scrollY;
     if (down < window.innerHeight * (window.innerWidth < 768 ? 0.35 : 0.6)) window.scrollTo(0, 0);

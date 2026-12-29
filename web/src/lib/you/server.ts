@@ -12,9 +12,10 @@ import { atomicWriteWithBackup, resolveUserFileWriteTarget } from "@/lib/core/sa
 import { loadPortalsDocument, portalsConfigPath, PortalsConfigError } from "@/lib/portals-config.mjs";
 import type { NewStory } from "@/lib/interviews/types";
 import { typeset } from "@/lib/typeset.mjs";
+import { UNREADABLE, unreadable } from "./history.mjs";
 import { changeNote, readNotes, setField } from "./notes.mjs";
 import { addBoard, changeSearch, readSearch, switchEntry } from "./search.mjs";
-import type { Circle, Copy, DetailKey, Found, Friend, Gaps, Known, LearningPlan, Listing, Network, NoteKey, Notes, Old, Outcomes, Proposal, Search, Searched, SearchWas, Sponsor, TalkView, Visa, VisaAnswer } from "./types";
+import type { Circle, Copy, DetailKey, FormChanged, Found, Friend, Gaps, Known, LearningPlan, Listing, Network, NoteKey, Notes, Old, Outcomes, Proposal, Search, Searched, SearchWas, Sponsor, TalkView, Visa, VisaAnswer } from "./types";
 
 type GrowModule = {
   readGaps(root: string, most: undefined, jobs: AgentJob[]): Gaps; stillMissing(missing: string[], root: string): string[]; loadPlan(root: string): LearningPlan | null; whatWorked(root: string): Promise<Outcomes | null>;
@@ -121,6 +122,12 @@ export function readUser(): Notes | null {
   return profile === null ? null : (readNotes(profile, readOwn(inRoot(FILES.notes)) ?? "") as Notes);
 }
 
+/** The same with what they earn now, which they may have told me on a form. */
+export async function readPerson(): Promise<Notes | null> {
+  const notes = readUser();
+  return notes && { ...notes, current: (await agent<{ earnsNow(root: string): string | null }>("person")).earnsNow(callbackRoot()) ?? "" };
+}
+
 /** What they are paid in, for a figure they type without a currency. */
 export const payCurrency = () => ((loadYaml(readOwn(getProfilePath(callbackRoot())) ?? "") ?? {}) as { compensation?: { currency?: string } }).compensation?.currency || null;
 
@@ -134,8 +141,8 @@ export async function saveNote(key: NoteKey, value: string | number | string[]) 
   if (files.profile !== before.profile) saveOwn(profileFile, files.profile);
   if (files.notes !== before.notes) saveOwn(inRoot(FILES.notes), files.notes);
   if (files.brief !== before.brief) saveOwn(inRoot(FILES.brief), files.brief);
-  if (files.profile !== before.profile) await formsFollow(before.profile);
-  return { notes: readUser()! };
+  const forms = files.profile !== before.profile ? await formsFollow(before.profile) : [];
+  return { notes: (await readPerson())!, forms };
 }
 
 type ContactModule = { inHistory(cv: string, field: string, value: string): string; onCv(cv: object, field: string, value: string): object; countOutdated(root: string): number; mayLeave(n: string, root: string): Promise<boolean>; whyKept(n: string, root: string): Promise<string | null> };
@@ -147,9 +154,21 @@ export const whyKept = async (n: string) => (await contact()).whyKept(n, callbac
 
 /** Their history and the CV they approved (null: that one stays as it is), and with them every CV that has not gone out. Says how many are printed again. */
 export async function saveHistory(history: string | null, approved: object | null) {
+  if (history !== null && unreadable(history)) throw new Error(UNREADABLE);
   if (history !== null) saveOwn(inRoot("cv.md"), history);
   if (approved) saveOwn(inRoot("data/cv-approved.json"), JSON.stringify(approved, null, 1));
   return printAgain();
+}
+
+/** Their history, for the page that shows it. `unread`: it is there and I cannot read it, or not every letter of it, so nothing here may write to it. */
+export function readWork(): { cv: string | null; unread: boolean } {
+  try {
+    const cv = readOwn(inRoot("cv.md"));
+    return { cv, unread: cv !== null && unreadable(cv) };
+  } catch (err) {
+    console.error("cv.md:", err);
+    return { cv: null, unread: true };
+  }
 }
 
 /** Their history with something changed in it. The CV they approved follows, and `still` is what it says that their history does not say any more. So do the CVs that have not gone out: `cvs` are printed again, and `old` is what still says it the old way. Null when `edit` finds nothing to change. `keep`: the approved CV is saved by whoever asks. */
@@ -166,7 +185,7 @@ export async function editHistory(edit: (cv: string) => string | null, keep = fa
 }
 
 /** Their country follows the place they live in now, when that names one. When it does not, the country stays, and they see which one I have. */
-async function saveCountry(place: string): Promise<{ is: string; moved: boolean } | null> {
+async function saveCountry(place: string): Promise<{ is: string; moved: boolean; forms?: FormChanged[] } | null> {
   const { countryNamed, movedTo, sameCountry } = await sponsor();
   const before = profileText();
   const profile = (loadYaml(before) ?? {}) as { location?: Location };
@@ -174,17 +193,18 @@ async function saveCountry(place: string): Promise<{ is: string; moved: boolean 
   if (!named) return { is: had, moved: false };
   if (sameCountry(named, had)) return null;
   saveOwn(getProfilePath(callbackRoot()), movedTo(profile, named).reduce((text, [section, name, value]) => setField(text, section, name, value), before));
-  await formsFollow(before);
-  return { is: named, moved: true };
+  return { is: named, moved: true, forms: await formsFollow(before) };
 }
 
 /** Change how employers reach the user, everywhere it is written. `cvs` is how many of theirs are being printed again. `country`: what the place they live in did to their country, when it is not the one it was for sure. */
 export async function saveDetail(key: DetailKey, value: string) {
   const saved = await saveNote(key, value);
-  const country = key === "location" ? await saveCountry(value) : null;
+  const lives = key === "location" ? await saveCountry(value) : null;
   const { inHistory, onCv } = await contact();
   const [history, approved] = [readOwn(inRoot("cv.md")), readOwn(inRoot("data/cv-approved.json"))];
-  return { ...saved, country, cvs: await saveHistory(history === null ? null : inHistory(history, key, value), approved === null ? null : onCv(JSON.parse(approved), key, value)) };
+  // One form can follow both the place and its country.
+  const forms = [...new Map([...saved.forms, ...(lives?.forms ?? [])].map((form) => [form.company, form])).values()];
+  return { ...saved, forms, country: lives && { is: lives.is, moved: lives.moved }, cvs: await saveHistory(history === null || unreadable(history) ? null : inHistory(history, key, value), approved === null ? null : onCv(JSON.parse(approved), key, value)) };
 }
 
 /** Every CV that has not gone out and shows an older detail of theirs. Says how many. */
@@ -239,9 +259,9 @@ export const savePermitEnd = (day: string) => savePlace({ permit_ends: day });
 async function savePlace(changed: Location) {
   const before = profileText();
   saveOwn(getProfilePath(callbackRoot()), Object.entries(changed).reduce((text, [name, value]) => setField(text, "location", name, value), before));
-  await formsFollow(before);
+  const forms = await formsFollow(before);
   await printAgain();
-  return readVisas();
+  return { visas: await readVisas(), forms };
 }
 
 /** Make the places in their profile, which the posts are read by, follow what they say now. Gives them as they were, and with those in `back` they come back. */

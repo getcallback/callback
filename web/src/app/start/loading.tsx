@@ -1,16 +1,15 @@
-import { Wordmark } from "@/components/shell/wordmark";
+import { Room } from "@/components/start/room";
+import { Desk, Picture } from "@/components/start/sheet";
 import { IfSlow } from "@/components/ui/if-slow";
 import { Skeleton } from "@/components/ui/skeleton";
 import { readUser } from "@/lib/you/server";
 
-/** The shape of the first meeting. Without the menu from the start, so it does not show for a moment and go. */
+/** The shape of the first meeting, without the menu from the start, so that does not show for a moment and go. Once I know them, it is the shape of their first job. */
 export default function Loading() {
+  const lines = <><Skeleton className="h-10 w-1/2" /><Skeleton className="mt-3 h-14" /><Skeleton className="mt-10 h-40" /></>;
   return (
-    <IfSlow><div data-meeting={readUser() === null || undefined} role="status" className="page-edge page-top pb-24" aria-label="Opening the first meeting"><div className="mx-auto max-w-sentence">
-      <Wordmark />
-      <Skeleton className="mt-10 h-8 w-1/2" />
-      <Skeleton className="mt-3 h-14" />
-      <Skeleton className="mt-10 h-64" />
-    </div></div></IfSlow>
+    <IfSlow><div role="status" aria-label="Opening the first meeting">
+      {readUser() === null ? <Room paper={<Desk><Picture src={null} label="" /></Desk>}>{lines}</Room> : <div className="page-edge page-top"><div className="max-w-reading">{lines}</div></div>}
+    </div></IfSlow>
   );
 }

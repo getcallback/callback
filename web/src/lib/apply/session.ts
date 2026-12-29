@@ -544,7 +544,7 @@ async function settle(page: Page): Promise<void> {
   }).catch(() => {})));
 }
 
-/** Fill the real form with verified answers, and attach the CV (cvPath) and the letter to their own file fields.
+/** Fill the real form with verified answers, and attach the CV (cvPath) and the letter to their own file fields. `tell` hears of each field that has its answer.
  *  NEVER clicks a submit or apply control. `more`: what the form asks beside `fieldsMeta` by the end. */
 export async function fillSession(
   id: string,
@@ -553,6 +553,7 @@ export async function fillSession(
   cvPath?: string,
   cvUploadName?: string,
   letter?: { path: string; name: string } | null,
+  tell: (fieldId: string) => void = () => {},
 ): Promise<{ steps: FillStep[]; navigated: boolean; issues: ApplyIssue[]; more: ApplyField[] }> {
   const s = SESSIONS.get(id);
   if (!s) throw new Error("apply session not found (it may have expired)");
@@ -594,6 +595,7 @@ export async function fillSession(
           // The control was replaced or is gone: leave it to the person rather than attach a file to an unrelated field.
         }
         steps.push({ fieldId: field, ok });
+        if (ok) tell(field);
       }
     });
     await findAgain(s, fieldsMeta);
@@ -743,6 +745,7 @@ export async function fillSession(
       ok = false;
     }
     steps.push({ fieldId: fid, ok });
+    if (ok) tell(fid);
   }
   await settle(s.page);
   await sleep(1_000); // a page can check, change or empty a field a moment after it was left. The block stays on for longer than this

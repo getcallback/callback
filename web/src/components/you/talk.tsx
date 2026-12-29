@@ -46,7 +46,7 @@ export function TalkScreen({ initial }: { initial: TalkView }) {
     );
   }
   const tale = view.stories > 0 && <p className="mt-4">{view.stories === 1 ? "A story for your interviews waits" : `${view.stories} stories for your interviews wait`} for your yes. <Link href="/you/work" className="link">Read {view.stories === 1 ? "it" : "them"}</Link></p>;
-  const goOn = open.length > 0 && <Button variant={added ? "primary" : "secondary"} onClick={() => { setResting(false); setAdded(null); }}>Go on with the questions</Button>;
+  const goOn = open.length > 0 && <Button variant={added ? "primary" : "secondary"} onClick={() => { setResting(false); setAdded(null); }}>Continue with the questions</Button>;
   if (view.lines?.length) {
     const done = async (put: Added) => { setAdded(put); setView(await fetch("/api/you/talk").then((res) => res.json() as Promise<TalkView>).catch(() => ({ ...view, lines: null }))); };
     return (
@@ -70,7 +70,7 @@ export function TalkScreen({ initial }: { initial: TalkView }) {
     return (
       <Room>
         <Title>I am choosing what to ask you</Title>
-        <Steps steps={[{ words: "I am reading your CV and everything you told me, so that I ask only what they do not say. This takes less than a minute.", done: false }]} stopped={false} />
+        <Steps steps={[{ words: "I am reading your CV and everything you told me, so that I ask only what they do not say. This takes less than a minute, and they wait here if you leave.", done: false }]} stopped={false} className="letters" />
       </Room>
     );
   }
@@ -79,7 +79,7 @@ export function TalkScreen({ initial }: { initial: TalkView }) {
       <Room>
         <Title>{open.length ? "Good. We go on whenever you like." : "Thank you. That is all I wanted to ask."}</Title>
         {added && <div className="mt-6"><AddedNote added={added} /></div>}
-        <p data-said data-wait className="mt-3 text-pretty text-quiet">I am writing lines for your CV from what you told me. This takes about a minute. You can close this page: they will wait for you on Today.</p>
+        <p data-said data-wait className="mt-3 text-pretty text-quiet">I am writing lines for your CV from what you told me. This takes about a minute. They will be on Today too.</p>
         {goOn && <div className="mt-6">{goOn}</div>}
       </Room>
     );

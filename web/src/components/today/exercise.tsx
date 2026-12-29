@@ -6,6 +6,7 @@ import { send } from "@/components/interviews/use-session";
 import { Button } from "@/components/ui/button";
 import type { Exercise as Offered } from "@/lib/interviews/types";
 import { useRouter } from "@/lib/use-router";
+import { Part } from "./part";
 
 /** One short exercise for a day when nothing is urgent. To say no is as easy as to start. */
 export function Exercise({ exercise }: { exercise: Offered }) {
@@ -27,15 +28,14 @@ export function Exercise({ exercise }: { exercise: Offered }) {
   };
   if (skipped) return null;
   return (
-    <section aria-labelledby="exercise" className="max-w-reading">
-      <h2 id="exercise" className="text-lg font-semibold">If you have {exercise.minutes} minutes</h2>
-      <p className="mt-3 text-pretty break-words font-medium">{exercise.title}</p>
+    <Part name={`If you have ${exercise.minutes} minutes`}>
+      <p className="pt-1 text-pretty break-words font-medium">{exercise.title}</p>
       <p className="mb-3 mt-1 text-pretty text-sm text-quiet">{exercise.why}</p>
       <div className="flex flex-wrap gap-2">
         <Button variant="secondary" disabled={busy} onClick={start}>{exercise.id ? "Continue" : "Practise"}</Button>
         <Button variant="secondary" disabled={busy} onClick={skip}>Not today</Button>
       </div>
       {problem && <p role="alert" className="mt-2 text-sm font-medium text-problem">{problem}</p>}
-    </section>
+    </Part>
   );
 }

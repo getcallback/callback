@@ -13,7 +13,7 @@ const find = async (n: string) => (/^\d{1,6}$/.test(n) ? (await kits()).loadKit(
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const kit = await find((await params).n);
-  return { title: kit ? unnamed(`CV for ${kit.company}`) : "There is nothing here" };
+  return { title: kit ? unnamed(`Your CV for ${kit.company}`) : "There is nothing here" };
 }
 
 export default async function ApplicationCvPage({ params }: Props) {

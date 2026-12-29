@@ -85,8 +85,11 @@ export function PutRight({ about, kind, entry, title, onLine, onUndo }: { about:
     setState(data ? "saved" : "open");
     if (data) { onLine(data); setLine(""); }
   };
+  const buttons = <span className="flex shrink-0 gap-1">{state === "closed" && <Button size="sm" variant="ghost" onClick={() => setState("open")}>{asks}</Button>}<Button size="sm" variant="secondary" onClick={onUndo}>Undo</Button></span>;
+  // A no is the most usual thing to say, so it takes one line and no more.
+  if (kind === "no" && state === "closed") return <div data-said className="flex items-center gap-2 text-sm"><p className="min-w-0 flex-1 text-pretty">{title}</p>{buttons}</div>;
   return (
-    <Note title={title} action={<span className="flex gap-1">{state === "closed" && <Button size="sm" variant="ghost" onClick={() => setState("open")}>{asks}</Button>}<Button size="sm" variant="secondary" onClick={onUndo}>Undo</Button></span>}>
+    <Note title={title} action={buttons}>
       {entry?.now}
       {state === "closed" ? null : state === "saved" ? <p className="mt-1">You told me: &ldquo;{entry?.line}&rdquo;</p> : (
         <form onSubmit={save} className="mt-3 flex max-w-field flex-wrap items-end gap-2">

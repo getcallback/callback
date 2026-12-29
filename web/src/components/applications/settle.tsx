@@ -28,9 +28,9 @@ function Ask({ label, hint, name, initial = "", type = "date", min, max, primary
   const [value, setValue] = useState(initial);
   const [saving, setSaving] = useState(false);
   return (
-    <form onSubmit={async (e) => { e.preventDefault(); setSaving(true); await onSave(value); setSaving(false); }}>
+    <form className="min-w-0" onSubmit={async (e) => { e.preventDefault(); setSaving(true); await onSave(value); setSaving(false); }}>
       <div className="flex flex-wrap items-end gap-3">
-        <Field label={label}><Input name={name} type={type} autoFocus={focus} min={min} max={max} required aria-describedby={hint && `${name}-hint`} value={value} onChange={(e) => setValue(e.target.value)} className="min-w-40" /></Field>
+        <Field label={label} className="min-w-0"><Input name={name} type={type} autoFocus={focus} min={min} max={max} required aria-describedby={hint && `${name}-hint`} value={value} onChange={(e) => setValue(e.target.value)} /></Field>
         <Button type="submit" variant={primary ? "primary" : "secondary"} className="min-h-11" disabled={!value || saving}>{saving ? "Saving" : "Save"}</Button>
       </div>
       {hint && <p id={`${name}-hint`} className="mt-2 max-w-field text-sm text-quiet">{hint}</p>}
@@ -75,7 +75,7 @@ export function Settle({ n, settling: s, dates }: { n: string; settling: Settlin
           <div className="flex flex-wrap gap-x-10 gap-y-4 pt-3">{askNotice}{askStart}</div>
         </details>
       ) : askStart)}</Now>
-      {s.start_on && s.start_on >= today() && dayOff(s.start_on) && <p className="max-w-reading text-quiet">{unnamed(`${longDay(s.start_on)} is ${dayOff(s.start_on)}. Ask ${s.company} on which day they expect you.`)}</p>}
+      {s.start_on && s.start_on >= today() && dayOff(s.start_on) && <p className="text-quiet">{unnamed(`${longDay(s.start_on)} is ${dayOff(s.start_on)}. Ask ${s.company} on which day they expect you.`)}</p>}
       <div>
         {s.letters.map((letter) => <Part key={letter.id} id={letter.id} title={letter.name} open={letter.id === (s.gap !== null && s.gap < 0 ? "start" : "resign")}><Letter letter={letter} /></Part>)}
         {s.stage === "start" && (s.plan || !over90(s)) && <Plan n={n} s={s} />}
@@ -88,7 +88,7 @@ export function Settle({ n, settling: s, dates }: { n: string; settling: Settlin
         {s.stage !== "start" && <Plan n={n} s={s} />}
       </div>
       <Looking n={n} company={s.company} looking={s.looking} />
-      {(s.checked || s.now) && <p className="max-w-reading text-sm text-quiet">{s.checked ? `I read these rules on ${longDay(s.checked)}. They are general and can change, and your contract comes first. For anything about money or law, ask a professional.` : `I do not know the rules for leaving a job ${s.country ? `in ${s.country}` : "where you live"}, so your contract comes first. Ask HR, or a labour lawyer, about notice and final pay.`}</p>}
+      {(s.checked || s.now) && <p className="text-sm text-quiet">{s.checked ? `I read these rules on ${longDay(s.checked)}. They are general and can change, and your contract comes first. For anything about money or law, ask a professional.` : `I do not know the rules for leaving a job ${s.country ? `in ${s.country}` : "where you live"}, so your contract comes first. Ask HR, or a labour lawyer, about notice and final pay.`}</p>}
     </div>
   );
 }
@@ -124,7 +124,7 @@ function Now({ s, save, onNoJob, children }: { s: Settling; save: Save; onNoJob:
     );
   }
   return (
-    <Band title={!start ? `Welcome to ${company}.` : start === today() ? `Your first day at ${company} is today.` : start > today() ? `You start at ${company} on ${longDay(start)}.` : `You started at ${company} on ${longDay(start)}.`} why={`${s.plan ? "Your plan for the first 90 days and the papers from the change are below." : over90(s) ? "The papers from the change are below." : "I can plan your first 90 days, and the papers from the change are below."}${s.probation_ends && start! <= today() && today() <= s.probation_ends ? ` Your probation ends around ${longDay(s.probation_ends)}. Before then, ask your manager how they see your first months.` : ""}`}>
+    <Band title={!start ? `Your new job at ${company}.` : start === today() ? `Your first day at ${company} is today.` : start > today() ? `You start at ${company} on ${longDay(start)}.` : `You started at ${company} on ${longDay(start)}.`} why={`${s.plan ? "Your plan for the first 90 days and the papers from the change are below." : over90(s) ? "The papers from the change are below." : "I can plan your first 90 days, and the papers from the change are below."}${s.probation_ends && start! <= today() && today() <= s.probation_ends ? ` Your probation ends around ${longDay(s.probation_ends)}. Before then, ask your manager how they see your first months.` : ""}`}>
       {children}
       {now && !s.resigned_on && start && start <= today() && <details className="text-sm"><summary className="text-quiet">I start on another day</summary><div className="pt-3">{agreed}</div></details>}
     </Band>

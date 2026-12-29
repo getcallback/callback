@@ -10,8 +10,10 @@ import { send } from "@/components/you/post";
 import { cn } from "@/lib/cn";
 import type { Question as Asked, QuestionAnswer } from "@/lib/agent/types";
 import { ended } from "@/lib/typeset.mjs";
+import { useCommand } from "@/lib/use-command";
 import { useDraft } from "@/lib/use-draft";
 import { focusHere } from "@/lib/use-opener";
+import { Part } from "./part";
 
 /** A form can offer a hundred countries. Past this many answers, buttons are harder to read than a list. */
 const BUTTONS_MAX = 6;
@@ -48,7 +50,7 @@ export function Answers({ question: { id, choices, words, what }, onAnswer, onCa
         </form>
       ) : open ? (
         <form className="flex max-w-sentence flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); void give(open.value, typed); }}>
-          <Field label={open.label} className="min-w-40 flex-1 max-sm:min-w-full">{open.date ? <Input value={typed} onChange={(event) => setTyped(event.target.value)} type="date" required autoFocus={choices.length > 0} />
+          <Field label={open.label} className="min-w-40 flex-1 @max-sentence:min-w-full">{open.date ? <Input value={typed} onChange={(event) => setTyped(event.target.value)} type="date" required autoFocus={choices.length > 0} />
             : <Textarea rows={1} value={typed} onChange={(event) => setTyped(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} required autoFocus={choices.length > 0} className="field-sizing-content min-h-11" />}</Field>
           <Button type="submit" variant="secondary" className="min-h-11" disabled={saving}>{saving ? "Saving" : "Save"}</Button>
           {choices.length > 0 && <Button variant="ghost" className="min-h-11" onClick={() => setOpen(null)}>Back</Button>}
@@ -82,20 +84,21 @@ function Row({ question, answer, onBegin, onChange }: { question: Asked; answer:
     setProblem(error);
     if (!error) onChange(null);
   };
+  const keys = useCommand(answer && { id: "undo", title: "Undo", key: "mod+z", run: undo });
   return (
     <li onInput={onBegin}>
-      <p className="max-w-reading text-pretty font-medium">{question.what}</p>
+      <p className="text-pretty font-medium">{question.what}</p>
       {answer ? (
         <div className="mt-1 flex flex-wrap items-baseline gap-x-4">
           <p ref={focusHere} tabIndex={-1} className="text-sm text-quiet outline-none"><span className="font-medium text-good">{ended(answer.words || answer.say)}</span> {answer.done}</p>
-          <Press type="button" onClick={undo} aria-label={`Undo: ${question.what}`} className="link min-h-11 text-sm">Undo</Press>
+          <Press type="button" onClick={undo} aria-label={`Undo: ${question.what}`} aria-keyshortcuts={keys} className="link min-h-11 text-sm">Undo</Press>
         </div>
       ) : (
         <>
-          {question.quote && <p className="mt-2 max-w-reading border-l-2 border-line pl-4 text-pretty">{question.quote}</p>}
-          <p className={cn("mb-3 max-w-reading text-pretty text-sm text-quiet", question.quote ? "mt-2" : "mt-1")}>{question.why}{question.link && <> <Link href={question.href} className="link">{question.link}</Link></>}</p>
+          {question.quote && <p className="mt-2 border-l-2 border-line pl-4 text-pretty">{question.quote}</p>}
+          <p className={cn("mb-3 text-pretty text-sm text-quiet", question.quote ? "mt-2" : "mt-1")}>{question.why}{question.link && <> <Link href={question.href} className="link">{question.link}</Link></>}</p>
           <Answers question={question} onAnswer={onChange} />
-          <p className="mt-3 max-w-reading text-xs text-quiet">Without an answer: {question.otherwise}</p>
+          <p className="mt-3 text-xs text-quiet">Without an answer: {question.otherwise}</p>
         </>
       )}
       {problem && <p role="alert" className="mt-2 text-sm font-medium text-problem">{problem}</p>}
@@ -103,8 +106,8 @@ function Row({ question, answer, onBegin, onChange }: { question: Asked; answer:
   );
 }
 
-/** What only they can say, one at a time. One they have just answered stays where it is, so it can be taken back. */
-export function Questions({ questions, className }: { questions: Asked[]; className?: string }) {
+/** What only they can say, one at a time. One they have just answered stays where it is, so it can be taken back. `onToday`: as one part of the day. */
+export function Questions({ questions, onToday, className }: { questions: Asked[]; onToday?: boolean; className?: string }) {
   const router = useRouter();
   const [answered, setAnswered] = useState<{ question: Asked; answer: QuestionAnswer; at: number }[]>([]);
   /** The one they have begun to answer. It stays while they write, also when the page is read again and asks another one first. */
@@ -115,19 +118,24 @@ export function Questions({ questions, className }: { questions: Asked[]; classN
   if (!rows.length) return null;
   const open = rows.filter((row) => !row.answer).length;
   const shown = open ? rows.slice(0, rows.findIndex((row) => !row.answer) + 1) : rows;
-  return (
+  const title = open ? "A question for you" : "That is all I needed";
+  const more = open > 1 ? `${open - 1} more` : null;
+  const list = (
+    <ul className={onToday ? "space-y-5 pt-1" : "rows"}>
+      {shown.map(({ question, answer }, at) => (
+        <Row key={question.id} question={question} answer={answer} onBegin={() => begin(question)} onChange={(next) => {
+          if (!next) begin(question); // one they take back stands here before the page is read again
+          setAnswered((before) => [...before.filter((row) => row.question.id !== question.id), ...(next ? [{ question, answer: next, at }] : [])].sort((a, b) => a.at - b.at));
+          router.refresh();
+        }} />
+      ))}
+    </ul>
+  );
+  return onToday ? <Part name={title} date={more && `${more} after it`}>{list}</Part> : (
     <section aria-labelledby="questions" className={className}>
-      <h2 id="questions" className="text-lg font-semibold">{open ? "A question for you" : "Thank you, that is all I needed"}</h2>
-      <ul className="rows">
-        {shown.map(({ question, answer }, at) => (
-          <Row key={question.id} question={question} answer={answer} onBegin={() => begin(question)} onChange={(next) => {
-            if (!next) begin(question); // one they take back stands here before the page is read again
-            setAnswered((before) => [...before.filter((row) => row.question.id !== question.id), ...(next ? [{ question, answer: next, at }] : [])].sort((a, b) => a.at - b.at));
-            router.refresh();
-          }} />
-        ))}
-      </ul>
-      {open > 1 && <p className="text-sm text-quiet">{open - 1} more after this.</p>}
+      <h2 id="questions" className="text-lg font-semibold">{title}</h2>
+      {list}
+      {more && <p className="text-sm text-quiet">{more}</p>}
     </section>
   );
 }

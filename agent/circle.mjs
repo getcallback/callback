@@ -125,7 +125,7 @@ export async function writeNote({ name, said = '', remind = false }, root = getC
   const before = answer || remind ? thread(person.draft) : null;
   if ((answer || remind) && !before) throw new Error(`Send ${name} the first note before I write the next one.`);
   if (before?.over || (remind && !canRemind(before))) throw new Error(`There is nothing more to ask ${name} for.`);
-  if (!before && thread(person.draft)) throw new Error(`You have written to ${name} already. Tell me what they said, and I go on from there.`);
+  if (!before && thread(person.draft)) throw new Error(`You have written to ${name} already. Tell me what they said, and I continue from there.`);
   const other = before ? null : firstWaiting(people);
   if (other && other !== person) throw new Error(`Your note to ${other.name} has not gone out yet. Send that one first, or leave it, and then I write this one.`);
   const met = person.how || `They have never met. ${person.through} gave the engineer this name.`;

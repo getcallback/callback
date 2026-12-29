@@ -42,12 +42,13 @@ const look = [
 ];
 
 /** The editor itself, kept apart so that only a coding round loads it. Esc, then Tab, leaves it. */
-export default function CodeEditor({ value, onChange, language, step, onSend, labelledBy, describedBy }: {
-  value: string; onChange: (code: string) => void; language: string; step: string; onSend: () => void; labelledBy: string; describedBy: string;
+export default function CodeEditor({ autoFocus = false, value, onChange, language, step, onSend, labelledBy, describedBy }: {
+  autoFocus?: boolean; value: string; onChange: (code: string) => void; language: string; step: string; onSend: () => void; labelledBy: string; describedBy: string;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView>(null);
   const mode = useRef(new Compartment());
+  const focuses = useRef(autoFocus);
   const latest = useRef({ value, onChange, onSend });
   latest.current = { value, onChange, onSend };
 
@@ -71,6 +72,8 @@ export default function CodeEditor({ value, onChange, language, step, onSend, la
       }),
     });
     view.current = editor;
+    // Not when they have gone somewhere else since. A finger presses the box itself.
+    if (focuses.current && (document.activeElement ?? document.body).matches("body, h1, h2") && !window.matchMedia("(width < 40rem), (pointer: coarse)").matches) editor.focus();
     return () => editor.destroy();
   }, [labelledBy, describedBy]);
 

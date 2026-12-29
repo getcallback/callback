@@ -2,6 +2,8 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { parseExperienceStart } from '../engine/cv-experience-order.mjs';
+import { isExperienceHeading } from '../engine/lib/cv-markdown.mjs';
+import { aliasSectionKey } from '../engine/lib/cv-section-aliases.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { loadApplications } from './applications.mjs';
 import { buildCv, draftFiles, publishCv } from './cv.mjs';
@@ -20,7 +22,9 @@ const SHOWN = [...FIELDS, 'permit'];
 /** One detail changed at the top of cv.md. An empty one leaves it. */
 export function inHistory(cv, field, value) {
   const lines = cv.split('\n');
-  const title = lines.findIndex((line) => line.startsWith('# '));
+  const first = lines.findIndex((line) => /^\uFEFF?# /.test(line));
+  const says = lines[first]?.replace(/^\uFEFF?# /, '').trim() ?? '';
+  const title = isExperienceHeading(says) || aliasSectionKey(says) ? -1 : first; // the title of a section is no name
   if (field === 'name') return title < 0 ? cv : lines.with(title, `# CV -- ${value}`).join('\n');
   const body = lines.findIndex((line) => line.startsWith('## '));
   const top = lines.slice(0, body < 0 ? undefined : body);

@@ -1,14 +1,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { AlertTriangle, Check, FileText, UserRound, type LucideIcon } from "lucide-react";
 import { dayName, dayOf, daysDone } from "@/components/activity/run-days.mjs";
 import { Done } from "@/components/applications/done";
 import { Papers } from "@/components/applications/papers";
 import { offersVisa } from "@/components/job-list/job-row";
+import { byDay, waitsWords } from "@/components/today/by-day.mjs";
 import { Exercise } from "@/components/today/exercise";
 import { Looking } from "@/components/today/looking";
+import { Part } from "@/components/today/part";
 import { Questions } from "@/components/today/questions";
+import { MainLink, type Row, Rows } from "@/components/today/rows";
 import { Stuck } from "@/components/today/stuck";
 import { Fit, Trust } from "@/components/ui/fit";
 import { buttonVariants } from "@/components/ui/button";
@@ -27,20 +29,24 @@ import { readUser } from "@/lib/you/server";
 export const metadata: Metadata = { title: { absolute: "Today | Callback" } };
 export const dynamic = "force-dynamic";
 
-const WAITING_AT_FIRST = 3;
 /** More pieces of work that stopped than this are one line, as in the menu. */
 const STOPPED_AT_MOST = 2;
+/** Of what can wait, this many rows. The rest is on Applications. */
+const LATER_AT_MOST = 6;
 /** Further back, what I did last is on Activity only. */
 const DONE_WITHIN = 7 * 86_400_000;
-const HEADINGS = { new: "New and worth your time", best: "Best jobs you have not started", ready: "Ready for you to send", near: "Close, but under 4.0", rest: "Jobs you have not started" };
+const HEADINGS = { new: "New and worth your time", best: "Best jobs you have not started", ready: "Ready for you to send", near: "Close, but under 4.0" };
 
 /** Steps that are about no company, so no letter stands for one. */
-const ABOUT_NO_COMPANY: Record<string, LucideIcon> = { friend: UserRound, "follow-ups": FileText };
+const ABOUT_NO_COMPANY: Record<string, Row["sign"]> = { friend: "person", "follow-ups": "messages" };
 
 /** With no job to show, whoever has met me is never asked to start again. */
-const NONE_YET = { title: "I have not found a job for you yet.", why: "Add a place or a kind of work, and I have more jobs to look at.", button: "See what I look for", href: "/you#want" };
+const NONE_YET = { title: "I have not found a job for you yet.", why: "Add a place or a kind of work, and I find more.", button: "Change what I look for", href: "/you#want" };
 
-const LOOKING = { title: "I am looking for your first jobs.", why: "Each one shows up here when I have read it. You do not have to wait.", button: "See what I am doing", href: "/activity" };
+const LOOKING = { title: "I am looking for your first jobs.", why: "They show up here as I read them.", button: "See how far I am", href: "/activity" };
+
+/** On these days there is nothing to come to the end of. */
+const NOTHING_TO_DO = /^(quiet|first|find)$/;
 
 /** What is written for the next application, to lay on the page as paper. */
 async function papersFor(href: string) {
@@ -56,135 +62,144 @@ async function lastDone() {
   return last ? `${dayName(last.day, Date.now())}: ${last.did}` : null;
 }
 
-export default async function TodayPage({ searchParams }: { searchParams: Promise<{ all?: string }> }) {
+export default async function TodayPage() {
   // Someone new starts with the first meeting. There is nothing to show them here before it.
   if (readUser() === null) redirect("/start");
-  const [{ next: first, waiting: others, list, list_is: kind, ready, open, fresh, closest, sent, questions, away, aside, stuck, unread, signed, pause, permit, exercise, newer, copy, naukri }, { listWork, cannotSave }, { all: everything }, claude, done] = await Promise.all([readToday(), work(), searchParams, claudeNow(), lastDone()]);
+  const [{ next: first, waiting: others, list, list_is: kind, ready, open, fresh, closest, sent, questions, away, aside, stuck, unread, signed, pause, permit, exercise, newer, copy, naukri }, { listWork, cannotSave }, claude, done] = await Promise.all([readToday(), work(), claudeNow(), lastDone()]);
+  const now = new Date();
+  const today = dayOf(now);
   const none = first.href === "/start";
   const works = listWork(callbackRoot());
   // What stopped without them is said whatever else waits. The note on top, or the one thing on top, has said some of it already.
-  const failed = brokeOff(works).filter(({ kind }) => !(none && kind === "first") && !(stuck && /^(morning|find|read)$/.test(kind)));
+  const failed = brokeOff(works).filter(({ kind }) => !(none && /^(first|look)$/.test(kind)) && !(stuck && /^(morning|find|read)$/.test(kind)));
   const top = stoppedFor(first, failed);
   const step = top ? { ...first, title: `I could not get ${first.company} ready.`, why: top.error ?? first.why, button: "See the application" } : first;
   const waiting = others.filter((other) => !stoppedFor(other, failed));
   const broke = failed.filter((item) => item !== top);
   const next = step.kind === "find" && none ? (works.some(isLook) ? LOOKING : NONE_YET) : step;
   const papers = step.kind === "ready" ? await papersFor(next.href) : null;
-  // The Jobs page opens on the good ones, or on the closest when there is none.
-  const all = kind === "ready" ? { href: "/applications", words: ready > list.length ? `See all ${ready}` : null } : kind === "new" && fresh > list.length && fresh < open ? { href: "/jobs?place=new", words: `See all ${fresh} new jobs` } : kind === "near" ? { href: "/jobs?view=weak", words: "See the rest" } : { href: "/jobs", words: open > list.length ? `See all ${open} ${open === 1 ? "job" : "jobs"}` : !open && closest ? "See the closest" : null };
   // Other people wait for an answer, and what I finished for them does not. It is read here and not in the browser, so nothing moves once the page is there.
-  const rows: Waiting[] = [
-    ...waiting.map((item) => ({ key: item.kind + item.href, title: item.company, href: item.href, button: item.button, ...(ABOUT_NO_COMPANY[item.kind] ? { icon: ABOUT_NO_COMPANY[item.kind] } : { tile: item.company }), about: item.about, closing: item.closing })),
-    ...(signed || pause ? [] : newsIn(works)).map(({ key, say, href, label }) => ({ key, title: say, href, button: label })),
-  ];
-  const stopped: Waiting[] = broke.length > STOPPED_AT_MOST ? [{ key: "stopped", title: `${broke.length} things stopped`, href: "/activity", button: "See why", stopped: true }]
-    : broke.map((item) => ({ key: item.id, title: nameOf(item), about: "This stopped.", href: "/activity", button: "See why", stopped: true }));
-  // Two jobs at one company stand together, under its name.
-  const companies = [...Map.groupBy(rows, ({ tile, key }) => tile ?? key).values()];
-  const shown = [...(everything === undefined ? companies.slice(0, WAITING_AT_FIRST) : companies).flatMap((those) => those.map((row, at) => ({ ...row, again: at > 0 }))), ...stopped];
+  const { days, later } = byDay<Row & { kind: string }>([
+    ...waiting.map((item) => ({ key: item.kind + item.href, kind: item.kind, title: item.company, href: item.href, button: item.button, ...(ABOUT_NO_COMPANY[item.kind] ? { sign: ABOUT_NO_COMPANY[item.kind] } : { tile: item.company }), about: item.about, day: item.day,
+      closing: item.closing && item.day ? "Last day to apply" : item.closing })),
+    ...(signed || pause ? [] : newsIn(works)).map(({ key, say, href, label }) => ({ key, kind: "news", title: say, href, button: label, sign: "done" as const, day: "now" })),
+    ...(broke.length > STOPPED_AT_MOST ? [{ key: "stopped", kind: "stopped", title: `${broke.length} things stopped`, href: "/activity", button: "See why", sign: "stopped" as const, day: "now" }]
+      : broke.map((item) => ({ key: item.id, kind: "stopped", title: nameOf(item), about: "This stopped", href: "/activity", button: "See why", sign: "stopped" as const, day: "now" }))),
+  ], today, step.day === today || step.day === "now");
+  const jobs = signed || pause || none || kind === "top" || kind === "rest" ? [] : list;
+  const isReady = ({ kind }: { kind: string }) => kind === "ready";
+  const send = ready - [step, ...days.flatMap(({ rows, more }) => [...rows, ...more])].filter(isReady).length;
+  const can = waitsWords({ send, read: kind === "ready" ? 0 : jobs.length, others: later.filter((row) => !isReady(row)).map(({ title }) => title) });
+  // The Jobs page opens on the good ones, or on the closest when there is none.
+  const all = kind === "ready" ? { href: "/applications", words: ready > list.length ? `See all ${ready}` : null } : kind === "new" && fresh > list.length && fresh < open ? { href: "/jobs?place=new", words: `See all ${fresh} new jobs` } : kind === "near" ? { href: "/jobs?view=weak", words: "See the rest" } : { href: "/jobs", words: open > list.length ? `See all ${open} ${open === 1 ? "job" : "jobs"}` : null };
   return (
     <div className="page-edge page-top pb-24">
       <KeepPlace />
-      <div className="max-w-page space-y-10">
+      <div className="max-w-page">
+        <div className="mb-3 flex min-h-8 flex-wrap items-center justify-between gap-x-6">
+          <p className="text-sm text-quiet">{now.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}</p>
+          {sent && <Link href="/applications?wrote" className="link-alone text-sm">Paste what a company wrote</Link>}
+        </div>
         {away && (
-          <section aria-label="While you were away" className="max-w-reading">
+          <section aria-label="While you were away" className="mb-10 max-w-reading">
             <h2 className="text-lg font-semibold">{away.title}</h2>
             {away.lines.map((line) => <p key={line} className="mt-1 text-pretty text-quiet">{line}</p>)}
           </section>
         )}
         <div className="space-y-4">
-          <Stuck note={stuck} claude={claude} full={cannotSave(callbackRoot())} />
-          <section aria-label="Next" className={cn("panel relative overflow-hidden bg-canvas lg:flex lg:items-center", papers && "lg:min-h-panel")}>
+          <Stuck note={stuck} claude={claude} full={cannotSave(callbackRoot())} said={Boolean(stuck && step.why.startsWith(stuck.title))} />
+          <section aria-label="Next" className={cn("panel relative overflow-hidden bg-canvas @two/page:flex @two/page:items-center", papers && "@two/page:min-h-panel")}>
             <div className="relative z-10 min-w-0 max-w-reading flex-1">
-              <h1 className="text-balance break-words text-3xl font-semibold max-md:text-2xl">{next.title}</h1>
-              <p className="mt-3 max-w-sentence text-pretty text-lg text-quiet">{next.why}</p>
-              {next.button && <Link href={next.href} className={buttonVariants({ className: "mt-6" })}>{next.button}</Link>}
+              <h1 className="text-balance break-words text-3xl font-semibold @max-reading:text-2xl">{next.title.replace(/(\d) ([ap]m)\b/g, "$1\u00a0$2")}</h1>
+              <p className="mt-3 text-pretty text-lg text-quiet">{next.why}</p>
+              {next.button && <MainLink href={next.href}>{next.button}</MainLink>}
             </div>
             {papers && <Papers cv={papers.cv} letter={papers.letter} />}
           </section>
         </div>
-        {permit && (
-          <section aria-label="Your work permit" className="max-w-reading">
-            <h2 className="font-medium">{permit.title}</h2>
-            {permit.pace && <p className="mt-1 text-pretty">{permit.pace.aim}</p>}
-            <p className="mt-2 text-pretty text-sm text-quiet">{permit.pace?.why} {permit.why} <Link href="/you#visa" className="link whitespace-nowrap">Change the day</Link></p>
-          </section>
-        )}
-        {(shown.length > 0 || sent) && (
-          <section aria-label="Waiting for you">
-            {shown.length > 0 && <>
-              <div className="flex flex-wrap items-baseline justify-between gap-x-6">
-                <h2 className="text-lg font-semibold">{kind === "ready" ? "Also waiting for you" : "Waiting for you"}</h2>
-                {companies.length > WAITING_AT_FIRST && <Link href={everything === undefined ? "/?all" : "/"} scroll={false} className="link-alone -my-2 shrink-0 text-sm">{everything === undefined ? `See all ${rows.length + stopped.length}` : "See fewer"}</Link>}
-              </div>
-              <ul className="-mx-3 mt-1">{shown.map((row) => <WaitingRow key={row.key} row={row} />)}</ul>
-            </>}
-            {sent && <p className={cn("text-sm", shown.length > 0 && "mt-3")}><Link href="/applications?wrote" className="link-alone">Paste what a company wrote</Link></p>}
-          </section>
-        )}
-        {unread.map(({ title, lines, button }) => (
-          <Note key={title} title={title} action={button && <Link href="/settings#copy" className={buttonVariants({ size: "sm", variant: "secondary" })}>{button}</Link>}>{lines.map((line, i) => <p key={i} className="mt-1 break-words">{line}</p>)}</Note>
-        ))}
-        {aside && <Done title={aside.title} path="/api/applications/no-answer" body={{ numbers: aside.numbers }}>{aside.why}</Done>}
-        <Questions questions={questions} />
-        {exercise && !none && <Exercise exercise={exercise} />}
-        {signed ? <Looking {...signed} said={signed.keeps && step.kind === "signed"} /> : pause ? step.kind !== "quiet" && <p className="text-pretty text-sm text-quiet">You are taking a break until {longDay(pause.until)}, so I look for no jobs and ask you nothing. <Link href="/settings#morning" className="link">Change it</Link></p> : !none && kind !== "top" && <section aria-labelledby="best-jobs">
-          <div className="flex items-baseline justify-between gap-6">
-            <h2 id="best-jobs" className="text-lg font-semibold">{HEADINGS[kind]}</h2>
-            {all.words && <Link href={all.href} className="link-alone -my-2 shrink-0 text-sm">{all.words}</Link>}
-          </div>
-          {kind === "near" && <p className="mt-1 max-w-reading text-pretty text-sm text-quiet">{list.length === 1 ? "This one scores" : "These score"} a little under 4.0, so I would not push you to {list.length === 1 ? "it" : "them"}. If the reason I give is fine for you, have a look.</p>}
-          {list.length ? (
-            <ul className="-mx-3 mt-1">
-              {list.map(({ job, href, todo }) => (
-                <li key={href}>
-                  <Link href={href} className="row flex items-start gap-3">
-                    <Tile name={job.company} />
-                    <span className="min-w-0 flex-1">
-                      <span className="flex justify-between gap-x-6">
-                        <span className="min-w-0 text-sm font-medium">{job.title}</span>
-                        <Fit score={job.score} className="shrink-0 text-sm" />
-                      </span>
-                      <span className="flex justify-between gap-x-6 text-xs text-quiet">
-                        <span className="min-w-0 truncate">{job.company}, {job.place}</span>
-                        {job.closing ? <span className="shrink-0 font-medium text-careful">{job.closing}</span> : job.trust.verdict === "check" ? <Trust verdict="check" className="shrink-0" /> : <span className="shrink-0">{job.words}</span>}
-                      </span>
-                      {job.read && kind !== "near" && <Reason name="Why it fits" why={job.read.top_reason} />}
-                      {job.read && <Reason name="Why it may not fit" why={job.read.top_worry} />}
-                      {offersVisa(job) && <span className="mt-1 block text-sm">{offersVisa(job)}</span>}
-                      {job.known.length > 0 && <span className="mt-1 block text-sm">{youKnow(job.known)}</span>}
-                      {todo && <span className="mt-1 block text-sm font-medium">{todo}</span>}
-                    </span>
-                  </Link>
-                </li>
+        <div className="mt-5 divide-y divide-line">
+          {days.map(({ day, name, date, rows, more }) => (
+            <Part key={day} name={name} date={date}>
+              <Rows rows={rows} />
+              {more.length > 0 && <details suppressHydrationWarning><summary className="text-sm">{more.length} more that wait{more.length === 1 && "s"} for you</summary><Rows rows={more} /></details>}
+            </Part>
+          ))}
+          {(unread.length > 0 || aside) && (
+            <div className="space-y-3 py-5">
+              {unread.map(({ title, lines, button }) => (
+                <Note key={title} title={title} action={button && <Link href="/settings#copy" className={buttonVariants({ size: "sm", variant: "secondary" })}>{button}</Link>}>{lines.map((line, i) => <p key={i} className="mt-1 break-words">{line}</p>)}</Note>
               ))}
-            </ul>
-          ) : kind === "rest" ? <p className="mt-3 text-quiet">They wait on Jobs until you want one.</p>
-            : <p className="mt-3 text-quiet">I have no strong match right now.{closest > 0 && " Some jobs come close, and each one says why it may not fit."}</p>}
-        </section>}
-        {!none && <p className="text-sm text-quiet">{done} <Link href="/activity" className="link">{done ? "See every day" : "See what I have done"}</Link></p>}
-        {copy && <Note title={copy.title} action={<Link href="/settings#copy" className={buttonVariants({ size: "sm", variant: "secondary" })}>Keep a copy</Link>}>{copy.why}</Note>}
-        {newer && <p className="text-sm text-quiet">Version {newer} of Callback is out. <Link href="/settings#update" className="link">See how to get it</Link></p>}
-        {naukri && <p className="max-w-reading text-pretty text-sm text-quiet">{naukri.says} <a href={naukri.open} target="_blank" rel="noreferrer" className="link">Open my profile</a>, or read <a href={naukri.source} target="_blank" rel="noreferrer" className="link">their page on this</a>.</p>}
+              {aside && <Done title={aside.title} path="/api/applications/no-answer" body={{ numbers: aside.numbers }}>{aside.why}</Done>}
+            </div>
+          )}
+          {permit && (
+            <Part name="Your work permit">
+              <p className="pt-1 font-medium">{permit.title}</p>
+              {permit.pace && <p className="mt-1 text-pretty">{permit.pace.aim}</p>}
+              <p className="mt-2 text-pretty text-sm text-quiet">{permit.pace?.why} {permit.why} <Link href="/you#visa" className="link whitespace-nowrap">Change the day</Link></p>
+            </Part>
+          )}
+          <Questions questions={questions} onToday />
+          {exercise && !none && <Exercise exercise={exercise} />}
+          {can && (
+            <details open={permit?.pace?.behind && jobs.length > 0} suppressHydrationWarning>
+              <summary className="py-5 text-sm"><span className="grid gap-x-6 gap-y-1 @two/page:-ml-5 @two/page:grid-cols-names"><h2 className="font-semibold @two/page:pl-5"><span className="@two/page:whitespace-nowrap">When you have time</span></h2><span className="text-quiet">{can}</span></span></summary>
+              <div className="space-y-6 pb-5">
+                {later.length > 0 && (
+                  <div>
+                    <Rows rows={later.slice(0, LATER_AT_MOST)} />
+                    {later.length > LATER_AT_MOST && <Link href="/applications" className="link-alone mt-1 text-sm">See all {later.length} on Applications</Link>}
+                  </div>
+                )}
+                {jobs.length > 0 && kind !== "rest" && kind !== "top" && (
+                  <section aria-labelledby="best-jobs">
+                    <div className="flex items-baseline justify-between gap-6">
+                      <h3 id="best-jobs" className="text-sm font-semibold">{HEADINGS[kind]}</h3>
+                      {all.words && <Link href={all.href} className="link-alone -my-2 shrink-0 text-sm">{all.words}</Link>}
+                    </div>
+                    {kind === "near" && <p className="mt-1 text-pretty text-sm text-quiet">{list.length === 1 ? "This one scores" : "These score"} a little under 4.0. Have a look if the reason is fine for you.</p>}
+                    <ul className="-mx-3 mt-1">
+                      {jobs.map(({ job, href, todo }) => (
+                        <li key={href}>
+                          <Link href={href} className="row flex items-start gap-3">
+                            <Tile name={job.company} />
+                            <span className="min-w-0 flex-1">
+                              <span className="flex flex-wrap justify-between gap-x-6">
+                                <span className="min-w-0 flex-1 basis-40 text-sm font-medium">{job.title}</span>
+                                <Fit score={job.score} className="shrink-0 text-sm" />
+                              </span>
+                              <span className="flex flex-wrap justify-between gap-x-6 text-xs text-quiet">
+                                <span className="min-w-0 flex-1 basis-40 truncate">{job.company}, {job.place}</span>
+                                {job.closing ? <span className="font-medium text-careful">{job.closing}</span> : job.trust.verdict === "check" ? <Trust verdict="check" /> : <span>{job.words}</span>}
+                              </span>
+                              {job.read && kind !== "near" && <Reason name="Why it fits" why={job.read.top_reason} />}
+                              {job.read && <Reason name="Why it may not fit" why={job.read.top_worry} />}
+                              {offersVisa(job) && <span className="mt-1 block text-sm">{offersVisa(job)}</span>}
+                              {job.known.length > 0 && <span className="mt-1 block text-sm">{youKnow(job.known)}</span>}
+                              {todo && <span className={buttonVariants({ size: "sm", variant: "secondary", className: "mt-2" })}>{todo}</span>}
+                            </span>
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
+              </div>
+            </details>
+          )}
+        </div>
+        <section aria-label="The end of today" className="space-y-2 border-line pt-6 text-sm text-quiet not-empty:border-t">
+          {!NOTHING_TO_DO.test(step.kind) && <p className="text-lg font-semibold text-ink">That is all for today.</p>}
+          {signed ? <Looking {...signed} said={signed.keeps && step.kind === "signed"} /> : pause ? step.kind !== "quiet" && <p>You are on a break until {longDay(pause.until)}. <Link href="/settings#morning" className="link">Change the day</Link></p>
+            : !none && !jobs.length && kind !== "top" && <p>{open ? <>{open === 1 ? "1 job is" : `${open} jobs are`} on <Link href="/jobs" className="link">Jobs</Link>, for later.</> : <>I have no strong match right now. {closest > 0 && <>Some come close. <Link href="/jobs" className="link">See the closest</Link></>}</>}</p>}
+          {!none && <p>{done} <Link href="/activity" className="link whitespace-nowrap">See all activity</Link></p>}
+          {copy && <Note title={copy.title} action={<Link href="/settings#copy" className={buttonVariants({ size: "sm", variant: "secondary" })}>Save a copy</Link>}>{copy.why}</Note>}
+          {newer && <p>Version {newer} of Callback is out. <Link href="/settings#update" className="link">See how to get it</Link></p>}
+          {naukri && <p className="text-pretty">{naukri.says} <a href={naukri.open} target="_blank" rel="noreferrer" className="link">Open my profile</a>, or read <a href={naukri.source} target="_blank" rel="noreferrer" className="link">their page on this</a>.</p>}
+        </section>
       </div>
     </div>
   );
 }
 
 const Reason = ({ name, why }: { name: string; why: string }) => why && <span className="mt-1 block max-w-reading text-pretty text-sm text-quiet"><span className="text-ink">{name}:</span> {why}</span>;
-
-type Waiting = { key: string; title: string; href: string; button: string | null; /** The company it is about. Without one, and without an icon of its own, it is something I finished. */ tile?: string; icon?: LucideIcon; about?: string; closing?: string | null; /** The row above it is about the same company. */ again?: boolean; /** I could not finish it. */ stopped?: boolean };
-
-/** What waits, the facts under it in grey, and what to do about it at the right. On a phone that comes under it. */
-const WaitingRow = ({ row: { title, href, button, tile, icon: Icon, about, closing, again, stopped } }: { row: Waiting }) => (
-  <li>
-    <Link href={href} className="row flex flex-wrap items-center gap-x-3 gap-y-1">
-      {again ? <span className="w-10" /> : tile ? <Tile name={tile} /> : <span className="grid size-10 shrink-0 place-items-center">{Icon ? <Icon aria-hidden className="size-5 text-quiet" /> : stopped ? <AlertTriangle aria-hidden className="size-5 text-problem" /> : <Check aria-hidden className="size-5 text-good" />}</span>}
-      <span className="min-w-0 flex-1 text-xs text-quiet">
-        <span className={again ? "sr-only" : cn("block text-sm font-medium text-ink", tile ? "truncate" : "text-pretty")}>{title}{again && ", "}</span>
-        {(about || closing) && <span className={cn("block", again ? "text-pretty" : "line-clamp-2")}>{closing && <span className="font-medium text-careful">{closing}. </span>}{about}</span>}
-      </span>
-      <span className="text-sm font-medium text-ink max-sm:w-full max-sm:pl-[3.25rem]">{button}</span>
-    </Link>
-  </li>
-);

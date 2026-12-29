@@ -14,8 +14,8 @@ export function Signed({ company, took, rests, saving, onUndo, onNext }: { compa
   useEffect(() => title.current?.focus(), []);
   return (
     <div className="panel moment flex min-h-panel flex-col justify-center bg-action text-action-ink">
-      <h1 ref={title} tabIndex={-1} className="hyphens-auto text-balance break-words text-3xl [hyphenate-limit-chars:14_5_4] font-semibold">{unnamed(`You signed with ${company}.`)}</h1>
-      <p className="mt-3 max-w-sentence text-pretty">Congratulations.{took && ` It took ${plural(took.applications, "application")} and ${plural(took.conversations, "conversation")}.`} {rests ? "I have stopped looking, and I keep everything you have." : "I keep everything you have."}</p>
+      <h2 ref={title} tabIndex={-1} className="hyphens-auto text-balance break-words text-3xl [hyphenate-limit-chars:14_5_4] font-semibold">{unnamed(`You signed with ${company}.`)}</h2>
+      <p className="mt-3 text-pretty">Congratulations.{took && ` It took ${plural(took.applications, "application")} and ${plural(took.conversations, "conversation")}.`} {rests ? "I have stopped looking, and I keep everything you have." : "I keep everything you have."}</p>
       <div className="mt-6 flex flex-wrap items-center gap-2">
         <Button className={GREEN_MAIN} onClick={onNext}>See what comes next</Button>
         <Button variant="ghost" disabled={saving} onClick={onUndo} className={GREEN_QUIET}>Undo</Button>

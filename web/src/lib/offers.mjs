@@ -134,6 +134,15 @@ export function sayYes({ keeps, answer_by: by, offer: { figures: { start_on: on,
   return `Thank you for the offer, and for the time you all gave me. I say yes to it as you wrote it${makes ? `, with ${longDay(on)} as my first day` : ""}. Please send me what I have to sign.`;
 }
 
+/** The same day a week later, to ask for when nothing else says how long they need. @param {string} day */
+export const weekAfter = (day) => { const on = new Date(`${day}T12:00`); on.setDate(on.getDate() + 7); return on.toLocaleDateString("en-CA"); };
+
+/** How to ask for more time. It does not say that anybody else is still deciding. @param {string} until @param {boolean} keeps it is from where they work now */
+export const askTime = (until, keeps) => `Thank you for the offer, and for ${keeps ? "wanting me to stay" : "the time you all gave me"}. I would like to give you my answer by ${new Date(`${until}T00:00`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}. Is that possible for you?`;
+
+/** The offers I have read and they can still take. Two or more stand beside each other. @param {Application[]} applications */
+export const readOffers = (applications) => applications.flatMap(({ offer, ...entry }) => (offer && entry.stage === "offer" ? [{ ...entry, offer }] : []));
+
 /** The rows where the offers differ, and those where all of them say the same. @param {ReturnType<typeof offerRows>} rows */
 export function apart(rows) {
   const alike = (/** @type {(typeof rows)[number]} */ { cells: [first, ...more] }) => more.every((cell) => JSON.stringify(cell) === JSON.stringify(first));

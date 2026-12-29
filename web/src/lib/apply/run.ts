@@ -120,7 +120,7 @@ export function openApply(n: string): ApplyState {
   const old = RUNS.get(n);
   if (old && old.state.phase !== "stopped" && !old.state.closed) return old.state;
   if (old) void end(old);
-  const run: Run = { state: { phase: "opening", site: "", questions: [], cv: { name: "", state: "waiting" }, notes: [], unanswered: null, shown: false, sent: null, closed: false, stop: null, copy: [], next: false, later: null } };
+  const run: Run = { state: { phase: "opening", site: "", questions: [], done: [], cv: { name: "", state: "waiting" }, notes: [], unanswered: null, shown: false, sent: null, closed: false, stop: null, copy: [], next: false, later: null } };
   RUNS.set(n, run);
   void read(run, n).catch(async (err) => {
     console.error(`apply ${n}:`, err);
@@ -254,7 +254,7 @@ export async function answerApply(n: string, id: string, answer: string) {
   const question = state.questions.find((q) => q.id === id && !q.by_hand);
   if (!question) throw new ApplyProblem("That question is not on the form any more. Reload this page.");
   const value = answer.trim() ? fitted(question, answer) : "";
-  if (value === null) throw new ApplyProblem(question.maxLength && answer.trim().length > question.maxLength ? `The form takes ${question.maxLength} letters at most. This has ${answer.trim().length}.` : "The form will not take that here. Check how it is written.");
+  if (value === null) throw new ApplyProblem(question.maxLength && answer.trim().length > question.maxLength ? `${question.maxLength} characters at most. This has ${answer.trim().length}.` : "The form will not take that here. Check how it is written.");
   const caution = await givesAway(question.label, value);
   Object.assign(question, { value, from: "you", matched: undefined, doubts: undefined, caution });
   const { loadKit, saveKit, shareAnswer } = await kits();
@@ -273,7 +273,7 @@ export async function answerApply(n: string, id: string, answer: string) {
 export function fillApply(n: string) {
   const run = ready(n);
   if (run.state.questions.some((q) => q.must && !q.value)) throw new ApplyProblem("Answer the questions marked as needed first.");
-  run.state.phase = "filling";
+  Object.assign(run.state, { phase: "filling", done: [] });
   void fill(run, n).catch(async (err) => {
     console.error(`apply ${n}:`, err);
     await stop(run, n, { code: "failed" });
@@ -306,7 +306,7 @@ async function fill(run: Run & { sessionId: string }, n: string) {
   // Checked last, so nothing waited for in between can move the page past it.
   const refused = await refusedDestination(sessionId);
   if (refused) return stop(run, n, refusal(refused));
-  const filled = await fillSession(sessionId, values, fields, cvPath, cvPath && state.cv.name, letter);
+  const filled = await fillSession(sessionId, values, fields, cvPath, cvPath && state.cv.name, letter, (id) => state.done.push(id));
   const { steps, issues, more } = filled;
   if (issues.some((issue) => issue.level === "block")) return stop(run, n, { code: "login-wall" });
 
@@ -378,7 +378,7 @@ async function later(run: Run & { sessionId: string }, n: string): Promise<Apply
   const letter = await letterFile(run, n);
   // They can have put something right in their history while the form was open.
   if (!(await mayLeave(n))) return { code: "untrue" };
-  state.phase = "filling";
+  Object.assign(state, { phase: "filling", done: [] });
   await blockSending(sessionId);
   // They can have typed or gone on while I looked, so what goes in is decided on the page as it is behind the block.
   const now = await readOpenPage(sessionId);
@@ -389,7 +389,7 @@ async function later(run: Run & { sessionId: string }, n: string): Promise<Apply
   const values = fillValues({ questions: state.questions.filter((q) => !q.there), profile: readApplyProfile(callbackRoot()) });
   const files = fields.filter((field) => field.type === "file" && ((cvPath && isResumeLabel(field.label)) || (letter && isLetterLabel(field.label))));
   if (!Object.keys(values).length && !files.length && (again || !state.questions.some((q) => !q.there))) return { code: "nothing" };
-  const filled = await fillSession(sessionId, values, fields, cvPath, cvPath && state.cv.name, letter);
+  const filled = await fillSession(sessionId, values, fields, cvPath, cvPath && state.cv.name, letter, (id) => state.done.push(id));
   if (filled.issues.some((issue) => issue.level === "block")) return { code: "sign-in" };
   run.last = { print, before, used };
   state.notes = now.notes;
@@ -470,14 +470,15 @@ export function leaveSent(n: string) {
   run.ended = true;
 }
 
-/** The page went away. A reload comes back before the browser is closed. */
+/** The page went away. A reload comes back before the browser is closed. I say that they can leave while I fill in, so what I filled in then waits for them, as long as any form that nobody looks at. */
 export function leaveApply(n: string) {
   const run = RUNS.get(n);
   if (!run || run.state.shown) return; // the form is in the user's hands now
   clearTimeout(run.leaving);
+  const filling = run.state.phase === "filling";
   const close = () => {
     if (run.state.phase === "filling") run.leaving = setTimeout(close, LEAVE_MS); // a site can take longer than that to read a CV
-    else void closeApply(n);
+    else if (!filling || run.state.phase !== "filled") void closeApply(n);
   };
   run.leaving = setTimeout(close, LEAVE_MS);
 }

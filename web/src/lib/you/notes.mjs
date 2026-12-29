@@ -14,6 +14,8 @@ const ROLES = "Your Target Roles";
 const PLACES = "Your Location Policy";
 const PAY = "Your Comp Targets";
 const HAPPY = /^- [^"]*?\baccept:?\**\s+(.+?)\.?(?:\*\*|\.\s|$)/i;
+/** What they earn now, or earned last, as the first meeting writes it (`notesFor`). */
+const EARNS = /^- \*\*Current pay:\*\* (.+?)\. Private/;
 // The lowest pay has its own private line on the page, so it is not shown again among the rules.
 const POINT = /^(?:[-*+]|\d+[.)]) +/;
 const FLOOR_RULE = new RegExp(`${POINT.source}\\**walk-?away`, "i");
@@ -38,7 +40,7 @@ const FIELDS = {
 /** The ones that are also printed on every CV. */
 export const DETAILS = ["name", "email", "phone", "location", "linkedin", "github", "portfolio"];
 export const LISTS = ["roles", "rules", "strengths"];
-export const KEYS = [...Object.keys(FIELDS), "happy", "rules"];
+export const KEYS = [...Object.keys(FIELDS), "happy", "current", "rules"];
 
 const DAYS = { d: 1, w: 7, m: 30, y: 365 };
 /** They have no job to leave, whatever length stands beside it: "laid off two months ago". */
@@ -173,10 +175,10 @@ export function readNotes(profileText, notes) {
   const doc = /** @type {Record<string, any>} */ (loadYaml(profileText) ?? {});
   const at = (key) => doc[FIELDS[key][0]]?.[FIELDS[key][1]];
   const lines = notes.split(/\r?\n/);
-  const happy = bulletsOf(lines, sectionAt(lines, PAY)).map((line) => line.match(HAPPY)?.[1]).find(Boolean);
+  const pay = (mark) => plain(bulletsOf(lines, sectionAt(lines, PAY)).map((line) => line.match(mark)?.[1]).find(Boolean) ?? "");
   return {
     roles: (at("roles") ?? []).map(String), places: String(at("places") ?? ""), goal: String(at("goal") ?? ""), floor: String(at("floor") ?? ""),
-    happy: happy ? plain(happy) : "", strengths: (at("strengths") ?? []).map(String), years: at("years") ?? null, doctorate: doc.candidate?.doctoral_years ?? null, pages: Number(at("pages")) >= 2 ? 2 : 1, notice: doc.cover_letter?.start_from ? String(doc.cover_letter.start_from) : [null, undefined, ""].includes(at("notice")) ? "" : at("notice") === 0 ? (doc.location?.needs_visa_in?.length ? "No notice to serve" : "Now") : `${at("notice")} days after you sign`,
+    happy: pay(HAPPY), current: pay(EARNS), strengths: (at("strengths") ?? []).map(String), years: at("years") ?? null, doctorate: doc.candidate?.doctoral_years ?? null, pages: Number(at("pages")) >= 2 ? 2 : 1, notice: doc.cover_letter?.start_from ? String(doc.cover_letter.start_from) : [null, undefined, ""].includes(at("notice")) ? "" : at("notice") === 0 ? (doc.location?.needs_visa_in?.length ? "No notice to serve" : "Now") : `${at("notice")} days after you sign`,
     ...Object.fromEntries(DETAILS.map((key) => [key, String(at(key) ?? "")])),
     rules: pointsOf(lines, sectionAt(lines, RULES)).filter((line) => !FLOOR_RULE.test(line)).map(rule),
   };
@@ -281,6 +283,7 @@ export function changeNote(files, key, value) {
   if (key === "places") both(PLACES, "Location Scoring", WHERE, `${WHERE} ${value}`);
   if (key === "location") both(PLACES, "Location Scoring", LIVES, `${LIVES} ${value}.`);
   if (key === "happy") notes = setLine(notes, PAY, HAPPY, `- **They would happily accept ${value}.** Never tell an employer that.`);
+  if (key === "current") notes = value ? setLine(notes, PAY, EARNS, `- **Current pay:** ${value}. Private: never tell an employer.`) : notes.split("\n").filter((line) => !EARNS.test(line)).join("\n");
   if (key === "rules") {
     notes = setRules(notes, /** @type {string[]} */ (value));
     if (brief) brief = setLine(brief, "Hard DQ Criteria", NEVER, `${NEVER} ${/** @type {string[]} */ (value).map((words) => words.replace(/\.$/, "")).join("; ") || "none"}.`);

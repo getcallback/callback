@@ -20,9 +20,11 @@ function lead(turn: Turn, f: Feedback | CodeFeedback) {
   if (turn.ran) return testsWords(turn.ran);
   return "works" in f && f.works !== "no_code" && (f.works !== "yes" || f.traces.length > 0) ? CODE_VERDICTS[f.works] : f.score >= 3 ? `${scoreWords(f.score)}.` : null;
 }
-export const Verdict = ({ turn, feedback: f }: { turn: Turn; feedback: Feedback | CodeFeedback }) => (
-  <p className="text-lg leading-relaxed">{lead(turn, f) && <><strong>{lead(turn, f)}</strong> </>}<Coded text={f.verdict} /></p>
-);
+/** What the answer did for them comes first. That code breaks is said right after it, and before anything to change. */
+export const Verdict = ({ turn, feedback: f }: { turn: Turn; feedback: Feedback | CodeFeedback }) => {
+  const [first, breaks] = [lead(turn, f), "works" in f && f.works !== "yes"];
+  return <p className="text-lg leading-relaxed">{first && !breaks && <strong>{first} </strong>}<Coded text={f.verdict} />{first && breaks && <strong> {first}</strong>}</p>;
+};
 
 export const Words = ({ turn }: { turn: Turn }) => (
   <div className="space-y-4">
@@ -121,15 +123,10 @@ function CodeReading({ feedback: f, turn: { code, ran, cannot } }: { feedback: C
   );
 }
 
-/** What to change, in the order that matters: what is wrong, the one fix, their own words, then a better version. */
+/** After what the answer did for them: their own words that worked, then what is wrong, the one fix, and a better version. */
 function SpokenReading({ feedback: f }: { feedback: Feedback }) {
   return (
     <div className="space-y-6">
-      {f.wrong && <Note inText kind="problem" title="This part is wrong.">{f.wrong}</Note>}
-      <section>
-        <h3 className="text-lg font-semibold">{f.stronger ? "Fix this first" : "You have not done this yet"}</h3>
-        <p className="mt-3">{f.fix}</p>
-      </section>
       {f.quote && f.quote_helped && (
         <section>
           <h3 className="text-lg font-semibold">The words that worked</h3>
@@ -137,6 +134,11 @@ function SpokenReading({ feedback: f }: { feedback: Feedback }) {
           {f.quote_why && <p className="mt-3">{f.quote_why}</p>}
         </section>
       )}
+      {f.wrong && <Note inText kind="problem" title="This part is wrong.">{f.wrong}</Note>}
+      <section>
+        <h3 className="text-lg font-semibold">{f.stronger ? "Fix this first" : "You have not done this yet"}</h3>
+        <p className="mt-3">{f.fix}</p>
+      </section>
       {f.stronger && <section>
         <h3 className="text-lg font-semibold">A stronger answer</h3>
         <div className="mt-3 whitespace-pre-line rounded-2xl bg-soft px-5 py-4"><WithGaps text={f.stronger} /></div>
@@ -153,18 +155,18 @@ function SpokenReading({ feedback: f }: { feedback: Feedback }) {
 }
 
 /** Why a step stopped, what is safe, and how to go on. */
-export function Stopped({ problem: { limit, error, message: why, final }, what, safe, onRetry, onSkip }: { problem: Problem; what: string; safe: string; onRetry: () => void; /** How they get on without it. */ onSkip?: () => void }) {
-  const press = (say: string, onClick: () => void) => <Button size="sm" variant="secondary" onClick={onClick}>{say}</Button>;
+export function Stopped({ problem: { limit, error, message: why, final }, what, safe, onRetry }: { problem: Problem; what: string; safe: string; onRetry: () => void }) {
+  const press = (say: string) => <Button size="sm" variant="secondary" onClick={onRetry}>{say}</Button>;
   if (!limit) {
     return (
-      <Note kind="problem" title={what} action={<span className="flex flex-wrap gap-2">{!final && press("Try again", onRetry)}{onSkip && press("Go on without it", onSkip)}</span>}>
+      <Note kind="problem" title={what} action={!final && press("Try again")}>
         {why?.includes("saved") ? why : [why, safe].filter(Boolean).join(" ")}
       </Note>
     );
   }
   return (
-    <Note title={error ?? "Your Claude account was used up."} action={<span className="flex flex-wrap gap-2">{press("Try now", onRetry)}<SwitchAccount /></span>}>
-      {safe} I go on by myself {whenBack(error)}.
+    <Note title={error ?? "Your Claude plan was used up."} action={<span className="flex flex-wrap gap-2">{press("Try now")}<SwitchAccount /></span>}>
+      {safe} I continue by myself {whenBack(error)}.
     </Note>
   );
 }

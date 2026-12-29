@@ -17,6 +17,8 @@ import { dayWords, onDay } from "@/lib/interviews/words.mjs";
 import { STOPPED } from "@/lib/stopped";
 import { send } from "@/components/you/post";
 import { ended } from "@/lib/typeset.mjs";
+import { useCommand } from "@/lib/use-command";
+import { useRouter } from "@/lib/use-router";
 import { whenBack } from "@/lib/when-back.mjs";
 import { Questions } from "@/components/today/questions";
 import { placeName } from "@/lib/you/start.mjs";
@@ -24,7 +26,7 @@ import { KnownPeople } from "@/components/you/known-people";
 import { VisaLine } from "@/components/you/visa";
 import { youKnow } from "@/lib/you/known-words.mjs";
 import type { Known } from "@/lib/you/types";
-import { postedWords, type JobRow } from "./job-row";
+import { postedWords, trustOf, type JobRow } from "./job-row";
 import { SomethingWrong, type Wrong } from "@/components/corrections/wrong";
 import { SwitchAccount } from "@/components/settings/claude";
 import { askAgent, useWork } from "./use-work";
@@ -36,13 +38,13 @@ const LOW_PAY = "Below your lowest pay";
 const ELSEWHERE = "Not where you want to work";
 /** Why a job that fits well enough is still not among the best matches. */
 const ASIDE: Record<string, string> = {
-  [LOW_PAY]: "Because of the pay, it is not among your best matches and I do not get it ready by myself. You can still choose it.",
-  [ELSEWHERE]: "Because of the place, it is not among your best matches and I do not get it ready by myself. You can still choose it.",
+  [LOW_PAY]: "Because of the pay, I do not get it ready by myself. You can still choose it.",
+  [ELSEWHERE]: "Because of the place, I do not get it ready by myself. You can still choose it.",
   "Limits who may work there": "The post will not sponsor a work permit, or takes only some people, such as citizens. Read its words here before you spend time on it.",
-  "Collects CVs": "This ad collects CVs for later. There may be no job behind it today, so it is not among your best matches.",
-  "Recruiter’s ad": "A recruiter posted this for someone else. Ask who the employer is before you spend time on it.",
-  "Warning in the post": "Something in this post needs a check first, so it is not among your best matches.",
-  "Employer not named": "The post does not say who the employer is. Ask before you spend time on it.",
+  "Collects CVs": "This post collects CVs for later. There may be no job behind it today.",
+  "Recruiter’s ad": "A recruiter posted this for another company. Ask which one before you spend time on it.",
+  "Warning in the post": "Something in this post needs a check first.",
+  "Employer not named": "The post does not name the company. Ask before you spend time on it.",
 };
 
 const EMPLOYERS: Record<string, string> = {
@@ -136,41 +138,58 @@ export function JobDetail({ row, country, onPass, onApplied, unsaved, onSay, bef
   const advice = !undecided || passedOn || row.score === null ? null : row.aside && good ? ASIDE[row.note ?? ""] ?? null : worth || (ready && !row.held) || (row.held && !row.skip && !fake) ? null : `I would skip this one.${good ? (row.skip ? " Its application says why." : "") : " A job under 4.0 usually takes more time than it is worth."}`;
   /** I advise against it, so the way out has more weight than the way in. */
   const leave = start && !again && advice !== null;
+  /** It looks fake and I have not started on it, so the way out is the main button. */
+  const fakes = fake && start;
+  const leaves = undecided && row.view !== "passed";
+  const prepares = start && !fake && Boolean(again || !prepared || studied) && { title: again ?? (worth ? "Get my application ready" : "Get it ready anyway"), main: worth };
+  const opens = Boolean(prepared) && (ready || !studied) && (ready ? { title: row.held ?? "Check it and apply", main: !row.held } : { title: "Open the application", main: row.view === "applied" });
+  const post = /^https?:/.test(row.url) && row.url;
+  const applies = undecided && (!prepared || studied) && !busy && !row.avoided && !fake;
+  const router = useRouter();
+  const application = `/applications/${prepared}`;
+  const keys = {
+    prepare: useCommand(prepares && { ...prepares, id: "prepare", run: getReady }),
+    open: useCommand(opens && { ...opens, id: "open", run: () => router.push(application) }),
+    post: useCommand(post && { id: "post", title: "Open the post", key: "mod+o", run: () => window.open(post, "_blank", "noreferrer") }),
+    pass: useCommand(leaves && { id: "pass", title: "Not for me", key: "mod+backspace", main: fakes, run: () => pass(true) }),
+  };
+  useCommand(passedOn && { id: "back", title: "Bring it back", run: () => pass(false) });
+  useCommand(applies && !saving && { id: "applied", title: "I applied", run: applied });
+  // In a very wide window what the post says stands beside what I say about it.
   return (
+    <div className="@two/page:h-full @three/page:grid @three/page:grid-cols-aside">
+    <div className="@container min-h-0 min-w-0 @two/page:h-full">
     <Reader
+      name={`${row.title}, ${row.company}`}
       head={
         <Head
           level="h2" titleRef={heading} tile={row.company} title={row.title} {...(fake || closed || row.score === null ? {} : { score: row.score, words: (good && unwanted) || row.words })}
+          under={<><Link href={`/companies?company=${encodeURIComponent(row.company)}`} className="link">{row.company}</Link>, {row.place}</>}
           facts={<>
-            <Link href={`/companies?company=${encodeURIComponent(row.company)}`} className="link max-md:link-alone">{row.company}</Link>
-            <span>{row.place}</span>
             {row.pay && !fake && !closed && <span>{row.pay.replace(/^Not stated/, "Pay not stated")}</span>}
             {row.seats > 1 && <span>{row.seats} openings</span>}
             <span>{postedWords(row.ageDays)}</span>
             {row.closing && <span className="font-medium text-careful">{row.closing}</span>}
-            <Trust verdict={row.trust} className="text-sm" />
+            {row.trust && <Trust verdict={row.trust} className="text-sm" />}
           </>}
         />
       }
       actions={<>
-        {ready ? <Link href={`/applications/${prepared}`} className={buttonVariants({ variant: row.held ? "secondary" : "primary" })}>{row.held ?? "Check it and apply"}</Link>
-          : undecided && busy ? <Button aria-disabled>{prepare?.step ?? "Starting"}</Button>
-          : start && (fake
-            ? <Button onClick={() => pass(true)}>Not for me</Button>
-            : (again || !prepared || studied) && <Button variant={worth ? "primary" : leave ? "ghost" : "secondary"} onClick={getReady}>{again ?? (worth ? "Get ready to apply" : "Get ready anyway")}</Button>)}
-        {prepared && !ready && !studied && <Link href={`/applications/${prepared}`} className={buttonVariants({ variant: row.view === "applied" ? "primary" : "secondary" })}>Open the application</Link>}
-        {/^https?:/.test(row.url) && <a href={row.url} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "secondary" })}>See the post <ArrowUpRight aria-hidden className="size-4" /></a>}
+        {before && <div className="w-full @two/page:hidden max-strip:not-low:absolute max-strip:not-low:inset-x-0 max-strip:not-low:bottom-full max-strip:not-low:bg-page max-strip:not-low:px-5 max-strip:not-low:pt-2">{before}</div>}
+        {fakes && <Button aria-keyshortcuts={keys.pass} onClick={() => pass(true)}>Not for me</Button>}
+        {prepares && <Button aria-keyshortcuts={keys.prepare} variant={worth ? "primary" : leave ? "ghost" : "secondary"} onClick={getReady}>{prepares.title}</Button>}
+        {opens && <Link href={application} aria-keyshortcuts={keys.open} className={buttonVariants({ variant: opens.main ? "primary" : "secondary" })}>{opens.title}</Link>}
+        {post && <a href={post} aria-keyshortcuts={keys.post} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "secondary" })}>See the post <ArrowUpRight aria-hidden className="size-4" /></a>}
         {row.view === "passed"
           ? row.avoided
             ? <Link href={`/companies?company=${encodeURIComponent(row.company)}`} className={buttonVariants({ variant: "ghost" })}>You avoid {row.company}</Link>
             : row.ruled ? <Link href="/you" className={buttonVariants({ variant: "ghost" })}>Your limit: {row.ruled}</Link>
             : <Button variant="secondary" onClick={() => pass(false)}>Bring it back</Button>
-          : undecided && !(fake && start) && <Button variant={leave ? "secondary" : "ghost"} onClick={() => pass(true)}>Not for me</Button>}
-        {undecided && (!prepared || studied) && !busy && !row.avoided && !fake && <Button variant="ghost" disabled={saving} onClick={applied}>I applied</Button>}
-        {undecided && !ready && busy && <p className="w-full text-sm text-quiet">This takes about four minutes, and I go on by myself.{onNext && <> <button type="button" onClick={onNext} className="link -my-3 py-3">See the next job</button></>}</p>}
+          : leaves && !fakes && <Button variant={leave ? "secondary" : "ghost"} aria-keyshortcuts={keys.pass} onClick={() => pass(true)}>Not for me</Button>}
+        {applies && <Button variant="ghost" disabled={saving} onClick={applied}>I applied</Button>}
+        {undecided && !ready && busy && <p className="w-full max-w-none text-sm text-quiet"><span className="font-medium text-ink">{prepare?.step ?? "Starting"}.</span> This takes about four minutes.{onNext && <> <button type="button" onClick={onNext} className="link -my-3 py-3">See the next job</button></>}</p>}
       </>}
     >
-      {before && <div className="mb-6">{before}</div>}
       {back && <Note kind="good" title={`This job is back in ${back}.`} />}
       {(unsaved ?? refused) && <Note kind="problem" title={(unsaved ?? refused)!} />}
       {failed && <Note kind="problem" title="I could not finish getting this ready.">{prepare!.error}</Note>}
@@ -183,19 +202,24 @@ export function JobDetail({ row, country, onPass, onApplied, unsaved, onSay, bef
           {saved ?? (
             <div className="-ml-4 flex flex-wrap items-start gap-x-1">
               <SomethingWrong view={row.view} onSay={(kind) => onSay(row, kind)} />
-              {fake && start && <Button variant="ghost" onClick={getReady}>{again ?? "Get ready anyway"}</Button>}
+              {fakes && <Button variant="ghost" onClick={getReady}>{again ?? "Get it ready anyway"}</Button>}
             </div>
           )}
         </Reading>
       )}
     </Reader>
+    </div>
+    <aside aria-label="The whole post" tabIndex={0} className="min-h-0 overflow-y-auto border-l border-line px-5 pb-24 pt-10 outline-offset-0 @max-three/page:hidden">
+      {detail?.post && <><h3 className="font-semibold">The post</h3><PostText>{detail.post}</PostText></>}
+    </aside>
+    </div>
   );
 }
 
 /** `skip`: my advice against it. `children`: what they can say about this job once they have read whether it is real. */
 function Reading({ detail: { job, how, ask, post, known, people, before }, n, country, undecided, skip, children }: { detail: Detail; n: string | null; country: string; undecided: boolean; skip: string | null; children: React.ReactNode }) {
   const { read, trust, visa } = job;
-  const list = (reasons: string[], className?: string) => <ul className={className}>{reasons.map((reason) => <li key={reason}>{ended(reason)}</li>)}</ul>;
+  const list = (reasons: string[], className?: string) => <ul className={className}>{reasons.map((reason) => <li key={reason} className="letters">{ended(reason)}</li>)}</ul>;
   const others = people.length > 0 && (
     <section>
       <h3 className="text-lg font-semibold">People at {job.company}</h3>
@@ -233,7 +257,7 @@ function Reading({ detail: { job, how, ask, post, known, people, before }, n, co
     <WholePost post={post} />
     {children}
   </>;
-  const doubted = trust.verdict === "check";
+  const doubted = trustOf(trust) === "check";
   const real = (
     <section>
       <h3 className="text-lg font-semibold">{doubted ? "Check this first" : "Is it real?"}</h3>
@@ -247,11 +271,12 @@ function Reading({ detail: { job, how, ask, post, known, people, before }, n, co
         {visa && undecided && <VisaLine id={job.id} company={job.company} visa={visa} permit={read.permit} />}
         <Verdict good={["Why it fits", read.top_reason]} catch={["Why it may not fit", read.top_worry]} />
         {read.dealbreakers.length > 0
-          ? <Note kind="problem" title="This breaks one of your rules.">{read.dealbreakers.map((d) => d.what).join(" ")}</Note>
+          ? <Note kind="problem" title="This breaks one of your limits.">{read.dealbreakers.map((d) => d.what).join(" ")}</Note>
           : skip && !ask && <p className="font-medium">{skip}</p>}
         {job.rescored && <p className="text-pretty text-sm text-quiet">{job.rescored.why && !read.top_worry.includes(job.rescored.why) && `${ended(job.rescored.why)} `}{job.rescored.words}</p>}
         {before && <p>{before.says} <Link href={`/applications/${before.n}`} className="link">See that application</Link></p>}
         {known.length > 0 && job.view !== "passed" && <p>{youKnow(known.map(({ name }) => name))}. <a href="#known" className="link">{undecided ? "Talk to them before you apply" : "Talk to them"}</a></p>}
+        {how && <details className="text-sm"><summary className="font-medium">Why {job.score!.toFixed(1)}</summary><p className="text-pretty">{how}</p></details>}
       </div>
 
       {undecided && <Questions questions={ask ? [ask] : []} />}
@@ -265,15 +290,13 @@ function Reading({ detail: { job, how, ask, post, known, people, before }, n, co
       </section>
 
       {(read.must_have.length > 0 || read.missing.length > 0) && (
-        <div className="grid gap-10 sm:grid-cols-2">
+        <div className="grid gap-10 @sentence:grid-cols-2">
           {read.must_have.length > 0 && <Points title="What you have" items={read.must_have} />}
           {read.missing.length > 0 && <Points title="What is missing" items={read.missing}>
-            {undecided && <p className="mt-3 text-sm text-quiet">Have you done any of this, and your CV does not say so? <Link href="/you/work#add" className="link">Tell me about it</Link></p>}
+            {undecided && <p className="mt-3 text-sm text-quiet">Have you done any of this? <Link href="/you/work#add" className="link">Tell me about it</Link></p>}
           </Points>}
         </div>
       )}
-
-      {how && <details className="text-sm"><summary className="font-medium">How I came to {job.score!.toFixed(1)}</summary><p className="max-w-sentence text-pretty">{how}</p></details>}
 
       {undecided && read.ask_first?.length > 0 && <Points title="What to ask them first" items={read.ask_first} />}
 
@@ -287,8 +310,9 @@ function Reading({ detail: { job, how, ask, post, known, people, before }, n, co
 }
 
 const WholePost = ({ post }: { post: string | null }) => post && (
-  <Fold title="Read the whole post"><div className="whitespace-pre-line break-words text-sm">{post.replace(/\*\*/g, "").replace(/\n{3,}/g, "\n\n")}</div></Fold>
+  <div className="@three/page:hidden"><Fold title="Read the whole post"><PostText>{post}</PostText></Fold></div>
 );
+const PostText = ({ children }: { children: string }) => <div className="letters mt-3 whitespace-pre-line break-words text-sm">{children.replace(/\*\*/g, "").replace(/\n{3,}/g, "\n\n")}</div>;
 
 const Points = ({ title, items, children }: { title: string; items: string[]; children?: React.ReactNode }) => (
   <section>

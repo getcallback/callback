@@ -75,7 +75,7 @@ export const KINDS = Object.freeze({
   restore: 'Bring your copy back',
 });
 
-/** How far a script says it is, as a step: "Checked 40 of 312 hiring pages". */
+/** How far a script says it is, as a step: "Checked 40 of 312 careers pages". */
 export const countIn = (line, say, step) => (text) => {
   const [, done, all] = [...String(text).matchAll(line)].at(-1) ?? [];
   if (done) step(say(Number(done).toLocaleString('en-IN'), Number(all).toLocaleString('en-IN')));

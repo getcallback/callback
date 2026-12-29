@@ -86,7 +86,7 @@ function lines({ type, maxLength = Infinity }, did) {
     if (more.length > maxLength) break;
     text = more;
   }
-  return text ? { value: text } : did.length ? { note: `The form takes ${maxLength} letters here, and your CV says more.` } : {};
+  return text ? { value: text } : did.length ? { note: `${maxLength} characters here, and your CV says more.` } : {};
 }
 
 const NOW = /^(?:your )?(?:current|present|most recent|latest)(?: (?:or|and) (?:most recent|last|previous))? (?:(company|employer|organi[sz]ation)(?: name)?|(?:job |role )?(?:title|role|position|designation))$/;

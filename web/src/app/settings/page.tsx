@@ -15,9 +15,9 @@ export const metadata: Metadata = { title: "Settings" };
 export default async function SettingsPage() {
   await connection();
   const at = new Date().toISOString();
-  const [{ schedule }, { newerVersion }, { loadBoardCheck }, signed, { copies, nextFolder, shortPath }, { installLine, TERMINAL }] = await Promise.all([
+  const [{ schedule }, { newerVersion, HERE: here }, { loadBoardCheck }, signed, { copies, nextFolder, shortPath }, { installLine, TERMINAL }] = await Promise.all([
     agent<{ schedule(root: string): Schedule }>("morning"),
-    agent<{ newerVersion(root: string): string | null }>("newest"),
+    agent<{ HERE: string; newerVersion(root: string): string | null }>("newest"),
     agent<{ loadBoardCheck(root: string): { broken: BrokenBoard[] } | null }>("watching"),
     readSigned(),
     backup(),
@@ -25,10 +25,11 @@ export default async function SettingsPage() {
   ]);
   const [root, folder] = [callbackRoot(), nextFolder()];
   return (
-    <Page title="Settings">
+    // Callback's own window has the name of the part in its title.
+    <div className="in-data-[window=mac]:[&_header]:sr-only"><Page title="Settings">
       <SettingsScreen search={await readPortals()} schedule={schedule(root)} signed={signed && chosen(signed)} broken={(loadBoardCheck(root)?.broken ?? []).map(({ name, kind, owner }) => ({ name, kind, owner }))}
-        lines={{ update: installLine("--update"), back: installLine("--back"), remove: installLine("--uninstall"), place: TERMINAL }} newer={newerVersion(root)}
-        copy={<Backup at={at} folder={folder} shown={shortPath(folder)} copies={copies()} />} />
-    </Page>
+        lines={{ update: installLine("--update"), back: installLine("--back"), remove: installLine("--uninstall"), place: TERMINAL }} version={here} newer={newerVersion(root)}
+        copy={<Backup at={at} folder={folder} shown={shortPath(folder)} mine={shortPath(root)} copies={copies()} />} />
+    </Page></div>
   );
 }

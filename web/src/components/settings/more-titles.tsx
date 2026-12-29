@@ -39,7 +39,7 @@ export function MoreTitles({ has, onAdd }: { has: string[]; onAdd: (title: strin
           ))}
         </ul>
       )}
-      {!titles?.length && <Button size="sm" variant="ghost" className="-ml-3" disabled={busy !== null} onClick={() => look()}>{busy === "look" ? "Reading your history" : "Suggest more titles"}</Button>}
+      {!titles?.length && <Button size="sm" variant="ghost" className="-ml-3" disabled={busy !== null} onClick={() => look()}>{busy === "look" ? "Reading your work" : "Suggest more titles"}</Button>}
     </div>
   );
 }

@@ -8,6 +8,7 @@ import { loadYaml } from '../engine/lib/yaml-document.mjs';
 import { canonicalCountryName, homeCountryCodes } from '../engine/providers/_country.mjs';
 import { asksPresentPay } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { inDigits, moneyIn, readPay } from '../web/src/lib/money.mjs';
+import { readNotes } from '../web/src/lib/you/notes.mjs';
 import { spacedPhone, TOLD } from '../web/src/lib/you/start.mjs';
 import { hidePay, sentences } from './grounding.mjs';
 import { allKits, readJson, readText } from './kits.mjs';
@@ -177,11 +178,12 @@ export function privatePay(root = getCallbackRoot()) {
 /** What they want or need, as an amount for a year, or null when there is none I am sure of. `currency`: theirs, for a figure without one. */
 export const theirPay = (words, currency) => { const pay = readPay(words, { home: currency || null, own: true }); return pay?.low ? pay : null; };
 
-/** What they told me they earn now, on a form or when we met, for a page that only they read. Null when nobody asked, or when two answers do not agree. */
+/** What they told me they earn now, for a page that only they read: what the You page says, else what they wrote on a form. Null when nobody asked, or when two forms do not agree. */
 export function earnsNow(root = getCallbackRoot()) {
+  const noted = readNotes('', readText(path.join(root, 'modes', '_profile.md'))).current;
+  if (noted) return noted;
   const { currency } = readProfile(root).compensation ?? {};
   const told = askedTheirPay(root).filter(([question]) => /\b(?:current|present|now|today|aktuell|derzeit)/i.test(question)).flatMap(([, words]) => theirPay(words, currency) ?? []);
-  if (!told.length) return profileSections(['Your Comp Targets'], root).match(/^- \*\*Current pay:\*\* (.+?)\. Private/m)?.[1] ?? null;
   return new Set(told.map(({ low, currency: money }) => `${low} ${money}`)).size === 1 ? told[0].words : null;
 }
 

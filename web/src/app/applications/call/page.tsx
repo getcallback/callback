@@ -13,5 +13,5 @@ export const metadata: Metadata = { title: "A recruiter is calling" };
 export default async function CallPage({ searchParams }: { searchParams: Promise<{ n?: string }> }) {
   if (readUser() === null) redirect("/start");
   const [applications, { n }, { onTheCall }] = await Promise.all([readApplications(), searchParams, agent<{ onTheCall(applications: Application[], root: string): OnTheCall }>("call")]);
-  return <CallScreen {...typeset(onTheCall(applications, callbackRoot()))} about={n ?? null} />;
+  return <CallScreen key={n} {...typeset(onTheCall(applications, callbackRoot()))} about={n ?? null} />;
 }

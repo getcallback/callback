@@ -1,37 +1,28 @@
 "use client";
 
-import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { ArrowLeft } from "lucide-react";
+import Link from "next/link";
+import { ArrowLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { PAUSE_MS, rowFor, rowNamed } from "@/lib/list-keys.mjs";
 import { useSaid } from "@/lib/use-said";
 import { Fit } from "./fit";
-import { BACK } from "./back";
+import { useSamePlace } from "./keep-place";
+import { BACK, IN_WINDOW } from "./back";
 import { Tile } from "./tile";
 
-/** A list beside a reading pane, each scrolling by itself inside the sheet. */
-export const TWO_PANES = "lg:grid lg:h-[calc(100dvh-1rem)] lg:grid-cols-list";
+/** A list beside a reading pane, each scrolling by itself. */
+export const TWO_PANES = "@two/page:grid @two/page:h-dvh @two/page:grid-cols-list";
 
-/** Arrow keys walk the list, and Home and End go to its ends. Beside its reading pane, a row opens as they reach it. On its own, it waits for Enter. */
-export function walkRows(event: React.KeyboardEvent, list: HTMLElement, pane: HTMLElement, pick: (id: string) => void) {
-  const rows = [...list.querySelectorAll<HTMLElement>("[data-row]")];
-  const at = rows.indexOf(document.activeElement as HTMLElement);
-  const to = ({ ArrowDown: at + 1, j: at + 1, ArrowUp: at - 1, k: at - 1, Home: 0, End: rows.length - 1 } as Record<string, number>)[event.key];
-  if (to === undefined || event.metaKey || event.ctrlKey || event.altKey) return;
-  event.preventDefault();
-  const next = rows[Math.min(rows.length - 1, Math.max(0, to))];
-  if (!next) return;
-  next.focus({ preventScroll: true });
-  next.scrollIntoView({ block: "nearest" });
-  if (pane.offsetParent !== null) pick(next.dataset.row!);
-}
+const rowIn = (list: HTMLElement, id: string) => list.querySelector<HTMLElement>(`[data-row="${CSS.escape(id)}"]`);
+/** Back in the list, they are on the row they came from. */
+export const backTo = (list: HTMLElement, id: string) => requestAnimationFrame(() => rowIn(list, id)?.focus({ preventScroll: true }));
 
-/** What was opened with Enter, or in place of the list, is where the keyboard and a screen reader go on from. What has to load first is waited for, unless they have gone elsewhere. */
-export function readOn(event: React.MouseEvent, pane: HTMLElement) {
-  if (event.detail !== 0 && pane.offsetParent !== null) return;
-  const row = event.currentTarget;
+/** The keyboard and a screen reader go on in what they opened, from its title. What has to load first is waited for, unless they have gone elsewhere. */
+function goIn(row: HTMLElement, pane: HTMLElement) {
   const arrived = () => {
-    if (![row, document.body].includes(document.activeElement!)) return true;
+    if (![row, document.body].includes(document.activeElement as HTMLElement)) return true;
     const heading = pane.querySelector<HTMLElement>("h2");
     heading?.focus({ preventScroll: true });
     return heading !== null;
@@ -43,26 +34,31 @@ export function readOn(event: React.MouseEvent, pane: HTMLElement) {
   });
 }
 
-/** Back in the list, they are on the row they came from. */
-export const backTo = (list: HTMLElement, id: string) => requestAnimationFrame(() => list.querySelector<HTMLElement>(`[data-row="${CSS.escape(id)}"]`)?.focus({ preventScroll: true }));
-
-/** Escape in what a row opened goes back to that row. In a form it does what the form says, and what closes inside keeps it with `stopPropagation`. */
-export function escapes(event: React.KeyboardEvent, list: HTMLElement, id: string | undefined, close: () => void) {
-  if (event.key !== "Escape" || !id || (event.target as HTMLElement).closest("form, input, select, textarea, dialog, [popover]")) return;
-  if (list.offsetParent === null) close();
-  backTo(list, id);
-}
-
+/** Here the keys are for what they write or choose, or they close what is open. What closes by itself inside keeps Escape with `stopPropagation`. */
+const OWN_KEYS = "form, input, select, textarea, dialog, [popover], [contenteditable]";
+/** Something stays open for this long before it counts as read, so a walk through the list marks nothing. */
+const READ_MS = 1500;
 /** How many rows are drawn at first, and how many more each time they come near the last one. */
 const STEP = 40;
+/** What stays in sight of the page before when Space reads on. */
+const OVERLAP = 48;
 
-/** What a row says, written again only when the row or its `state` is another one. */
-const Drawn = memo(function Drawn<Row>({ row, draw }: { row: Row; state?: string; draw: (row: Row) => React.ReactNode }) { return draw(row); }, (was, now) => was.row === now.row && was.state === now.state);
+type Item<Row> = { row: Row; at: number; of: number; on: boolean; stop: boolean; state?: string; hrefOf: (id: string | null) => string; draw: (row: Row) => React.ReactNode };
+/** One row. It is drawn again only when it is another one, so a walk through thousands of them draws two each time. */
+const Item = memo(function Item({ row, at, of, on, stop, hrefOf, draw }: Item<{ id: string }>) {
+  return (
+    <li aria-setsize={of} aria-posinset={at}>
+      {/* A link, so that a screen reader has it among its links and it can be opened in a window of its own. Tab stops at one of them only. */}
+      <a href={hrefOf(row.id)} data-row={row.id} tabIndex={stop ? 0 : -1} aria-current={on ? "true" : undefined} className={cn("row flex gap-3 px-3 py-2", on && "@max-two/page:not-hover:bg-transparent")}>{draw(row)}</a>
+    </li>
+  );
+}, (was, now) => (["row", "at", "of", "on", "stop", "state"] as const).every((part) => was[part] === now[part])) as <Row>(props: Item<Row>) => React.ReactNode;
 
 /**
  * A list beside the thing it opens. On a phone it is the list until something is picked (`open`), then only the reading pane.
+ * Its keys are those of a list on a Mac, and docs/DESIGN.md has them all. What changes something is a command (use-command.ts) and no key of the list.
  */
-export function PickList<Row extends { id: string }>({ alone, label, asked = "", back, parts, whole = true, chosenId, open, hrefOf, onPick, head, empty, foot, renderRow, stateOf, children }: {
+export function PickList<Row extends { id: string; name?: string; company?: string; title?: string }>({ alone, label, asked = "", back, parts, whole = true, chosenId, open, hrefOf, onPick, onRead, head, empty, foot, said, renderRow, stateOf, children }: {
   /** There is nothing at all to pick from yet, so `head` and `empty` are one page, with no pane beside them. */
   alone?: boolean;
   /** The name of the list on show. A new name starts the list again from its chosen row. */
@@ -71,43 +67,49 @@ export function PickList<Row extends { id: string }>({ alone, label, asked = "",
   asked?: string;
   /** Where the phone's back link goes, such as "Jobs". */
   back: string;
-  /** The rows, in one part or under a heading for each. `more`: what comes after the last row of a part. */
-  parts: { id: string; name?: string; count?: number; rows: Row[]; more?: React.ReactNode }[];
+  /** The rows, in one part or under a heading for each. `beside`: a control next to the heading. `none`: what is said in place of its rows. `more`: what comes after its last row. */
+  parts: { id: string; name?: string; count?: number; beside?: React.ReactNode; rows: Row[]; none?: React.ReactNode; more?: React.ReactNode }[];
   /** False while more rows are on their way. */
   whole?: boolean;
   chosenId: string | undefined; open: boolean; hrefOf: (id: string | null) => string; onPick: (id: string | null) => void;
-  head: React.ReactNode; empty: React.ReactNode; renderRow: (row: Row) => React.ReactNode; children: React.ReactNode;
+  /** They have opened this one, and have not only passed it on their way through the list. */
+  onRead?: (id: string) => void;
+  head: React.ReactNode; empty?: React.ReactNode; renderRow: (row: Row) => React.ReactNode; children: React.ReactNode;
   /** What comes after the last row of all, whatever is listed. */
   foot?: React.ReactNode;
+  /** What just happened to a row that is gone, and the way back. It stays in sight under the list. On a phone it is on the list only, so what is open says it too. */
+  said?: React.ReactNode;
   /** What `renderRow` looks at besides the row itself. */
   stateOf?: (row: Row) => string;
 }) {
   const list = useRef<HTMLDivElement>(null);
   const pane = useRef<HTMLDivElement>(null);
   const none = useRef<HTMLDivElement>(null);
-  const chosenRow = () => list.current?.querySelector<HTMLElement>("[aria-current=true]");
+  useSamePlace(pane, () => { if (chosenId) onPick(chosenId); });
   // Thousands of rows are drawn as they come to them. The one that is open is always there.
   const rows = parts.flatMap((part) => part.rows);
   useSaid(`${label} ${asked}`, () => (rows.length ? `${rows.length} in ${label}.` : none.current?.innerText.replace(/\.?\n+/g, ". ") ?? ""));
   const at = rows.findIndex((row) => row.id === chosenId);
-  const [drawn, setDrawn] = useState(Math.max(at, 0) + STEP);
-  if (at >= drawn) setDrawn(at + STEP);
+  const [{ drawn, of }, setDrawn] = useState({ drawn: Math.max(at, 0) + STEP, of: `${label} ${asked}` });
+  const draw = (to: number) => setDrawn((now) => ({ ...now, drawn: Math.max(now.drawn, to) }));
+  if (of !== `${label} ${asked}`) setDrawn({ drawn: Math.max(at, 0) + STEP, of: `${label} ${asked}` }); // another list starts short again
+  else if (at >= drawn) draw(at + STEP);
   const last = drawn < rows.length ? rows[drawn - 1].id : null;
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!last) return;
     // On a phone the page scrolls, and not the list.
     const root = list.current!.scrollHeight > list.current!.clientHeight ? list.current : null;
-    const near = new IntersectionObserver((seen) => { if (seen.some((one) => one.isIntersecting)) setDrawn((n) => n + STEP); }, { root, rootMargin: "1200px" });
+    const near = new IntersectionObserver((seen) => { if (seen.some((one) => one.isIntersecting)) draw(drawn + STEP); }, { root, rootMargin: "1200px" });
     near.observe(end.current!);
     return () => near.disconnect();
-  }, [last]);
-  let room = drawn;
-  const shown = parts.map((part) => { const some = part.rows.slice(0, room); room -= some.length; return { ...part, some }; }).filter((part) => part.some.length);
+  }, [last, drawn]);
+  let before = 0;
+  const shown = parts.map((part) => { const from = before; before += part.rows.length; return { ...part, some: part.rows.slice(0, Math.max(0, drawn - from)) }; }).filter((part) => part.some.length || (part.none && !part.rows.length));
   // A link can open a row far down the list, another list can be shorter than this one was scrolled, and the rest of the rows can come in above the one that is open.
   const placed = useRef<string | null>(null);
   useLayoutEffect(() => {
-    const row = chosenRow();
+    const row = chosenId && list.current && rowIn(list.current, chosenId);
     if (list.current && (open || placed.current !== label)) list.current.scrollTop = row ? row.parentElement!.offsetTop - list.current.clientHeight / 3 : 0;
     placed.current = label;
   }, [label, whole]); // eslint-disable-line react-hooks/exhaustive-deps -- opening another row leaves the list where it is
@@ -118,41 +120,92 @@ export function PickList<Row extends { id: string }>({ alone, label, asked = "",
     if (was.current && !opened && document.activeElement === document.body) backTo(list.current!, was.current);
     was.current = opened;
   }, [opened]);
+  const read = useEffectEvent((id: string) => onRead?.(id));
+  useEffect(() => {
+    if (!opened) return;
+    const timer = setTimeout(() => read(opened), READ_MS);
+    return () => clearTimeout(timer);
+  }, [opened]);
+
+  /** The list and what is open have room beside each other. */
+  const isBeside = () => list.current?.offsetParent != null && pane.current!.offsetParent !== null;
+  /** The row the keyboard was on last, and what was open then. On its own the list opens nothing on the way, so Tab has to find the row and not what is open. */
+  const [on, setOn] = useState<{ id: string; with: string | undefined } | null>(null);
+  const stop = (on && on.with === chosenId && rows.some((row) => row.id === on.id) ? on.id : at >= 0 ? chosenId : rows[0]?.id) ?? null;
+  const had = useRef<HTMLElement | null>(null);
+  // What is open is in sight in the list too. When its row is another one than the keyboard is on, because that one is gone or came back, the keyboard goes along.
+  useLayoutEffect(() => {
+    const row = chosenId && isBeside() && rowIn(list.current!, chosenId);
+    if (!row) return;
+    row.scrollIntoView({ block: "nearest" });
+    const now = document.activeElement;
+    if (now === document.body ? had.current && !had.current.isConnected : now?.matches("[data-row]") && list.current!.contains(now)) row.focus({ preventScroll: true });
+  }, [chosenId]);
+
+  const typed = useRef({ text: "", at: -Infinity });
+  const keys = (event: React.KeyboardEvent) => {
+    const row = event.target as HTMLElement;
+    if (!row.matches("[data-row]") || event.metaKey || event.ctrlKey || event.altKey || event.nativeEvent.isComposing) return;
+    const { key } = event;
+    const here = rows.findIndex(({ id }) => id === row.dataset.row);
+    const word = event.timeStamp - typed.current.at < PAUSE_MS ? typed.current.text : "";
+    if (key === "ArrowRight") { event.preventDefault(); return row.click(); }
+    if (key === " " && !word) {
+      if (!isBeside()) return; // the page is the list, and scrolls by itself
+      event.preventDefault();
+      const page = pane.current!.querySelector("article");
+      return page?.scrollBy({ top: (event.shiftKey ? -1 : 1) * (page.clientHeight - OVERLAP), behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+    }
+    const letter = [...key].length === 1;
+    if (letter) typed.current = { text: word + key, at: event.timeStamp };
+    const to = letter ? rowNamed(typed.current.text, here, rows.map(({ name, company, title }) => [name, company, title].filter((one) => one !== undefined))) : rowFor(key, here, rows.length, key.startsWith("Page") ? inSight() : 0);
+    if (to === undefined || to < 0) return;
+    event.preventDefault();
+    if (to >= drawn) flushSync(() => draw(to + STEP));
+    const next = rowIn(list.current!, rows[to].id)!;
+    next.focus({ preventScroll: true });
+    if (to === 0) (isBeside() ? list.current! : window).scrollTo(0, 0); // with the heading over it
+    else next.scrollIntoView({ block: key === "End" ? "start" : "nearest" });
+    if (isBeside()) onPick(rows[to].id);
+  };
+  const inSight = () => {
+    const [top, bottom] = isBeside() ? [list.current!.getBoundingClientRect().top, list.current!.getBoundingClientRect().bottom] : [0, innerHeight];
+    return Math.max(1, [...list.current!.querySelectorAll("[data-row]")].filter((row) => { const box = row.getBoundingClientRect(); return box.top >= top && box.bottom <= bottom; }).length);
+  };
+  /** From the search down to what it found. */
+  const fromSearch = (event: React.KeyboardEvent) => {
+    if (!stop || event.nativeEvent.isComposing || !(event.target as HTMLElement).matches('[type="search"]') || !(event.key === "ArrowDown" || (event.key === "Enter" && isBeside()))) return;
+    event.preventDefault();
+    rowIn(list.current!, stop)?.focus();
+  };
 
   if (alone) return <div className="page-edge page-top pb-24"><div className="max-w-page">{head}{empty}{foot}</div></div>;
   return (
     <div className={TWO_PANES}>
-      <div className={cn("flex min-h-0 flex-col lg:border-r lg:border-line", open && "max-lg:hidden")}>
-        <div className="page-top px-5 pb-3">{head}</div>
-        <div ref={list} className="relative min-h-0 flex-1 overflow-y-auto px-2 pb-4">
-          {parts.every((part) => part.rows.length === 0) && <div ref={none} className="px-3 py-10">{empty}</div>}
-          <div onKeyDown={(event) => { if (last && (event.target as HTMLElement).dataset.row === last) flushSync(() => setDrawn(drawn + STEP)); if ((event.target as HTMLElement).matches("[data-row]")) walkRows(event, list.current!, pane.current!, onPick); }}>
-            {shown.map((part) => (
+      <div className={cn("@container flex min-h-0 flex-col @two/page:border-r @two/page:border-line", open && "@max-two/page:hidden")}>
+        <div onKeyDown={fromSearch} className="page-top px-5 pb-3">{head}</div>
+        <div ref={list} className="relative min-h-0 flex-1 scroll-py-1 overflow-y-auto px-2 pb-4">
+          {empty && !rows.length && <div ref={none} className="px-3 py-10">{empty}</div>}
+          <div
+            onKeyDown={keys}
+            onFocus={(event) => { if (event.target.matches("[data-row]")) { had.current = event.target; setOn({ id: event.target.dataset.row!, with: chosenId }); } }}
+            onBlur={(event) => { if (event.relatedTarget) had.current = null; }}
+            onClick={(event) => {
+              const row = (event.target as Element).closest<HTMLElement>("[data-row]");
+              if (!row || event.metaKey || event.ctrlKey || event.shiftKey) return;
+              event.preventDefault();
+              row.focus({ preventScroll: true }); // Safari and the Mac window do not do it for a link, and the arrow keys go on from here
+              if (event.detail === 0 || !isBeside()) goIn(row, pane.current!); // with a key, or in place of the list
+              onPick(row.dataset.row!);
+              onRead?.(row.dataset.row!);
+            }}
+          >
+            {shown.map((part, n) => (
               <section key={part.id} aria-label={part.name ?? label}>
-                {part.name && <h2 id={`part-${part.id}`} className="px-3 pb-1 pt-6 text-sm font-semibold">{part.name} <span className="font-normal text-quiet">{part.count?.toLocaleString("en-IN")}</span></h2>}
-                <ul>
-                  {part.some.map((row, i) => {
-                    const on = row.id === chosenId;
-                    return (
-                      <li key={row.id} aria-setsize={part.rows.length} aria-posinset={i + 1}>
-                        <a
-                          href={hrefOf(row.id)}
-                          data-row={row.id}
-                          aria-current={on ? "true" : undefined}
-                          onClick={(event) => {
-                            if (event.metaKey || event.ctrlKey || event.shiftKey) return;
-                            event.preventDefault();
-                            readOn(event, pane.current!);
-                            onPick(row.id);
-                          }}
-                          className={cn("row flex gap-3 px-3 py-2", on && "max-lg:not-hover:bg-transparent")}
-                        >
-                          <Drawn row={row} state={stateOf?.(row)} draw={renderRow as (row: unknown) => React.ReactNode} />
-                        </a>
-                      </li>
-                    );
-                  })}
-                </ul>
+                {part.name && <div className={cn("flex items-center px-3 pb-1", n ? "pt-6" : "pt-2")}><h2 id={`part-${part.id}`} className="text-sm font-semibold">{part.name} <span className="font-normal text-quiet">{part.count?.toLocaleString("en-IN")}</span></h2>{part.beside}</div>}
+                {!part.rows.length && <p className="px-3 py-1 text-sm text-quiet">{part.none}</p>}
+                {/* Safari counts a list without marks as one only when it is told so. */}
+                <ul role="list">{part.some.map((row, i) => <Item key={row.id} row={row} at={i + 1} of={part.rows.length} on={row.id === chosenId} stop={row.id === stop} state={stateOf?.(row)} hrefOf={hrefOf} draw={renderRow} />)}</ul>
                 {part.some.length === part.rows.length && part.more}
               </section>
             ))}
@@ -160,11 +213,21 @@ export function PickList<Row extends { id: string }>({ alone, label, asked = "",
           </div>
           {!last && foot && <div className="px-3">{foot}</div>}
         </div>
+        {said && <div className="foot px-5">{said}</div>}
       </div>
       {/* What they write about is what they picked, so a better row that comes in above never takes its place. */}
-      <div ref={pane} onInput={() => { if (!open && chosenId) onPick(chosenId); }} onKeyDown={(event) => escapes(event, list.current!, chosenId, () => onPick(null))} className={cn("relative min-h-0", !open && "max-lg:hidden")}>
+      <div
+        ref={pane}
+        onInput={() => { if (!open && chosenId) onPick(chosenId); }}
+        onKeyDown={(event) => {
+          if (!/^(Escape|ArrowLeft)$/.test(event.key) || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || !chosenId || (event.target as HTMLElement).closest(OWN_KEYS)) return;
+          if (!isBeside()) onPick(null);
+          backTo(list.current!, chosenId);
+        }}
+        className={cn("@container relative min-h-0", !open && "@max-two/page:hidden")}
+      >
         {open && (
-          <div className="page-edge page-top lg:hidden">
+          <div className="page-edge page-top @two/page:hidden">
             <a href={hrefOf(null)} onClick={(event) => { event.preventDefault(); onPick(null); }} className={BACK}><ArrowLeft aria-hidden className="size-4" /> {back}</a>
           </div>
         )}
@@ -174,8 +237,46 @@ export function PickList<Row extends { id: string }>({ alone, label, asked = "",
   );
 }
 
-/** What a row of a pick list says: who it is, what it is, and how it scores. `more`: a line of its own below. `opened`: they have read it, so it steps back. */
-export function PickRow({ tile, title, under, score, side, more, opened }: { opened?: boolean; tile: string; title: string; under: React.ReactNode; score: number | null; side?: React.ReactNode; more?: string | null }) {
+/** A way to another list of the same page. That list is a place of its own, so Back leads from it to where they were. */
+function ListLink({ href, onGo, className, children }: { href: string; onGo?: () => void; className: string; children: React.ReactNode }) {
+  const go = (event: React.MouseEvent) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+    event.preventDefault();
+    onGo?.();
+    window.history.pushState(null, "", href);
+    // They came with a key, so they go on with the keys there.
+    if (event.detail === 0) requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-row][tabindex="0"]')?.focus({ preventScroll: true }));
+    scrollTo(0, 0);
+  };
+  return <a href={href} onClick={go} className={className}>{children}</a>;
+}
+
+/** The top of a list. `about` is what one of the lists behind the first page holds, and `back` leads from it to that page. */
+export function ListHead({ title, about, back, action, children }: { title: string; about?: string; back?: { href: string; label: string; onGo?: () => void }; action?: React.ReactNode; children?: React.ReactNode }) {
+  return (
+    <>
+      {back && <ListLink {...back} className={cn(BACK, IN_WINDOW)}><ArrowLeft aria-hidden className="size-4" /> {back.label}</ListLink>}
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2"><h1 className={cn("text-2xl font-semibold", !back && "in-data-[window=mac]:sr-only")}>{title}</h1>{action}</div>
+      {about && <p className="mt-1 text-pretty text-sm text-quiet">{about}</p>}
+      {children}
+    </>
+  );
+}
+
+export const ListLines = ({ children }: { children: React.ReactNode }) => <div className="mt-3 border-t border-line pt-3"><ul role="list" className="-mx-3">{children}</ul></div>;
+
+/** One line for a list behind this one, with how much is on it. `away`: it leads to another page. */
+export function ListLine({ href, label, count, away, onGo }: { href: string; label: string; count: number; away?: boolean; onGo?: () => void }) {
+  const [look, says] = ["row flex min-h-10 items-center gap-2 text-sm finger:min-h-11", <>
+    <span className="min-w-0 flex-1 font-medium">{label}</span>
+    <span className="tabular-nums text-quiet">{count.toLocaleString("en-IN")}</span>
+    <ChevronRight aria-hidden className="size-4 shrink-0 text-quiet" />
+  </>];
+  return <li>{away ? <Link href={href} className={look}>{says}</Link> : <ListLink href={href} onGo={onGo} className={look}>{says}</ListLink>}</li>;
+}
+
+/** What a row of a pick list says: who it is, what it is, and how it scores. `side`: the one word that matters, at the end of the line or of the next one, so nothing is cut off. `opened`: they have read it, so it steps back. */
+export function PickRow({ tile, title, under, score, side, opened }: { opened?: boolean; tile: string; title: string; under: React.ReactNode; score: number | null; side?: React.ReactNode }) {
   return (
     <>
       <Tile name={tile} />
@@ -184,11 +285,7 @@ export function PickRow({ tile, title, under, score, side, more, opened }: { ope
           <span className={cn("line-clamp-2 min-w-0 text-sm", opened ? "text-quiet" : "font-medium")}>{title}{opened && <span className="sr-only">, opened</span>}</span>
           {score !== null && <Fit score={score} className="shrink-0 text-sm" />}
         </span>
-        <span className="flex justify-between gap-x-4 text-xs text-quiet">
-          <span className="min-w-0 truncate">{under}</span>
-          <span className="flex shrink-0">{side}</span>
-        </span>
-        {more && <span className="block truncate text-xs">{more}</span>}
+        <span className="flow-root text-xs text-quiet">{under}{side && <span className="float-right ml-4">{side}</span>}</span>
       </span>
     </>
   );

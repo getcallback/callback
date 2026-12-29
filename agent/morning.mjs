@@ -16,7 +16,8 @@ import tls from 'node:tls';
 import { fileURLToPath } from 'node:url';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { validateFlags } from '../engine/lib/cli-flags.mjs';
-import { MAC, MORNING, morningPlan, showToast, WIN } from '../engine/lib/computer.mjs';
+import { plist } from '../desktop/plist.mjs';
+import { appFile, MAC, MORNING, morningPlan, showToast, WIN } from '../engine/lib/computer.mjs';
 import { isMainModule } from '../engine/lib/is-main-module.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
@@ -231,7 +232,20 @@ export async function online({ reach = isOnline, everyMs = 20_000, forMs = 10 * 
 
 /** The words may begin with a company's name, which a stranger wrote. After `--` they are only words, never an option that runs something. */
 export const alertArgs = (text) => ['-e', 'on run argv', '-e', 'display notification (item 1 of argv) with title "Callback"', '-e', 'end run', '--', text];
-const showAlert = async (text) => (WIN ? showToast(text) : MAC ? run('osascript', alertArgs(text)) : run('notify-send', ['--app-name=Callback', '--', 'Callback', text]));
+/** The program of Callback's own window, when it is there and was made from this version in this folder. An older one does not know `--notify`, and would open its window. */
+export const ourApp = (file = appFile) => {
+  const made = readText(path.join(file, 'Contents', 'Info.plist'));
+  return made && made === plist(made.match(/<key>CallbackPort<\/key><string>(\d+)</)?.[1]) ? path.join(file, 'Contents', 'MacOS', 'Callback') : null;
+};
+/** `place`: the page it is about. An alert of our own window opens it, and "Practise Now" is offered when that page is a practice. */
+async function showAlert(text, place) {
+  if (WIN) return showToast(text);
+  if (!MAC) return run('notify-send', ['--app-name=Callback', '--', 'Callback', text]);
+  const app = ourApp();
+  // It says no when they were never asked whether Callback may show alerts.
+  if (app && await run(app, ['--notify', text, place, place.startsWith('/interviews') ? 'practise' : 'day'], { timeout: 30_000 }).then(() => true, () => false)) return;
+  await run('osascript', alertArgs(text));
+}
 
 /** What the scan noticed that they would want to know: the places that stopped giving me jobs, a page they added that I could read only in part, and settings that do nothing. The rest is mine to sort out. */
 export function wentQuiet(warnings, portals) {
@@ -256,7 +270,7 @@ export async function lookOutside(root, part, { asked, step, reach, first = () =
   await part('Asking for the newest version', () => askNewest(root));
   await part('Finding logos', () => findLogos(root));
   const again = await part('Checking they are still open', () => recheck({ root, step }));
-  await part('Checking whose hiring pages they are', () => askEmployers({ root, step }));
+  await part('Checking whose careers pages they are', () => askEmployers({ root, step }));
   await part("Finding employers' own links", () => findEmployers({ root, step }));
   await part('Checking the companies you follow', () => checkBoards({ root }));
   return { looked: found !== null, closed: again?.closed.length ?? 0, quiet: wentQuiet(found?.warnings ?? [], loadYaml(readText(path.join(root, 'portals.yml')))) };
@@ -323,9 +337,9 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
   const said = (last?.said ?? []).filter(({ on }) => Date.parse(localToday()) - Date.parse(on) < SAID_FOR_DAYS * 86_400_000);
   const mayTell = () => !asked && !said.some(({ on }) => on === localToday());
   const keep = (what) => writeWhole(morningFile(root), `${JSON.stringify(what, null, 2)}\n`);
-  const tell = async (text) => {
+  const tell = async (text, steps) => {
     if (!text) return false;
-    await part('Sending the alert', () => alert(text));
+    await part('Sending the alert', () => alert(text, steps.find(({ title }) => text.startsWith(title))?.href ?? '/'));
     return said.push({ on: localToday(), text });
   };
   // Someone who has signed is not looking, so neither am I, and nor on a break they planned. They can sign while I look, and what I have not begun is then left out.
@@ -337,7 +351,7 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
     const { next, waiting } = screenNow({ applications: await applicationsNow(root), jobs: [] }, root);
     // An interview, an answer to an offer and a test say their day in the title. All that is today goes into the one alert.
     const today = [next, ...waiting].filter(({ kind, title }) => !CAN_WAIT.test(kind) && /\btoday\b/.test(title)).map(({ title }) => title);
-    if (await tell(today.join(' ')) && last) keep({ ...last, said });
+    if (await tell(today.join(' '), [next, ...waiting]) && last) keep({ ...last, said });
   }
   // By every link I know it under: a job I have read does not become new when I meet a second page for it.
   const isNew = ({ ids }) => !ids.some((id) => before.has(id));
@@ -387,7 +401,7 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
   const told = await tell(alertText({
     next, waiting, ask: rests ? openQuestions({ applications, jobs }, root).find((q) => q.kind === 'settle')?.what : null, ready: applications.filter((a) => isReady(a) && found.has(a.job_id)), newJobs: newJobs().filter((job) => !job.tracked),
     away: away(), signedOut: problems.some((line) => line.includes(OUT)), said: said.map((alerted) => alerted.text),
-  }));
+  }), [next, ...waiting]);
   if (told) keep(result);
   return result;
 }

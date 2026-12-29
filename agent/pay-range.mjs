@@ -166,17 +166,20 @@ function rangeOf(figures, currency, covers) {
 const roundTo = (amount, currency, per) => { const step = currency === 'INR' && per === 'year' ? 100_000 : amount >= 100_000 ? 5000 : amount >= 20_000 ? 1000 : amount >= 1000 ? 100 : 1; return Math.round(amount / step) * step; };
 const PER = { year: 'a year', month: 'a month', week: 'a week', day: 'a day', hour: 'an hour' };
 
+/** The pay they want and the least they would take, as they told me. */
+export function wishes(root) {
+  const { target_range: goalWords = '', minimum = '' } = readProfile(root).compensation ?? {};
+  const ours = ourCurrency(root);
+  return { ours, goal: theirPay(goalWords, ours), floor: theirPay(minimum, ours), wantsFixed: !/\b(?:total|ctc|all in|overall|package)\b/i.test(goalWords) };
+}
+
 const FAR_UP = 0.75;
 /**
  * What to say on the call, worked out from what was found and what they want. Nothing here is saved with the job, and
  * `sentence` never holds the least they would take. The post is read again from its words each time, so a misread
- * figure does not stay. `secret`: what never goes in, for whoever asks this of every application and has read it once.
+ * figure does not stay. `secret`: what never goes in, and the last one what they want, for whoever asks this of every application and has read them once.
  */
-export function payTalk(kit, root = getCallbackRoot(), secret = privatePay(root)) {
-  const { target_range: goalWords = '', minimum = '' } = readProfile(root).compensation ?? {};
-  const ours = ourCurrency(root);
-  const [goal, floor] = [theirPay(goalWords, ours), theirPay(minimum, ours)];
-  const wantsFixed = !/\b(?:total|ctc|all in|overall|package)\b/i.test(goalWords);
+export function payTalk(kit, root = getCallbackRoot(), secret = privatePay(root), { ours, goal, floor, wantsFixed } = wishes(root)) {
   const found = kit?.pay_range ?? null;
   const read = (words) => readPay(words, { home: paidIn(kit.evaluation) ?? ours, prefer: wantsFixed ? 'fixed' : 'total' });
   // What the company said on the phone counts before its post: it is newer, and said to them. All of one call is read together, or a bonus that they named first would be the pay.

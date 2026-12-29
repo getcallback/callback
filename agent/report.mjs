@@ -18,7 +18,7 @@ const ERRORS = Object.entries({
   'Claude Code is too old': [OLD],
   'Callback is too old for Claude': [BEHIND],
   'no connection to Claude': [NO_LINE, OFFLINE],
-  'the Claude account is used up': ['Claude account is used up', 'ClaudeLimitError'],
+  'the Claude plan is used up': ['Claude plan is used up', 'Claude account is used up', 'ClaudeLimitError'],
   'Claude refused': ["Claude's own safety checks stopped this one"],
   'Claude answered in another form': ['Claude did not answer in the way I asked'],
   'Claude stopped early': ['Claude stopped before it finished'],

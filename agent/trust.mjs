@@ -56,11 +56,11 @@ function notOneJob(url) {
 }
 
 const WHOSE = {
-  list: (company) => `on ${ownersOf(company)} own hiring page`,
-  site: (company) => `on the hiring page that ${ownersOf(company)} own site links to`,
+  list: (company) => `on ${ownersOf(company)} own careers page`,
+  site: (company) => `on the careers page that ${ownersOf(company)} own site links to`,
   domain: (company) => `on ${ownersOf(company)} own site`,
-  name: (company) => `on a hiring page in ${ownersOf(company)} name`,
-  contract: (company) => `on a hiring page in ${ownersOf(company)} name`,
+  name: (company) => `on a careers page in ${ownersOf(company)} name`,
+  contract: (company) => `on a careers page in ${ownersOf(company)} name`,
 };
 
 /** Signs only a reader can find, beside the ones the code finds in the words themselves. */
@@ -117,7 +117,7 @@ export function trustVerdict({ closed, url, company, page, signs = [], elsewhere
   for (const sign of elsewhere) (never(sign) && !page.own ? fake : check).push(`Another copy of this post is different. ${say(sign)}`);
   const refuses = refusesSoftware(url);
   if (refuses) check.push(`${refuses} does not let me read it, so I cannot check it is still open. Open it yourself before you spend time on it`, ...(notFound ? [notFound] : []));
-  else if (!page.own) check.push(page.why ?? notFound ?? "It is not on the employer's own hiring page");
+  else if (!page.own) check.push(page.why ?? notFound ?? "It is not on the employer's own careers page");
   if (/^https?:/.test(url) && notOneJob(url)) check.push(notOneJob(url));
   if (!employerNamed) check.push("It does not name the employer");
   if (ageDays === null && page.own) check.push('It gives no date, so I cannot tell how old it is');

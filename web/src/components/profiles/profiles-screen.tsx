@@ -53,7 +53,7 @@ export function ProfilesScreen({ at, profiles, hasCv }: { at: string; profiles: 
           </Fold>
         );
       })}</div>
-      <p className="max-w-reading text-sm text-quiet">I checked the limits {onDay(profiles.checked)}. Where a site does not give its own, I took it from a guide.</p>
+      <p className="text-sm text-quiet">I checked the limits {onDay(profiles.checked)}. Where a site does not give its own, I took it from a guide.</p>
     </>
   );
 }

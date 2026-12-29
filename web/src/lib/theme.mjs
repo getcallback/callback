@@ -5,8 +5,8 @@
 export const THEME_STORAGE_KEY = "callback:theme";
 
 export const THEME_COLORS = Object.freeze({
-  light: "#f2f4f2",
-  dark: "#0b0e0d",
+  light: "#f3f3f3",
+  dark: "#161616",
 });
 
 /** @param {unknown} value */

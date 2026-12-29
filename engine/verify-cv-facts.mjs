@@ -2876,7 +2876,7 @@ const GENERIC_COUNT_RE = new RegExp(
  * @returns {string}
  */
 function unreadCountText(text) {
-  return spellNumbers(collapseMarkdownLinks(stripMarkup(String(text ?? ''))))
+  return spellNumbers(collapseMarkdownLinks(stripMarkup(String(text ?? ''), { keepLineBreaks: true })))
     .replace(/(\d)-(?=\p{L})/gu, '$1 ');
 }
 
@@ -2959,6 +2959,12 @@ function countShapeIsNotACount(clean, index) {
   return false;
 }
 
+// "Ported it to Java 17 services", "HTTP/2 traffic", "tier 3 support" and "12 March": the number is part of a name. A word
+// with a capital is a name only inside its line, because "Trained 63 nurses" starts one. "Two fifths" and "two-factor" count
+// nothing either.
+const NAME_BEFORE_RE = /(?:\p{L}(?:[-./]|[+#]+)|[^\s.!?:;|•][^\S\n]+\p{L}*\p{Lu}[\p{L}\p{N}.+#&'’-]*[^\S\n]+|\b(?:class|day|grade|level|number|part|phase|round|section|series|stage|step|tier|top|type|version|week|year)[^\S\n]+)$/u;
+const NAME_AFTER_RE = /^(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|am|pm|hal(?:f|ves)|thirds?|quarters?|(?:four|fif|six|seven|eigh|nin|ten)ths?|factor|way|sided)$/;
+
 // "across 3 regions" can be compared only when a source counts the same noun. verifyFacts decides what it is.
 function countInScopePhrase(clean, index) {
   const before = clean.slice(0, index);
@@ -3013,6 +3019,7 @@ export function unreadCountClaims(text) {
       words: head.filter(word => word.length > 2 && !COUNT_PHRASE_STOPS.has(word)),
       nouns: countedNouns(head),
       scopeCount: countInScopePhrase(clean, index),
+      named: NAME_BEFORE_RE.test(clean.slice(Math.max(0, index - 80), index)) || NAME_AFTER_RE.test(head[0]),
     });
   }
   return out;
@@ -3696,24 +3703,35 @@ export function verifyFacts(targetText, {
   // A sentence over two lines is joined first.
   const languageText = text => joinSoftWraps(stripMarkup(markEmphasisBoundaries(text), { keepLineBreaks: true, keepBlankLines: true }));
   const scopeTargetLanguage = scopeLanguage(languageText(targetText));
+  // Each source for itself, because one in HTML would turn off the hard breaks of the others.
+  const sourceLanguageText = sourceTexts.map(languageText).join('\n\n');
+  const languageGap = scopeLanguageGap(scopeTargetLanguage, scopeLanguage(sourceLanguageText));
   const countGap = diagnoseCoverage(targetText);
-  // Counts whose noun is not in the list, compared with the same reading of the sources. Only when the warning about the
-  // whole document is silent, and only in English: elsewhere such a count is mostly another form of a known noun.
-  const unreadReadable = !countGap && scopeTargetLanguage === 'en';
+  // Counts whose noun is not in the list, compared with the same reading of the sources. Only in English: elsewhere such a
+  // count is mostly another form of a known noun. A document with a gap has to show that it is English, because
+  // scopeLanguage() says so of every language it does not know.
+  const plainEnglish = new Set(languageText(targetText).toLowerCase().match(/\b(?:the|and|with|of|for|from|by|to)\b/g)).size > 1;
+  const unreadReadable = scopeTargetLanguage === 'en' && (!countGap || plainEnglish);
   const unreadTarget = unreadReadable ? unreadCountClaims(targetText) : [];
   const unreadSource = unreadReadable ? sourceTexts.flatMap(text => unreadCountClaims(text)) : [];
   const unreadSourceBacks = (span) => unreadSource.some(source => unreadBacks(source, span));
   // Compared only when a source counts the same noun: nothing here knows what the noun means, so a block would be a guess.
   const sharesSourceNoun = (span) => unreadSource
     .some(source => source.nouns.some(noun => span.nouns.includes(noun)));
+  // What such a count is of, nothing here knows. But a figure that stands in none of the files is nobody's, whatever it
+  // counts. "1" can be the "one" of a source, and above "2.4 million homes" was read as 2.4m and "8-week pilot" as 8 weeks.
+  const standsNowhere = ({ claim, number, named }) => {
+    const [, word] = claim.split(' ');
+    return !named && !languageGap && number !== '1' && !allowed.has(number) && !SPELLED_MAGNITUDES.has(word) && !targetClaims.has(`${number} ${word}s`);
+  };
   const unreadInvented = unreadTarget
-    .filter(sharesSourceNoun)
+    .filter(span => sharesSourceNoun(span) || standsNowhere(span))
     .filter(span => !unreadSourceBacks(span))
-    .map(span => span.claim)
+    .map(span => span.claim.replace(/^(\S+ times) .*/, '$1')) // as the checks of agent/figures.mjs say it, or a letter is asked twice
     .filter(claim => !allowed.has(claim));
   // The others are named and do not block, so "40 warehouses" does not pass in silence.
   const unverifiableCounts = unreadTarget
-    .filter(span => !sharesSourceNoun(span))
+    .filter(span => !sharesSourceNoun(span) && !standsNowhere(span))
     // "across 3 regions" stays out of that note.
     .filter(span => !span.scopeCount)
     .filter(span => !unreadSourceBacks(span))
@@ -3742,9 +3760,6 @@ export function verifyFacts(targetText, {
     ...namedCandidates,
     ...fieldClaims.filter(claim => claim.blocking).map(({ kind, value }) => ({ kind, value })),
   ].filter(unsourced);
-  // Each source for itself, because one in HTML would turn off the hard breaks of the others.
-  const sourceLanguageText = sourceTexts.map(languageText).join('\n\n');
-  const languageGap = scopeLanguageGap(scopeTargetLanguage, scopeLanguage(sourceLanguageText));
   // Not looked up word for word in the sources, as the claims above are: a bullet that says too much can use words that
   // stand somewhere else in cv.md.
   const scopeFacts = languageGap ? [] : scopeInflationClaims(targetText, sourceText, scopeTargetLanguage);

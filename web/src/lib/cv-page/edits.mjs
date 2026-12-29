@@ -287,9 +287,19 @@ export function together(paths) {
   };
   return among(paths.map((path) => (isBullet(path) ? path : null))) ?? among(paths.map((path) => itemOf(path.replace(/\.bullets\.\d+$/, ""))));
 }
+/** The least that can move with all of these lines in it, when they stand in more than one list: whole entries of one section, or whole sections. Null with a line of the top of the page, which stays there. @param {Cv} cv @param {string[]} paths @returns {import("./types").Together | null} */
+export function around(cv, paths) {
+  const keys = paths.map((path) => (path.startsWith("sections.") ? path.slice(9) : sectionOf(cv, path)));
+  const order = orderOf(cv);
+  const span = (list, places) => (places.length && places.every((at) => at >= 0) ? { list, from: Math.min(...places), to: Math.max(...places), whole: true } : null);
+  const entries = paths.map((path) => itemOf(path.replace(/\.bullets\.\d+$/, "")));
+  return new Set(keys).size === 1 && entries.every(Boolean) ? span(keys[0], entries.map((entry) => placeOf(entry).at)) : span("order", keys.map((key) => order.indexOf(key)));
+}
+/** How many can stand in a place of this list. @param {Cv} cv @param {string} list */
+export const sizeOf = (cv, list) => (list === "order" ? orderOf(cv).filter((key) => onPage(cv, key)) : getAt(cv, list) ?? []).length;
 /** They move as one, so what stood beside them goes to their other side. @param {Cv} cv @param {import("./types").Together} those @param {number} by @returns {Cv | null} null when there is no more room that way */
 export function moveTogether(cv, { list, from, to }, by) {
-  if (!by || from + by < 0 || to + by >= getAt(cv, list).length) return null;
+  if (!by || from + by < 0 || to + by >= sizeOf(cv, list)) return null;
   const way = Math.sign(by);
   let next = cv;
   for (let n = 0; n !== by; n += way) next = /** @type {{ cv: Cv }} */ (moveItem(next, `${list}.${way < 0 ? from + n - 1 : to + n + 1}`, way < 0 ? to + n : from + n)).cv;
@@ -300,9 +310,9 @@ export const removeTogether = (cv, { list, from, to }) => Array.from({ length: t
 
 /**
  * What they picked across several lines goes. Bullets and entries with nothing left go too, and what is left of the first and the last bullet of one list becomes one line.
- * @param {Cv} cv @param {{ path: string, start: number, end: number }[]} parts in page order @returns {{ cv: Cv, path: string, offset: number }} where the caret goes
+ * @param {Cv} cv @param {{ path: string, start: number, end: number }[]} parts in page order @param {boolean} [writes] something comes in their place @returns {{ cv: Cv, path: string | null, offset: number }} where the caret goes
  */
-export function cutAcross(cv, parts) {
+export function cutAcross(cv, parts, writes = false) {
   const [first, last] = [parts[0], /** @type {typeof parts[0]} */ (parts.at(-1))];
   let next = parts.reduce((page, { path, start, end }) => putIn(page, path, start, end, []), cv);
   const inOneList = first !== last && isBullet(first.path) && isBullet(last.path) && placeOf(first.path).list === placeOf(last.path).list;
@@ -324,7 +334,23 @@ export function cutAcross(cv, parts) {
     if (!first.path.startsWith(`more.${n}.`)) next = relist(next, "more", without(next.more, n));
     else if (!own.length) next = setAt(next, `more.${n}.lines`, [""]); // the caret goes there, and what they write next
   }
+  // A whole section with its heading: what they write now is its first entry, under the name it had. One that only their history can fill goes, and nothing is written.
+  const [, key] = first.path.match(/^sections\.(\w+)$/) ?? [];
+  if (key && !onPage(next, key)) {
+    const { [key]: _gone, ...sections } = next.sections ?? {};
+    const named = { ...next, sections: cv.sections?.[key] === undefined ? sections : { ...sections, [key]: cv.sections[key] } };
+    const added = writes && key in EMPTY ? addTo(named, key) : null;
+    if (!writes) return { cv: named, path: first.path, offset: 0 };
+    return added ? { cv: added.cv, path: typeof EMPTY[key] === "string" ? added.item : `${added.item}.${Object.keys(EMPTY[key])[0]}`, offset: 0 } : { cv: named, path: null, offset: 0 };
+  }
   return { cv: next, path: first.path, offset: first.start };
+}
+
+/** What an entry can also say, and has no line for: a save leaves out what is empty. @param {Cv} cv @param {string} path a line of it @returns {{ path: string, say: string }[]} */
+export function canSay(cv, path) {
+  const [, item, kind] = path.match(/^((projects|awards|skills)\.\d+)\./) ?? [];
+  const more = { projects: [["description", "What it does"], ["badge", "Its date or kind"]], awards: [["org", "Who gave it"], ["year", "Its year"]], skills: [["category", "The kind of skill"]] }[kind] ?? [];
+  return more.filter(([field]) => getAt(cv, item)?.[field] === undefined && !(field === "description" && getAt(cv, item)?.bullets?.length)).map(([field, say]) => ({ path: `${item}.${field}`, say }));
 }
 
 /** Where the caret goes: to this line, or to the closest one above when a place or a date with nothing in it is not drawn any more. @param {string[]} before the lines as they stood @param {string[]} after as they stand now @param {string} path @returns {string | undefined} */

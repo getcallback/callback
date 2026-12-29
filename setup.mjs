@@ -612,7 +612,7 @@ async function uninstall() {
   const login = who === 'ours' || who === 'gone';
   // The app this copy made, by this script or by hand. One made by another copy is left alone.
   const app = state.app ?? (MAC && who === 'ours' ? appFile : null);
-  const window = MAC && app ? ['WebKit/app.callback.desktop', 'Caches/app.callback.desktop', 'HTTPStorages/app.callback.desktop', 'Preferences/app.callback.desktop.plist'].map((name) => path.join(homedir(), 'Library', name)) : [];
+  const window = MAC && app ? ['WebKit/app.callback.desktop', 'Caches/app.callback.desktop', 'HTTPStorages/app.callback.desktop', 'Preferences/app.callback.desktop.plist', 'Saved Application State/app.callback.desktop.savedState'].map((name) => path.join(homedir(), 'Library', name)) : [];
   const parts = [app, ...window, ...['node_modules', 'web/node_modules', 'web/.next', '.callback'].map((name) => path.join(HERE, name))].filter((file) => file && existsSync(file));
   const units = path.join(process.env.XDG_CONFIG_HOME || path.join(homedir(), '.config'), 'systemd', 'user', 'callback-morning');
   const daily = MAC ? path.join(homedir(), 'Library', 'LaunchAgents', 'app.callback.morning.plist') : WIN ? MORNING : `${units}.service`;

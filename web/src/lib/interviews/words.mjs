@@ -109,6 +109,34 @@ export function dueRound(plan, past, day, target = null) {
   return plan?.days.find(({ date }) => date === day)?.tasks.find(({ round }) => round && !done.includes(round))?.round ?? null;
 }
 
+/** Nobody named how long it takes. */
+const USUAL_TALK = 60;
+/**
+ * Where a talk is by the clock. `day` is null once it has begun, `starts` is null when no time is known, and `met` is the day of the last one they had.
+ * @param {{ day: string | null, starts?: string | null, minutes?: number | null, met?: string | null }} talk @param {Date} now
+ * @returns {"ahead" | "today" | "during" | "over" | null}
+ */
+export function talkNow({ day, starts, minutes, met }, now = new Date()) {
+  const at = Date.parse(starts ?? "");
+  if (at <= now.getTime()) return now.getTime() < at + (minutes ?? USUAL_TALK) * 60_000 ? "during" : "over";
+  if (day) return placed(day, now).away === 0 ? "today" : "ahead";
+  return met ? "over" : null;
+}
+
+/** How soon it begins, in the last hour before it. @param {string | null | undefined} starts */
+export function startsIn(starts, now = new Date()) {
+  const left = Math.ceil((Date.parse(starts ?? "") - now.getTime()) / 60_000);
+  return left > 0 && left <= 60 ? `It starts in ${left} ${left === 1 ? "minute" : "minutes"}.` : null;
+}
+
+/** Days after which I do not ask by myself how a talk went. */
+const ASK_FOR = 14;
+/**
+ * Did they have a talk with this company that they have not told me about?
+ * @param {{ n: string, met: string | null }} job @param {{ kind: string, n: string | null, at: string }[]} past
+ */
+export const isUntold = ({ n, met }, past, today = new Date()) => Boolean(met) && placed(/** @type {string} */ (met), today).away >= -ASK_FOR && !past.some((entry) => entry.kind === "real" && entry.n === n && entry.at >= /** @type {string} */ (met));
+
 /** What to do with the hours that are left before an interview, or null while it is further away. Today says the same. @param {string | null} day @param {boolean} practised they have finished a practice for it today */
 export function restWords(day, practised, today = new Date()) {
   const { away } = day ? placed(day, today) : { away: null };
@@ -161,5 +189,5 @@ export function openTitle(address, { jobs, past, rounds }) {
   const round = [...rounds.likely, ...rounds.others].find(({ id }) => id === address.get("round"));
   const before = past.find(({ id }) => id === address.get("past"));
   const open = job ?? before;
-  return [open ? [open.title, open.company === "?" ? null : open.company] : round?.name ?? address.get("story") ?? { wrote: "Paste what a company wrote", real: "Go over what they asked", plan: "Practice plan" }[address.get("open") ?? ""], "Interviews"].flat().filter(Boolean).join(", ");
+  return [open ? [open.title, open.company === "?" ? null : open.company] : round?.name ?? address.get("story") ?? { wrote: "Paste what a company wrote", real: "Go over what they asked", plan: "Practice plan" }[address.get("open") ?? ""] ?? (address.get("view") === "applications" && "Your applications"), "Interviews"].flat().filter(Boolean).join(", ");
 }

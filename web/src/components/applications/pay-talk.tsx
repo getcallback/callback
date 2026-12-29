@@ -31,7 +31,7 @@ export function PayPart({ n, company, talk, named }: { n: string; company: strin
   const [problem, setProblem] = useState<string | null>(null);
   const busy = work?.status === "queued" || work?.status === "running";
   const look = async () => setProblem(await askAgent("pay", n, `${company}: what the job pays`));
-  const again = <Button variant="secondary" size={talk.on ? "sm" : "default"} aria-disabled={busy || undefined} onClick={busy ? undefined : look}>{busy ? work.step ?? "Starting" : talk.on ? "Look again" : "Look up what this job pays"}</Button>;
+  const again = <Button variant="secondary" size={talk.on ? "sm" : "default"} aria-disabled={busy || undefined} onClick={busy ? undefined : look}>{busy ? work.step ?? "Starting" : talk.on ? "Look up the pay again" : "Look up what this job pays"}</Button>;
   const wrong = <>
     {problem && <Note kind="problem" title={problem} />}
     {work?.status === "failed" && !busy && <Note kind="problem" title="I could not look up the pay.">{work.error}</Note>}
@@ -62,7 +62,7 @@ export function PayPart({ n, company, talk, named }: { n: string; company: strin
       {warn === "under" && <Note title={`The most ${post?.heard ? "they named" : post?.say ? "the post names" : "I found"} is below the lowest you would take.`}>{post?.heard ? "Ask whether it can be more" : "Ask for their budget"} before you spend time on interviews. I do not tell them your lowest.</Note>}
       {warn === "over" && !tooFar && <Note title={`You ask for more than ${post?.heard ? "they named" : post?.say ? "the post says" : "anything I found"}.`}>You can still ask for it. Have a reason ready{post?.heard ? "" : ", and ask for their budget first"}.</Note>}
       {(fixed || total) && (
-        <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
+        <dl className="grid gap-x-6 gap-y-4 @sentence:grid-cols-2">
           {fixed && <div><dt className="text-xs text-quiet">{currency === "INR" ? "Fixed, a year" : "Base salary, a year"}</dt><dd className="font-medium tabular-nums">{sayMoney(fixed.low, currency!, fixed.high)}</dd></div>}
           {total && <div><dt className="text-xs text-quiet">{figures.some(({ covers }) => covers === "total") ? "Everything together, a year" : "A year, and they do not say what it covers"}</dt><dd className="font-medium tabular-nums">{sayMoney(total.low, currency!, total.high)}</dd></div>}
         </dl>
@@ -85,10 +85,10 @@ function Found({ figure: { what, low, high, currency, covers, url, site, reports
   const kind = { fixed: "fixed", total: "in all", unclear: "" }[covers];
   const when = open ? "open now" : as_of && (job ? `posted ${onDay(as_of)}` : as_of);
   return (
-    <li className="grid gap-x-6 gap-y-1 sm:grid-cols-ends">
+    <li className="grid gap-x-6 gap-y-1 @sentence:grid-cols-ends">
       <span className="min-w-0 break-words">{what}</span>
-      <span className="font-medium tabular-nums sm:text-right">{sayMoney(low, currency, high)}{kind && ` ${kind}`}</span>
-      <span className="text-quiet sm:col-span-2"><Site href={url}>{site}</Site>{reports ? `, ${reports} ${reports === 1 ? "report" : "reports"}` : ""}{when ? `, ${when}` : ", no date given"}</span>
+      <span className="font-medium tabular-nums @sentence:text-right">{sayMoney(low, currency, high)}{kind && ` ${kind}`}</span>
+      <span className="text-quiet @sentence:col-span-2"><Site href={url}>{site}</Site>{reports ? `, ${reports} ${reports === 1 ? "report" : "reports"}` : ""}{when ? `, ${when}` : ", no date given"}</span>
     </li>
   );
 }

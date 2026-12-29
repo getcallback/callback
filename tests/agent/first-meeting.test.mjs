@@ -306,7 +306,7 @@ test('remote from the country they want to move to is not remote from home, and 
   await understood(root, 'where', { remote: true, remote_from: ['Portugal'], cities: ['Lisbon'], countries: ['Portugal'] });
   assert.deepEqual([row('where').words, row('where').picked], ['Remote from Portugal, or Lisbon', ['city:Lisbon', 'remote:Portugal']]);
   assert.deepEqual([row('permit:India'), row('permit:Portugal').answered], [undefined, false]);
-  assert.deepEqual([row('pay').options.map(({ name }) => name), row('pay').hint], [['€30,000', '€40,000', '€50,000'], 'This is my own guess of what good employers in Portugal pay for work and experience like yours.']);
+  assert.deepEqual([row('pay').options.map(({ name }) => name), row('pay').hint], [['€30,000', '€40,000', '€50,000'], 'My own guess for work and experience like yours in Portugal.']);
   for (const id of ['permit:Portugal', 'own1', 'pay', 'never', 'start']) await saveAnswer({ id, skipped: true }, root);
   await settle({ start: () => {} }, root);
   const file = (name) => readFileSync(path.join(root, name), 'utf8');
@@ -621,7 +621,7 @@ test('beside my figures the box asks for another amount, and "what is normal?" g
   const root = await meeting(t, { intro: { ...intro, pay: [3_500_000, 4_500_000, 6_000_000] } });
   const pay = viewMeeting(root).questions.find(({ id }) => id === 'pay');
   assert.deepEqual([pay.box, pay.options.length > 0], ['Another amount', true]);
-  assert.match(pay.hint, /guess of what good employers in India pay/);
+  assert.match(pay.hint, /guess for work and experience like yours in India/);
   const back = (ask) => ({ ...NOTHING, follow_up: { ask, options: ['₹35 lakh fixed'] } });
   const known = 'Pay: my own rough estimate is ₹35 lakh fixed, ₹45 lakh fixed, ₹60 lakh fixed a year.';
   assert.equal(checkAnswer(back('My estimate is ₹35 lakh to ₹60 lakh fixed. Which should I ask for?'), 'what is normal?', 'India', { known }), null);
@@ -666,6 +666,7 @@ test('when they can start is one tap, or a month from their CV or in their own w
   assert.deepEqual(await saveAnswer({ id: 'start', said: '45 days' }, root), [], 'a plain length needs no Claude');
   assert.deepEqual([when(), row().words], [[45, ''], 'In 45 days']);
   assert.deepEqual(await saveAnswer({ id: 'start', said: 'ask my manager' }, root), ['answer:start']);
+  for (const said of ['48 lakh fixed', '€95,000']) await assert.rejects(saveAnswer({ id: 'start', said }, root), /reads like pay/, said);
   await saveAnswer({ id: 'start', said: 'July 2027' }, root);
   await assert.rejects(saveAnswer({ id: 'start', said: 'from 31 February' }, root), /There is no 31 February/);
   assert.deepEqual(when(), [null, 'July 2027'], 'and what they said before stays');
@@ -959,7 +960,7 @@ test('one job that I found is spoken of as one', async (t) => {
     pick: async (jobs) => jobs,
     research: async () => {},
   });
-  assert.deepEqual(said.filter((words) => /openings?|posts?$/.test(words)), ['Choosing the best of 1 opening', 'Reading 1 post']);
+  assert.deepEqual(said.filter((words) => /of [0-9]+ jobs?$|posts?$/.test(words)), ['Choosing the best of 1 job', 'Reading 1 post']);
 });
 
 test('what the first search found joins their files, and its calls to Claude join the list of calls', async (t) => {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { againstNow, apart, askAboutShares, dayOff, leftOut, noticeOf, offerRows, sayYes } from "../../src/lib/offers.mjs";
+import { againstNow, apart, askAboutShares, askTime, dayOff, leftOut, noticeOf, offerRows, sayYes, weekAfter } from "../../src/lib/offers.mjs";
 
 const figures = (over) => ({ currency: "INR", total: null, paid: 4e6, fixed: 4e6, variable: null, stock: null, whole: 4e6, sure: 4e6, unsure: 0, missing: 0, kept: [], month: null, variable_terms: null, once: [], stock_terms: null, start_on: null, answer_by: null, notice: null, probation: null, bond: null, place: null, leaving: null, terms: { compete: null, on_call: null, own_work: null }, ...over });
 const shares = (value) => ({ what: "0.15% in options", in_total: false, years: 4, first_months: 12, leaving: null, value });
@@ -79,4 +79,10 @@ test("offers beside each other compare like with like, and a row that says nothi
   const cell = (main) => ({ main, notes: [] });
   const two = [{ name: "Fixed pay, a year", cells: [cell("₹52 lakh"), cell("₹40 lakh")] }, { name: "Notice to leave them", cells: [cell("60 days"), cell("60 days")] }];
   assert.deepEqual(apart(two), { rows: [two[0]], same: [two[1]] }, "what is the same is no help in choosing");
+});
+
+test("a note for more time names the day, and says nothing about anybody else", () => {
+  assert.equal(askTime("2027-01-14", false), "Thank you for the offer, and for the time you all gave me. I would like to give you my answer by Thursday 14 January. Is that possible for you?");
+  assert.deepEqual(["2027-01-06", "2026-12-28", "2027-03-25"].map(weekAfter), ["2027-01-13", "2027-01-04", "2027-04-01"], "the day to ask for when nothing else says one");
+  assert.doesNotMatch(askTime("2027-01-14", false) + askTime("2027-01-14", true), /other|another|else|offers/);
 });

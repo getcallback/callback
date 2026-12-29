@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useCommand } from "@/lib/use-command";
 import { useRouter } from "@/lib/use-router";
 import { ArrowUpRight, X } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -36,6 +37,7 @@ export function AddJob({ newHere }: { newHere: boolean }) {
   const rich = useRef({ text: "", html: "" });
   const [over, setOver] = useState(false);
   const files = useRef<HTMLInputElement>(null);
+  useCommand({ id: "add", title: "Add a job", key: "mod+n", run: () => { location.hash = OPENS; } });
   const item = useWorkItem("add", asked?.subject ?? "");
   const running = sending || (Boolean(asked) && !problem && item?.status !== "failed" && item?.status !== "waiting");
 
@@ -153,10 +155,10 @@ export function AddJob({ newHere }: { newHere: boolean }) {
       onClose={() => { if (location.hash.startsWith(OPENS)) history.replaceState(history.state, "", location.pathname + location.search); setShown(false); if (given && !words.trim()) reset(); }}
       // It gets smaller when the adding starts, so the second press of an impatient hand lands beside it.
       onClick={(event) => { if ((event.target === dialog.current && !running) || (event.target as Element).closest('a[href^="/"]')) dialog.current?.close(); }}
-      className="m-auto max-md:mt-3 w-11/12 max-w-sentence rounded-3xl bg-page p-0 text-ink shadow-float backdrop:bg-black/40"
+      className="m-auto max-strip:mt-3 w-11/12 max-w-sentence rounded-3xl bg-page p-0 text-ink shadow-float backdrop:bg-black/40"
     >
       <form
-        onSubmit={submit} className="space-y-4 p-5 md:p-6"
+        onSubmit={submit} className="space-y-4 p-5 strip:p-6"
         onDragOver={(event) => { event.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(event) => { setOver(false); if (event.dataTransfer.files.length) { event.preventDefault(); take(event.dataTransfer.files); } }}
       >
         <div className="flex items-center justify-between gap-4">
@@ -169,16 +171,16 @@ export function AddJob({ newHere }: { newHere: boolean }) {
           <p>I need your CV before I can tell you how well a job fits you.</p>
           <Link href="/start" className={buttonVariants()}>Give me your CV</Link>
         </> : running ? (
-          <p className="text-sm text-quiet">You can close this and I will continue. What I find shows up in your list when I have read it.</p>
+          <p className="text-sm text-quiet">You can close this. It shows up in your list when I have read it.</p>
         ) : <>
           {item?.status === "waiting" && <Note title={item.error!} action={<SwitchAccount />}>I will add this job {whenBack(item.error)}.</Note>}
           {problem && <Note kind={second ? "plain" : "problem"} title={second ? "I need the text of this one." : "I could not add this one."}>{problem}</Note>}
           {needsText && <a href={at} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "secondary" })}>See the post <ArrowUpRight aria-hidden className="size-4" /></a>}
-          <Field label={needsText ? "The text of the post" : "Its link, the whole post, or a job alert"} hint={needsText ? "Everything from the title to the end." : "I read it, check that it is real, and tell you how well it fits you. If it is a strong match, I also get your application ready. For an alert from LinkedIn, Naukri or another site, paste the whole email or drop its file here, and I look for each of its jobs."}>
+          <Field label={needsText ? "The text of the post" : "Its link, the whole post, or a job alert"} hint={needsText ? "Everything from the title to the end." : "I check that it is real and how well it fits, and get a strong match ready. Of a job alert, paste the whole email or drop its file, and I look for each of its jobs."}>
             <Textarea mic={false} key={String(needsText)} autoFocus required value={needsText ? words : pasted} onChange={(event) => setPasted(needsText ? `${at}\n${event.target.value}` : event.target.value)} onPaste={(event) => { rich.current = { text: event.clipboardData.getData("text/plain").replace(/\r\n/g, "\n").trim(), html: event.clipboardData.getData("text/html") }; }} onKeyDown={onEnter} rows={needsText ? 8 : 4} className={cn("max-h-64", over && "border-accent")} placeholder={needsText ? undefined : "https://"} />
           </Field>
           <div className="flex flex-wrap items-center gap-2 pt-2">
-            <Button type="submit" disabled={!(needsText ? words : pasted).trim()}>Add it</Button>
+            <Button type="submit" disabled={!(needsText ? words : pasted).trim()}>Add this job</Button>
             {needsText ? <Button variant="ghost" onClick={reset}>Use another link</Button> : <Button variant="ghost" onClick={() => files.current?.click()}>Choose files</Button>}
             <input ref={files} type="file" multiple aria-label="Job alert emails" accept=".eml,.html,.htm,.txt,.md" className="hidden" onChange={(event) => { take(event.target.files); event.target.value = ""; }} />
           </div>
@@ -201,9 +203,9 @@ function Searches() {
   if (!sites) return <p className="text-sm"><Press type="button" onClick={load} className="link finger:min-h-11">Look on LinkedIn and other sites yourself</Press>{failed && <span role="alert" className="ml-3 text-problem">That did not load. Try again.</span>}</p>;
   return (
     <section aria-label="Searches to open yourself" className="space-y-3 border-t border-line pt-4 text-sm">
-      <p className="text-quiet">{sites.length ? "These sites do not let me read them. Open a search, and paste any job you like here, or give me the job alerts they email you." : "Tell me which jobs you want on the You page, and I will make searches for them here."}</p>
+      <p className="text-quiet">{sites.length ? "These sites do not let me read them. Open a search and paste a job you like, or give me the job alerts they email you." : "Tell me which jobs you want on the You page, and I will make searches for them here."}</p>
       {sites.map(({ site, searches }) => (
-        <div key={site} className="grid gap-x-4 gap-y-1 sm:grid-cols-dates">
+        <div key={site} className="grid gap-x-4 gap-y-1 strip:grid-cols-dates">
           <span className="font-medium">{site}</span>
           <ul className="flex flex-wrap gap-x-4 gap-y-1">{searches.map(({ title, url }) => <li key={url}><a href={url} target="_blank" rel="noreferrer" className="link inline-flex items-center finger:min-h-11">{title}</a></li>)}</ul>
         </div>

@@ -139,7 +139,7 @@ try {
   blocksOn('a name at the head of a clause is checked',
     javaOnly, '- Grew pipeline using Salesforce across three regions.', ['salesforce']);
   passes('a backed name at the head of a clause passes',
-    '- Ran campaigns using Salesforce.', '- Grew pipeline using Salesforce across three regions.');
+    '- Ran 3 campaigns using Salesforce.', '- Grew pipeline using Salesforce across three regions.');
   blocksOn('a versioned name at the head of a clause is checked',
     '- Drafted content using GPT-4.', '- Drafted content using GPT-5 so writers could focus on strategy.', ['gpt-5']);
   passes('a backed versioned name at the head of a clause passes',
@@ -209,7 +209,7 @@ try {
   blocksOn('a numbered list still checks its names',
     '- Ran it using HubSpot and Salesforce.', '- Ran it using 1) HubSpot, 2) Salesforce and 3) Looker.', ['looker']);
   passes('a bare number in a clause is not a tool',
-    '- Ran campaigns using Salesforce.', '- Grew pipeline using Salesforce across 3 regions.');
+    '- Ran 3 campaigns using Salesforce.', '- Grew pipeline using Salesforce across 3 regions.');
   passes('a ratio in a clause is not a tool',
     '- Ran ads using Google Ads and LinkedIn Ads.', '- Ran ads using a 70:20:10 budget split across Google Ads and LinkedIn Ads.');
 
@@ -282,11 +282,11 @@ try {
   passes('a backed name with a trademark sign passes',
     '- Ran campaigns using Salesforce.', '- Ran campaigns using Salesforce\u2122.');
   passes('a backed name with a trademark sign in a clause passes',
-    '- Ran campaigns using Salesforce.', '- Grew pipeline using Salesforce\u2122 across three regions.');
+    '- Ran 3 campaigns using Salesforce.', '- Grew pipeline using Salesforce\u2122 across three regions.');
   passes('a backed name with a registered sign in a clause passes',
-    '- Ran campaigns using Salesforce.', '- Grew pipeline using Salesforce\u00ae across three regions.');
+    '- Ran 3 campaigns using Salesforce.', '- Grew pipeline using Salesforce\u00ae across three regions.');
   passes('a backed name with an encoded trademark sign passes',
-    '- Ran campaigns using Salesforce.', '- Grew pipeline using Salesforce&trade; across three regions.');
+    '- Ran 3 campaigns using Salesforce.', '- Grew pipeline using Salesforce&trade; across three regions.');
 
   blocksOn('a name in escaped angle brackets is checked',
     javaOnly, '- Built it using Java and &lt;Kubernetes&gt;.', ['kubernetes']);

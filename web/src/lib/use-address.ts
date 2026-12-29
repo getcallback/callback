@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { opened, sameQuery } from "./opened.mjs";
+import { fits } from "./room";
 
 const WRITE_AFTER_MS = 120;
-/** Narrower than this, a list and what it opens take turns on the screen. The same width as Tailwind's `lg` here. */
-const onePane = () => window.matchMedia("(width < 75rem)").matches;
+/** A list and what it opens take turns on the screen. */
+const onePane = () => !fits("two");
 
 /** The list an open item covers on a phone: its address, and how far down it was. Kept on the item's own step in the history, so a reload keeps it. */
 type List = { query?: string; at: number };

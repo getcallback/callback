@@ -58,7 +58,7 @@ export function WhatTheySaid({ name, said, onChange, onSend, onClose }: { name: 
       <Field label={`What did ${name.split(" ")[0]} say?`} hint="Paste it, or say it in a line. I write your next message from it.">
         <Textarea autoFocus required value={said} onChange={(e) => onChange(e.target.value)} />
       </Field>
-      <div className="flex flex-wrap gap-2"><Button type="submit" variant="secondary">Write it for me</Button><Button variant="ghost" onClick={onClose}>Not now</Button></div>
+      <div className="flex flex-wrap gap-2"><Button type="submit" variant="secondary">Write it for me</Button><Button variant="ghost" onClick={onClose}>Cancel</Button></div>
     </form>
   );
 }
@@ -138,7 +138,7 @@ function Row({ person, company, n, onSent }: { person: Known; company: string; n
               {([["recent", "In the last year or so"], ["years", "Years ago"]] as const).map(([value, say]) => <label key={value} className="flex min-h-11 cursor-pointer items-center gap-3"><input type="radio" name="last" value={value} required />{say}</label>)}
             </fieldset>
           )}
-          <div className="flex flex-wrap gap-2"><Button type="submit" variant="secondary">Write it for me</Button><Button variant="ghost" onClick={close}>Not now</Button></div>
+          <div className="flex flex-wrap gap-2"><Button type="submit" variant="secondary">Write it for me</Button><Button variant="ghost" onClick={close}>Cancel</Button></div>
         </form>
       )}
       {open === "said" && !busy && <WhatTheySaid name={name} said={said} onChange={setSaid} onSend={() => ask({ said })} onClose={close} />}

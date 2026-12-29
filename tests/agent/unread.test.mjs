@@ -84,7 +84,7 @@ test('a file that could not be read is named on Today, with where its words are 
   for (const name of ['applications/007.json', 'edits.json', 'board-owners.json', 'missing.json']) assert.equal(readJson(file(name)), null);
   const shown = (at = Date.now()) => todayNow({ applications: [{ n: '7', company: 'Quill' }], jobs: [] }, root, { visit: true, now: at }).unread;
   const [{ title, lines, button }, ...more] = shown();
-  assert.deepEqual([title, button, more], ['I could not read 2 of your files.', 'Keep a copy', []]);
+  assert.deepEqual([title, button, more], ['I could not read 2 of your files.', 'Save a copy', []]);
   assert.match(lines[0], /^On \w+,? \d+ \w+ I found data\/applications\/007\.json damaged\. It has what I prepared for Quill\. What is left of it is in data\/applications\/007\.json\.damaged-\d+\.$/);
   assert.equal(readFileSync(path.join(root, lines[0].match(/\S+damaged-\d+/)[0]), 'utf8'), '{"letter":"Dear', 'it is where I say');
   assert.match(lines[1], /data\/edits\.json damaged/);

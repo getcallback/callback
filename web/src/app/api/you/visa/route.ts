@@ -43,9 +43,8 @@ export async function PUT(req: Request) {
   const [body, company] = [await readJsonObject<{ country?: unknown; right?: unknown; ends?: unknown }>(req), nameIn(req)];
   const search = await readPortals(); // the forms follow what is saved here, and with a search I cannot read that would stop halfway
   if (search && "error" in search) return no(search.error, 409);
-  if (typeof body?.ends === "string") return body.ends && !isDay(body.ends) ? no("I need the whole day: day, month and year.") : NextResponse.json({ visas: await savePermitEnd(body.ends) });
+  if (typeof body?.ends === "string") return body.ends && !isDay(body.ends) ? no("I need the whole day: day, month and year.") : NextResponse.json(await savePermitEnd(body.ends));
   const known = [...(await readVisas()).map((row) => row.name), company && (await visaAt(company))?.name];
   if (!RIGHTS.some(({ id }) => id === body?.right) || typeof body?.country !== "string" || !known.includes(body.country)) return no("There is nothing to answer here.");
-  const visas = await saveVisa(body.country, body.right as string);
-  return NextResponse.json({ visas, visa: company ? await visaAt(company) : null });
+  return NextResponse.json({ ...(await saveVisa(body.country, body.right as string)), visa: company ? await visaAt(company) : null });
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Opens Callback in a window of its own, on Windows and Linux. The Mac has Callback.swift.
+ * Opens Callback in a window of its own, on Windows and Linux. The Mac has a program of its own, which main.swift begins.
  *
  *   node desktop/open.mjs [--quiet] [--env KEY=VALUE]
  *

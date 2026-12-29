@@ -55,7 +55,7 @@ export function TestPart({ application, kit, test, main, beside }: { application
         <div className="flex flex-wrap items-center gap-2">
           {!test.plan && <Button variant={look("plan")} disabled={busy} onClick={plan}>{busy ? "Planning it" : "Plan it with me"}</Button>}
           {next === "check" && <a href="#check" className={buttonVariants({ variant: look("check") })}>Check my finished work</a>}
-          <Button variant={look("send")} onClick={sent}>I sent it in</Button>
+          <Button variant={look("send")} onClick={sent}>I sent it</Button>
           <NoTest n={n} />
         </div>
       </Band>
@@ -93,7 +93,7 @@ function Plan({ plan }: { plan: NonNullable<NonNullable<Kit["test"]>["plan"]> })
       <section>
         <h3 className="text-lg font-semibold">Your plan</h3>
         <ol className="rows">{plan.steps.map((step) => <li key={step.do} className="flex items-baseline justify-between gap-6"><span>{step.do}</span><span className="shrink-0 text-sm tabular-nums text-quiet">{hours(step.minutes)}</span></li>)}</ol>
-        <p className="mt-1 text-right text-sm text-quiet">{hours(plan.steps.reduce((sum, step) => sum + step.minutes, 0))} in all</p>
+        <p className="mt-1 max-w-none text-right text-sm text-quiet">{hours(plan.steps.reduce((sum, step) => sum + step.minutes, 0))} in all</p>
       </section>
       {plan.explain.length > 0 && <Points title="Explain in your notes" items={plan.explain} />}
       {plan.leave_out.length > 0 && <Points title="Do not spend time on" items={plan.leave_out} />}

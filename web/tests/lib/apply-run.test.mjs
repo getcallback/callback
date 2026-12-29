@@ -222,6 +222,7 @@ describe("with a real form", { skip: !process.env.APPLY_UPLOAD_BROWSER_TEST, con
     assert.equal((await post({ do: "fill" })).state.phase, "filling");
     now = await until("filled");
     assert.deepEqual([now.shown, now.cv.state, now.questions.find((q) => q.letter).letter, now.questions.filter((q) => q.missed)], [true, "attached", "attached", []]);
+    assert.deepEqual(now.questions.filter((q) => q.value && !now.done.includes(q.id)).map((q) => q.label), [], "each answer that went in was counted on its way");
     const inForm = await page.evaluate(() => {
       const form = document.forms[0];
       return { ...Object.fromEntries([...new FormData(form)].map(([name, value]) => [name, value.name ?? value])), presses: window.presses, pressed: form.querySelector('[aria-pressed="true"]').textContent };
@@ -285,6 +286,22 @@ describe("with a real form", { skip: !process.env.APPLY_UPLOAD_BROWSER_TEST, con
     await new Promise((resolve) => { wait(resolve, 1_200); });
     assert.equal(page.isClosed(), false);
     assert.equal((await state()).shown, true);
+  });
+
+  test("what I filled in after they left the page waits for them, also when the form did not take all of it", async (t) => {
+    await post({ do: "open" });
+    const now = await until("ready");
+    await page.evaluate(() => document.querySelector("#cv").replaceWith("Upload is broken"));
+    for (const q of now.questions.filter((one) => one.must && !one.value)) await post({ do: "answer", id: q.id, value: q.options[0] ?? "1" });
+    const wait = setTimeout;
+    t.mock.method(globalThis, "setTimeout", (fn, ms, ...rest) => wait(fn, ms === 20_000 ? 300 : ms, ...rest));
+    await post({ do: "fill" });
+    await post({ do: "leave" });
+    assert.equal((await until("filled")).shown, false);
+    await new Promise((resolve) => { wait(resolve, 900); });
+    assert.deepEqual([page.isClosed(), (await state()).phase], [false, "filled"]);
+    await post({ do: "leave" }); // they have seen it now
+    while (!page.isClosed()) await new Promise((resolve) => { wait(resolve, 50); });
   });
 
   test("what a form asks only after an answer is listed, with my words when I have them", async () => {

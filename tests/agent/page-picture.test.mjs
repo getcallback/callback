@@ -25,8 +25,8 @@ test('the first page becomes a picture, drawn once and again when the PDF change
   writeFileSync(file, pdf('Tara Quill'));
   const [first, together] = await Promise.all([pagePicture(file, dir), pagePicture(file, dir)]);
   assert.equal(first, together);
-  assert.deepEqual([first.toString('latin1', 1, 4), first.readUInt32BE(16), first.readUInt32BE(20)], ['PNG', 1000, 1415]);
-  assert.ok(existsSync(path.join(dir, 'data', 'cache', 'cv.pdf.png')));
+  assert.deepEqual([first.toString('latin1', 1, 4), first.readUInt32BE(16), first.readUInt32BE(20)], ['PNG', 1400, 1981]);
+  assert.ok(existsSync(path.join(dir, 'data', 'cache', 'cv.pdf.1400.png')));
   assert.notEqual(await pagePicture(file, dir), first, 'read back, not drawn again');
   assert.ok((await pagePicture(file, dir)).equals(first));
 

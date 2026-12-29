@@ -90,6 +90,22 @@ test("a test that is sent in, or past its day, is not coming up", async () => {
   assert.deepEqual((await readInterviews()).jobs.map(({ n, booked }) => [n, booked]).sort(), [["1", true], ["2", false], ["3", false]]);
 });
 
+test("the page of an interview has the talk, what to say about pay and what to ask, and never what they earn or the least they would take", async () => {
+  const { GET } = await import("@/app/api/interviews/route.ts");
+  mkdirSync(join(root, "config"), { recursive: true });
+  writeFileSync(join(root, "config", "profile.yml"), "compensation:\n  target_range: \"$150,000 to $170,000\"\n  minimum: \"$137,000\"\n  current: \"$121,000\"\n");
+  // Long over, so no practice is planned for it.
+  const talk = { on: "2026-02-03", at: "15:00", starts: "2026-02-03T09:30:00.000Z", there: null, minutes: 45, link: "https://meet.example.com/a", round_name: "Hiring manager", with: ["Tomas Reyes"], notes: [] };
+  saveKit("2", { interview_on: talk.on, interview: talk }, root);
+  const ask = async () => (await GET(new Request("http://127.0.0.1/api/interviews?job=2"))).json();
+  const { meeting, pay, asks, plan } = await ask();
+  assert.deepEqual([meeting.link, meeting.with, meeting.minutes, plan], ["https://meet.example.com/a", ["Tomas Reyes"], 45, null]);
+  assert.ok(pay.say && pay.now && asks.length);
+  assert.doesNotMatch(JSON.stringify({ pay, asks, meeting }), /137|121/);
+  saveKit("2", { interview: { ...talk, off: true } }, root);
+  assert.equal((await ask()).meeting, null, "they called it off");
+});
+
 test("an interview of today is coming up until they tell me how it went", async () => {
   const today = new Date().toLocaleDateString("en-CA");
   writeFileSync(join(root, "data", "applications.md"), ["| # | Date | Company | Role | Score | Status | PDF | Report | Notes |", "|---|---|---|---|---|---|---|---|---|", "| 9 | 2026-02-02 | Fixture 9 | Engineer | 4.2/5 | Interview | ✅ | [009](../reports/009-x.md) | |", ""].join("\n"));

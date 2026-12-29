@@ -36,11 +36,11 @@ const ASK = { day: "Which day did you agree on?", time: "At what time do you tal
 
 /** What is known about a call: who, how long, where and what to have ready. */
 export function Meeting({ interview }: { interview: Interview }) {
-  const facts = [["Round", interview.round_name], ["With", interview.with.join(", ")], ["How long", interview.minutes && `${interview.minutes} minutes`], ["Where", interview.link && <a href={interview.link} target="_blank" rel="noreferrer" className="link break-all">{interview.link.replace(/^https?:\/\//, "")}</a>]].filter(([, value]) => value) as [string, React.ReactNode][];
+  const facts = [["Round", interview.round_name], ["With", interview.with.join(", ")], ["How long", interview.minutes && `${interview.minutes} minutes`], ["Where", interview.link && <a href={interview.link} target="_blank" rel="noreferrer" className="link inline-block min-h-5 content-center break-all finger:min-h-11">{interview.link.replace(/^https?:\/\//, "")}</a>]].filter(([, value]) => value) as [string, React.ReactNode][];
   if (!facts.length && !interview.notes.length) return null;
   return (
     <div className="max-w-reading space-y-4 text-sm">
-      {facts.length > 0 && <dl className="grid grid-cols-dates gap-x-4 gap-y-1">{facts.map(([name, value]) => <div key={name} className="contents"><dt className="text-quiet">{name}</dt><dd>{value}</dd></div>)}</dl>}
+      {facts.length > 0 && <dl className="grid grid-cols-dates gap-x-3 gap-y-1">{facts.map(([name, value]) => <div key={name} className="contents"><dt className="text-quiet">{name}</dt><dd>{value}</dd></div>)}</dl>}
       {interview.notes.length > 0 && <ul className="list-disc space-y-1 pl-5 marker:text-quiet">{interview.notes.map((note) => <li key={note}>{note}</li>)}</ul>}
     </div>
   );
@@ -68,7 +68,7 @@ export function OnHold({ n, company, reply, why, sent, saving, onLetGo, onDone }
       {problem && <Note kind="problem" title={problem} />}
       <div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="primary" disabled={saving} onClick={onLetGo}>{sent ? "Close it" : "Not for me"}</Button>
+          <Button variant="primary" disabled={saving} onClick={onLetGo}>{sent ? "Close this application" : "Not for me"}</Button>
           <NotTheirs n={n} company={company} reply={reply} variant="secondary" saving={saving} onDone={onDone} onProblem={setProblem} />
         </div>
         <p className="mt-3 text-sm text-quiet">From &ldquo;{reply.quote}&rdquo;</p>
@@ -155,7 +155,7 @@ export function ReplyCard({ n, company, keeps, reply, clash, times, status, firs
         <div className="flex flex-wrap items-center gap-2">
           <Button type="submit" variant="primary">Read it again</Button>
           <Button variant="ghost" onClick={() => setFixing(false)}>Go back</Button>
-          <Button variant="ghost" onClick={drop}>Take it off this page</Button>
+          <Button variant="ghost" onClick={drop}>Remove it</Button>
         </div>
       </form>
     </Band>
@@ -170,7 +170,7 @@ export function ReplyCard({ n, company, keeps, reply, clash, times, status, firs
       {reply.against && reply.against.length > 0 && <Note title="This goes against what you told me.">{reply.against.map((line) => <p key={line}>{line}</p>)}</Note>}
       {clash && <Overlap clash={clash} />}
       {reply.clash && <Note title={reply.call ? "The date does not add up." : "Their date does not add up."}>{reply.clash}</Note>}
-      {open && <p id="missing" className="max-w-reading font-medium">{ASK[open]} <span className="font-normal text-quiet">If nobody said, leave it empty. The note to them then asks.</span></p>}
+      {open && <p id="missing" className="font-medium">{ASK[open]} <span className="font-normal text-quiet">If nobody said, leave it empty. The note to them then asks.</span></p>}
       {open === "hear" && <Field label="Day" className="max-w-field"><Input type="date" value={hear} aria-describedby="missing" onChange={(e) => setHear(e.target.value)} /></Field>}
       {set && changing && (
         <div className="flex max-w-field gap-3">
@@ -184,7 +184,7 @@ export function ReplyCard({ n, company, keeps, reply, clash, times, status, firs
           {reply.elsewhere && <Button variant="primary" disabled={saving} onClick={takeAlong}>{`Take my notes to ${reply.elsewhere}`}</Button>}
           {times ? <Button variant="secondary" disabled={saving} onClick={() => keep({ none: true })}>{saving ? "Saving" : "None of these work"}</Button>
             : start ? <><Button variant="primary" disabled={saving} onClick={() => keep({ start: true })}>{saving ? "Saving" : "Save this first day"}</Button><Button variant="ghost" disabled={saving} onClick={() => keep()}>{first ? `Leave it at ${longDay(first)}` : "Leave the day open"}</Button></>
-            : <Button variant={reply.elsewhere ? "ghost" : "primary"} disabled={saving} onClick={() => keep()}>{saving ? "Saving" : calendar ? "Save it and add it to my calendar" : reply.status || set || (reply.call && !reply.elsewhere) ? "Save it" : "Got it"}</Button>}
+            : <Button variant={reply.elsewhere ? "ghost" : "primary"} disabled={saving} onClick={() => keep()}>{saving ? "Saving" : calendar ? "Save it and add it to my calendar" : "Save it"}</Button>}
           {set && !times && !changing && <Button variant="ghost" onClick={() => setChanging(true)}>{set.on ? reply.interview && reply.test ? "Change the day you meet" : "Change the day" : "Set the day"}</Button>}
           {reply.scam ? <NotTheirs n={n} company={company} reply={reply} variant="ghost" saving={saving} onDone={onDone} onProblem={setProblem} />
             : <Button variant="ghost" disabled={saving} onClick={() => setFixing(true)}>Tell me what is wrong</Button>}

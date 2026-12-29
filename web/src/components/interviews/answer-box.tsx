@@ -6,16 +6,26 @@ import { Textarea } from "@/components/ui/field";
 import type { useDictation } from "@/components/ui/use-dictation";
 import { cn } from "@/lib/cn";
 import { clock } from "@/lib/interviews/words.mjs";
+import { useCommand } from "@/lib/use-command";
 
-/** Say it or type it. The words land in the same box, so either can fix the other. `below` goes between the box and its buttons. */
-export function AnswerBox({ label, describedBy, placeholder, value, onChange, dictation, onSend, below, className, children, note = true, speakFirst = false, autoFocus }: {
-  label: string; /** What the box is an answer to. */ describedBy?: string; placeholder: string; value: string; onChange: (text: string) => void; dictation: Omit<ReturnType<typeof useDictation>, "start"> & { start: () => unknown }; onSend?: () => void; below?: React.ReactNode; className?: string; children?: React.ReactNode;
+type Dictation = Omit<ReturnType<typeof useDictation>, "start"> & { start: () => unknown };
+
+/** The microphone beside the button that sends. Its two names take the same place. The keyboard stays in the box, so Undo takes the last words back too. `more`: there are words already. */
+export function Speak({ dictation: { supported, listening, start, stop }, more }: { dictation: Dictation; more: boolean }) {
+  const title = listening ? "Stop listening" : more ? "Add by speaking" : "Speak";
+  const press = () => (listening ? stop() : void start());
+  const keys = useCommand(supported && { id: "speak", title, key: "shift+mod+m", run: press });
+  if (!supported) return null;
+  return <Button variant="secondary" aria-keyshortcuts={keys} onMouseDown={(event) => listening && event.preventDefault()} onClick={press}>{listening ? <Square aria-hidden className="size-4 fill-current" /> : <Mic aria-hidden className="size-4" />} {title}</Button>;
+}
+
+/** Say it or type it. The words land in the same box, so either can fix the other. `children`: the buttons under it, when they stand there and not at the foot of the screen. */
+export function AnswerBox({ label, describedBy, placeholder, value, onChange, dictation, onSend, className, children, note = true, autoFocus }: {
+  label: string; /** What the box is an answer to. */ describedBy?: string; placeholder: string; value: string; onChange: (text: string) => void; dictation: Dictation; onSend?: () => void; className?: string; children?: React.ReactNode;
   /** Off when where the sound goes has just been said. */
-  note?: boolean; /** Speaking is the main thing to do now, so the button for it is the green one. */ speakFirst?: boolean; autoFocus?: boolean;
+  note?: boolean; autoFocus?: boolean;
 }) {
-  const { box, supported, listening, seconds, problem, way, where, start, stop } = dictation;
-  /** The keyboard stays in the box, so Undo takes the last words back too. */
-  const stay = (event: React.MouseEvent) => event.preventDefault();
+  const { box, supported, listening, seconds, problem, way, where } = dictation;
   return (
     <div>
       <Textarea
@@ -34,17 +44,10 @@ export function AnswerBox({ label, describedBy, placeholder, value, onChange, di
             onSend?.();
           }
         }}
-        className={cn("min-h-64 max-md:min-h-24", className)}
+        className={cn("min-h-64 @max-reading:min-h-24", className)}
       />
-      {below}
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        {children}
-        {supported && (listening
-          ? <Button variant="secondary" onMouseDown={stay} onClick={stop}><Square aria-hidden className="size-4 fill-current" /> Stop listening</Button>
-          : <Button variant={speakFirst ? "primary" : "secondary"} onClick={() => void start()}><Mic aria-hidden className="size-4" /> {value.trim() ? "Add by speaking" : "Speak"}</Button>)}
-      </div>
+      {children && <div className="mt-3 flex flex-wrap items-center gap-2">{children}<Speak dictation={dictation} more={Boolean(value.trim())} /></div>}
       {problem && <p role="alert" className="mt-3 text-sm font-medium text-problem">{problem}</p>}
-      {/* Under the buttons, so that Stop is where Speak was. */}
       <p role="status" className={listening ? "mt-3 text-sm font-medium" : undefined}>
         {listening && (way === "getting" ? <>One moment. {where}</> : <>Listening. Take your time, pauses are fine. <span className="tabular-nums" aria-hidden>{clock(seconds)}</span></>)}
       </p>

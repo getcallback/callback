@@ -13,7 +13,7 @@ export function PagePicture({ src, label }: { src: string; label: string }) {
     <span data-drawn={state === "drawn" || undefined} className="relative block bg-white">
       {/* eslint-disable-next-line @next/next/no-img-element -- made to this size, on this computer */}
       <img ref={image} src={src} alt={label} onLoad={() => setState("drawn")} onError={() => setState("failed")} className={cn("block aspect-[auto_210/297] w-full transition-opacity", state !== "drawn" && "opacity-0")} />
-      {state === "failed" && <span className="absolute inset-0 grid place-items-center p-6 text-center text-sm text-[#5c6662]">The preview did not load. Open the PDF instead.</span>}
+      {state === "failed" && <span className="absolute inset-0 grid place-items-center p-6 text-center text-sm text-[#5e5e62]">The preview did not load. Open the PDF instead.</span>}
     </span>
   );
 }

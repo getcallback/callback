@@ -10,6 +10,7 @@ import { sends } from "@/components/ui/press";
 import type { Application, Kit, Message, Person } from "@/lib/agent/types";
 import { addressFor, toWhom, unnamed } from "@/lib/applications.mjs";
 import { mailLink } from "@/lib/mail-link.mjs";
+import { useCommand } from "@/lib/use-command";
 import { useDraft } from "@/lib/use-draft";
 import { onDay, send, today } from "./band";
 import { Done } from "./done";
@@ -47,6 +48,7 @@ export function Send({ application, replies, message, people, main = true, name 
   const other = !email && message.to ? addressFor({}, replies, people) : null;
   const where = useId();
   const mail = message.channel === "Email" && mailLink({ to: email, subject: message.subject, body: text });
+  const keys = useCommand(main && mail && { id: "open", title: "Open in my email", main: true, run: () => { location.href = mail; } });
   const log = async () => {
     if (!(await flush())) return;
     // Once they know, this application is over. That goes first: it can be sent again, and each line in the log is one message.
@@ -63,9 +65,9 @@ export function Send({ application, replies, message, people, main = true, name 
       {problem && <Note className="mt-4" kind="problem" title={problem} />}
       {mail && <p id={where} className="mt-4 text-sm text-quiet [overflow-wrap:anywhere]">{email ? <>It goes to {email}{!message.to && ", who wrote to you last"}.</> : `I do not have ${message.to ? `the address of ${message.to}` : "their address"}, so you put it in yourself.${other ? ` ${unnamed(`${company} wrote to you from ${other}.`)}` : ""}`}</p>}
       {message.cv && <p className="mt-4 text-sm font-medium">Attach your CV before you send it. <a href={`/api/applications/${n}/file?download`} className="link">Download it</a></p>}
-      {message.found && <p className="mt-4 max-w-sentence text-sm text-quiet">I found {message.to} on the web, and the two of you have never been in touch. If you know somebody better, change the name before you send it.</p>}
+      {message.found && <p className="mt-4 text-sm text-quiet">I found {message.to} on the web, and the two of you have never been in touch. If you know somebody better, change the name before you send it.</p>}
       <div className="mt-4 flex flex-wrap items-center gap-2">
-        {mail && <a href={mail} aria-describedby={where} className={buttonVariants({ variant: main ? "primary" : "secondary" })}>Open in my email</a>}
+        {mail && <a href={mail} aria-describedby={where} aria-keyshortcuts={keys} className={buttonVariants({ variant: main ? "primary" : "secondary" })}>Open in my email</a>}
         <Button variant={mail || !main ? "secondary" : "primary"} onClick={log}>I sent it</Button>
         <span className="px-3"><Copy text={text} what="the message" /></span>
         {gaps.length > 0 && <p role="status" className="text-sm font-medium text-careful">Still to fill in: {gaps.join(", ")}</p>}
@@ -93,15 +95,16 @@ export function Write({ n, company, purpose, first = null, people, received = ""
   const draft = async () => {
     setProblem(await askAgent("message", n, `${company}: draft a message`, { purpose, channel, note, received, until: day, person: person ? { name: person.name, title: person.title, notes: person.notes } : to === TEAM ? false : null }));
   };
+  const keys = useCommand(main && !busy && { id: "prepare", title: "Write it for me", main: true, run: draft });
   const Where = <Field label="Where"><Select value={channel} onChange={(e) => setChannel(e.target.value)}>{CHANNELS.map((name) => <option key={name}>{name}</option>)}</Select></Field>;
   const To = <Field label="To"><Select value={to} onChange={(e) => setTo(e.target.value)}><option value="">{first?.name ? `${first.name}, ${KNOWN[first.how]}` : first || purpose === "reply" || purpose === "more_time" ? "Whoever wrote to you last" : "The hiring team"}</option>{first?.name && <option value={TEAM}>The hiring team</option>}{people.filter((entry) => entry.name !== first?.name).map((entry) => <option key={entry.name} value={entry.name}>{entry.name}</option>)}</Select></Field>;
-  const Mention = <Field label={purpose === "thank_you" ? "One thing you talked about" : "Anything to mention"} className="sm:col-span-2"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder={purpose === "thank_you" ? "How they test each release" : undefined} /></Field>;
+  const Mention = <Field label={purpose === "thank_you" ? "One thing you talked about" : "Anything to mention"} className="@sentence:col-span-2"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder={purpose === "thank_you" ? "How they test each release" : undefined} /></Field>;
   return (
     <form onSubmit={sends(draft)} className="max-w-reading space-y-4">
       {until ? <Field label="Ask for until" className="max-w-field"><Input type="date" required min={today()} value={day} onChange={(e) => setDay(e.target.value)} /></Field> : purpose === "thank_you" && Mention}
       {(problem ?? (work?.status === "failed" ? work.error : null)) && <Note kind="problem" title={problem ?? work?.error ?? ""} />}
-      <Button type="submit" variant={main ? "primary" : "secondary"} disabled={busy}>{busy ? "Writing it" : "Write it for me"}</Button>
-      <details><summary className="text-sm font-medium">Change who it goes to</summary><div className="mt-3 grid gap-4 sm:grid-cols-2">{Where}{To}{purpose !== "thank_you" && !fixed && Mention}</div></details>
+      <Button type="submit" variant={main ? "primary" : "secondary"} aria-keyshortcuts={keys} disabled={busy}>{busy ? "Writing it" : "Write it for me"}</Button>
+      <details><summary className="text-sm font-medium">Change who it goes to</summary><div className="mt-3 grid gap-4 @sentence:grid-cols-2">{Where}{To}{purpose !== "thank_you" && !fixed && Mention}</div></details>
     </form>
   );
 }

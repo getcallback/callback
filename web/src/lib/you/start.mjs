@@ -277,6 +277,14 @@ ${rules || "- None given."}
   return { profile, brief };
 }
 
+const names = (/** @type {{ company: string }[]} */ forms) => new Intl.ListFormat("en-GB").format(forms.map(({ company }) => company));
+/** What else changed with a fact: the forms that are ready to send say it too now, or wait for a new answer. A long answer is not repeated. @param {{ company: string, says: string }[]} forms */
+export function alsoSays(forms) {
+  const [say, wait] = [forms.filter(({ says }) => says), forms.filter(({ says }) => !says)];
+  const what = say.length === 1 && /\d/.test(say[0].says) && say[0].says.length <= 24 ? say[0].says : "so";
+  return [say.length > 0 && `Your ${say.length === 1 ? `application to ${names(say)} says ${what}` : `applications to ${names(say)} say so`} now too.`, wait.length > 0 && `Your ${wait.length === 1 ? "application" : "applications"} to ${names(wait)} ${wait.length === 1 ? "needs" : "need"} a new answer from you.`].filter(Boolean).join(" ");
+}
+
 /** The companies in lines they typed. "Acme, Globex and Initech" are three, or none of them would be avoided. "Acme, Inc." and "Stone and Reed" are one. @param {string[]} lines @param {string[]} [kept] the names on the list already, which stay whole */
 export const companiesIn = (lines, kept = []) => [...new Set(lines.flatMap((line) => {
   if (kept.includes(line.trim())) return [line];

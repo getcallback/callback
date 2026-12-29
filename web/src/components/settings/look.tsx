@@ -18,7 +18,7 @@ export function Look() {
     setTheme(next === "system" ? null : next);
   };
   return (
-    <fieldset className="flex gap-x-6 max-sm:flex-col">
+    <fieldset className="flex gap-x-6 @max-sentence:flex-col">
       <legend className="sr-only">Light or dark</legend>
       {LOOKS.map(([value, name]) => <label key={value} className="flex min-h-11 cursor-pointer items-center gap-3"><input type="radio" name="look" checked={look === value} onChange={() => pick(value)} />{name}</label>)}
     </fieldset>

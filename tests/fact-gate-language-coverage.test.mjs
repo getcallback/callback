@@ -156,11 +156,11 @@ test('German counts are read by the lexicon, so an inflation blocks', () => {
   assert.deepEqual([...ok.invented], []);
 });
 
-test('unlisted noun next to a listed one is a note, not a block — remaining gap', () => {
+test('unlisted noun next to a listed one: a figure of the source is a note, one that stands nowhere blocks', () => {
   // A listed noun on the same line must not hide the unlisted count.
   const r = verifyFacts('Leitete 45 Spezialisten in 3 Standorten.', BARE);
   assert.equal(r.verdict, 'block');
-  assert.deepEqual([...r.invented], ['3 locations']);
+  assert.deepEqual([...r.invented], ['3 locations', '45 spezialisten']);
   assert.equal(r.coverage, null);
 
   const dir = mkdtempSync(join(tmpdir(), 'fact-gap-de-'));

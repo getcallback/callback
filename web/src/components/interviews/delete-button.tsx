@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { ask } from "@/lib/native";
 import { useOpener } from "@/lib/use-opener";
 import { send } from "./use-session";
 
@@ -18,7 +19,13 @@ export function DeleteButton({ url, body, words = DELETE, onDeleted, onProblem }
     setAsked("sure");
     onProblem(error);
   };
+  /** On a Mac the window asks. In a browser the page does. */
+  const question = () => {
+    const answer = ask({ title: words.sure, yes: words.press, danger: true });
+    if (!answer) return setAsked("sure");
+    void answer.then((yes) => { if (yes) void remove(); });
+  };
   return asked === "no"
-    ? <Button ref={button} variant="ghost" onClick={() => setAsked("sure")}>{words.ask}</Button>
+    ? <Button ref={button} variant="ghost" onClick={question}>{words.ask}</Button>
     : <span onKeyDown={(event) => { if (event.key === "Escape" && asked === "sure") { event.stopPropagation(); setAsked("no"); } }} className="flex flex-wrap items-center gap-2 text-sm"><span>{words.sure}</span><Button variant="secondary" autoFocus disabled={asked === "going"} onClick={remove}>{asked === "going" ? words.going : words.press}</Button><Button variant="ghost" disabled={asked === "going"} onClick={() => setAsked("no")}>{words.keep}</Button></span>;
 }

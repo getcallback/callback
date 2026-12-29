@@ -6,13 +6,13 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { cleanDesign, readable, styleOf, tighter } from "../../src/lib/cv-page/design.mjs";
-import { addAfter, addBullet, addTo, afterSave, byFacts, cutAcross, factsIn, format, has, hide, joinWithPrevious, lineSaying, moveItem, moveTogether, moveWords, onlyListed, opened, pastedLines, putIn, putLines, removeItem, removeTogether, runsAt, setRuns, splitBullet, strangerOn, textAt, together, withEdits, withLookOf, withoutFigure, lineNear } from "../../src/lib/cv-page/edits.mjs";
+import { addAfter, addBullet, addTo, afterSave, around, byFacts, canSay, cutAcross, factsIn, format, has, hide, joinWithPrevious, lineNear, lineSaying, moveItem, moveTogether, moveWords, onlyListed, opened, pastedLines, putIn, putLines, removeItem, removeTogether, runsAt, setAt, setRuns, splitBullet, strangerOn, textAt, together, withEdits, withLookOf, withoutFigure } from "../../src/lib/cv-page/edits.mjs";
 import { historyOf, inBold, namedIn, offPage, putBack, putOnPage, standing } from "../../src/lib/cv-page/left-out.mjs";
 import { orderOf, paperHtml, paperText, runsOf, toHtml, toMarkdown } from "../../src/lib/cv-page/paper.mjs";
 import { between, elsewhere, shownUrl, siteText } from "../../src/lib/cv-page/one-row.mjs";
 import { copiedHtml, dressed, runsFrom } from "../../src/lib/cv-page/pasted.mjs";
 import { inWords, missingOn } from "../../src/lib/cv-page/problems.mjs";
-import { factPutRight, rightAt, saidBefore } from "../../src/lib/cv-page/your-word.mjs";
+import { factPutRight, rightAt, saidBefore, swaps, takeOut } from "../../src/lib/cv-page/your-word.mjs";
 import { firstCv } from "../../../agent/grow.mjs";
 import { normalizeTextForATS } from "../../../engine/generate-pdf.mjs";
 
@@ -324,6 +324,46 @@ test("a section of their own that they write over from its name on stays, with a
   assert.deepEqual(putIn(cv, path, offset, offset, runsOf("Talks")).more, [{ id: "own1", name: "Talks", lines: [""] }]);
 });
 
+test("words they write over a whole section are its first entry, under the name it had, and over one that only their history can fill they are not written", () => {
+  const over = (page, paths, writes) => cutAcross(page, paths.map((path) => ({ path, start: 0, end: textAt(page, path).length })), writes);
+  const awards = ["sections.awards", "awards.0.title", "awards.0.org", "awards.1.title"];
+  const { cv, path, offset } = over(CV, awards, true);
+  assert.deepEqual([putIn(cv, path, offset, offset, runsOf("Won")).awards, cv.sections], [[{ title: "Won", org: "" }], CV.sections]);
+  const gone = over(CV, awards);
+  assert.deepEqual([gone.cv.awards, gone.cv.sections, gone.path], [[], CV.sections, "sections.awards"], "without new words it only goes");
+  const school = over(CV, ["sections.education", "education.0.title", "education.0.org", "education.0.year", "education.0.description"], true);
+  assert.deepEqual([school.cv.education, school.path], [[], null]);
+});
+
+test("lines of two lists move with all that is around them: whole jobs, or whole sections", () => {
+  const jobs = around(CV, ["experience.0.bullets.1", "experience.1.role", "experience.1.bullets.0"]);
+  assert.deepEqual(jobs, { list: "experience", from: 0, to: 1, whole: true });
+  const page = { ...CV, order: orderOf({ order: ["experience", "projects", "skills"] }) };
+  const those = around(page, ["projects.1.description", "sections.skills", "skills.0.category"]);
+  assert.deepEqual(those, { list: "order", from: 1, to: 2, whole: true });
+  assert.deepEqual(orderOf(moveTogether(page, those, -1)).slice(0, 3), ["projects", "skills", "experience"]);
+  assert.deepEqual([around(CV, ["sections.projects", "projects.0.name"])?.list, around(CV, ["candidate.title", "experience.0.role"])], ["order", null], "a heading takes its section with it, and the top of the page stays");
+  assert.equal(moveTogether(page, { list: "order", from: 0, to: orderOf(page).length - 1 }, 1), null);
+});
+
+test("what an entry can also say has a way onto the page after a save has left it out", () => {
+  const saved = withEdits(CV, { ...CV, projects: [{ name: "Kite", description: "" }], awards: [{ title: "Won", org: "" }], skills: [{ category: "", items: "SQL" }] }, [CV]);
+  assert.deepEqual(["projects.0.name", "awards.0.title", "skills.0.items", "experience.0.role"].map((path) => canSay(saved, path).map((one) => one.path)), [["projects.0.description", "projects.0.badge"], ["awards.0.org", "awards.0.year"], ["skills.0.category"], []]);
+  for (const { path } of canSay(saved, "projects.0.name")) assert.ok(paperHtml(setAt(saved, path, "")).includes(` data-path="${path}"`), path);
+});
+
+test("Take it out brings back what a line said, and only what was never there goes", () => {
+  const [bullet, first] = ["experience.0.bullets.0", CV.experience[0].bullets[0]];
+  assert.equal(takeOut(CV, setAt(CV, bullet, first.replace("2 hours", "2 minutes")), { path: bullet }).experience[0].bullets[0], first);
+  const added = addBullet(CV, "experience.0.bullets.1");
+  assert.deepEqual(takeOut(CV, setAt(added.cv, added.item, "Led 3 teams"), { path: added.item }), CV);
+  assert.equal(takeOut(CV, setAt(CV, "candidate.title", "Chief of 40"), { path: "candidate.title" }).candidate.title, CV.candidate.title);
+  assert.equal(takeOut(CV, setAt(CV, "skills.1.items", "SQL | COBOL"), { path: "skills.1.items" }).skills[1].items, "SQL | dbt");
+  assert.equal(takeOut(CV, setAt(CV, "experience.1.dates", "2019 - 2023"), { path: "experience.1.dates", before: "Aug 2020 - Feb 2023" }).experience[1].dates, "Aug 2020 - Feb 2023");
+  const kite = { ...CV, projects: [...CV.projects, { name: "New", description: "Used by 9000 people." }] };
+  assert.deepEqual(takeOut(CV, kite, { path: "projects.2.description" }).projects.at(-1), { name: "New", description: "" }, "a project stays when what it does goes");
+});
+
 test("a section of their own that has no name yet is not dropped", () => {
   assert.deepEqual(withEdits(CV, { ...CV, more: [{ id: "own1", name: "", lines: ["Rows a boat"] }, { id: "own2", name: "", lines: [""] }] }, [CV]).more, [{ id: "own1", name: "", lines: ["Rows a boat"] }]);
 });
@@ -521,11 +561,15 @@ test("a failed check names the line and the reason", () => {
   assert.match(second.why, /Helped revenue/);
   assert.equal(second.open, true, "true or not, only they know, so there is a way on");
   const [drift] = inWords({ unsupportedFacts: [{ kind: "drift", value: "grew revenue 412% as sole owner", line: "Grew revenue 412% as sole owner.", sourceLine: '- Helped revenue: Asked "By how much' }] }, cv);
-  assert.deepEqual([drift.title, drift.why], ['"Grew revenue 412% as sole owner." is a different claim from the one in your history.', 'Your history says: "Helped revenue"'], "as it stands on the page, without the question I asked");
+  assert.deepEqual([drift.title, drift.why], ["“Grew revenue 412% as sole owner.” is not what Your work says. Is it true?", "Your work says: “Helped revenue”"], "as it stands on the page, without the question I asked");
   cv.experience[1].bullets.push("Served 1,200 clients in 9 countries", "Hired 9 people");
   assert.deepEqual(inWords({ invented: ["1,200 customers", "9 lands", "200 customers"] }, cv).map(({ path }) => path), ["experience.1.bullets.1", null, null], "the check has its own word for a client, and two lines have a 9");
+  const counts = { ...cv, experience: [{ ...cv.experience[0], bullets: ["Trained 1,300 nurses", "Wrote two dashboards", "Rolled it out for 63 hospitals"] }] };
+  assert.deepEqual(inWords({ invented: ["1300 nurses", "2 dashboards", "63 hospitals"] }, counts).map(({ path }) => path), [0, 1, 2].map((at) => `experience.0.bullets.${at}`), "a question with no line has no Yes");
   const [headline, title] = inWords({ unsupportedFacts: [{ kind: "headline", value: "Tech Lead", title: "It names no title.", why: "Start with Engineer." }, { kind: "title", value: "sole owner", line: cv.experience[1].bullets[0] }] }, cv);
-  assert.deepEqual([headline, title.path, title.title], [{ path: "candidate.title", title: "It names no title.", why: "Start with Engineer." }, "experience.1.bullets.0", 'Your history does not say that you were "sole owner".']);
+  assert.deepEqual([headline, title.path, title.title], [{ path: "candidate.title", title: "It names no title.", why: "Start with Engineer." }, "experience.1.bullets.0", "Your work does not say that you were “sole owner”. Is it true?"]);
+  const [kept] = inWords({ forbidden: ["sole owner"] }, cv);
+  assert.deepEqual([first, second, headline, kept].map(({ claim }) => claim), ["412%", "sole owner", undefined, undefined], "a yes of theirs settles what is new, and never what they asked me to keep out");
 });
 
 test("a place with a hyphen stays one word of its row", () => {
@@ -558,4 +602,10 @@ test("several bullets, or several whole jobs, move and go as one, and keep their
   assert.deepEqual(jobs, { list: "experience", from: 1, to: 2 });
   assert.deepEqual(moveTogether(cv, jobs, -1).experience.map(({ role }) => role), ["Tester", "Clerk", "Engineer"]);
   assert.equal(together(["summary", "experience.0.role"]), null, "what does not stand together stays");
+});
+
+test("a figure or a name in the place of another one is a change, and one more beside it is not", () => {
+  const was = "Built the search for 6 teams at Kitebird with Postgres.";
+  for (const [now, gone] of [["Built the search for 7 teams at Kitebird with Postgres", true], ["Built the search for 6 teams at Kitebird with MySQL", true], ["Built the search for 6 teams and 40 people at Kitebird with Postgres", false], ["Made the search for **6 teams** at Kitebird, with Postgres", false]]) assert.equal(swaps(was, now), gone, now);
+  assert.equal(swaps("", "Taught 47 engineers"), false, "a new line takes nothing away");
 });

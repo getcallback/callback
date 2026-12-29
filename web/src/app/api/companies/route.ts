@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { callbackRoot } from "@/lib/callback";
 import { loadPortalsDocument, portalsConfigPath, PortalsConfigError, watchedCompanies } from "@/lib/portals-config.mjs";
-import type { CompanyDetailData } from "@/components/companies/company-row";
+import { applicationIn, type CompanyDetailData } from "@/components/companies/company-row";
 import { network, readLocation, sponsor } from "@/lib/you/server";
 import { companiesModule, findCompany, readDesk, readPitch, readResearch } from "./load";
 
@@ -42,6 +42,6 @@ export async function GET(req: Request) {
     research: await readResearch(company.name),
     pitch: await readPitch(company.name),
     watched: watchedNames().some((watched) => companyKey(watched) === company.key),
-    application: here.find((job) => job.tracked?.report)?.tracked?.report ?? null,
+    application: applicationIn(here),
   } satisfies CompanyDetailData);
 }

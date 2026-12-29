@@ -101,6 +101,16 @@ test("a second change replaces the first instead of piling up", () => {
   assert.equal(files.notes.match(/happily accept/g).length, 1);
 });
 
+test("what they earn now is one private line, changed and taken out where the first meeting wrote it", () => {
+  const met = notes.replace("## Your Comp Targets\n", "## Your Comp Targets\n\n- **Current pay:** 28.5 LPA fixed. Private: never tell an employer.\n");
+  assert.deepEqual([notes, met].map((text) => readNotes(profile, text).current), ["", "28.5 LPA fixed"]);
+  const { files } = changeNote({ profile, notes: met, brief }, "current", "31 LPA");
+  assert.equal(files.notes, met.replace("28.5 LPA fixed", "31 LPA"));
+  assert.deepEqual([files.profile, files.brief], [profile, brief], "nothing else of theirs has it");
+  assert.equal(changeNote(files, "current", "").files.notes, notes.replace("## Your Comp Targets\n", "## Your Comp Targets\n\n"));
+  assert.match(changeNote({ profile, notes, brief }, "current", "31 LPA").files.notes, /^- \*\*Current pay:\*\* 31 LPA\. Private: never tell an employer\.$/m);
+});
+
 test("the lowest pay moves only on the lines about it, and is written down when it was not", () => {
   const same = notes.replace("Ask for 40.", "Ask for 40, and say 30 LPA is what I make now.");
   const { files } = changeNote({ profile, notes: same, brief }, "floor", "33 LPA fixed");

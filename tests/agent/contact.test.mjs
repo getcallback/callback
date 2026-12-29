@@ -204,3 +204,10 @@ test('of two jobs with one name, the one whose start they put right gets it', ()
   assert.deepEqual(dates(cv('2022 - Present', '2018 - 2019'), cv('2022 - Present', '2017 - 2019')), ['2022 - Present', '2017 - 2019']);
   assert.deepEqual(dates(cv('2022 - Present', '2018 - 2019'), cv('2021 - Present', '2017 - 2019')), ['2022 - Present', '2018 - 2019'], 'with both changed, I cannot tell which is which');
 });
+
+test('a new name never takes the place of the title of a section', () => {
+  const cv = 'Tara Quill\ntara@example.com\n\n# Work Experience\n\n### Kite\n\n# Education\n\n- B.Tech\n';
+  assert.equal(inHistory(cv, 'name', 'T. Quill'), cv);
+  assert.equal(inHistory(cv, 'phone', '+91 90000 00000'), `\n**Phone:** +91 90000 00000\n${cv}`);
+  assert.match(inHistory(`# Tara Quill\n\n${cv}`, 'name', 'T. Quill'), /^# CV -- T\. Quill\n\nTara/);
+});

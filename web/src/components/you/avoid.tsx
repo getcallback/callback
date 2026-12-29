@@ -17,5 +17,5 @@ export function Avoid({ names }: { names: string[] }) {
     }
     return null;
   };
-  return <Fact says="Companies to avoid" value={avoided} hint="One on each line. I never show you a job from these." missing="None yet." save={save} />;
+  return <Fact names says="Companies to avoid" value={avoided} hint="One on each line. I never show you a job from these." missing="None yet." save={save} />;
 }

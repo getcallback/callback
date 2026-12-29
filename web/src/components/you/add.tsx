@@ -72,8 +72,8 @@ export function Add({ start, quiet = false, onPlace, onChange }: { start?: { ski
         {found && !found.left && !added && !more && !tale && <Note className="mb-4" title="Your CV already covers this." />}
         {(more || tale) && <div className="mb-6 space-y-2">{tale}{more}</div>}
       </div>
-      <Field label={start ? "What did you build, and what did you find?" : "Tell me about it, or paste a link"} hint={start ? "Put what you counted where the brackets are, and take out what you did not measure. Change any word that is not true." : "New or old: a project, a repository, a paper, a course, an experiment, a case study, a story from work. I work out which it is."}>
-        <Textarea autoFocus={Boolean(start)} value={text} onChange={(e) => setText(e.target.value)} placeholder="I built a tool that…" className="field-sizing-content" />
+      <Field label={start ? "What did you build, and what did you find?" : "Tell me about it, or paste a link"} hint={start ? "Put what you counted where the brackets are, and take out what you did not measure. Change any word that is not true." : "New or old: a job, a project, a paper, a course, a story from work. I work out which it is."}>
+        <Textarea autoFocus={Boolean(start)} value={text} onChange={(e) => setText(e.target.value)} rows={2} placeholder="I built a tool that…" className="min-h-0 field-sizing-content" />
       </Field>
       <div className="mt-2 flex flex-wrap items-center gap-x-4 text-sm">
         <input ref={picker} type="file" accept={CV_UPLOAD_ACCEPT} hidden onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ""; }} />
@@ -81,7 +81,8 @@ export function Add({ start, quiet = false, onPlace, onChange }: { start?: { ski
           : <button type="button" onClick={() => picker.current?.click()} className="min-h-11 link">Choose a file</button>}
       </div>
       {problem && <Note kind="problem" title={problem} className="mt-4" />}
-      <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+      {/* With nothing to read yet there is nothing to press. */}
+      <div className={start || busy || file || text.trim() ? "mt-2 flex flex-wrap items-center gap-x-4 gap-y-2" : "sr-only"}>
         <Button type="submit" variant={start || quiet ? "secondary" : "primary"} disabled={busy || (!text.trim() && !file)}>{busy ? "Reading it" : "Show me the lines"}</Button>
         <p role="status" className="text-sm text-quiet">{busy ? "Checking it against your CV. This takes less than a minute. Keep this page open." : ""}</p>
       </div>
