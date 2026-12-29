@@ -6,7 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { cleanDesign, readable, styleOf, tighter } from "../../src/lib/cv-page/design.mjs";
-import { addAfter, addBullet, addTo, afterSave, byFacts, cutAcross, factsIn, format, has, hide, joinWithPrevious, lineSaying, moveItem, moveTogether, moveWords, onlyListed, pastedLines, putIn, putLines, removeItem, removeTogether, runsAt, setRuns, splitBullet, strangerOn, textAt, together, withEdits, withLookOf, withoutFigure, lineNear } from "../../src/lib/cv-page/edits.mjs";
+import { addAfter, addBullet, addTo, afterSave, byFacts, cutAcross, factsIn, format, has, hide, joinWithPrevious, lineSaying, moveItem, moveTogether, moveWords, onlyListed, opened, pastedLines, putIn, putLines, removeItem, removeTogether, runsAt, setRuns, splitBullet, strangerOn, textAt, together, withEdits, withLookOf, withoutFigure, lineNear } from "../../src/lib/cv-page/edits.mjs";
 import { historyOf, inBold, namedIn, offPage, putBack, putOnPage, standing } from "../../src/lib/cv-page/left-out.mjs";
 import { orderOf, paperHtml, paperText, runsOf, toHtml, toMarkdown } from "../../src/lib/cv-page/paper.mjs";
 import { between, elsewhere, shownUrl, siteText } from "../../src/lib/cv-page/one-row.mjs";
@@ -41,12 +41,13 @@ test("the page in the editor is the page that prints", (t) => {
   const theirs = { ...CV, more: [{ id: "own1", name: "Outside work & more", lines: ["**Rows** a boat", "Sings"] }], hidden: ["awards", "summary"] };
   for (const cv of [CV, { ...CV, order: orderOf({ order: ["education", "experience", "awards"] }) }, { ...CV, certifications: [], order: orderOf({ order: ["experience", "awards"] }) }, { ...CV, candidate: { ...CV.candidate, permit: "May work in Germany without a sponsor" }, summary: "Teacher who built a **timetable tool** \u2013 used by 25 teachers." },
     { ...theirs, hidden: ["own1"] },
+    { ...CV, projects: [{ name: "Night Bus Map", badge: "", description: "" }], skills: [{ category: "", items: "SQL | dbt" }] },
     { ...theirs, summary: "Hidden", order: orderOf({ ...theirs, order: ["skills", "own1", "experience"] }), design: { size: 8.4, bullet: "dash", color: "#1d4ed8" }, marks: { Sings: [[0, 5, { c: "#1d4ed8" }]] } }]) {
     writeFileSync(path.join(dir, "cv.json"), JSON.stringify(cv));
     execFileSync(process.execPath, [path.join(ROOT, "engine/build-cv-html.mjs"), path.join(dir, "cv.json"), path.join(dir, "cv.html"), path.join(ROOT, "templates/one-page/cv-template.one-page.html")], { stdio: "pipe" });
     const printed = normalizeTextForATS(readFileSync(path.join(dir, "cv.html"), "utf8")).html;
     const body = printed.slice(printed.indexOf("<body>") + 6, printed.indexOf("</body>")).split(/<!--[\s\S]*?-->/).join("");
-    const ours = paperHtml(cv).replace(/ data-(?:path|item|fact|to)="[^"]*"/g, "");
+    const ours = paperHtml(opened(cv)).replace(/ data-(?:path|item|fact|to)="[^"]*"/g, "");
     assert.equal(flat(ours), flat(body));
     if (cv.design) assert.match(printed, /<html [^>]*style="--font-size: 8\.4pt; --bullet: &quot;\\2013\\a0\\a0&quot;; --accent-color: #1d4ed8"[^>]* data-marks="&#123;&quot;Sings&quot;/);
     else assert.doesNotMatch(printed, /<html [^>]*(?:style|data-marks)=/);

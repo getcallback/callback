@@ -8,7 +8,7 @@ import { agent, engine, habits, kits, questions, readApplications } from "@/lib/
 import { editHistory, inRoot, moreOnCvs, printAgain, readOwn, saveDetail, sponsor } from "@/lib/you/server";
 import type { DetailKey } from "@/lib/you/types";
 import { historyOf, inBold, namedIn } from "./left-out.mjs";
-import { factsIn, getAt, linesOf as pageLines, projectLines, strangerOn, tidy, withEdits } from "./edits.mjs";
+import { factsIn, getAt, linesOf as pageLines, opened, projectLines, strangerOn, tidy, withEdits } from "./edits.mjs";
 import { plain } from "./paper.mjs";
 import { inWords, missingOn } from "./problems.mjs";
 import { factPutRight, rightAt, saidBefore } from "./your-word.mjs";
@@ -86,7 +86,7 @@ export async function openCv(n: string | null): Promise<CvFile | null> {
   // Their own CV says what fits on the pages of a job, so it is measured against those.
   const { largerType, smallerType } = await agent<CvModule>("cv");
   const pages = n === null ? pagesOf() : pagesFor((await kits()).loadKit(n, callbackRoot())?.cv ?? {});
-  return { pages, mayChoose: (yearsOfExperience() ?? 0) > LONG_CAREER, cv: found.cv, version: found.version, css: await paperStyles(found.cv), larger: largerType(), smaller: smallerType(files.html)?.style ?? null, hasPdf: printed(files), history: await theirHistory() };
+  return { pages, mayChoose: (yearsOfExperience() ?? 0) > LONG_CAREER, cv: opened(found.cv), version: found.version, css: await paperStyles(found.cv), larger: largerType(), smaller: smallerType(files.html)?.style ?? null, hasPdf: printed(files), history: await theirHistory() };
 }
 
 /** Each "left out" note with the thing it names, so the page can put it back in one click. */
