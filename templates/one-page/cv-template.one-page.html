@@ -112,6 +112,7 @@ sections: all
 
   /* What stands at the end of the headline and not in the row: onOneRow in web/src/lib/cv-page/one-row.mjs decides. */
   .contact-row { position: relative; }
+  .section, .cv-consent { position: relative; } /* a browser draws what is positioned last, and in the PDF the email then came after the education */
   .contact-row > .up { position: absolute; right: 0; bottom: calc(100% + 0.07in); }
   .contact-row > .beside::before { content: "|"; position: absolute; left: -10px; color: #5e6570; }
   .contact-row > .up::after, .contact-row > :has(+ .up)::after { content: none !important; }
