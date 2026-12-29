@@ -59,6 +59,9 @@ export function afterNo(stage, applications) {
   return `${stage === STAGES[0] ? 'They never spoke to you, so it says little about how you would do the job.' : 'They liked what you sent, so your CV did its work.'}${still ? ` ${still}.` : ''}`;
 }
 
+/** What is left for them after a no. A job that both had signed may still bind the company. `before`: the statuses it had, the newest last. */
+export const leftToDo = (before) => (/^hired$/i.test(before.at(-2) ?? '') ? 'You had both signed, so this may not be over. Ask an employment lawyer before you answer them.' : 'You have nothing to do here.');
+
 /** File it the way the engine does: the outcome journal, with the CV, the letter and the post as they were sent. */
 export async function fileOutcome(n, { row, status }, root = getCallbackRoot()) {
   const kit = loadKit(n, root);

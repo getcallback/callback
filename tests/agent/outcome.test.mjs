@@ -11,7 +11,7 @@ const { makeDemo } = await import('../../agent/demo.mjs');
 const { applicationsNow, loadApplications } = await import('../../agent/applications.mjs');
 const { loadKit, saveKit } = await import('../../agent/kits.mjs');
 const { endedLate } = await import('../../web/src/lib/applications.mjs');
-const { afterNo, fileOutcome, lessons, reasonsFor, stageReached, STAGES, statusesBefore, whyEnded } = await import('../../agent/outcome.mjs');
+const { afterNo, leftToDo, fileOutcome, lessons, reasonsFor, stageReached, STAGES, statusesBefore, whyEnded } = await import('../../agent/outcome.mjs');
 test.after(() => rmSync(root, { recursive: true, force: true }));
 
 test('how it ended is filed with Callback, leaves the status alone and comes back in practice', async () => {
@@ -100,6 +100,12 @@ test('a talk shows in their message and in the status, and the reason in their m
   assert.match(lessons(root).join('\n'), /at "The first call": More experience\. They wrote: "more recent experience with React"/);
   saveKit(n, { outcome: { stage: 'The first call', reason: 'Pay', said: null, at: '2027-01-02T00:00:00Z' } }, root);
   assert.doesNotMatch(lessons(root).join('\n'), /More experience/, 'their own word comes first');
+});
+
+test('a no after both had signed does not say that nothing is left to do', () => {
+  assert.equal(leftToDo(['Interview', 'Offer', 'Offer', 'Hired', 'Hired', 'Rejected']), 'You had both signed, so this may not be over. Ask an employment lawyer before you answer them.');
+  assert.equal(leftToDo(['Offer', 'Hired', 'Hired', 'Offer', 'Offer', 'Rejected']), 'You have nothing to do here.', 'they had undone it before');
+  assert.equal(leftToDo([]), 'You have nothing to do here.');
 });
 
 test('after a no I say what it means and who is still in play, and never make it up', () => {
