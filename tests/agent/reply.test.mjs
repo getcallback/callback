@@ -272,6 +272,12 @@ test('two calls at the same hour are said on both, and your reply asks for anoth
   assert.deepEqual(now().map(({ clash }) => clash.say), ['Kestrel Maps is at 11 am the same day, so your reply asks for another time.', 'Saltmarsh is at 11:30 am the same day. Your reply to Saltmarsh asks for another time.']);
   saveKit(a.n, { replies: [{ at: `${day}T00:02:00Z`, kept: null, kind: 'interview', interview: call('12:00') }] }, root);
   assert.deepEqual(now().map(({ clash }) => clash), [null, null], 'one right after the other is fine');
+  const tracker = path.join(root, 'data', 'applications.md');
+  const rows = readFileSync(tracker, 'utf8');
+  writeFileSync(tracker, rows.replace('Kestrel Maps', 'Saltmarsh'));
+  const clashes = (at) => { saveKit(a.n, { replies: [{ at: `${day}T00:03:00Z`, kept: null, kind: 'interview', interview: call(at) }] }, root); return loadApplications(root).filter(({ clash }) => clash).length; };
+  assert.deepEqual([clashes('11:00'), clashes('11:30')], [0, 2], 'the same hour at the same company is one call about both jobs');
+  writeFileSync(tracker, rows);
   saveKit(b.n, { interview_on: null, interview: null }, root);
   await setStatus(b.row, 'Applied');
 });
