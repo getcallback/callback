@@ -94,7 +94,7 @@ export async function findPay(kit, { root = getCallbackRoot(), post = '', ask = 
 
 /** The currency of the place the job is in, for a "$" or a figure without a sign. Null when it can be done from several countries. */
 export const paidIn = ({ where, role } = {}) => (where ? (where.countries.length === 1 ? moneyAt(where.countries[0]) : null) : moneyAt(role?.place));
-const linesOf = (text) => String(text ?? '').split(/\n+|(?<=[.!?;])\s/).map((line) => line.trim()).filter(Boolean);
+const linesOf = (text) => String(text ?? '').split(/\n+|(?<=[.!?;])\s/).map((line) => line.trim()).filter((line) => line && line.length < 5_000); // no sentence is that long, and thousands of digits in one piece take minutes to read
 /** The one pay a longer text states, sentence by sentence. Null when it states none, or two that differ. */
 function statedPay(text, home) {
   const all = linesOf(text).map((line) => readPay(line, { home })).filter((pay) => pay?.low);
