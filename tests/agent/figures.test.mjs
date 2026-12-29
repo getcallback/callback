@@ -190,3 +190,9 @@ test('"by half in a year" says how long it took, and not how often', () => {
   for (const line of ['After code reviews the bugs that customers found fell by half in a year', 'The import handles 300 files a year']) assert.equal(wrongFigures([line], own, historyLines(own)).wrong, null, line);
   assert.match(wrongFigures(['The import handles 300 files a day'], own, historyLines(own)).wrong ?? '', /300/);
 });
+
+test('"was 40% lower" is a change of 40%, and "was 40%" the figure of before', () => {
+  const other = (line, own) => changeCheck([own])(line);
+  assert.deepEqual([other('Its error was 18% lower than the timetable.', 'Trained a model in Python, 18% lower error than the timetable'), other('The build was 3x faster after that.', 'Made the build 3x faster')], [null, null]);
+  assert.deepEqual([other('The error was 18%.', 'Trained a model, 18% lower error than before'), other('The error was 40% lower.', 'Brought the error from 40% to 12%')], ['other', 'other']);
+});
