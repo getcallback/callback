@@ -152,13 +152,16 @@ export function whatTheyEarn(root = getCallbackRoot()) {
 /** Do their notes keep what they earn now to themselves? */
 export const keepsPay = (root = getCallbackRoot()) => /^- \*\*Current pay:\*\*.*\bPrivate\b/m.test(readText(path.join(root, 'modes', '_profile.md')));
 
+/** The same in their own words, which only mean that among their notes on pay: "I earn 28 LPA now", "At least 40 LPA". */
+const OWN_WORDS = /\b(?:walk away|(?:not|nothing|never|less|no less) (?:below|under|than)|at least|minimum|lowest|bottom line|down to|my (?:ctc|pay|salary|package)|I(?: am|['’]m)? (?:(?:only|just|still|now|currently) )*(?:earn|paid|get|getting|make|making|draw|drawing|on|at))\b[^\d$₹€£\n]{0,40}([$₹€£]?\s?\d[^\n]{0,32})/gi;
 /** Pay an employer must never read, as plain numbers: where they would walk away, what they would settle for, and what they earn now. A figure they also ask for in the open is no secret. */
 export function privatePay(root = getCallbackRoot()) {
   const { compensation: { minimum, target_range: goal } = {} } = readProfile(root);
   const said = [...readText(path.join(root, 'modes', '_profile.md')).matchAll(/(?:walk-away|never below|\baccept|say yes to|settle for|\b(?:current|present|last|previous)(?: drawn| fixed| annual| base)? (?:ctc|pay|salary|package|in-hand|take-home|compensation))[^\d$₹€£\n]{0,40}([$₹€£]?\s?\d[^\n]{0,32})/gi)];
   const could = (words, most) => moneyIn(words ?? '').slice(0, most).flatMap((one) => one.could);
   const open = could(goal);
-  return [...new Set([...could(minimum), ...said.flatMap((match) => could(match[1], 1)), ...whatTheyEarn(root)])].filter((n) => !open.includes(n));
+  const own = [...profileSections(['Your Comp Targets'], root).matchAll(OWN_WORDS)].flatMap((match) => clearAmounts(match[1]).slice(0, 1).flatMap((one) => one.could));
+  return [...new Set([...could(minimum), ...said.flatMap((match) => could(match[1], 1)), ...own, ...whatTheyEarn(root)])].filter((n) => !open.includes(n));
 }
 
 /** What they want or need, as an amount for a year, or null when there is none I am sure of. `currency`: theirs, for a figure without one. */
