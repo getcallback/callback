@@ -221,13 +221,25 @@ function movedFigure(sentence, { own, projects }) {
   return numbers(inDigits(sentence)).map(plainNumber).some((n) => n > 12 && !/^(?:19|20)\d\d$/.test(n) && !knownNumbers(about).has(n) && knownNumbers(own).has(n));
 }
 const TOOLS_USED = /\b(?:in|with|on|using) ((?:\p{Lu}[\p{L}\d+#.]*(?: \p{Lu}[\p{L}\d+#.]*)*(?:, and |, | and )?)+)/gu;
+/** What says a tool without its name: an app in Flask is written in Python, and one on ECS runs on AWS. */
+const SAYS = {
+  Python: /\b(?:django|flask|fastapi|streamlit|pandas|numpy|scikit-learn|sklearn|pytorch|tensorflow|pyspark|airflow|pytest)\b/i, JavaScript: /\b(?:react|angular|vue|next\.?js|node\.?js|express|jest)\b/i, Java: /\b(?:spring|junit)\b/i, Ruby: /\brails\b/i, PHP: /\b(?:laravel|symfony)\b/i,
+  SQL: /\b(?:postgres(?:ql)?|mysql|oracle|snowflake|bigquery|redshift|dbt)\b/i, AWS: /\b(?:s3|ec2|ecs|eks|rds|sqs|lambda|dynamodb|cloudwatch|redshift|sagemaker)\b/i,
+};
 /** "I wrote the route planner in Go", when they wrote it in Python and used Go at another job. A tool that stands with that work, or anywhere in that job, is theirs there. */
-function movedTool(part, { lines, parts, given }) {
+function movedTool(part, { lines, parts, projects, given }) {
   if (DENIED.test(part) || !(given === null || saysTheyDid(part))) return false;
   const tools = [...part.matchAll(TOOLS_USED)].flatMap(([, named]) => [...extractSkills(named)]);
+  if (!tools.length) return false;
   const isOn = (line) => sharedWords(part, line, tools) > 1;
-  const about = tools.length ? [...lines.filter(isOn), ...parts.filter((one) => one.split('\n').some(isOn))] : [];
-  return about.length > 0 && tools.some((tool) => lines.some((line) => extractSkills(line).has(tool)) && !about.some((one) => extractSkills(one).has(tool)));
+  const on = lines.filter(isOn);
+  // Projects stand in one list, and each is a work of its own.
+  const ofProject = (line) => projects.find((name) => nameIn(name).test(line.slice(0, name.length + 10)));
+  const works = projects.filter((name) => nameIn(name).test(part) || on.some((line) => ofProject(line) === name));
+  const about = [...on, ...lines.filter((line) => works.some((name) => nameIn(name).test(line))), ...parts.filter((one) => one.split('\n').some((line) => isOn(line) && !ofProject(line)))];
+  // "Next.js: I used it for the clinic board only" is about the tool, so one word of that work is enough.
+  const ofTool = (line, tool) => extractSkills(line.match(/^[^:]+(?=: )/)?.[0] ?? '').has(tool) && sharedWords(part, line, tools) > 0;
+  return about.length > 0 && tools.some((tool) => lines.some((line) => extractSkills(line).has(tool)) && !about.some((one) => extractSkills(one).has(tool) || SAYS[tool]?.test(one)) && !lines.some((line) => ofTool(line, tool)));
 }
 
 /** "I own a budget of €1.8 million" is said of now, and is as much a claim as "I had". */

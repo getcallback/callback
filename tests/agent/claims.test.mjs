@@ -266,6 +266,20 @@ test('a change of the company is no claim about them, and "they now take 4 hours
   for (const [said, claim] of [['Refunds used to take three days. They now take 40 minutes.', 'They now take 40 minutes'], ['I cut fraud by half.'], ['I tripled test coverage.'], ['I own a budget of $1.8 million a year.']]) assert.deepEqual(await both(said), [[claim ?? said.slice(0, -1)], [claim ?? said.slice(0, -1)]], said);
 });
 
+test('a tool of another project is shown to them, and a language is theirs when what they built with is written in it', () => {
+  const text = '# CV -- Tara Quill\n\n## Work Experience\n\n### Tarn Freight -- Pune\n\n**Software Engineer**\nAug 2020 - Present\n\n- Moved the parcel tracking to Docker on ECS\n\n## Projects\n\n- **Bus Watch** (React, Flask) -- Shows when the college bus comes\n- **Quiz Night** -- A quiz app in Flutter for two weekends\n\n## Skills\n\n- **Tools:** Python, AWS, Next.js, React\n';
+  put('cv.md', text);
+  put('article-digest.md', '# What they told me\n\n- Next.js: I used it for the quiz only.\n');
+  put('config/profile.yml', 'candidate:\n  years_of_experience: 6\n');
+  const cv = firstCv(text);
+  put('data/cv-approved.json', JSON.stringify(cv));
+  const own = theirWords(aboutThem());
+  const about = { own, given: own, figures: own, secret: [], company: 'Quarrystone', to: 'Engineer' };
+  for (const said of ['I made Quiz Night in React', 'I wrote the parcel tracking in Python']) assert.deepEqual(toSettle(`${said}.`, about), [said]);
+  for (const said of ['I wrote the college app Bus Watch in Python.', 'I moved the parcel tracking to Docker on AWS.', 'I made the quiz app for two weekends in Next.js.']) assert.deepEqual(toSettle(said, about), [], said);
+  assert.deepEqual(onPage(['A quiz app in React for two weekends', 'A quiz app in Flutter for two weekends'], own, cv).unsure, ['A quiz app in React for two weekends']);
+});
+
 test('a name without its accents, a degree with a dot and a notice in months are still theirs', async () => {
   put('cv.md', '# CV -- Nikhil Rao\n\n## Work Experience\n\n### Café Fédéral -- Pune\n\n**Software Engineer**\nJul 2022 - Present\n\n- Built the tracking API with the São Paulo office\n\n## Education\n\n- BTech in Information Technology, Example Institute (2020)\n');
   put('article-digest.md', '# What they told me\n\n- My notice period is 60 days.\n');
