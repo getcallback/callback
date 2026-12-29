@@ -475,5 +475,9 @@ export function leaveApply(n: string) {
   const run = RUNS.get(n);
   if (!run || run.state.shown) return; // the form is in the user's hands now
   clearTimeout(run.leaving);
-  run.leaving = setTimeout(() => void closeApply(n), LEAVE_MS);
+  const close = () => {
+    if (run.state.phase === "filling") run.leaving = setTimeout(close, LEAVE_MS); // a site can take longer than that to read a CV
+    else void closeApply(n);
+  };
+  run.leaving = setTimeout(close, LEAVE_MS);
 }
