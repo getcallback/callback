@@ -46,10 +46,15 @@ const words = (value) => (typeof value === "string" ? value.trim() : "");
 const link = (value) => (words(value) && !/^https?:\/\//i.test(words(value)) ? `https://${words(value)}` : words(value));
 
 /** What the profile says about the person, with the labels forms use for each. */
+/** What stands around a name, such as "Dr." or ", PhD", and is no part of the first or the last one. */
+const TITLE = /^(?:(?:dr|prof|mr|mrs|ms|mx|er|herr|frau|dipl\.?-?ing)\.\s*|(?:dr|prof|professor|mr|mrs|ms|herr|frau)\s+)+(?=\S)/i;
+const DEGREE = /,?\s+(?:Ph\.?\s?D|MBA|[MB]\.?(?:Sc|Tech|Eng|CA)|PMP|CFA|CPA)\.?(?:,.*)?$/;
 function profileFacts(profile) {
   const { candidate = {}, location = {} } = profile ?? {};
   const name = words(candidate?.full_name);
-  const [first = "", ...rest] = name.split(/\s+/);
+  const bare = name.replace(TITLE, "").replace(DEGREE, "");
+  // With "Rao, Asha" I cannot tell which one is the first.
+  const [first = "", ...rest] = bare.includes(",") ? [] : bare.split(/\s+/);
   const notice = noticeAnswer({ label: "Notice period", type: "text" }, profile)?.value ?? "";
   // `location.city` can be every place they would work in, and a form asks where they live.
   const city = [words(candidate?.location).split(",")[0].trim(), words(location?.city)].find((place) => place && place !== words(location?.country) && !/\bremote\b| and /i.test(place)) ?? "";

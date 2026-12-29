@@ -44,6 +44,15 @@ test("the name, email and phone of another person are never the ones of the pers
   assert.deepEqual(filled("Name of the employee who referred you", "Preferred first name", "First name", "Last name", "Email"), ["", "", "Ada", "Test Person", mail]);
 });
 
+test("a title or a degree is no part of the first or the last name", () => {
+  const parts = (full_name) => Object.values(match([field("First name"), field("Last name"), field("Your full name")], { profile: { ...profile, candidate: { ...profile.candidate, full_name } } })).map(({ value }) => value);
+  assert.deepEqual(parts("Dr. Ada Test"), ["Ada", "Test", "Dr. Ada Test"]);
+  assert.deepEqual(parts("Prof. Dr. Ada Test Person"), ["Ada", "Test Person", "Prof. Dr. Ada Test Person"]);
+  assert.deepEqual(["Ada Test, PhD", "Ada Test, M.Tech, PMP", "Ada Test MBA"].map((name) => parts(name)[1]), ["Test", "Test", "Test"]);
+  assert.deepEqual(parts("Test, Ada").slice(0, 2), ["", ""], "I cannot tell which one is the first");
+  assert.deepEqual(["Er Test", "Drew Msc Person", "Mira Phd"].map((name) => parts(name).slice(0, 2).join("|")), ["Er|Test", "Drew|Msc Person", "Mira|Phd"], "a name that only looks like one stays");
+});
+
 test("personal, legal and pay questions stay with the user unless the profile states the fact", () => {
   const yesNo = { type: "radio", options: ["Yes", "No"], required: true };
   const q = match([field("Expected CTC", { required: true }), field("Current CTC"), field("Gender", { type: "select", options: ["Woman", "Man"] }), field("Will you require visa sponsorship to work in Testland?", yesNo), field("Are you authorized to work in Elsewhere?", yesNo), field("Years of experience", { type: "number" })]);
