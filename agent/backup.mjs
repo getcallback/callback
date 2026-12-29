@@ -108,6 +108,7 @@ export async function saveCopy({ fresh = false } = {}, { base = backupFolder(), 
   try { assertContactsNotSynced(folder, true); } catch (cause) {
     throw new Error(`I saved nothing, because ${shortPath(folder)} is copied to the internet, and a copy has other people's contact details in it. Set CALLBACK_BACKUP_DIR to a folder that stays on this computer, such as ${backupFolder({})}, start Callback again, then save the copy.`, { cause });
   }
+  if (!existsSync(path.dirname(folder))) throw new Error(`I saved nothing, because the folder ${shortPath(path.dirname(folder))} is not there. If it is on another disk, connect that, then try again.`);
   const ran = await promisify(execFile)(process.execPath, [SCRIPT, '--dest', folder, '--include-contacts', '--json'], { env: { ...process.env, CALLBACK_ROOT: root }, maxBuffer: 32e6 }).catch((err) => err);
   // Kept even when a file failed, so trying again carries on in the same folder.
   const last = lastBackup(folder);
