@@ -465,6 +465,12 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
         nativeName,
       });
     }
+    // A part that keeps its boxes to itself (shadow DOM) is out of reach here. What the form needs in it is listed without a mark, so it is theirs to do.
+    const inside = (root: Document | ShadowRoot | Element): Element[] => Array.from(root.querySelectorAll("*")).flatMap((host) => (host.shadowRoot ? [...Array.from(host.shadowRoot.querySelectorAll("input, textarea, select")), ...inside(host.shadowRoot)] : []));
+    for (const el of Array.from(document.forms).flatMap(inside) as HTMLInputElement[]) {
+      const label = normalize(pure(el.labels?.[0] ?? null) || el.getAttribute("aria-label") || el.placeholder || (el.getRootNode() as ShadowRoot).textContent).slice(0, 300);
+      if (isVisibleNode(el) && el.type !== "hidden" && (el.required || starred(label))) fields.push({ id: `co${n++}`, type: ["textarea", "file", "checkbox", "radio"].includes(el.type) ? el.type : el.matches("select") ? "select" : "text", label, required: true, options: choices(el) });
+    }
     if (known.length) {
       const plain = (label: unknown) => String(label).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
       const parts = fields.map((field) => document.querySelectorAll(`[data-co-field="${field.id}"]`));

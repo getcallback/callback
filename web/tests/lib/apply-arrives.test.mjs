@@ -164,3 +164,9 @@ chrome("a list that is a button gets its answer, and is not taken for empty once
   assert.deepEqual([await page.locator("#Degree-now").innerText(), issues.map(({ code, labels }) => [code, labels])], ["Master of Arts", [["fill-unverified", ["Country *"]]]]);
   assert.deepEqual(await readAnswers(page.mainFrame()), { co0: "Tara Quill", co1: "Master of Arts" });
 });
+
+chrome("a needed box in a part that the page keeps to itself is listed, and told as not filled in", async (t) => {
+  const part = (inside) => `<div><template shadowrootmode="open">${inside}</template></div>`;
+  const { fields, issues } = await fill(t, `<form>${NAME}${part('<label for="p">Phone number *</label><input id="p">')}${part("<p>Nickname</p><input>")}</form>${part("<p>Search *</p><input>")}`, { "Full name": "Tara Quill", "Phone number": "900 000 000" });
+  assert.deepEqual([fields.map((field) => field.label), issues.map(({ code, labels }) => [code, labels])], [["Full name", "Phone number *"], [["fill-unverified", ["Phone number *"]]]]);
+});
