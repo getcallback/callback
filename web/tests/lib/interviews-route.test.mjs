@@ -9,7 +9,7 @@ import "../helpers/web-ts-alias-loader.mjs";
 import { acquireDirLock } from "../../../engine/lib/dir-lock.mjs";
 import { saveKit } from "../../../agent/kits.mjs";
 import { addTest, sentTest } from "../../../agent/test-task.mjs";
-import { change, finish, freshTurn, loadSession, nextQuestion, removeSession, saveAnswer, startPractice } from "../../../agent/interview.mjs";
+import { change, finish, freshTurn, loadSession, nextQuestion, removeSession, saveAnswer, startPractice, startReal } from "../../../agent/interview.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "co-interviews-"));
 Object.assign(process.env, { CALLBACK_ROOT: root, CALLBACK_CODE_ROOT: fileURLToPath(new URL("../../..", import.meta.url)) });
@@ -88,4 +88,15 @@ test("a test that is sent in, or past its day, is not coming up", async () => {
   await sentTest("2", root);
   const { readInterviews } = await import("@/lib/interviews/server.ts");
   assert.deepEqual((await readInterviews()).jobs.map(({ n, booked }) => [n, booked]).sort(), [["1", true], ["2", false], ["3", false]]);
+});
+
+test("an interview of today is coming up until they tell me how it went", async () => {
+  const today = new Date().toLocaleDateString("en-CA");
+  writeFileSync(join(root, "data", "applications.md"), ["| # | Date | Company | Role | Score | Status | PDF | Report | Notes |", "|---|---|---|---|---|---|---|---|---|", "| 9 | 2026-02-02 | Fixture 9 | Engineer | 4.2/5 | Interview | ✅ | [009](../reports/009-x.md) | |", ""].join("\n"));
+  saveKit("9", { company: "Fixture 9", title: "Engineer", interview_on: today, interview: { round: "coding", on: today, at: "10:00", starts: `${today}T10:00:00.000Z` } }, root);
+  const { readInterviews } = await import("@/lib/interviews/server.ts");
+  const row = async () => (await readInterviews()).jobs.map(({ booked, date, met }) => [booked, date, met]);
+  assert.deepEqual(await row(), [[true, today, today]]);
+  startReal({ n: "9", round: "coding", date: today, told: "They asked how I would test it." }, root);
+  assert.deepEqual(await row(), [[false, null, today]]);
 });
