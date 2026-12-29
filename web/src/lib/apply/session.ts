@@ -463,7 +463,7 @@ export async function blockSending(id: string): Promise<void> {
 /** Submit is the person's to press again. Opening the form can have blocked its page too. */
 export async function allowSending(id: string): Promise<void> {
   const s = SESSIONS.get(id);
-  if (!s) return;
+  if (!s || (s.handedOff && !s.wall)) return; // theirs already. It can be asking them "Send it now?", and says nothing to me until they answer
   await Promise.all([giveNewTabsBack(s.page), ...s.page.frames().map((frame) => releaseSubmitBlock(frame))]);
   if (s.wall) await s.context.unroute("**/*", s.wall).catch(() => {});
   s.wall = undefined;
@@ -769,10 +769,11 @@ export async function handoffSession(id: string): Promise<void> {
     try {
       const cdp = await s.context.newCDPSession(s.page);
       const { windowId, bounds } = await cdp.send("Browser.getWindowForTarget");
-      const [wide, high] = await s.page.evaluate(() => [screen.availWidth, screen.availHeight]).catch(() => [0, 0]);
-      if (!s.handedOff) await cdp.send("Browser.setWindowBounds", { windowId, bounds: { left: 80, top: 60, width: Math.min(1280, (wide || 1360) - 80), height: Math.min(920, (high || 980) - 60), windowState: "normal" } });
-      else if (bounds.windowState === "minimized") await cdp.send("Browser.setWindowBounds", { windowId, bounds: { windowState: "normal" } });
-      await cdp.detach().catch(() => {});
+      if (!s.handedOff) {
+        const [wide, high] = await s.page.evaluate(() => [screen.availWidth, screen.availHeight]).catch(() => [0, 0]);
+        await cdp.send("Browser.setWindowBounds", { windowId, bounds: { left: 80, top: 60, width: Math.min(1280, (wide || 1360) - 80), height: Math.min(920, (high || 980) - 60), windowState: "normal" } });
+      } else if (bounds.windowState === "minimized") await cdp.send("Browser.setWindowBounds", { windowId, bounds: { windowState: "normal" } });
+      void cdp.detach().catch(() => {}); // it waits while the page asks them something
     } catch {
       /* no CDP: bringToFront still raises it */
     }

@@ -298,6 +298,20 @@ describe("with a real form", { skip: !process.env.APPLY_UPLOAD_BROWSER_TEST, con
     assert.equal(now.questions.find((q) => q.label === "First name").missed, false, "what I read before is still known");
   });
 
+  test("a form that asks them something comes to the front, and its question stays open", async () => {
+    await post({ do: "open" });
+    const now = await until("ready");
+    for (const q of now.questions.filter((one) => one.must && !one.value)) await post({ do: "answer", id: q.id, value: q.options[0] ?? "1" });
+    await post({ do: "fill" });
+    assert.equal((await until("filled")).shown, true);
+    const asked = new Promise((resolve) => { page.once("dialog", resolve); });
+    const said = page.evaluate(() => confirm("Send it now?"));
+    const question = await asked;
+    const shown = await Promise.race([post({ do: "show" }), new Promise((resolve) => { setTimeout(resolve, 3_000, "nothing came"); })]);
+    await question.accept();
+    assert.deepEqual([shown.state?.shown, await said], [true, true]);
+  });
+
   test("closing the form's window is noticed", async () => {
     await post({ do: "open" });
     await until("ready");
