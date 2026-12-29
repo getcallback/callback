@@ -85,6 +85,14 @@ test('they offer three times, one press picks one, and it stands in the answer i
   fresh();
   await keepReply(n, '2027-01-02T09:00:00Z', { none: true }, root);
   assert.deepEqual([loadKit(n, root).interview_on, loadKit(n, root).replies[0].interview.none, loadKit(n, root).messages.length], [null, true, 1], 'the answer that said yes is gone');
+
+  // They press Undo while the answer that turns the times down is still being written, and pick one after all.
+  const writes = (body, meanwhile) => doWork({ kind: 'message', subject: n, input: { purpose: 'reply', channel: 'Email', received: said, ask: async () => { await meanwhile?.(); return { subject: null, body }; } } }, () => {});
+  const back = () => undoReply(n, '2027-01-02T09:00:00Z', root);
+  await writes('Hello Imran,\n\nThose times do not work for me. Could we do [your times]?\n\nTara', back);
+  assert.deepEqual(loadKit(n, root).messages.map(({ body }) => /do not work/.test(body)), [false, false], 'it does not land on top of the one that says yes');
+  await writes('Hello Imran,\n\n[the time you pick] works for me.\n\nTara', () => keepReply(n, '2027-01-02T09:00:00Z', { date: '2027-01-07', time: '22:00' }, root));
+  assert.match(loadKit(n, root).messages[0].body, /Thursday 7 January at 16:30 London time works for me/, 'and the time they pick meanwhile goes in');
   saveKit(n, { replies, messages, interview_on, interview }, root);
 });
 

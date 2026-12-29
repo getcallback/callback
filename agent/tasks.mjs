@@ -32,7 +32,7 @@ import { morning } from './morning.mjs';
 import { readPackage } from './ctc.mjs';
 import { backing, heardOf, payToAsk, readOffer, reasonToGive, replyWithReason } from './offer.mjs';
 import { fileOutcome } from './outcome.mjs';
-import { answerReply } from './reply.mjs';
+import { answerReply, asChosen } from './reply.mjs';
 import { checkTest } from './test-check.mjs';
 import { planTest, theirLimits } from './test-task.mjs';
 import { writePitch } from './pitch.mjs';
@@ -311,7 +311,8 @@ const WORK = {
     step('Writing the message');
     const message = await writeMessage({ job: { ...kit, against: kit.replies?.[0]?.against, wants: kit.replies?.[0]?.asks, choice: kit.replies?.[0]?.interview }, post: loadPost(kit.job_id) ?? '', answers: kit.answers, ...(input.purpose === 'more_time' && kit.offer && { received: kit.offer.text }), ...input });
     const { sent } = (await applicationsNow()).find((entry) => entry.n === String(Number(n)));
-    saveKit(n, ({ messages = [] }) => ({ messages: [{ ...message, logged: sent.length }, ...messages] }));
+    // They may have pressed Undo, or picked a time, while I wrote.
+    saveKit(n, ({ messages = [], replies }) => { const fits = input.purpose === 'reply' ? asChosen(message, replies?.[0]?.interview) : message; return fits ? { messages: [{ ...fits, logged: sent.length }, ...messages] } : {}; });
   },
   /** Find who to write to about this job, and write to the first of them. With a `name`, only the message to that person. */
   async people(n, step, input, { kept } = {}) {

@@ -172,6 +172,8 @@ const offeredTimes = ({ times = [], zone = null } = {}, today) => times.map((tim
 
 /** Put the time they picked where the answer leaves room for it. */
 const withTime = (message, picked) => (picked && message.purpose === 'reply' ? { ...message, body: message.body.replaceAll(TIME_GAP, picked) } : message);
+/** An answer beside what they chose while I wrote it, with `choice` the interview as they left it: the time they picked goes in. Null when it says that no time works and one may, or the other way round. */
+export const asChosen = (message, choice) => (Boolean(choice?.none) === Boolean(message.none) ? withTime(message, choice?.picked) : null);
 
 const LAST_TRY = 2; // askClaude asks three times
 /** Costs that a real employer writes about too, so on these Claude has the last word. */
@@ -270,7 +272,7 @@ export async function answerReply(n, kit, step, { text: received, call = false, 
   const asRead = (now) => now?.replies?.find((entry) => entry.at === reply.at)?.interview;
   const message = await writeMessage({ job: { ...kit, ...without(kit, instead), clash, against: reply.against, wants: reply.asks, choice: asRead(loadKit(n)) }, post: loadPost(kit.job_id) ?? '', answers: kit.answers, purpose: 'reply', channel: 'Email', received: reply.text, ask });
   // They may have picked a time while I wrote. When none works for them, the answer that says so is on its way.
-  saveKit(n, (now) => (asRead(now)?.none && !message.none ? {} : { messages: [{ ...withTime(message, asRead(now)?.picked), logged: sent.length }, ...(now.messages ?? [])] }));
+  saveKit(n, (now) => { const fits = asChosen(message, asRead(now)); return fits ? { messages: [{ ...fits, logged: sent.length }, ...(now.messages ?? [])] } : {}; });
 }
 
 const rowOf = (n, root) => loadTrackerRows(root).rows.find((entry) => Number(entry.report?.match(/\[(\d+)\]/)?.[1]) === Number(n));
