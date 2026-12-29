@@ -1,6 +1,6 @@
 // Changes to a CV. Each takes the CV and returns a new one, so undo only has to keep the old ones.
 import { cleanDesign, readable } from "./design.mjs";
-import { siteText } from "./one-row.mjs";
+import { inBrackets, siteText } from "./one-row.mjs";
 import { asPrinted, cut, lineRuns, marksOf, onPage, orderOf, paperHtml, plain, toMarkdown, usualName } from "./paper.mjs";
 
 /** @typedef {import("./types").Cv} Cv */
@@ -24,10 +24,11 @@ export function placeOf(item) {
   return { list: item.slice(0, dot), at: Number(item.slice(dot + 1)) };
 }
 
-/** The words of a line. A link in the contact row is there as people say it, and a heading that they gave no name has its usual one. @param {Cv} cv @returns {string} */
+const PLACE = /^(?:experience|education)\.\d+\.location$/;
+/** The words of a line as they stand on the page. A link in the contact row is there as people say it, the place of a job has no brackets of its own, and a heading that they gave no name has its usual one. @param {Cv} cv @returns {string} */
 export function textAt(cv, path) {
   const value = getAt(cv, path) ?? (path.startsWith("sections.") ? usualName(path.slice(9)) : "");
-  return value && typeof value === "object" ? siteText(value) : String(value);
+  return value && typeof value === "object" ? siteText(value) : PLACE.test(path) ? inBrackets(String(value)) : String(value);
 }
 
 /** The lines that have a place, by their words: from the top of the page down, as `paint` counts them, and what is hidden after that. @param {Cv} cv @returns {Map<string, string[]>} */
@@ -428,8 +429,7 @@ export function afterSave(cv, sent) {
 const tidyAt = (text, at) => Math.min(text.slice(0, at).replace(/\s+/g, " ").trimStart().length, text.replace(/\s+/g, " ").trim().length);
 /** The looks of the lines that are still there, and only what `paint` knows. */
 function cleanMarks(sent, cv) {
-  const words = (value) => (typeof value === "string" ? [plain(value)] : value && typeof value === "object" ? Object.values(value).flatMap(words) : []);
-  const there = new Set(words({ ...cv, marks: null, candidate: { ...cv.candidate, sites: LINKS.map((field) => textAt(cv, `candidate.${field}`)) } }));
+  const there = byWords(cv);
   const marks = Object.entries(sent && typeof sent === "object" ? sent : {}).flatMap(([text, all]) => {
     const line = text.replace(/\s+/g, " ").trim();
     const kept = (Array.isArray(all) ? all : []).flatMap(([start, end, look, nth] = []) => {

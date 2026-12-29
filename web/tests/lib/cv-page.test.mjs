@@ -146,6 +146,15 @@ test("a look changes no fact: a link leads where it did, and a date is written a
   assert.equal(format(CV, [{ path: "projects.0.name", start: 0, end: 4 }], { href: null }).projects[0].name, "Kite: Fast Builds", "a link they take off is off");
 });
 
+test("the place of a job with brackets of its own is changed as it stands on the page, with a comma", () => {
+  const cv = { ...CV, experience: [{ ...CV.experience[0], location: "Halle (Saale)" }, CV.experience[1]] };
+  const path = "experience.0.location";
+  const blue = format(cv, [{ path, start: 7, end: 12 }], { color: "#1d4ed8" });
+  assert.deepEqual([blue.experience[0].location, blue.marks], ["Halle (Saale)", { "Halle, Saale": [[7, 12, { c: "#1d4ed8" }]] }], "the words are under the ones that print");
+  assert.deepEqual(withEdits(cv, blue, [cv]).marks, blue.marks);
+  assert.equal(putIn(cv, path, 12, 12, runsOf(" Nord")).experience[0].location, "Halle, Saale Nord");
+});
+
 test("a design is only what can be set, and can be read", () => {
   assert.deepEqual(cleanDesign({ size: 99, margin: 1, lines: "x", bullet: "dash", top: "left", rule: "}body{", color: "#ffff00", ink: "#1e3a5f", font: "Comic Sans" }), { size: 12, margin: 5, bullet: "dash", ink: "#1e3a5f" });
   assert.deepEqual([cleanDesign({ top: "left" }), cleanDesign(null), readable("#ffffff"), readable("#008080"), readable("red")], [undefined, undefined, false, true, false]);
