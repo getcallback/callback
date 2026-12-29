@@ -36,7 +36,7 @@ import { markThese, stillOld, writeMarked } from './more-on-cvs.mjs';
 import { reasonsFor, stageReached } from './outcome.mjs';
 import { install, lastLook, schedule, uninstall } from './morning.mjs';
 import { backToSent, firstName, oneOf, personKey, placesAsked, waitingAsks } from './network.mjs';
-import { approvedCv, history, houseRules, isBreak, noNotice, ownVoice, readProfile, voice, withMore } from './person.mjs';
+import { approvedCv, history, houseRules, isBreak, noNotice, ownVoice, readProfile, theirPay, voice, withMore } from './person.mjs';
 import { markScam, setInterview } from './reply.mjs';
 import { WORTH_APPLYING } from './score.mjs';
 import { jobNow, notOnCv, saveSettle, settling, signedFor } from './settle.mjs';
@@ -195,6 +195,13 @@ function onForms(root, same, edit) {
   }
 }
 
+/** What I wrote as an answer is what their profile said, in the same words or with some around it: "₹48 lakh fixed", "€52,000" for "52.000 €". */
+function fromProfile(answer, old, currency) {
+  if (answer === old || (/\d/.test(old) && answer.includes(old))) return true;
+  const [mine, theirs] = [answer, old].map((words) => theirPay(words, currency));
+  return Boolean(mine && theirs) && mine.currency === theirs.currency && mine.low >= theirs.low && mine.high <= theirs.high;
+}
+
 /** What I put on a form from their profile, such as the pay to ask for, follows the profile until that form goes out. What they wrote to one employer stays. Only their notice is one fact for all, and the last they said of it holds. `before`: the text of the profile before the change. */
 export function formsFollow(before, root = getCallbackRoot(), said = null) {
   const [was, now] = [loadYaml(before) ?? {}, readProfile(root)];
@@ -206,7 +213,7 @@ export function formsFollow(before, root = getCallbackRoot(), said = null) {
       const notice = sameQuestion(q.question) === NOTICE;
       if (!q.answer || q.answer === said || (q.from_you && !notice)) return q;
       const [old, next] = [from(was, q), from(now, q)];
-      return old.answer === next.answer || (!notice && q.answer !== old.answer) ? q : next;
+      return old.answer === next.answer || (!notice && !fromProfile(q.answer, old.answer, was.compensation?.currency)) ? q : next;
     };
     if (kit.answers.some((q) => follow(q) !== q)) saveKit(n, ({ answers = [] }) => ({ answers: answers.map(follow) }), root);
   }

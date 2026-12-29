@@ -850,6 +850,14 @@ test('a form that has not gone out says what the You page says now, and what the
   formsFollow(before, own);
   assert.deepEqual(loadKit(n, own).answers.map(({ answer }) => answer), ['₹65 lakh fixed', '90 days', '90', pay, 'I like maps.']);
   assert.deepEqual(loadKit(sent, own).answers, answers, 'what was sent stays as it was sent');
+  // What I wrote is the same figure in other words, and they live in another city now.
+  const written = [['Expected CTC', '₹65,00,000 a year'], ['Expected salary', 'About ₹40 lakh to start with'], ['Which city do you currently live in?', 'Bengaluru'], ['Why us?', 'I like the maps of Bengaluru.']];
+  const now = readFileSync(profile, 'utf8');
+  saveKit(n, { answers: written.map(([question, answer]) => ({ question, answer, needs_you: false })) }, own);
+  writeFileSync(profile, setField(setField(now, 'compensation', 'target_range', '₹70 lakh'), 'candidate', 'location', 'Pune, India'));
+  formsFollow(setField(now, 'candidate', 'location', 'Bengaluru, India'), own);
+  assert.deepEqual(loadKit(n, own).answers.map(({ answer }) => answer), ['₹70 lakh', 'About ₹40 lakh to start with', 'Pune', 'I like the maps of Bengaluru.']);
+  saveKit(n, { answers: answers.map((a) => ({ ...a })) }, own);
   toldOnForm({ question: 'What is your notice period?', company: 'Lumen Labs', answer: '60 days' }, own);
   assert.deepEqual(loadKit(n, own).answers.slice(1, 3).map(({ answer }) => answer), ['60 days', '60'], 'also when they said it on another form');
 });

@@ -69,7 +69,7 @@ function profileFacts(profile) {
     { name: "Email", asks: /^(your |personal |contact )?e ?mail( address| id)?$/, value: words(candidate?.email) },
     { name: "Phone", asks: /^(your |contact |mobile |cell )?(phone|mobile|telephone)( phone)?( number| no)?$|^contact number$/, value: words(candidate?.phone) },
     { name: "Location", asks: /^(your )?(current )?location( city| city country)?$|^where (are you|do you) (currently )?(based|located|live)$|^(current )?city (and )?country$/, value: words(candidate?.location) },
-    { name: "City", asks: /^(your |current )?city$/, value: city },
+    { name: "City", asks: /^(your |current )?city$|^(what|which) city (are you|do you) (currently |now )?(based|located|live)( in)?( now| currently| today)?$/, value: city },
     { name: "Country", asks: /^(your |current )?country( of residence)?$/, value: words(location?.country) },
     { name: "LinkedIn", asks: /^(your )?linked ?in( profile)?( url| link)?$/, value: link(candidate?.linkedin) },
     { name: "GitHub", asks: /^(your )?git ?hub( profile)?( url| link)?$/, value: link(candidate?.github) },
@@ -204,7 +204,9 @@ const placeOf = (kit) => [kit?.evaluation?.where?.quote, kit?.evaluation?.role?.
 export function answeredBefore(answers, { kit, profile }) {
   // Their last form is no better source for their notice: what they gave there is in the profile too, and may have changed since.
   const open = (a) => a.needs_you && (!a.answer || (a.from_last && asksNotice(a.question)));
-  const known = new Map(matchFields({ kit: { ...kit, answers }, profile, fields: answers.map((a, i) => ({ id: i, type: a.options?.length ? "select" : "text", label: a.question, options: a.options })) }).map((q) => [q.id, q]));
+  // An open question with nothing beside it says nothing, so the facts of their profile are looked at too.
+  const says = answers.filter((a) => a.answer || a.note || a.from_you);
+  const known = new Map(matchFields({ kit: { ...kit, answers: says }, profile, fields: answers.map((a, i) => ({ id: i, type: a.options?.length ? "select" : "text", label: a.question, options: a.options })) }).map((q) => [q.id, q]));
   return answers.map((a, i) => { const q = known.get(i); return open(a) && q?.value && q.from === "profile" ? { ...a, answer: q.value, needs_you: false, from_last: undefined } : a; });
 }
 
