@@ -300,7 +300,7 @@ export async function savePortals(change: { titles?: string[]; places?: string[]
     // A feed I read by default is not in their file until they switch it off.
     const flip = (list: "tracked_companies" | "job_boards", name: string, on: boolean) => {
       const feed = list === "job_boards" && everyPlace(doc).job_boards?.find((board) => board.name === name);
-      return switchEntry(source, list, name, on) ?? (feed ? addBoard(source, { ...feed, enabled: on }) : null);
+      return switchEntry(source, list, name, on) ?? (feed ? addBoard(source, { name, enabled: on }) : null);
     };
     return "list" in change ? flip(change.list, change.name, change.on) : changeSearch(source, change);
   });

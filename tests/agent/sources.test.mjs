@@ -75,6 +75,13 @@ test('switching off one of our feeds leaves the other feed that uses the same co
   assert.ok(!after.includes(one.name) && after.includes(two.name));
 });
 
+test('one of our feeds they switched off and on again still looks where they live now', () => {
+  const himalayas = (enabled, country) => scanList({ job_boards: [{ name: 'Himalayas', enabled }] }, dueSources(TODAY, {}, country)).job_boards.filter(({ name }) => name === 'Himalayas');
+  assert.deepEqual(himalayas(true, 'Germany'), [{ name: 'Himalayas', provider: 'himalayas', q: 'Software Engineer', sort: 'recent', country: 'DE', enabled: true }]);
+  assert.deepEqual(himalayas(false, 'India').map(({ enabled, country }) => [enabled, country]), [[false, 'IN']]);
+  assert.deepEqual(scanList({ job_boards: [{ name: 'Himalayas', enabled: true }] }, []).job_boards, [], 'and rests on a day it is not due');
+});
+
 test("a feed for one country is only read for someone who lives there", () => {
   const names = (country) => dueSources(TODAY, {}, country).map((feed) => feed.name);
   assert.ok(names('india').includes('a16z network: India'));
