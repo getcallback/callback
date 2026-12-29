@@ -22,7 +22,7 @@
   & ul, & ol { list-style: none; padding: 0; }
   & h3, & h4 { font-size: inherit; line-height: inherit; letter-spacing: inherit; font-weight: 600; }
   & h3:focus { outline: 0; }
-  & button { font: inherit; letter-spacing: inherit; color: inherit; background: none; border: 0; padding: 0; min-height: 0; border-radius: 0; text-align: start; cursor: default; box-shadow: none; transition: none; }
+  & button { font: inherit; letter-spacing: inherit; text-rendering: inherit; color: inherit; background: none; border: 0; padding: 0; min-height: 0; border-radius: 0; text-align: start; cursor: default; box-shadow: none; transition: none; }
   & fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
   & small { font-size: inherit; }
   & [data-m] { transform-origin: 0 0; }

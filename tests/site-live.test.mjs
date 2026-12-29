@@ -221,6 +221,8 @@ test('the window in a browser', async (t) => {
       assert.ok(rows.length >= 6, `${width} px`);
       for (const { line, rows: count, used } of rows) assert.ok(count === 1 || (count === 2 && used > 0.47), `${width} px, ${line}: ${count} rows, the last one used to ${Math.round(used * 100)} %`);
     }
+    const drawn = await tab.evaluate(() => [...new Set([...document.querySelectorAll('.live-sheet, .live-sheet *')].map((el) => getComputedStyle(el).textRendering))]);
+    assert.deepEqual(drawn, ['geometricprecision'], 'without it, Chrome on Linux rounds the width of each letter, and lines break elsewhere');
     await tab.context().close();
   });
 
