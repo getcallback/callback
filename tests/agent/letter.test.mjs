@@ -162,7 +162,10 @@ test('a degree, a certificate, a language or a field that is not in their histor
   for (const [question, options] of [['Highest degree', degrees], ['What is your highest level of education?', degrees]]) assert.deepEqual([left("Bachelor's", question, options), left("Master's", question, options), left('PhD', question, options)], [0, 1, 1], question);
   for (const question of ["Do you have a Bachelor's degree?", "Do you have a Bachelor's or a Master's degree?", 'Do you speak German?', 'Do you speak English?', 'Are you a Certified Kubernetes Administrator?', 'Have you worked on refunds?']) assert.equal(left('Yes', question), 0, question);
   for (const question of ["Do you have a Master's degree?", 'Are you AWS certified?', 'Do you have a driving licence?', 'Do you speak French?', 'Have you worked in healthcare before?', 'Have you worked at a bank?']) assert.equal(left('Yes', question), 1, question);
-  assert.equal(left('No', "Do you have a Master's degree?"), 0);
+  assert.deepEqual(['No', 'N/A'].map((answer) => left(answer, "Do you have a Master's degree?")), [0, 0]);
+  const levels = ['None', 'A2', 'B2', 'C1'];
+  for (const [question, answer, options] of [['What is your level of German?', 'B2', levels], ['Do you speak German at B2 level or higher?', 'Yes', yesNo], ['Which languages do you speak?', 'German', []], ['Do you have relevant work experience?', 'Yes', yesNo]]) assert.equal(left(answer, question, options), 0, question);
+  for (const [question, answer, options] of [['What is your level of German?', 'C1', levels], ['What is your level of French?', 'B2', levels], ['Do you have experience in healthcare?', 'Yes', yesNo]]) assert.equal(left(answer, question, options), 1, question);
   const diploma = '- Diploma in Computer Engineering, Example Polytechnic (2019)';
   assert.deepEqual(["Master's", 'PhD'].map((answer) => choiceWithoutProof({ question: 'Highest degree', options: degrees }, answer, diploma).length), [1, 1], 'a diploma is no degree of a master');
   assert.equal(choiceWithoutProof({ question: 'Highest degree', options: degrees }, "Master's", '- Diplom in Informatik, Universität Beispielstadt (2012)').length, 0);

@@ -92,14 +92,16 @@ export async function claimsWithoutProof(text, { kit, post = '', said = '' }, ro
   }
 }
 
-const ASKS_WORK = /\bexperience\b|\bhave you\b|\b(?:proficien|familiar|skill|expert|hands-on|certif|licen[cs]e|(?:speak|fluen)(?!.*\benglish\b))/i; // whoever has an English CV is not asked about English
+const ASKS_WORK = /\bexperience\b|\bhave you\b|\b(?:proficien|familiar|skill|expert|hands-on|certif|licen[cs]e|(?:speak|fluen)(?!.*\benglish\b))|\b(?:german|french|spanish|italian|dutch|portuguese|polish|swedish|danish|norwegian|finnish|japanese|chinese|mandarin|arabic|hindi)\b/i; // whoever has an English CV is not asked about English
 const PAPER = /\b(?:certif|licen[cs]e)/i;
 /** What a question can share with any line. */
-const ANY_LINE = ['work worked working before currently ever your'];
+const ANY_LINE = ['work worked working before currently ever your experience experienced relevant similar role'];
+/** A number, or the level of a language. */
+const FIGURE = /\b[ABC][12]\b|\d+(?:\.\d+)?/g;
 /** What they would do is theirs to wish. */
 const ASKS_WISH = /\b(?:would you(?! rate| describe)|interested|willing|want|open to|happy to|like to)\b/i;
 /** Words of a question that claim nothing. */
-const FILLS = /\b(?:at least|minimum|total|overall|professional(?:ly)?|(?:any|one|some|which) of the following)\b/gi;
+const FILLS = /\b(?:at least|minimum|total|overall|professional(?:ly)?|speak|languages?|levels?|or (?:better|above|higher|more)|(?:any|one|some|which) of the following)\b/gi;
 /** What the question gives as examples. The tools in them are looked for by name. What comes after them is asked for: "such as designers, for more than three years". */
 const EXAMPLES = /[\s,(]+(?:such as|for example|e\.g\.)\s[^?.;)]*?(?=,\s+(?:(?:for|with|in|at)\b|and \p{L}+ing\b)|[?.;)]|$)/giu;
 /** "Large Language Models (LLMs)" is one thing, said twice. */
@@ -111,11 +113,11 @@ const saidOnce = (text) => text.replace(/((?:\p{L}+[ -]){2,6})\((\p{Lu}{2,6})s?\
 const claimOf = (question) => saidOnce(question).replace(EXAMPLES, ' ').replace(FILLS, ' ');
 /** A choice from a list, a "Yes" or a number says something about them only beside its question. The two together, when no line of theirs backs that, for them to check. @param {string} own what we know of them */
 export function choiceWithoutProof({ question, options = [] }, answer, own) {
-  if (isSensitiveQuestion(question) || ASKS_WISH.test(question) || /^\W*(?:no|none|not|never|0)\b/i.test(answer)) return [];
+  if (isSensitiveQuestion(question) || ASKS_WISH.test(question) || /^\W*(?:no|none|n\/?a|not|never|0)\b/i.test(answer)) return [];
   const said = `${question.replace(/[\s*:]+$/, '')} ${answer}`;
   const kind = classifyApplyQuestion({ label: question, options });
   if (noSuchDegree(said, own)) return [said];
-  const [things, lines, number] = [thingsIn(question), historyLines(own).flatMap(sentences), inDigits(answer).match(/\d+(?:\.\d+)?/g) ?? []];
+  const [things, lines, number] = [thingsIn(question), historyLines(own).flatMap(sentences), inDigits(answer).match(FIGURE) ?? []];
   const backs = (line) => !saysMore(`${claimOf(question)} ${answer}`, line) && (!PAPER.test(question) || (PAPER.test(line) && things.every((thing) => thingsIn(line).includes(thing))));
   let shown;
   if (kind === 'years-specific') {
@@ -126,7 +128,8 @@ export function choiceWithoutProof({ question, options = [] }, answer, own) {
   } else {
     if (kind === 'years' || !(options.length || answer.split(/\s+/).length < 5) || !(things.length || ASKS_WORK.test(question))) return [];
     const known = thingsIn(own);
-    shown = things.every((thing) => known.includes(thing)) && lines.some((line) => backs(line) && (things.length || sharedWords(claimOf(question), line, ANY_LINE)) && number.every((n) => (inDigits(line).match(/\d+(?:\.\d+)?/g) ?? []).includes(n)));
+    if (!things.length && !sharedWords(claimOf(question), question, ANY_LINE)) return []; // "Do you have relevant work experience?"
+    shown = things.every((thing) => known.includes(thing)) && lines.some((line) => backs(line) && (things.length || sharedWords(`${claimOf(question)} ${answer}`, line, ANY_LINE)) && number.every((n) => (inDigits(line).match(FIGURE) ?? []).includes(n)));
   }
   return shown ? [] : [said];
 }
