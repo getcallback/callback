@@ -284,6 +284,13 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await page.close();
   });
 
+  await t.test("a practice that is deleted is said to be gone", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(new URL("/interviews?past=2020-01-01-000000", url).href, { waitUntil: "networkidle" });
+    assert.match(await page.locator("main").innerText(), /This one is not in your list any more\. It has been deleted\./);
+    await page.close();
+  });
+
   await t.test("a source that is no web address is shown as words, and the interview page stands", async () => {
     const file = path.join(root, "data", "applications", "008.json");
     const was = fs.readFileSync(file, "utf8");

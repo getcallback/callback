@@ -106,8 +106,8 @@ export function InterviewsScreen(data: InterviewsData) {
   const rows = groups.flatMap((group) => group.rows);
   // A closed application has no row here, and still opens from its own page.
   // With nothing picked, open the newest thing on a wide screen: a past round or an interview before a form.
-  // A debrief can name a story they have renamed or deleted since. Another story in its place would mislead.
-  const lost = picked?.startsWith("story-") && !rows.some((row) => row.key === picked);
+  // A debrief can name a story they have renamed or deleted since, and Back can lead to a round they deleted. Another one in its place would mislead.
+  const lost = /^(story|past)-/.test(picked ?? "") && !rows.some((row) => row.key === picked);
   const chosen = lost ? undefined : (rows.find((row) => row.key === picked) ?? (picked?.startsWith("job-") ? { key: picked } : null) ?? rows.find((row) => (row.key.startsWith("round-") ? row.key === `round-${rounds.start.id}` : !/^(real|wrote)$/.test(row.key))) ?? rows[0])?.key;
   const list = useRef<HTMLDivElement>(null);
   const pane = useRef<HTMLDivElement>(null);
@@ -192,7 +192,7 @@ export function InterviewsScreen(data: InterviewsData) {
         {story && <StoryPane key={story.title} story={story} round={every.find((r) => r.id === "behaviour")!} problem={problem} onStart={() => start("behaviour", null, { story: story.title })} onMoved={(title) => reopen(title ? { story: title } : { view: "stories" })} />}
         {chosen === "plan" && <PlanFilePane plan={plan} />}
         {chosen === "exercise" && exercise && <ExercisePane exercise={exercise} problem={problem} onStart={() => once(async () => setProblem(await startExercise(router, exercise)))} />}
-        {lost && <p className="grid h-full place-items-center px-5 text-sm text-quiet max-lg:py-10">This story is not in your list any more. It has been renamed or deleted.</p>}
+        {lost && <p className="grid h-full place-items-center px-5 text-sm text-quiet max-lg:py-10">{view === "past" ? "This one is not in your list any more. It has been deleted." : "This story is not in your list any more. It has been renamed or deleted."}</p>}
       </div>
     </div>
   );
