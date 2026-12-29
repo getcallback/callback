@@ -66,6 +66,9 @@ const yearsIn = (words) => (inDigits(words).match(/\b\d+(?:\.\d+)?\+?(?= years?\
 /** How many of those years were a doctorate, or null without one. */
 export const doctorateIn = (jobs) => { const own = jobs.filter(({ what }) => what === 'doctorate'); return own.length ? yearsWorked(own) : null; };
 
+/** The years of experience, or null when a job says nothing of when it was: counted as none, somebody with years of work would be searched a first job. */
+export const yearsFrom = (jobs) => (jobs.some(({ dates, from }) => !from && !dates.trim()) ? null : yearsWorked(jobs));
+
 /** Is it a day they named, still ahead, with their own words for it? */
 const namedDay = ({ on, quote }, said, today) => flat(said).includes(flat(quote)) && isDay(on) && on >= today && new RegExp(`(?<!\\d)0?${Number(on.slice(8))}(?!\\d)`).test(quote);
 const noDay = (key) => `\`${key}\` needs a day they named, still ahead, written YYYY-MM-DD, and their own words for it. Use null when they named no day.`;
@@ -158,7 +161,7 @@ async function introduce(root) {
     check: (made) => checkIntro(made, source, theirs),
   });
   // Without a CV there is no line to ask about, only all they wrote, and nobody wants to read "nothing big" back over a question.
-  await change((m) => (m.source === source ? { intro: { ...intro, questions: file === TOLD ? intro.questions.map((q) => ({ ...q, about: null })) : intro.questions, text: plainPauses(intro.text), proof: plainPauses(intro.proof), years: yearsWorked(intro.jobs), doctorate: doctorateIn(intro.jobs) } } : null), root);
+  await change((m) => (m.source === source ? { intro: { ...intro, questions: file === TOLD ? intro.questions.map((q) => ({ ...q, about: null })) : intro.questions, text: plainPauses(intro.text), proof: plainPauses(intro.proof), years: yearsFrom(intro.jobs), doctorate: doctorateIn(intro.jobs) } } : null), root);
 }
 
 async function understand(id, root) {

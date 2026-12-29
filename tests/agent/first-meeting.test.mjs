@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { loadYaml } from '../../engine/lib/yaml-document.mjs';
 import { answersFor, yearsWords } from '../../web/src/lib/you/start.mjs';
-import { checkAnswer, checkIntro, copy, doctorateIn, namesTitle, take } from '../../agent/first-ai.mjs';
+import { checkAnswer, checkIntro, copy, doctorateIn, namesTitle, take, yearsFrom } from '../../agent/first-ai.mjs';
 import { bestEmployers } from '../../agent/employers.mjs';
 import { ClaudeLimitError } from '../../agent/claude.mjs';
 import { makeDemo } from '../../agent/demo.mjs';
@@ -801,6 +801,7 @@ test('years of experience are counted from the dates, each month once, and never
   assert.equal(yearsWorked([job('2017-01', null)], now), 9, 'the month that runs is not over yet');
   assert.deepEqual([yearsWorked([job('2025-06', null)], now), yearsWorked([job('2023', '2026')], now), yearsWorked([job(null, null, '2 months')], now), yearsWorked([], now)], [1.5, 3, 0.17, 0]);
   assert.deepEqual([yearsWorked([job(null, null, '1 yr 6 mos')], now), yearsWorked([job('2022', '2022', '2022 - 2022')], now)], [1.5, 0.33], 'the way LinkedIn writes it, and a stay inside one year');
+  assert.deepEqual([yearsFrom([job('2022-03', null), job(null, null)]), yearsFrom([job(null, null, '2 months')]), yearsFrom([])], [null, 0.17, 0], 'a job without dates is asked about, and never counts as no work');
 });
 
 test('a job title they named is kept, and one they did not name is not', () => {
