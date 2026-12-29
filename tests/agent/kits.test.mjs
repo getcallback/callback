@@ -33,6 +33,11 @@ test('an answer only they can give is asked once, and never where it could be wr
     const [again, agreed, pay] = fromLastTime([ask('Current notice period'), ask('I agree to the privacy notice'), { ...ask('What is your notice period?'), note: 'It depends on this job.' }], root);
     assert.equal(pay.answer, '', 'a note beside it means this job decides');
     assert.deepEqual([again.from_last, agreed.answer], [true, '']);
+    // What is true of one employer is not true of the next one.
+    const about = ['Have you worked here before?', 'Do you know anyone on our team?', 'Who referred you to us?', 'Would you relocate for this role?'];
+    const always = ['Do you have a driving licence?', 'Can you tell us your blood type?', 'Tell us about the work you are proud of.'];
+    saveKit('4', { answers: [...about, ...always].map((question) => ask(question, { answer: 'Yes', from_you: true })) }, root);
+    assert.deepEqual(fromLastTime([...about, ...always].map((question) => ask(question)), root).map(({ answer }) => answer), ['', '', '', '', 'Yes', 'Yes', 'Yes']);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
