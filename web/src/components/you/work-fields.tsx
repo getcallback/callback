@@ -6,6 +6,7 @@ import { X } from "lucide-react";
 import { Field, Input, Textarea } from "@/components/ui/field";
 import { Press } from "@/components/ui/press";
 import { cn } from "@/lib/cn";
+import { letterOn } from "@/lib/commands.mjs";
 import { isJobs, type Field as One } from "@/lib/you/fields.mjs";
 
 /** One field on the page. `gone`: they took this line out. It goes when they save. */
@@ -54,11 +55,25 @@ function Lines({ label, more, group, fields, onChange }: { label: string; more: 
   /** The first line of a thing with lines under it, such as a degree with its thesis, goes only with all of it. */
   const stays = (i: number) => shown.length < 2 || (i === 0 && Boolean(fields.slice(1).find(({ gone }) => !gone)?.deep));
   /** Change the lines and go to one of them, before the next key is read: what they type at once belongs to the new line. */
-  const goTo = (row: number, now: Shown[]) => {
+  const show = (row: number, now: Shown[]) => {
     flushSync(() => onChange(now));
     const box = list.current?.querySelectorAll("textarea")[Math.max(0, row)];
     box?.focus();
     box?.setSelectionRange(box.value.length, box.value.length);
+  };
+  /** A browser takes back letters, and knows nothing of a line that came or went. So ⌘Z right after that brings back the lines from before it. */
+  const steps = useRef<{ was: Shown[]; row: number; now: string }[]>([]);
+  const goTo = (row: number, now: Shown[]) => {
+    const at = [...list.current!.children].findIndex((line) => line.contains(document.activeElement));
+    steps.current.push({ was: fields, row: at < 0 ? shown.length - 1 : at, now: JSON.stringify(now) });
+    show(row, now);
+  };
+  const takeBack = (event: React.KeyboardEvent) => {
+    const last = steps.current.at(-1);
+    if (letterOn(event) !== "z" || event.shiftKey || !(event.metaKey || event.ctrlKey) || last?.now !== JSON.stringify(fields)) return;
+    event.preventDefault();
+    steps.current.pop();
+    show(last.row, last.was);
   };
   const write = (row: number, value: string) => {
     const { one, i } = shown[row];
@@ -72,7 +87,7 @@ function Lines({ label, more, group, fields, onChange }: { label: string; more: 
   };
   const add = () => goTo(shown.length, fields.toSpliced((group.at(-1)?.i ?? fields.length - 1) + 1, 0, { at: null, kind: "line", value: "", deep: shown.at(-1)?.one.deep }));
   return (
-    <div role="group" aria-labelledby={id} className="col-span-full">
+    <div role="group" aria-labelledby={id} onKeyDown={takeBack} className="col-span-full">
       <p id={id} className="text-sm font-medium">{label}</p>
       <div className="mt-2 rounded-xl border border-edge">
         <ul ref={list}>

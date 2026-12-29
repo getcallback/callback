@@ -5,6 +5,7 @@ import { readDesk } from "@/app/api/companies/load";
 import { agent, engine, questions, readJobs, work } from "@/lib/agent/server";
 import type { CompanyRecord } from "@/components/companies/company-row";
 import type { AgentJob, Evaluation, Person } from "@/lib/agent/types";
+import { asMeant } from "@/lib/as-meant.mjs";
 import { callbackRoot } from "@/lib/callback";
 import { getProfilePath } from "@/lib/core/profile-path.mjs";
 import { loadYaml } from "@/lib/core/yaml-document.mjs";
@@ -188,7 +189,7 @@ export async function editHistory(edit: (cv: string) => string | null, keep = fa
 async function saveCountry(place: string): Promise<{ is: string; moved: boolean; forms?: FormChanged[] } | null> {
   const { countryNamed, movedTo, sameCountry } = await sponsor();
   const before = profileText();
-  const profile = (loadYaml(before) ?? {}) as { location?: Location };
+  const profile = asMeant(loadYaml(before)) as { location?: Location };
   const [named, had] = [countryNamed(place), String(profile.location?.country ?? "").trim()];
   if (!named) return { is: had, moved: false };
   if (sameCountry(named, had)) return null;
@@ -241,7 +242,7 @@ type BackupModule = { shortPath(file: string): string; copies(): Copy[]; nextFol
 export const backup = () => agent<BackupModule>("backup");
 
 const profileText = () => readOwn(getProfilePath(callbackRoot())) ?? "";
-export const readLocation = () => (loadYaml(profileText()) as { location?: Location } | null)?.location;
+export const readLocation = () => (asMeant(loadYaml(profileText())) as { location?: Location }).location;
 /** What they told me about work permits, and the country they live in when they told me nothing about it. */
 export async function readVisas(): Promise<VisaAnswer[]> {
   const { visaAnswers, permitEnds } = await sponsor();
@@ -290,7 +291,7 @@ export async function readPortals(): Promise<Search | null | { error: string }> 
   if (!fs.existsSync(portals())) return null;
   try {
     const { placesIRead } = await sources();
-    return readSearch(await placesIRead(loadPortalsDocument(portals()).doc)) as Search;
+    return readSearch(await placesIRead(asMeant(loadPortalsDocument(portals()).doc))) as Search;
   } catch (err) {
     if (err instanceof PortalsConfigError) return { error: howToMend(err) };
     throw err;

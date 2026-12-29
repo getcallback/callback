@@ -155,38 +155,52 @@ body {
   text-rendering: optimizeLegibility;
 }
 h1, h2, h3 { text-wrap-style: balance; } /* only the style: the short form would also let a line wrap that has to stay one */
-p { text-wrap-style: pretty; } /* no word stands alone on the last line */
+p, li, dt, dd, label, summary, .row { text-wrap-style: pretty; } /* no word stands alone on the last line */
 ::selection { background: color-mix(in srgb, var(--accent) 22%, transparent); }
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { transition-duration: 0s !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; }
 }
 
-/* Anything you can press answers the pointer at once and lets go softly. */
-@utility press {
-  transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease, box-shadow 160ms ease, opacity 160ms ease, scale 120ms ease;
-  &:hover { transition-duration: 60ms; }
+/* What is pressed is a shade deeper from that moment on, whatever its ground, and lets go softly. A browser that does not know `@property` lets go at once. */
+@property --pressed { syntax: "<color>"; inherits: false; initial-value: transparent; }
+@utility answers {
+  background-image: linear-gradient(var(--pressed), var(--pressed));
+  &:active:not(:disabled, [aria-disabled="true"], :has(:is(a, button):active)) { --pressed: var(--fill-strong); transition-duration: 0s; }
 }
-/* A row that opens something: the whole row lights up, a little wider than its text. */
+/* Anything you can press answers the pointer at once and lets go softly. What is off while something saves fades only when that takes longer than a blink. */
+@utility press {
+  transition: --pressed 160ms ease, scale 160ms ease, opacity 160ms ease var(--later, 0s), background-color var(--in, 160ms) ease, color var(--in, 160ms) ease, border-color var(--in, 160ms) ease, box-shadow var(--in, 160ms) ease;
+  @variant hover { --in: 60ms; }
+  &[aria-disabled="true"] { --later: 200ms; }
+  &:not(input, textarea) { @apply answers; }
+}
+/* A row that opens something: the whole row lights up, a little wider than its text. The choice moves with the key that moves it: on its way, its words would stand on the wrong ground. */
 @utility row {
   border-radius: var(--radius-xl);
   padding: 0.5rem 0.75rem;
-  transition: background-color 160ms ease;
+  transition: --pressed 160ms ease;
+  @apply answers;
   outline-offset: -2px;
-  &:hover { background: var(--fill); transition-duration: 60ms; }
-  &:is([aria-current="true"], [aria-current="location"], [aria-pressed="true"]) { background: var(--fill-strong); }
+  @variant hover { background-color: var(--fill); }
+  &:is([aria-current="true"], [aria-current="location"], [aria-pressed="true"]) { background-color: var(--fill-strong); }
   /* Beside what it opened, the chosen row takes the colour while the keyboard is on it, as in every list of a Mac. */
   @container page (width >= 54rem) {
-    &[aria-current="true"]:focus { background: var(--chosen); outline: none; &, & * { color: var(--chosen-ink); } .bg-soft { background: rgb(255 255 255 / 0.16); } }
+    &[aria-current="true"]:focus { background-color: var(--chosen); outline-color: transparent; &, & * { color: var(--chosen-ink); } .bg-soft { background: rgb(255 255 255 / 0.16); } }
   }
+}
+/* Words that can be pressed and have no ground of their own step back while they are. */
+@utility dims {
+  transition: color 160ms ease, text-decoration-color 160ms ease, opacity 160ms ease var(--later, 0s);
+  &:active:not([aria-disabled="true"]) { opacity: 0.55; transition-duration: 0s; }
 }
 /* A link among words. */
 @utility link {
+  @apply dims;
   color: var(--accent);
   font-weight: 500;
   text-decoration: underline transparent;
   text-underline-offset: 0.25em;
-  transition: text-decoration-color 160ms ease;
-  &:hover { text-decoration-color: currentColor; }
+  @variant hover { text-decoration-color: currentColor; }
 }
 
 /* A link that stands by itself: as high as a small button, and on a phone as big as a finger. Its words keep their place. */
@@ -274,6 +288,7 @@ nav.bar > * { font-size: min(var(--text-xs), 4.1vw); }
   /* What opens: a mark at the left edge, and its words after it. */
   summary { position: relative; list-style: none; padding-block: 0.5rem; padding-left: 1.25rem; align-content: center; }
   @variant finger { summary { min-height: 2.75rem; } }
+  summary:not(.row) { @apply dims; }
   /* Where the keyboard is. A thing keeps its own corner, and words get a soft one. */
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm); }
   /* Next says the title of every address, also for each row they walk past in a list. `keep-focus.ts` says each page once. */
@@ -295,19 +310,21 @@ nav.bar > * { font-size: min(var(--text-xs), 4.1vw); }
 @media (pointer: coarse) { input, select, textarea { font-size: 1rem; } }
 
 button:not(:disabled), summary, select:not(:disabled) { cursor: pointer; }
+/* A phone draws a grey box of its own over what is pressed. Everything here has its own answer. */
+html { -webkit-tap-highlight-color: transparent; }
 /* A press that takes longer than a moment shows it: the button fades, and breathes where things may move. */
-button[aria-busy="true"] { opacity: 0.6; transition: opacity 160ms ease 300ms; animation: var(--animate-breathe); animation-delay: 460ms; }
+button[aria-busy="true"] { opacity: 0.6; --later: 300ms; animation: var(--animate-breathe); animation-delay: 460ms; }
 
 /* A tick box and a round choice, in the app's own shape. */
-input:is([type="checkbox"], [type="radio"]) { appearance: none; display: inline-grid; place-content: center; flex-shrink: 0; width: 1.25rem; height: 1.25rem; border: 1.5px solid var(--edge); border-radius: var(--radius-sm); cursor: pointer; transition: background-color 160ms ease, border-color 160ms ease; }
+input:is([type="checkbox"], [type="radio"]) { appearance: none; display: inline-grid; place-content: center; flex-shrink: 0; width: 1.25rem; height: 1.25rem; border: 1.5px solid var(--edge); border-radius: var(--radius-sm); cursor: pointer; transition: --pressed 160ms ease, background-color 160ms ease, border-color 160ms ease; @apply answers; }
 input[type="radio"] { border-radius: 50%; }
 input:is([type="checkbox"], [type="radio"])::before { content: ""; width: 0.6875rem; height: 0.6875rem; scale: 0; background: var(--action-ink); clip-path: polygon(14% 47%, 3% 60%, 41% 95%, 100% 19%, 87% 8%, 39% 70%); transition: scale 120ms ease; }
 input[type="radio"]::before { width: 0.5rem; height: 0.5rem; clip-path: circle(); }
 input:is([type="checkbox"], [type="radio"]):hover { border-color: var(--accent); }
-input:is(:checked, :indeterminate):is([type="checkbox"], [type="radio"]:checked) { background: var(--action); border-color: var(--action); }
+input:is(:checked, :indeterminate):is([type="checkbox"], [type="radio"]:checked) { background-color: var(--action); border-color: var(--action); }
 input:is([type="checkbox"], [type="radio"]):checked::before { scale: 1; }
 input[type="checkbox"]:indeterminate::before { scale: 1; clip-path: inset(40% 5% round 1px); } /* some of what it stands for */
-input:disabled { cursor: default; opacity: 0.5; }
+:is(input:disabled, select[aria-disabled="true"]) { cursor: default; opacity: 0.5; }
 
 /* Somebody asked their computer for more contrast: quiet words at 7 to 1 or more, links with their line, and an edge around what is chosen. */
 @media (prefers-contrast: more) {
@@ -321,7 +338,7 @@ input:disabled { cursor: default; opacity: 0.5; }
 
 /* In the colours of the computer, as in a high contrast theme, every ground and shadow goes. What only they showed gets an edge, and a tick box is the browser's own. */
 @media (forced-colors: active) {
-  :where(button, a.press.justify-center):not(.link, .link-alone), select, dialog, [popover] { border: 1px solid; }
+  :where(button, a.press.justify-center):not(.link, .link-alone), select, [type="search"], dialog, [popover] { border: 1px solid; }
   :is([aria-pressed="true"], [aria-current]:not([aria-current="false"])) { border: 3px solid Highlight; }
   input:is([type="checkbox"], [type="radio"]) { appearance: auto; }
   input:is([type="checkbox"], [type="radio"])::before { content: none; }
@@ -329,16 +346,25 @@ input:disabled { cursor: default; opacity: 0.5; }
 
 /* The browser's own triangle and search cross, redrawn in the app's line. */
 summary::-webkit-details-marker { display: none; }
-summary::before { content: ""; position: absolute; width: 0.45rem; height: 0.45rem; margin: calc((1lh - 0.45rem) / 2) 0 0 -1.25rem; border: solid var(--quiet); border-width: 0 2px 2px 0; rotate: -45deg; transition: rotate 160ms ease; }
+summary::before { content: ""; position: absolute; width: 0.45rem; height: 0.45rem; margin: calc((1lh - 0.45rem) / 2) 0 0 -1.25rem; border: solid var(--quiet); border-width: 0 2px 2px 0; rotate: -45deg; transition: rotate 160ms ease, border-color 160ms ease; }
+@media (hover: hover) { summary:hover::before { border-color: var(--ink); } }
 details[open] > summary::before { rotate: 45deg; }
 ::-webkit-search-cancel-button { appearance: none; width: 0.8rem; height: 0.8rem; background: var(--quiet); mask: linear-gradient(45deg, #0000 44%, #000 0 56%, #0000 0), linear-gradient(-45deg, #0000 44%, #000 0 56%, #0000 0); }
 
-/* The thin line along the top while the next page loads. */
+/* The thin line along the top while the next page loads. Nearly all of them are there before it shows. */
 .route-bar { background: var(--accent); transform-origin: left; scale: 0 1; opacity: 0; }
-.route-bar[data-state="loading"] { opacity: 1; scale: 0.85 1; transition: scale 4s cubic-bezier(0.1, 0.8, 0.2, 1); }
+.route-bar[data-state="loading"] { opacity: 1; scale: 0.85 1; transition: opacity 0s 200ms, scale 4s cubic-bezier(0.1, 0.8, 0.2, 1) 200ms; }
 .route-bar[data-state="done"] { scale: 1 1; transition: scale 160ms ease, opacity 240ms ease 120ms; }
 
 @keyframes breathe { 50% { opacity: 0.45; } }
+/* The words about something I am doing for them now. The dot before them breathes, as in the menu. */
+@utility at-work {
+  &::before { content: ""; display: inline-block; width: 0.5rem; height: 0.5rem; margin-right: 0.5rem; border-radius: 50%; background: var(--accent); vertical-align: 0.0625em; animation: var(--animate-breathe); }
+  &:is(button)::before { margin: 0; }
+}
+/* The shape of what is still on its way. Most of it is there before this shows, so nothing grey flashes between two rows. */
+@keyframes late { from { visibility: hidden; } }
+@utility late { animation: late 1ms 200ms both; }
 .skeleton { border-radius: var(--radius-lg); background: var(--fill-strong); animation: var(--animate-breathe); }
 
 /* Markdown the agent wrote: evaluations, research and interview plans. */
@@ -353,8 +379,7 @@ details[open] > summary::before { rotate: 45deg; }
 .prose ol { list-style: decimal; }
 .prose li { margin: 0.25rem 0; }
 .prose li::marker { color: var(--quiet); }
-.prose a { color: var(--accent); font-weight: 500; text-decoration: underline transparent; text-underline-offset: 0.25em; transition: text-decoration-color 160ms ease; }
-.prose a:hover { text-decoration-color: currentColor; }
+.prose a { @apply link; }
 .prose blockquote { border-left: 2px solid var(--line); padding-left: 1rem; margin: 1rem 0; color: var(--quiet); }
 .prose pre { background: var(--soft); border-radius: var(--radius-2xl); padding: 1rem 1.25rem; overflow-x: auto; margin: 1rem 0; }
 .prose hr { border: 0; border-top: 1px solid var(--line); margin: 2.5rem 0; }
@@ -388,10 +413,45 @@ html[data-window="mac"] {
   :is(select, input:is([type="checkbox"], [type="radio"])) { cursor: default; }
   :is(input, textarea, select):focus-visible { border-color: var(--focus); outline-color: color-mix(in srgb, var(--focus) 25%, transparent); }
   /* Behind another window nothing asks for them, so the chosen row is grey, as in every list of a Mac. */
-  &[data-behind] .row[aria-current="true"] { background: #dcdcdc; &, & * { color: var(--ink); } .bg-soft { background: var(--soft); } }
-  &.dark[data-behind] .row[aria-current="true"] { background: #464646; }
+  &[data-behind] .row[aria-current="true"] { background-color: #dcdcdc; &, & * { color: var(--ink); } .bg-soft { background: var(--soft); } }
+  &.dark[data-behind] .row[aria-current="true"] { background-color: #464646; }
 }
 @layer base { html[data-window="mac"] :focus-visible { outline-color: var(--focus); } }
+
+/* With room for the list or for what it opened, one comes in the place of the other: what it opened from the right, and the list from the left again. */
+@keyframes comes { from { opacity: 0.4; translate: var(--comes-from) 0; } }
+@utility comes { --comes-from: 1.5rem; animation: comes 200ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+@utility comes-back { --comes-from: -1.5rem; animation: comes 200ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+
+/* "Go to" comes forward while the page behind it dims, and goes the same way where a browser keeps it on top until then (`overlay`). */
+@media screen {
+  #goto, #goto::backdrop { transition: opacity 140ms ease, scale 140ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+  @starting-style { #goto[open], #goto[open]::backdrop { opacity: 0; } #goto[open] { scale: 0.97; } }
+  @supports (overlay: auto) {
+    #goto, #goto::backdrop { transition: opacity 140ms ease, scale 140ms cubic-bezier(0.2, 0.8, 0.2, 1), display 140ms allow-discrete, overlay 140ms allow-discrete; }
+    #goto:not([open]) { opacity: 0; scale: 0.97; pointer-events: none; }
+    #goto:not([open])::backdrop { opacity: 0; }
+  }
+}
+
+/* A dialog comes a little forward, and goes back the same way where a browser keeps it on top until it has gone (`overlay`). Elsewhere it goes at once.
+   On a phone the menu slides up from the bar that opens it. "Go to" has its own. */
+@layer base {
+  dialog:not(#goto) {
+    --gone: 0 0; --small: 0.97; --clear: 0; --takes: 140ms;
+    &.from-below { @media (width < 40rem) { --gone: 0 100%; --small: 1; --clear: 1; --takes: 240ms; } }
+    &, &::backdrop { transition: opacity var(--takes) ease, scale var(--takes) cubic-bezier(0.2, 0.8, 0.2, 1), translate var(--takes) cubic-bezier(0.2, 0.8, 0.2, 1); }
+    @starting-style {
+      &[open] { opacity: var(--clear); scale: var(--small); translate: var(--gone); }
+      &[open]::backdrop { opacity: 0; }
+    }
+    @supports (overlay: auto) {
+      &, &::backdrop { transition-property: opacity, scale, translate, display, overlay; transition-behavior: allow-discrete; }
+      &:not([open]) { opacity: var(--clear); scale: var(--small); translate: var(--gone); pointer-events: none; }
+      &:not([open])::backdrop { opacity: 0; }
+    }
+  }
+}
 
 @keyframes settle { from { opacity: 0; transform: translateY(-0.5rem) scale(0.985); } }
 .moment { animation: settle 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }

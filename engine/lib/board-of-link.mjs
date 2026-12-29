@@ -141,10 +141,10 @@ export function atsBoardUrlOf(rawUrl, vendor = atsVendorOf(rawUrl)) {
       u.pathname = `/${segments[0]}`;
     }
   } else if (vendor === 'successfactors') {
-    // career<N>.successfactors.eu/career?company=<id> gives nothing: its robots.txt closes every address.
+    // career<N>.successfactors.eu/career?company=<id> and /sfcareer/… give nothing: its robots.txt closes every address.
     const host = u.hostname.toLowerCase();
     const sapHost = ['successfactors.eu', 'successfactors.com'].some((d) => host === d || host.endsWith(`.${d}`));
-    if (sapHost && u.pathname.replace(/\/+$/, '').toLowerCase() === '/career') return null;
+    if (sapHost && /^\/(?:sf)?career(?:\/|$)/i.test(u.pathname)) return null;
     const endpointAt = parts.findIndex((part) => /^(?:job|search|tile-search-results|services)$/i.test(part));
     u.pathname = endpointAt > 0 ? `/${parts.slice(0, endpointAt).join('/')}` : '/';
   } else if (vendor === 'oraclecloud') {

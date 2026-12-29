@@ -59,7 +59,7 @@ const CODE_ROOT = path.dirname(HERE);
 const TITLES_AT_ONCE = 40;
 /** The most posts one look reads, the best of what it found: each one is a call to Claude, and a search can find thousands. */
 export const A_LOOK = 40;
-/** As many titles as one call can weigh. The newest go first. */
+/** As many titles as one call can weigh. The ones near them go first, and of those the newest: a search can find more than this in the rest of the country in a week. */
 const TITLES_IN_ALL = 3_000;
 const POST_CAP = 24_000;
 /** After this many readings in a row that failed, the rest would fail too. */
@@ -286,16 +286,18 @@ export async function openPost(url, start = run, closed = closedToRobots) {
   return given ?? {};
 }
 
-const words = (title) => String(title).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const words = (title) => String(title).toLowerCase().replace(/[^\p{L}\p{N}+#]+/gu, ' ').trim(); // C++ and C# are two jobs
 
-const LEGAL = /[\s,]+(?:inc|llc|ltd|limited|gmbh|ag|se|pvt|private limited|pvt\.? ltd)\.?$/i;
+const LEGAL = /[\s,]+(?:inc|corp|corporation|llc|ltd|limited|gmbh|ag|se|pvt|private limited|pvt\.? ltd)\.?$/i;
 
-/** One line for each opening, however many cities or boards it is on. The newest copy stays. */
-export function oneEach(jobs) {
+/** One line for each opening, however many cities or boards it is on. A copy near them stays (`isNear`), and of those the newest. */
+export function oneEach(jobs, isNear = () => false) {
   const best = new Map();
   for (const job of jobs) {
     const key = `${normalizeCompany(job.company.replace(LEGAL, ''))}|${words(job.title)}`;
-    if (!best.has(key) || String(job.posted ?? '') > String(best.get(key).posted ?? '')) best.set(key, job);
+    const last = best.get(key);
+    const nearer = last && isNear(job) - isNear(last);
+    if (!last || nearer > 0 || (nearer === 0 && String(job.posted ?? '') > String(last.posted ?? ''))) best.set(key, job);
   }
   return [...best.values()];
 }
@@ -304,7 +306,7 @@ export function oneEach(jobs) {
 const ifRefused = (instead) => (err) => { if (err.refused) return instead; throw err; };
 
 /** Whether a job is as near as it can be: from home when they want that, or in a city they named. When they live in one of those, only that one, because for any other they would move. */
-function nearThem({ cities = [], place = '', cv = '' }) {
+export function nearThem({ cities = [], place = '', cv = '' }) {
   const [home] = contactFrom(cv).location.split(',');
   const atHome = buildLocationFilter({ allow: [home] });
   const lives = home ? cities.filter((city) => atHome(city)) : [];
@@ -317,7 +319,7 @@ function nearThem({ cities = [], place = '', cv = '' }) {
 export async function choose(all, { work, place, cities, cv = '', avoid = '', before = '', working = true, ...them }, { ask = askClaude, limit = A_LOOK } = {}) {
   const isNear = nearThem({ cities, place, cv });
   const nearFirst = (list) => [...list.filter(isNear), ...list.filter((job) => !isNear(job))];
-  const jobs = nearFirst(all);
+  const jobs = nearFirst(all).slice(0, TITLES_IN_ALL);
   const tools = [...extractSkills(cv)].slice(0, 25).join(', ');
   const { best } = await ask({
     task: 'first_pick', system: readFileSync(path.join(HERE, 'prompts', 'first-pick.md'), 'utf8'),
@@ -347,9 +349,10 @@ export async function bestToRead({ tracked = [], waiting }, limit, options) {
   const own = tracked.slice(0, Math.max(Math.floor(limit / 2), limit - waiting.length));
   if (own.length === limit) return own;
   const { target_roles: roles, compensation } = readProfile();
-  const newest = oneEach(waiting).sort((a, b) => String(b.posted ?? '').localeCompare(String(a.posted ?? ''))).slice(0, TITLES_IN_ALL);
+  const where = { place: compensation?.location_flexibility ?? wherePerson().country, cities: wherePerson().cities, cv: history() };
+  const newest = oneEach(waiting, nearThem(where)).sort((a, b) => String(b.posted ?? '').localeCompare(String(a.posted ?? '')));
   const avoid = [profileSections(['Dealbreakers (hard no)']).trim(), passedBecause()].filter(Boolean).join('\n\n');
-  return [...own, ...await choose(newest, { work: (roles?.primary ?? []).join(', '), place: compensation?.location_flexibility ?? wherePerson().country, cities: wherePerson().cities, cv: history(), avoid, before: whatHappened(), ...experienceOf() }, { ...options, limit: limit - own.length })];
+  return [...own, ...await choose(newest, { work: (roles?.primary ?? []).join(', '), ...where, avoid, before: whatHappened(), ...experienceOf() }, { ...options, limit: limit - own.length })];
 }
 
 /** The titles that are not for them, by job. */

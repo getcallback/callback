@@ -23,10 +23,11 @@ const NAMES_A_JOB = /job|career|vacanc|position|opening|hiring|recruit|stelle|ka
 const isJob = (url) => Boolean(refusesSoftware(url) || isJobBoard(url) || boardOfPosting(url) || HIRING_SYSTEMS.test(hostOf(url)) || NAMES_A_JOB.test(url));
 
 const HEAD = /^[*_]*(?:from|to|subject|sent|von|an|betreff|gesendet|de|à|objet|para|asunto|assunto)[*_]*\s?:/im;
-const GREETS = /^\s*(?:hi|hello|hey|dear|greetings|good (?:morning|afternoon|evening)|namaste|hallo|guten tag|sehr geehrte\w*|liebe[r]?|bonjour|hola|estimad[oa]|olá|prezad[oa])\b[^\n]{0,60}$/im;
+// `^` holds on every line, so nothing before a word may run over the end of one: an email of empty lines would hold the app for a minute.
+const GREETS = /^[^\S\n]*(?:hi|hello|hey|dear|greetings|good (?:morning|afternoon|evening)|namaste|hallo|guten tag|sehr geehrte\w*|liebe[r]?|bonjour|hola|estimad[oa]|olá|prezad[oa])\b[^\n]{0,60}$/im;
 /** A short message has its greeting and its words on one line. */
 const BEGINS = /^\s*(?:hi|hello|hey|dear|namaste|hallo|bonjour|hola|olá)\b/i;
-const SIGNS = /^\s*(?:(?:best|kind|warm|many)(?: regards| wishes| thanks)?|regards|thanks(?: (?:and|&) regards)?|thank you|sincerely|cheers|yours\b.*|viele grüße|mit freundlichen grüßen|cordialement|saludos|atenciosamente)\s*[,.!]?\s*$/im;
+const SIGNS = /^[^\S\n]*(?:(?:best|kind|warm|many)(?: regards| wishes| thanks)?|regards|thanks(?: (?:and|&) regards)?|thank you|sincerely|cheers|yours\b.*|viele grüße|mit freundlichen grüßen|cordialement|saludos|atenciosamente)[^\S\n]*(?:[,.!][^\S\n]*)?$/im;
 /** Headings and turns of phrase of a post. A message has one of them at most. */
 const OF_A_POST = [
   /responsibilit|what you(?:['’]ll| will) (?:do|own|build|work)|your (?:role|mission|tasks)|(?:deine|ihre) aufgaben|vos missions/i, /requirements|qualifications|what (?:we(?:['’]re| are) looking for|you(?:['’]ll)? (?:bring|need))|must[- ]haves?|(?:dein|ihr) profil|votre profil|requisitos/i,
@@ -38,7 +39,7 @@ const OF_A_CALL = [/\b(?:called|call(?: with| from)?|phone|rang|spoke|talked)\b/
 /** Only somebody who was there tells it so. */
 const RETOLD = /\b(?:she|he|they|hr|recruiter) (?:said|says|asked|told)\b|\b(?:told|asked) me\b/i;
 const OF_WORK = /\b(?:I|we) (?:\w+ly )?(?:built|wrote|made|led|shipped|designed|reduced|cut|created|launched|finished|published|fixed|taught|trained|moved|automated|won|improved|developed|migrated)\b/i;
-const OF_A_CV = [/^\W*(?:work |professional )?experience\W*$/im, /^\W*education\W*$/im, /^\W*(?:technical |key )?skills\W*$/im, /^\W*(?:projects|certifications|summary|profile)\W*$/im];
+const OF_A_CV = [/^[^\w\n]*(?:work |professional )?experience[^\w\n]*$/im, /^[^\w\n]*education[^\w\n]*$/im, /^[^\w\n]*(?:technical |key )?skills[^\w\n]*$/im, /^[^\w\n]*(?:projects|certifications|summary|profile)[^\w\n]*$/im];
 const count = (signs, text) => signs.filter((sign) => sign.test(text)).length;
 /** Longer than this is no note that somebody took with a phone at their ear. */
 const LONGEST_NOTES = 1500;
@@ -49,7 +50,7 @@ function byFirstWord(text, applications) {
   const found = applications.filter(({ company }) => {
     const [first] = company.split(/[\s,.]+/);
     if (!/^[\p{L}\p{N}]{4,}$/u.test(first)) return false;
-    return new RegExp(`(?:^\\W*|\\b(?:with|from|at|by)\\s+)${first}\\b`, 'imu').test(text) || new RegExp(`[\\p{Ll},]\\s+${first[0].toUpperCase()}${first.slice(1)}\\b`, 'u').test(text);
+    return new RegExp(`(?:^[^\\w\\n]*|\\b(?:with|from|at|by)\\s+)${first}\\b`, 'imu').test(text) || new RegExp(`[\\p{Ll},]\\s+${first[0].toUpperCase()}${first.slice(1)}\\b`, 'u').test(text);
   });
   const now = found.filter(inPlay);
   return now.length ? now : found;
@@ -80,18 +81,23 @@ const forEach = (entries, one, rest) => (entries.length > 2 ? [rest] : entries.m
  * @returns {{ says: string, places: { to: string, label: string, text: string, n?: string, job?: string }[] }} One place when I am sure and two when I am not.
  */
 export function whatIsIt({ text: raw, html = '', email = false }, { applications, jobs, root }) {
-  const text = raw.replace(/\r\n/g, '\n').trim();
-  const { url, text: under } = readPasted(text);
+  const text = raw.replace(/\r\n?|[\u2028\u2029]/g, '\n').trim();
+  const { url: link, text: under } = readPasted(text);
   const add = (label = 'Add this job') => box('add', label, text);
   const anyone = (label = 'Choose the company') => box('message', label, text);
   const call = (label = 'Put it in your notes of a call') => box('call', label, text);
   const work = (label = 'Put it with your work') => box('work', label, text);
 
+  const id = link && jobId(link);
+  const job = link && jobs.find(({ ids }) => ids.includes(id));
+  const sent = link && (applications.find((entry) => entry.job_id === job?.id && job) ?? applications.find((entry) => entry.url && jobId(entry.url) === id));
+  const known = sent || job;
+  const matches = whoWrote(text, applications);
+  // The words around one link are a message when they greet, or name a company of theirs. A job that somebody passes on is still the job.
+  const greeted = BEGINS.test(text) || GREETS.test(text) || SIGNS.test(text);
+  const url = !under && /\s/.test(text) && (sent ? greeted && matches.includes(sent.n) : !job && !isJob(link) && (greeted || (matches.length > 0 && !isTheirWork(link)))) ? '' : link;
+
   if (url && !under) {
-    const id = jobId(url);
-    const job = jobs.find(({ ids }) => ids.includes(id));
-    const sent = applications.find((entry) => entry.job_id === job?.id && job) ?? applications.find((entry) => entry.url && jobId(entry.url) === id);
-    const known = sent ?? job;
     if (known) return { says: unnamed(`You have this job already: ${known.title} at ${known.company}.`), places: [sent ? { ...box('application', 'See your application', ''), n: sent.n } : { ...box('job', 'See the job', ''), job: job.id }] };
     if (isMeeting(url)) return { says: 'This is a link to a call or to a calendar. Paste the whole message it came in, and I can keep the day too.', places: [anyone()] };
     if (isTheirWork(url)) return { says: `This is a page on ${hostOf(url)}. Is it work of yours, or a job?`, places: [work(), add()] };
@@ -109,12 +115,12 @@ export function whatIsIt({ text: raw, html = '', email = false }, { applications
   const letter = normalizeCandidate(parseFileInput(text));
   const invite = text.includes('BEGIN:VCALENDAR');
   const headed = email || HEAD.test(text.slice(0, 600));
-  const greets = headed || invite || BEGINS.test(text) || GREETS.test(text) || SIGNS.test(text);
+  const greets = headed || invite || greeted;
   const post = count(OF_A_POST, text);
   const offer = OF_AN_OFFER.test(text) && holdsOffer(text) && post < 3;
   if (url || (post > 2 && !greets)) return { says: 'This is a job post.', places: [add()] };
 
-  const matched = whoWrote(text, applications).map((n) => applications.find((entry) => entry.n === n)).filter((entry) => entry && !byTitleAlone(text)(entry));
+  const matched = matches.map((n) => applications.find((entry) => entry.n === n)).filter((entry) => entry && !byTitleAlone(text)(entry));
   const theirs = matched.length ? matched : byFirstWord(text, applications);
   // A sentence about work can name any company, so only one company at a time is a match.
   const one = new Set(theirs.map(({ company }) => company)).size === 1 ? theirs : [];
@@ -134,7 +140,7 @@ export function whatIsIt({ text: raw, html = '', email = false }, { applications
     const now = fromWhereTheyWork(text, root);
     if (now) return { says: `This is ${what} from ${now.company}, where you work now.`, places: [anyone('Put it with your applications')] };
     if (post > 2) return { says: `This is ${what} with a job in it.`, places: [add(), anyone('Find out what they want')] };
-    const from = namedIn(text).company;
+    const from = theirs.length ? '' : namedIn(text).company;
     return { says: from ? `This is ${what} from ${from}. You have no application there with me.` : `This is ${what}. I cannot tell which company it is from.`, places: [anyone('Find out what it means')] };
   }
 

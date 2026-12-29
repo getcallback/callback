@@ -49,6 +49,8 @@ export function Textarea({ ref, className, mic = true, onBlur, ...props }: React
   const dictation = useDictation({ atPress: true });
   const { finish } = dictation;
   useImperativeHandle(ref, () => dictation.box.current!); // a page that wants the box gets it from here, because the microphone needs it too
+  // With every letter React writes the text into the box once more, as what it began with, and a browser forgets what belongs together: ⌘Z took back one letter at a time.
+  useEffect(() => { const el = dictation.box.current!; Object.defineProperty(el, "defaultValue", { configurable: true, get: () => el.value, set: () => {} }); }, [dictation.box]);
   const shut = Boolean(props.readOnly || props.disabled);
   // The button goes away then, so the microphone must not stay open.
   useEffect(() => { if (shut) finish(); }, [shut, finish]);

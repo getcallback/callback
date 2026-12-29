@@ -13,6 +13,7 @@ import { Takes } from "@/components/ui/takes";
 import { useDictation } from "@/components/ui/use-dictation";
 import { byQuestion, noStop, starterOf, stillOpen, testsWords, timeWords } from "@/lib/interviews/words.mjs";
 import type { Practice, Round, Turn } from "@/lib/interviews/types";
+import { letterOn } from "@/lib/commands.mjs";
 import { useDraft } from "@/lib/use-draft";
 import { say } from "@/lib/keep-focus";
 import { useCommand } from "@/lib/use-command";
@@ -230,7 +231,7 @@ function Current({ turn, past, round, languages, spent, onSent, session, act, la
   const [question, again] = [useId(), useId()];
   useEffect(() => {
     const repeat = (event: KeyboardEvent) => {
-      if (event.code !== "KeyQ" || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (letterOn(event) !== "q" || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       event.preventDefault();
       if (aloud) ask();
       else say(turn.question.replaceAll("`", ""));

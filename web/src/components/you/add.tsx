@@ -65,6 +65,7 @@ export function Add({ start, quiet = false, onPlace, onChange }: { start?: { ski
     );
   }
   if (start && added) return <><AddedNote added={added} />{more}</>;
+  const shown = start || busy || file || text.trim();
   return (
     <form className="max-w-reading" onSubmit={(event) => { event.preventDefault(); void propose(); }}>
       <div ref={result} tabIndex={-1} className="focus-visible:outline-none!">
@@ -81,9 +82,9 @@ export function Add({ start, quiet = false, onPlace, onChange }: { start?: { ski
           : <button type="button" onClick={() => picker.current?.click()} className="min-h-11 link">Choose a file</button>}
       </div>
       {problem && <Note kind="problem" title={problem} className="mt-4" />}
-      {/* With nothing to read yet there is nothing to press. */}
-      <div className={start || busy || file || text.trim() ? "mt-2 flex flex-wrap items-center gap-x-4 gap-y-2" : "sr-only"}>
-        <Button type="submit" variant={start || quiet ? "secondary" : "primary"} disabled={busy || (!text.trim() && !file)}>{busy ? "Reading it" : "Show me the lines"}</Button>
+      {/* With nothing to read yet there is nothing to press, also not for the keyboard. */}
+      <div className={shown ? "mt-2 flex flex-wrap items-center gap-x-4 gap-y-2" : "sr-only"}>
+        {shown && <Button type="submit" variant={start || quiet ? "secondary" : "primary"} disabled={busy || (!text.trim() && !file)}>{busy ? "Reading it" : "Show me the lines"}</Button>}
         <p role="status" className="text-sm text-quiet">{busy ? "Checking it against your CV. This takes less than a minute. Keep this page open." : ""}</p>
       </div>
       {found?.page && <FirstScreen page={found.page} />}

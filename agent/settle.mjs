@@ -14,7 +14,7 @@ import { goesOn } from './cv-text.mjs';
 import { bannedPhrase, inventedNumber, leakedPay, plainPauses, problems } from './grounding.mjs';
 import { listSessions, ROUNDS } from './interview.mjs';
 import { loadReads } from './job-reads.mjs';
-import { loadKit, readJson, saveKit } from './kits.mjs';
+import { loadKit, readJson, saveKit, seeKit } from './kits.mjs';
 import { BLUE_CARD, leavingRules, ruleCountry, RULED, startingRules } from './leaving-rules.mjs';
 import { papersLeftOut } from './offer-papers.mjs';
 import { approvedCv, isBreak, privatePay, readProfile, wherePerson } from './person.mjs';
@@ -63,10 +63,11 @@ const TO_MONTH_END = new Set(['austria', 'netherlands', 'norway', 'poland', 'swi
 /** Where the law counts a notice in days, or most contracts do. Elsewhere 90 days stand for three months, because I ask for the notice in days. */
 const IN_DAYS = new Set(['brazil', 'india', 'portugal']);
 /**
- * The last day of a notice given on `day`. In Germany it ends on the 15th or at the end of a month.
- * shortcut: a contract that counts another way, or one still in probation, is corrected by hand on the page.
+ * The last day of a notice given on `day`. In Germany it ends on the 15th or at the end of a month, and two weeks, as in probation, on any day (BGB, section 622).
+ * shortcut: a contract that counts another way is corrected by hand on the page.
  */
 export function lastDay(country, day, days) {
+  if (country === 'germany' && days <= 14) return plus(day, days);
   if (country === 'germany' && days <= 28) {
     const free = plus(day, 28);
     return Number(free.slice(8)) <= 15 ? `${free.slice(0, 8)}15` : monthEnd(free);
@@ -101,8 +102,8 @@ const IF_THEY_ASK = 'They may offer you more to stay. Decide before the talk wha
 /** The first line of the reply to the offer, which has the name of whoever sent it. */
 const GREETING = /^(?:hi|hello|dear) [^\n,]{1,60},(?=\s*\n)/i;
 
-/** The words of an offer that hold only while a check of their past finds nothing: "This offer is subject to satisfactory background verification". */
-const A_CHECK = /\b(?:background|references?|employment|criminal|pre-?employment)\b[^.\n]{0,24}\b(?:checks?|verifications?|screening)\b|\bBGV\b|\b(?:Führungszeugnis|Referenzprüfung|Hintergrund(?:über)?prüfung)/iu;
+/** The words of an offer that hold only while a check of their past finds nothing: "This offer is subject to satisfactory background verification". "Employment eligibility verification" is Form I-9, for the first day. */
+const A_CHECK = /\b(?:background|references?|employment(?! eligibility)|criminal|pre-?employment)\b[^.\n]{0,24}\b(?:checks?|verifications?|screening|investigations?)\b|\bBGV\b|\b(?:Führungszeugnis|Referenzprüfung|Hintergrund(?:über)?prüfung)/iu;
 const DEPENDS = /\b(?:subject to|conditional|contingent|conditions?|depends?|provided|satisfactory|successful|clearance|withdraw\w*|revoke\w*|vorbehaltlich|Vorbehalt|Bedingung|sofern)\b/i;
 export const onACheck = (offer) => String(offer ?? '').split(/(?<=[.!?])\s+(?=\p{Lu})|\n+/u).some((line) => A_CHECK.test(line) && DEPENDS.test(line));
 
@@ -258,14 +259,15 @@ export function datesToCheck(n, company, root = getCallbackRoot()) {
 
 /** They resigned for a job, and that one was taken back or came to nothing. What is left of it is leaving the old job: its last day and its papers. Null when they can stay there, or when none of this is so. `agreed`: they told me the last day themselves. */
 export function leavesAnyway({ n, company, status }, root = getCallbackRoot(), today = localToday()) {
-  const { keeps, settle } = loadKit(n, root) ?? {};
-  if (!/^(rejected|discarded)$/i.test(status) || keeps || !settle?.resigned_on) return null;
+  if (!/^(rejected|discarded)$/i.test(status)) return null;
+  const { keeps, settle } = seeKit(n, root) ?? {};
+  if (keeps || !settle?.resigned_on) return null;
   const s = settling(n, company, root, today);
   return s.now && s.last_day ? { ...s, off: true, stage: 'notice', agreed: Boolean(settle.last_day), start_on: null, gap: null, probation_ends: null, plan: null, letters: [], papers: s.papers.filter(({ when }) => when !== 'new') } : null;
 }
 
 /** The job they signed for. The search rests from then on, until they say they are looking again. */
-export const signedFor = (applications, root = getCallbackRoot()) => applications.find((a) => /^hired$/i.test(a.status) && !loadKit(a.n, root)?.settle?.looking) ?? null;
+export const signedFor = (applications, root = getCallbackRoot()) => applications.find((a) => /^hired$/i.test(a.status) && !seeKit(a.n, root)?.settle?.looking) ?? null;
 
 /** Bring the work under way in line with that: it rests, or it goes on. `row`: the tracker row they have just changed. Returns whether the search rests now. Null: they have signed, and I could not stop what is running. */
 export async function followSigning(root = getCallbackRoot(), { row = null, ...how } = {}) {
@@ -279,11 +281,11 @@ export async function followSigning(root = getCallbackRoot(), { row = null, ...h
 }
 
 /** The interviews one company booked with them and that have been. One they moved to another day is the same round. */
-const metOnce = (n, root) => new Set((loadKit(n, root)?.replies ?? []).filter(({ kept, interview }) => kept && interview?.on <= localToday()).map(({ interview }) => interview.round)).size;
+const metOnce = (n, root) => new Set((seeKit(n, root)?.replies ?? []).filter(({ kept, interview }) => kept && interview?.on <= localToday()).map(({ interview }) => interview.round)).size;
 
 /** Their calls that nobody had planned, one for each day. A call on the day of a booked interview, or of one they told me about, is that one. */
 const rangOnce = (n, told, root) => {
-  const kept = (loadKit(n, root)?.replies ?? []).filter((reply) => reply.kept && !reply.scam && !reply.elsewhere);
+  const kept = (seeKit(n, root)?.replies ?? []).filter((reply) => reply.kept && !reply.scam && !reply.elsewhere);
   const planned = [...kept.map(({ interview }) => interview?.on), ...told.map(({ date }) => date)];
   return new Set(kept.filter(({ call }) => call).map(({ at }) => localToday(new Date(at))).filter((day) => !planned.includes(day))).size;
 };

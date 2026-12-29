@@ -75,11 +75,23 @@ test('a post that wants papers or a scan before an offer says so first, and an h
   assert.match(reasons[0], /^Do not send papers.*SIN and a copy of your passport/);
   const kinds = (words) => postSigns(words).map(({ kind }) => kind);
   for (const words of ['Before the interview, verify your identity with a live face scan.', 'To apply, send a scan of your eye.', 'A fingerprint scan is needed before the interview.', 'Send a copy of your passport to apply.', 'Social insurance number and photo with the application.']) assert.deepEqual(kinds(words), ['papers'], words);
-  for (const words of ['You will build biometric verification for 40 banks.', 'You will own the page where users verify their identity with a face scan.', 'We ask for a copy of your passport only after you accept the offer.', 'We never ask for your SIN or passport with your application.', 'You need a valid passport to travel to the team weeks.']) assert.deepEqual(kinds(words), [], words);
+  for (const words of ['You will build biometric verification for 40 banks.', 'You will own the page where users verify their identity with a face scan.', 'We ask for a copy of your passport only after you accept the offer.', 'We never ask for your SIN or passport with your application.', 'You need a valid passport to travel to the team weeks.', 'Build KYC APIs for Aadhaar, PAN and bank statements.', 'Experience with Aadhaar eKYC, PAN verification and bank statement analysis.', "Our models read bank statements and driver's licence photos for 200 lenders."]) assert.deepEqual(kinds(words), [], words);
+});
+
+test('the product of a payments or identity company is not what a post asks of the applicant, and a scam in the same words still is', () => {
+  const kinds = (words) => postSigns(words, { company: 'Acme' }).map(({ kind }) => kind);
+  for (const words of ['Build flows where customers share a one-time password to confirm a payment.', 'You get an offer letter within 48 hours of the last interview.', 'If you are not successful, we may keep your CV on file for future roles.', 'With your consent we keep your resume on file.', 'We keep applications and CVs on file for up to 12 months.']) assert.deepEqual(kinds(words), [], words);
+  for (const [words, kind] of [
+    ['Our customers love us, so pay the $50 registration fee and start.', 'money'], ['Users top up the wallet with $100 to unlock better tasks.', 'money'], ['Players top up the wallet with $20 to begin.', 'money'], ['Pay $50 to build a portfolio before the first day.', 'money'], ['You will pay $50 to maintain the account.', 'money'],
+    ['You will develop websites after a registration fee of ₹1,000.', 'money'], ['Experience with Excel, plus a refundable deposit of ₹3,000 for the laptop.', 'money'], ['Send the passport scan and bank statements to build the file.', 'papers'], ['Design work from home, share a one-time password to verify.', 'accounts'], ['Pay 49 USD for the background check before your interview.', 'money'],
+    ['Documents required, as for all our customers: Aadhaar card, PAN card and a photo.', 'papers'], ['Join 2,000 happy users and message @acme_hr on Telegram to apply.', 'contact'], ['Connect on Telegram to begin: we help merchants grow.', 'contact'], ['If nothing fits today, we keep your CV on file.', 'pool'], ['You get an offer letter within 2 hours of applying.', 'interview'], ['We keep strong profiles on file for when a position opens.', 'pool'], ['You receive an offer letter within 2 hours.', 'interview'],
+  ]) assert.ok(kinds(words).includes(kind), words);
 });
 
 test('a post that says it fills no existing vacancy collects CVs, and one for a new role does not', () => {
   const pool = (post) => postSigns(post).some(({ kind }) => kind === 'pool');
+  const at = (url) => postSigns('We build kites.', { url }).map(({ kind }) => kind);
+  assert.deepEqual([at('https://kite.example/Talent%20Pool/12'), at('https://kite.example/caf%E9/12')], [['pool'], []], 'an address from an older site stops nothing');
   for (const post of ['This posting is not for an existing vacancy.', 'This is a future opportunity and not an existing vacancy.', 'This posting does not represent an existing vacancy.', 'Existing vacancy: No']) assert.equal(pool(post), true, post);
   for (const post of ['This posting is for an existing vacancy.', 'Existing vacancy: Yes', 'This is a new role and not an existing position.']) assert.equal(pool(post), false, post);
 });
@@ -172,4 +184,8 @@ test('a posting date that is still to come does not make a job new', () => {
   assert.deepEqual([age('2026-12-10'), age('2026-12-11'), age('2026-12-01')], [0, 0, 9], 'it is tomorrow already in some places');
   assert.deepEqual([age('2027-02-01'), age(null), age('soon')], [null, null, null]);
   assert.equal(age('2027-02-01', '2026-12-01'), 9, 'the day the post itself gives still counts');
+});
+
+test('a job marked as closed without a reason is a closed job, and stops no page', () => {
+  assert.equal(judge({ url: 'https://acme.com/jobs/1', state: 'closed' }, { company: 'Acme', page: { own: true }, now: NOW }).verdict, 'closed');
 });

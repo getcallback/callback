@@ -7,13 +7,15 @@ import { normalizePageFormat } from '../engine/lib/page-format.mjs';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
 import { canonicalCountryName, homeCountryCodes } from '../engine/providers/_country.mjs';
 import { asksPresentPay } from '../web/src/lib/apply/sensitive-questions.mjs';
+import { asMeant } from '../web/src/lib/as-meant.mjs';
 import { inDigits, moneyIn, readPay } from '../web/src/lib/money.mjs';
 import { readNotes } from '../web/src/lib/you/notes.mjs';
 import { spacedPhone, TOLD } from '../web/src/lib/you/start.mjs';
 import { aloneIn, hidePay, sentences } from './grounding.mjs';
-import { allKits, readJson, readText } from './kits.mjs';
+import { allKits, readJson, readShared, readText } from './kits.mjs';
 
-export const readProfile = (root) => loadYaml(readText(getProfilePath(root))) ?? {};
+/** One page asks for it up to 50 times. Each gets a copy, because some change theirs. */
+export const readProfile = (root) => structuredClone(readShared(getProfilePath(root), (file) => asMeant(loadYaml(readText(file)))));
 /** Where they live and would go to work: "Leeds and York" is two cities. */
 export function wherePerson(root) {
   const { country, city } = readProfile(root).location ?? {};
@@ -193,7 +195,7 @@ export function earnsNow(root = getCallbackRoot()) {
   return new Set(told.map(({ low, currency: money }) => `${low} ${money}`)).size === 1 ? told[0].words : null;
 }
 
-/** Whether the most that a stated pay can mean is still under the least they would take. Two currencies are never compared. This one is for many jobs: to read a pay takes long, so the same words are read once. `day`: the post pays by the day. @returns {(stated: string | null, day?: boolean) => boolean} */
+/** Whether the most that a stated pay can mean is still under the least they would take. "From $130,000" can mean more, so it never is. Two currencies are never compared. This one is for many jobs: to read a pay takes long, so the same words are read once. `day`: the post pays by the day. @returns {(stated: string | null, day?: boolean) => boolean} */
 export function belowMinimum({ minimum, currency } = readProfile().compensation ?? {}, home = null) {
   const least = theirPay(minimum, currency);
   const known = new Map();
@@ -202,7 +204,7 @@ export function belowMinimum({ minimum, currency } = readProfile().compensation 
     const key = `${day} ${stated}`;
     if (!known.has(key)) {
       const pay = readPay(stated, { home, day });
-      known.set(key, Boolean(pay && pay.currency === least.currency && pay.most < least.low));
+      known.set(key, Boolean(pay && !pay.open && pay.currency === least.currency && pay.most < least.low));
     }
     return known.get(key);
   };

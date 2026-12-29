@@ -3,7 +3,7 @@ import { asciiFold } from '../engine/lib/ascii-fold.mjs';
 import { guardPosting } from '../engine/posting-guard.mjs';
 
 // Below, a long run of letters or digits is read from its start or up to a length, so that one very long line takes no longer than many short ones.
-const MONEY = String.raw`(?:₹|rs\.?|inr|usd|eur|gbp|[$€£])\s?\d[\d,.]{0,20}|\d[\d,.]{0,20}\s?(?:rupees|dollars|euros|usdt|usdc)`;
+const MONEY = String.raw`(?:₹|rs\.?|inr|usd|eur|gbp|[$€£])\s?\d[\d,.]{0,20}|\d[\d,.]{0,20}\s?(?:(?:rupees|dollars|euros|usdt?|usdc|eur|gbp|inr)\b|[€£₹])`;
 const FREE_MAIL = String.raw`(?:gmail|googlemail|yahoo|ymail|outlook|hotmail|live|icloud|proton|protonmail|rediffmail|aol|gmx|mail|zohomail)`;
 const PLAIN_MAIL = String.raw`(?<![\w.+-])[\w.+-]+@${FREE_MAIL}\.[a-z.]{2,6}`;
 const any = (...parts) => new RegExp(parts.join('|'), 'i');
@@ -16,6 +16,11 @@ const APPLICANT = String.raw`(?:(?:(?:the|each|every|all|selected|successful|sho
 const EMPLOYER = String.raw`(?:we|us|company|employer|__+)\b`;
 const YOU_HAVE_TO = String.raw`\b${APPLICANT} (?:(?:must|will|shall|should|may|only|also|first|then|have|has|need|needs|are|is|required|expected|to) ){0,5}`;
 const YOU_PAY = String.raw`(?<!${COST} )${YOU_HAVE_TO}pays?\b(?! (?:nothing|no|zero|less|attention|close|tax\w*)\b)`;
+/** "Pay ₹2,000 before the call" asks for money. "We pay €60,000 before tax" and "Starting pay: $60 an hour" say what the job pays. */
+const NOT_FROM_THEM = String.raw`(?<!\b(?:they|${EMPLOYER})(?: (?:will|would|can|could|may|do|also|usually|typically|currently|normally)){0,2} )`;
+const TO_PAY = String.raw`${NOT_FROM_THEM}(?:(?<!\b(?:the|our|your|base|starting|total|gross|net|annual|yearly|monthly|hourly|fixed) )pay(?! ?(?::|is\b|range\b|rate\b|band\b|starts?\b|from\b))|transfer|deposit|send|remit)\b`;
+const AN_HOUR = String.raw`[\d,.]*k? ?(?:(?:an?|per) |/ ?)(?:hour|hr|day|week|month|year|yr|annum)\b`;
+const TAX = String.raw`(?:(?:any|the|your|all|other) )?(?:tax(?:es)?|bonus(?:es)?|equity|stock|variable|deductions?|overtime|commissions?|benefits|pension|incentives?)\b`;
 /** A fee for being hired, which no employer asks. A visa or a permit costs money anywhere, so it counts only when the applicant pays it. */
 const HIRING_FEE = String.raw`\b(?:registration|application|processing|training|verification|onboarding|documentation|course(?! fees)|program(?:me)?|enrol?ment|placement|admission|joining|interview|one[- ]time|courier|laptop|kit|id card|background check|bgv)\s+(?:fees?|charges?|deposits?|amount|investment)\b`;
 /** The costs that somebody else pays: "we cover course fees", "registration fees are paid by the company". */
@@ -43,7 +48,9 @@ export const SIGNS = {
       String.raw`${COST}.{0,60}(?:\bnot|n['’]t) ${PAID} by (?:the )?${EMPLOYER}`, String.raw`${COST}.{0,120}\b(?:deduct(?:ed)?|adjusted|recovered)(?: \w+)? (?:from|against|in) (?:your?|the (?:first|candidate)|salary)\b`,
       String.raw`\b(?:fees?|charges?|deposits?|amount)\b.{0,60}\b(?:reimbursed|refunded|returned)\b.{0,30}\b(?:after|with|in) (?:\w+ )?(?:first|\w+ months?)\b`,
       String.raw`refundable (?:security |caution )?(?:deposit|amount)\b`, String.raw`(?:security|caution) deposit\b.{0,80}(?:laptop|device|candidate|applicant|joiner|joining|refunded|returned)`, String.raw`शुल्क.{0,20}(?:जमा|भुगतान)`,
-      String.raw`(?:pay|transfer|deposit|send|remit)\b.{0,40}(?:${MONEY}).{0,60}(?:before|upfront|\bupi\b|to (?:start|confirm|secure|unlock|activate|reserve|receive))`,
+      String.raw`${TO_PAY}.{0,40}(?:${MONEY})(?!${AN_HOUR}).{0,60}(?:before(?! ${TAX})|upfront|\bupi\b|to (?:start|confirm|secure|unlock|activate|reserve|receive))`,
+      // No pay of a job does this, so here "Pay: ₹1,999" and "pay $45 a month" are a request too.
+      String.raw`${NOT_FROM_THEM}\bpay\b.{0,40}(?:${MONEY})(?:.{0,60}\bto (?:(?:confirm|secure|reserve) your|unlock|activate)\b| (?:only )?before (?:\w+ ){0,3}(?:interview|call|onboarding|joining|training|registration)\b)`,
       String.raw`(?:${MONEY}) upfront`, String.raw`income share agreement`, String.raw`(?:top up|recharge|add (?:money|funds) to)\b.{0,30}\b(?:wallet|account|balance)\b`,
       String.raw`(?:cheque|check) for your (?:equipment|laptop|home office)`, String.raw`(?:buy|purchase)\b.{0,60}(?:from our (?:approved|authori[sz]ed)|gift cards?)`,
     ),
@@ -105,7 +112,7 @@ export const SIGNS = {
     why: 'It hires without a real interview',
     says: any(
       String.raw`\bno interviews?\b(?! on)`, String.raw`without (?:an |any )?interview`, String.raw`interview\b.{0,60}\b(?:text chat|chat only|by text|over text|on signal|over signal|on telegram|over telegram|on whatsapp|over whatsapp|whatsapp chat)`,
-      String.raw`no (?:calls|video calls|calls or video)\b.{0,40}(?:meetings?|stage|interview)`, String.raw`offer letters?\b.{0,30}\b(?:within|in) \d+ (?:minutes|hours)`, String.raw`\bspot offers?\b`, String.raw`\bpaid daily\b`, String.raw`\bwalk-?in (?:drive|interview)`,
+      String.raw`no (?:calls|video calls|calls or video)\b.{0,40}(?:meetings?|stage|interview)`, String.raw`offer letters?\b.{0,30}\b(?:within|in) \d+ (?:minutes|hours)\b(?! (?:of|after|from|following) (?:the |your |a )?(?:last|final|onsite|panel)\b)`, String.raw`\bspot offers?\b`, String.raw`\bpaid daily\b`, String.raw`\bwalk-?in (?:drive|interview)`,
       String.raw`\b\d+ hours? a day from your (?:phone|home)`,
     ),
   },
@@ -125,7 +132,7 @@ export const SIGNS = {
       String.raw`\bevergreen (?:req|requisition|role|position|post|posting|job|opening)`, String.raw`\b(?:is|as) an? evergreen\b`, String.raw`may not have an? (?:\w+ )?(?:opening|vacancy)`, String.raw`not (?:for |represent )?an? (?:active|current|immediate|specific) (?:\w+ )?(?:opening|vacancy|position|role)`,
       // Ontario makes an employer say this since January 2026. "Not an existing role" is a new job, and no sign.
       String.raw`not (?:for |represent )?an existing (?:\w+ )?(?:opening|vacancy)`, String.raw`\bexisting vacancy ?[:-] ?no\b`,
-      String.raw`stays? (?:up|open|live) (?:all year|year-?round)`, String.raw`build(?:ing)? (?:our|a|up our) (?:bench|talent pool|talent pipeline|pipeline of)`, String.raw`(?:strong |your |all )?(?:profiles?|cvs?|resumes?) on file`,
+      String.raw`stays? (?:up|open|live) (?:all year|year-?round)`, String.raw`build(?:ing)? (?:our|a|up our) (?:bench|talent pool|talent pipeline|pipeline of)`, String.raw`(?<!\b(?:unsuccessful|not (?:be )?(?:successful|selected|chosen)|consent|permission)\b.{0,120})\b(?:profiles?|cvs?|resumes?) on file\b(?!.{0,40}\bfor (?:up to |at most )?(?:\d+|an?|one|two|six|twelve) (?:months?|years?)\b| if )`,
       String.raw`\b(?:this|the) (?:is a |posting is (?:for )?a |role is a )(?:general application|talent pool|talent community|pipeline (?:role|requisition|posting))`, String.raw`for (?:our )?future (?:openings|needs|requirements|vacancies) (?:only|and)`,
     ),
   },
@@ -141,6 +148,21 @@ export const SIGNS = {
 /** A warning about scams names the scam. "We never charge a fee" is the opposite of a fee. */
 const DENIED = /\b(?:never|not|no|nor|don['’]?t|doesn['’]?t|won['’]?t|cannot|without any|beware|fraud\w*|scam\w*|imperson\w*|phishing|fake|unauthori[sz]ed)\b/i;
 const DENIAL_MATTERS = new Set(['money', 'mailbox', 'contact', 'accounts', 'whatsapp', 'papers', 'bond', 'code']);
+/**
+ * The work itself: a sentence that opens with what the engineer builds, or says what a product lets its customers do. The money and the papers in it are the customers'.
+ * A scam can use the same words, so one word to the applicant, or an order such as "send" or "pay", and it is a sign after all.
+ */
+const WHOSE = '(?:customers|users|merchants|riders|tenants|shoppers|borrowers|sellers|buyers|people)';
+const THE_WORK = any(
+  String.raw`^\W*(?:you(?:['’]ll| will)? )?(?:build|design|develop|improve|maintain|scale|own)\b`, String.raw`^\W*experience (?:with|in|of|building)\b`, String.raw`^\W*our (?:models?|ocr|apis?) (?:reads?|extracts?|checks?|verif\w+|classif\w+)\b`,
+  String.raw`\b(?:lets?|helps?|where) (?:our |the |their )?${WHOSE}\b`,
+);
+const TO_THEM = any(
+  String.raw`\b(?:applicants?|candidates?|joiners?|freshers?|selected|shortlisted|members?|your|me|apply(?:ing)?|(?:job|the|this|with) application|interviews?|hiring|hired|hr|recruiters?|salary|training|registration|joining|onboarding)\b`,
+  String.raw`\b(?:unlock|activat\w+|withdraw\w*|upfront|wealth|income|profits?|commissions?|earn\w*|tasks?|begin|first day|from home|before you|laptop|equipment|kit|must|mandatory|required|needed|(?:you|they) (?:need|have|should|are asked))\b`,
+  String.raw`(?:^|[:;,.!–—-]|\b(?:please|just|only|then|first)) *(?:pay|send|share|deposit|buy|top up|recharge|add|submit|upload|provide|give|transfer|use)\b`,
+);
+const PRODUCT_MATTERS = new Set(['money', 'papers', 'accounts']);
 /** Characters nobody sees, put inside a word so that software does not find it, and tags. */
 const HIDDEN = /[\u00ad\u200b-\u200f\u2060\ufeff]/g;
 
@@ -171,13 +193,14 @@ export function postSigns(post, { title = '', url = '', company = '' } = {}) {
       const match = says.exec(text) ?? (kind === 'money' ? OWED.exec(text.replace(PAID_FOR, blank)) : null);
       if (!match || unless?.test(text)) continue;
       if (DENIAL_MATTERS.has(kind) && DENIED.test(`${text.slice(0, match.index)} ${/\b(?:fraud|scam|beware)/i.exec(text)?.[0] ?? ''}`)) continue;
+      if (PRODUCT_MATTERS.has(kind) && THE_WORK.test(line) && !TO_THEM.test(pair) && !/\bus\b/.test(pair)) continue; // "US" is a country
       found.set(kind, quoteOf(line, text.length === line.length ? match.index : 0));
     }
   }
   const lookAlike = [...String(post).matchAll(/(?<![\w.+-])[\w.+-]+@([\w-]+)\.[a-z.]{2,8}\b/gi)].find(([, label]) => looksLike(label, company));
   if (lookAlike) found.set('mail', lookAlike[0]);
   if (!found.has('pool')) {
-    const named = [title, decodeURIComponent(url.replace(/%(?![0-9a-f]{2})/gi, ''))].find((text) => /\bever-?green\b|talent[- ](?:pool|pipeline|community|network)|general[- ]application|expression of interest/i.test(text));
+    const named = [title, url.replaceAll('%20', ' ')].find((text) => /\bever-?green\b|talent[- ](?:pool|pipeline|community|network)|general[- ]application|expression of interest/i.test(text));
     if (named) found.set('pool', named === title ? title : 'evergreen');
   }
   if (!found.has('ai')) {

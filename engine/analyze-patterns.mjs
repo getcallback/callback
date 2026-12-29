@@ -21,6 +21,7 @@ import { atsVendorOf } from './ats-vendor.mjs';
 import { parseStatusLogStages, recoverFunnelStages } from './funnel-stages.mjs';
 import { flagValue, hasFlag, validateFlags } from './lib/cli-flags.mjs';
 import { localToday } from './lib/local-today.mjs';
+import { whileSame } from './lib/while-same.mjs';
 
 /** Where the files of `root` are. */
 function placesOf(root) {
@@ -428,18 +429,22 @@ function parseTracker(tracker) {
   return entries;
 }
 
-// Keeps a link in the tracker from leading to any other file: one like reports/../../etc/passwd by its path, and a symbolic link by
-// where it ends. A file that is not there passes, because reading it gives nothing.
-function withinReports(candidate, reportsRoot) {
-  const rootRelative = relative(reportsRoot, candidate);
-  if (!rootRelative || isAbsolute(rootRelative) || rootRelative.includes('..')) return false;
-  let realRoot;
+/** Where a folder of reports really is, or null when it is not there. */
+function realFolder(folder) {
   try {
-    realRoot = realpathSync(reportsRoot);
+    return realpathSync(folder);
   } catch (err) {
-    if (err.code === 'ENOENT' || err.code === 'ENOTDIR') return false;
+    if (err.code === 'ENOENT' || err.code === 'ENOTDIR') return null;
     throw err;
   }
+}
+
+// Keeps a link in the tracker from leading to any other file: one like reports/../../etc/passwd by its path, and a symbolic link by
+// where it ends. A file that is not there passes, because reading it gives nothing.
+function withinReports(candidate, reportsRoot, realRoot) {
+  const rootRelative = relative(reportsRoot, candidate);
+  if (!rootRelative || isAbsolute(rootRelative) || rootRelative.includes('..')) return false;
+  if (realRoot === null) return false;
   let realCandidate;
   try {
     realCandidate = realpathSync(candidate);
@@ -482,6 +487,8 @@ const REPORT_ARCHETYPE_RE = new RegExp(
   'im',
 );
 
+/** The app asks for all of them each time somebody opens You, and almost none has changed since. */
+const keptReports = new Map();
 function parseReport(reportPath) {
   const raw = readTextIfExists(reportPath);
   if (raw === null) return null;
@@ -954,6 +961,7 @@ export function buildRoleFamilyInterviewRate(enriched, statusLogContent = '', { 
 /** What the applications of `root` show, from its files as they are now. `given`: the rows, when they are read already. */
 export function analyze(given, { statusLogContent, root = getCallbackRoot() } = {}) {
   const { tracker, trackerDirs, reportsRoots } = placesOf(root);
+  const folders = reportsRoots.map((folder) => [folder, realFolder(folder)]);
   const entries = given ?? parseTracker(tracker);
   if (entries.length === 0) {
     return { error: 'No applications found in tracker.', noData: true };
@@ -969,8 +977,8 @@ export function analyze(given, { statusLogContent, root = getCallbackRoot() } = 
         join(root, reportTarget),
       ]);
       for (const candidate of candidates) {
-        if (!reportsRoots.some((folder) => withinReports(candidate, folder))) continue;
-        reportData = parseReport(candidate);
+        if (!folders.some(([folder, real]) => withinReports(candidate, folder, real))) continue;
+        reportData = whileSame(keptReports, candidate, parseReport);
         if (reportData) break;
       }
     }

@@ -6,7 +6,8 @@ import type { Session } from "@/lib/interviews/types";
 import { useOnce } from "@/lib/use-once";
 
 /** Send something to the app. Most of it is no saving, so it does not say that. */
-export const send = <T,>(url: string, body?: unknown, method = "POST") => post<T>(url, body, method, "That did not work. Try again.");
+export const DID_NOT_WORK = "That did not work. Try again.";
+export const send = <T,>(url: string, body?: unknown, method = "POST") => post<T>(url, body, method, DID_NOT_WORK);
 
 /** How soon to look again, or null when nothing changes by itself. When Claude is away I continue by myself, and this is how the page hears of it. */
 const pace = ({ working, problems }: Session) => (Object.values(working).some(Boolean) ? 1_000 : Object.values(problems).some((problem) => problem?.limit) ? 15_000 : null);

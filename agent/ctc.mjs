@@ -49,6 +49,8 @@ const PACKAGE_SCHEMA = shape({
 
 /** Every amount a quote can state, read as "1,25,000", "42.5 LPA" or "€28.000" are meant. A small number alone can be in lakhs, as a table's heading says. */
 const amountsIn = (words) => [words, inDigits(words)].flatMap((form) => moneyIn(form)).flatMap(({ low, high, bare, could }) => [low, high, ...(bare && low < 1000 ? could : [])]);
+/** The words for 13 and 14 salaries a year that `inDigits` leaves as they are, in the languages of the places that pay them. */
+const SALARIES = { 13: '|thirteenth|dreizehn|treiz|tredic|trece|d[eé]cimo terceir|dertien|annual wage supplement', 14: '|fourteenth|vierzehn|quatorz|quattordic|cator[cz]e|veertien' };
 const NONE = /\b(?:no|none|nil|zero|not|without)\b/i;
 
 export function checkPackage(data, offer) {
@@ -60,7 +62,7 @@ export function checkPackage(data, offer) {
   return problems(
     inventedQuote([...[...parts, data.notice, data.probation, data.place, data.check, data.bond].filter(Boolean).map((part) => part.quote), data.stock?.of_all, data.stock?.price, data.stock?.last_price], offer)?.replace('in the post', 'in the offer'),
     off && `the amount ${off.amount} is not in its quote "${off.quote}". Quote the words with that figure, as the offer states it, or use null.`,
-    salaries && !(salaries >= 12 && salaries <= 16 && new RegExp(`(?<!\\d)${salaries}(?!\\d)|${salaries === 13 ? 'thirteenth' : 'fourteenth'}`, 'i').test(inDigits(offer))) && `\`salaries_a_year\` is ${salaries}, and the offer does not say that. Use null.`,
+    salaries && !(salaries >= 12 && salaries <= 16 && new RegExp(`(?<!\\d)${salaries}(?!\\d)${SALARIES[salaries] ?? ''}`, 'i').test(inDigits(offer))) && `\`salaries_a_year\` is ${salaries}, and the offer does not say that. Use null.`,
     [data.start_on, data.answer_by].some((day) => day && !isDay(day)) && '`start_on` and `answer_by` must be real days, written YYYY-MM-DD, or null.',
   );
 }
@@ -121,14 +123,20 @@ export function packageSums(offer, today = localToday()) {
   // The 12% is the rule in India. Elsewhere a share without a figure stays out of the sums.
   const kept = only(...KEPT).map((line) => ({ ...line, yearly: yearly(line) ?? (line.kind === 'employer_pf' && offer.currency === 'INR' ? basic * INDIA.pf : null), guess: guess(line) }));
   const keptIn = (...where) => add(kept.filter((line) => where.includes(line.counted)).map((line) => line.yearly));
-  const variable = offer.variable && (offer.variable.amount ?? (offer.variable.percent_of_fixed && fixed ? (fixed * offer.variable.percent_of_fixed) / 100 : null));
   // Another currency never goes into a sum of this one. The page shows it beside the sum.
   const here = (part) => currencyOf(part, offer.currency) === offer.currency;
   const stock = offer.stock?.amount && here(offer.stock) ? offer.stock.amount / (offer.stock.years || 1) : null;
-  const beside = keptIn('in total') + (offer.variable?.in_total ? variable ?? 0 : 0) + add(offer.once.filter((one) => one.in_total && here(one)).map((one) => one.amount)) + (offer.stock?.in_total ? stock ?? 0 : 0);
+  const apart = keptIn('in total') + add(offer.once.filter((one) => one.in_total && here(one)).map((one) => one.amount)) + (offer.stock?.in_total ? stock ?? 0 : 0);
+  const { percent_of_fixed: share, in_total: inside } = offer.variable ?? {};
+  // Shares or a bonus inside the total without a figure in its currency: nobody can say what the total leaves for the pay.
+  const unpriced = (offer.stock?.in_total && stock === null) || offer.once.some((one) => one.in_total && (one.amount === null || !here(one)));
+  // A "base salary" is the whole of the fixed pay in most countries. With only a total, the fixed pay and its share fill what the other parts leave.
+  const ofFixed = fixed ?? (split && split >= (offer.total?.amount ?? 0) * 0.6 ? split + keptIn('in fixed') : inside && offer.total && !unpriced ? (offer.total.amount - apart) / (1 + share / 100) : null);
+  const variable = offer.variable && (offer.variable.amount ?? (share && ofFixed ? (ofFixed * share) / 100 : null));
+  const beside = apart + (inside ? variable ?? 0 : 0);
   // The lines of a salary table when they cover the fixed pay; a letter that names only basic does not.
   const byLine = split > 0 && split >= (fixed ?? 0) * 0.6;
-  const paid = byLine ? split : fixed !== null ? fixed - keptIn('in fixed') : offer.total ? offer.total.amount - beside : null;
+  const paid = byLine ? split : fixed !== null ? fixed - keptIn('in fixed') : offer.total && !unpriced && !(inside && variable === null) ? offer.total.amount - beside : null;
   const missing = paid !== null && offer.total ? offer.total.amount - paid - keptIn('in fixed') - beside : 0;
   const pf = add(kept.filter((line) => line.kind === 'employer_pf').map((line) => line.yearly));
   // "Employer PF, gratuity and insurance: 3,00,000" has their share in it, without saying how much of it.
@@ -237,7 +245,7 @@ export function offerChanges(before, now) {
     else if (a !== b) add(what, `${say(b)}. It was ${say(a)}, so that is ${gap(Math.abs(b - a))} ${b > a ? up : down}.`, more === null ? 'Different' : (b > a) === more ? 'Better' : 'Worse', words);
   };
   const both = (read) => [read(was) ?? null, read(is) ?? null];
-  const fixed = ({ lines, paid }) => { const line = lines.find(({ kind }) => kind === 'fixed'); return line?.amount ? line.amount * (line.per === 'month' ? 12 : 1) : paid; };
+  const fixed = ({ lines, paid, salaries_a_year: salaries }) => { const line = lines.find(({ kind }) => kind === 'fixed'); return line?.amount ? line.amount * (line.per === 'month' ? salaries ?? 12 : 1) : paid; };
   const once = (offer) => (offer.once.some(({ amount }) => amount) ? offer.once.reduce((sum, { amount }) => sum + (amount ?? 0), 0) : null);
   /** Where a part names another currency than the pay, both amounts side by side, with a verdict only when the two share one. False when all are in the pay's own. */
   const apart = (what, read) => {
@@ -251,7 +259,7 @@ export function offerChanges(before, now) {
   };
   if (was.currency === is.currency) {
     const pay = { say: (amount) => sayMoney(amount, is.currency) };
-    hold('Fixed pay, a year', both(fixed), { ...pay, asked: true }, is.lines.map(({ quote }) => quote));
+    hold('Fixed pay, a year', both(fixed), { ...pay, asked: true }, is.lines.filter(({ kind }) => !KEPT.includes(kind)).map(({ quote }) => quote));
     hold('Variable pay, a year', both((offer) => offer.variable), pay, [is.variable_quote]);
     if (!apart('Paid once', (offer) => offer.once)) hold('Paid once', both(once), pay, is.once.map(({ quote }) => quote));
     hold('The whole package', both(({ total }) => total?.amount), pay, [is.total?.quote]);

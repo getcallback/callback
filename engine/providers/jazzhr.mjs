@@ -95,7 +95,10 @@ export default {
     if (!origin) throw new Error(`jazzhr: cannot derive public ApplyToJob board URL for ${entry.name}`);
     const board = boardUrl(origin);
     const html = await fetchTextWithRetry(ctx, board, { redirect: 'error', headers: { Accept: 'text/html' } });
-    return parseJazzHRList(html, board, entry.name);
+    const jobs = parseJazzHRList(html, board, entry.name);
+    // A board without jobs still has the parts of a board.
+    if (!jobs.length && !/jobs-list|resumator/i.test(html)) throw new Error('jazzhr: the page is not a job board');
+    return jobs;
   },
 };
 

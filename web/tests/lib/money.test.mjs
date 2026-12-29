@@ -259,3 +259,15 @@ test("pay in rand with an R in front, and in lira with TL behind it, is read, an
   assert.equal(read("200.000 - 300.000 TL", "TRY")[0], "TRY");
   assert.deepEqual([read("5 years with R 4 and Python", "ZAR"), read("A TL with 5 engineers", "GBP")], [null, null]);
 });
+
+test("pay in naira with an N in front, as people in Nigeria write it, is read, and an N anywhere else is no pay", () => {
+  const read = (text, home) => { const pay = readPay(text, { home, own: true }); return pay && [pay.currency, pay.low, pay.high]; };
+  assert.deepEqual([read("N500,000 per month", "NGN"), read("N300k - N450k monthly", "NGN"), read("N6m", "NGN")], [["NGN", 6e6, 6e6], ["NGN", 36e5, 54e5], ["NGN", 6e6, 6e6]]);
+  assert.ok(namesPay("I would not go below N6,000,000 a year"), "what they told me in private is found in a letter in this form too");
+  for (const words of ["Workflows in N8n for 5 teams", "a table with N 50,000 rows"]) assert.equal(readPay(words, { home: "NGN" }), null, words);
+  assert.equal(read("N500,000 a month", "GBP")[0], "NGN", "never read as pounds");
+});
+
+test("a month's pay in a Nordic language is a month's, and never taken for a year's", () => {
+  for (const [words, home, year] of [["95 000 kr i måneden", "NOK", 1_140_000], ["45.000 kr om måneden", "DKK", 540_000], ["55 000 kr i månaden", "SEK", 660_000]]) assert.equal(readPay(words, { home, own: true })?.low, year, words);
+});

@@ -19,7 +19,9 @@ export function endedIn(dates, said, today = localToday()) {
   if (!end?.month || !began || months(end) > months(parseExperienceStart(today)) || (start && months(end) < months(start))) return null;
   return `${began} ${dash} ${new Date(Date.UTC(end.year, end.month - 1)).toLocaleDateString('en-US', { month: /\p{L}{4,}/u.test(began) ? 'long' : 'short', year: 'numeric', timeZone: 'UTC' })}`;
 }
-export const plain = (words) => words.replace(/\*\*|`/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/\\([*_`#[\]()~|+.!-])/g, '$1').trim();
+/** Without its bold and code signs. A link stays one, for the places on a page that can hold it. */
+export const withLink = (words) => words.replace(/\*\*|`/g, '').replace(/\[([^\]]+)\]\((?!https?:)[^)]*\)/g, '$1').replace(/\\([*_`#[\]()~|+.!-])/g, '$1').trim();
+export const plain = (words) => withLink(words.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1'));
 
 /** The lines of a part. One that goes on below its sign, as many editors break it, is one line here, as it is under Your work. */
 const linesOf = (part) => part.split('\n').slice(1).reduce((all, line, i, raw) => {

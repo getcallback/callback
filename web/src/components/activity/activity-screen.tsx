@@ -113,7 +113,7 @@ export function ActivityScreen({ loaded, past, full, runs, morning, loadedAt }: 
 
       <div className="divide-y divide-line border-line not-empty:border-t">
         {running.length + queued.length > 0 && (
-          <Part name="Right now">
+          <Part name="Right now" words>
             <ul className="rows">
               {running.map((item) => {
                 const took = now - Date.parse(item.startedAt ?? item.addedAt);
@@ -158,7 +158,7 @@ export function ActivityScreen({ loaded, past, full, runs, morning, loadedAt }: 
         )}
 
         {failed.length > 0 && (
-          <Part name="Did not finish">
+          <Part name="Did not finish" words>
             {failed.length > 1 && <div className="flex flex-wrap gap-2 pb-1">{retry.length > 1 && <Button size="sm" variant="secondary" onClick={() => again(...retry)}>Try {retry.length === failed.length ? "all " : ""}{retry.length} again</Button>}<Button size="sm" variant="ghost" onClick={() => remove(failed)}>Remove these {failed.length}</Button></div>}
             <Rows items={failed} render={(item) => (
               <Row key={keyOf(item)} title={nameOf(item)} actions={<>{!item.final ? <Press type="button" className={link} onClick={() => again(item)}>Try again</Press> : resultOf(item) && <Link href={resultOf(item)![0]} className={link}>Open it</Link>}<Remove item={item} onRemove={remove} /></>}>
@@ -173,7 +173,7 @@ export function ActivityScreen({ loaded, past, full, runs, morning, loadedAt }: 
           const items = finished.filter((item) => dayOf(lastAt(item)) === day);
           const looked = morning && dayOf(morning.at) === day ? morning : null;
           return (
-            <Part key={day} {...dayParts(day, now)}>
+            <Part key={day} {...dayParts(day, now)} words>
               <div className="max-w-sentence space-y-2 pt-1 empty:hidden">
                 {looked && <p className="text-pretty text-lg">I looked for jobs at {clockAt(looked.at)} and found {looked.found ? `${posts(looked.found)}, ${looked.good || "none"} of them worth your time` : "nothing new"}.{looked.closed > 0 && ` ${looked.closed} on your list had closed.`}</p>}
                 {looked?.quiet?.map((text) => <p key={text} className="text-pretty text-sm text-quiet">{text}</p>)}

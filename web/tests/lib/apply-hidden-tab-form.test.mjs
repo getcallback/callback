@@ -6,6 +6,7 @@ import { after, before, test } from "node:test";
 import { chromium } from "playwright-core";
 import { toolRequired } from "../../../tests/required-tools.mjs";
 import "../helpers/web-ts-alias-loader.mjs";
+import { standInControls } from "../helpers/stand-in-controls.mjs";
 
 const { extractForm } = await import("../../src/lib/apply/extract.ts");
 const { dismissConsent, tryApplyTrigger } = await import("../../src/lib/apply/diagnose.ts");
@@ -249,7 +250,7 @@ test("tryApplyTrigger reads the candidate links in one pass", async () => {
   const application = "https://acme.recruitee.com/o/android-developer/c/new";
   const gotos = [];
   const links = {
-    evaluateAll: async (fn) => fn([{ getAttribute: () => "https://recruitee.com/" }, { getAttribute: () => application }]),
+    evaluateAll: async (fn) => fn([{ getAttribute: (name) => (name === "href" ? "https://recruitee.com/" : null) }, { getAttribute: (name) => (name === "href" ? application : null) }]),
     // The list changed between reads: reading it one by one would miss the application link.
     count: async () => 2,
     nth: () => ({ getAttribute: async () => { throw new Error("element moved"); } }),
@@ -262,7 +263,8 @@ test("tryApplyTrigger reads the candidate links in one pass", async () => {
     on() {},
     goto: async (href) => { gotos.push(href); },
     locator: () => links,
-    getByRole: () => ({ or: () => ({ first: () => ({ count: async () => 0 }) }) }),
+    getByRole: () => standInControls(),
+    frames() { return [this]; },
   };
   const acted = await tryApplyTrigger(page);
   assert.ok(acted && typeof acted === "object" && "followed" in acted);

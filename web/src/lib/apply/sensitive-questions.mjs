@@ -14,7 +14,7 @@ import { questionKey } from "./past-fields.mjs";
  */
 
 /** A permit to work, in the languages that pay is read in. "Visto" alone is also "seen", and "Sponsoring" a job in marketing. */
-const PERMIT_ABROAD = new RegExp(String.raw`(?<!\p{L})(?:visum|arbeits(?:erlaubnis|genehmigung|berechtig\p{L}*)|aufenthalts\p{L}+|staats(?:angehörigkeit|bürgerschaft)|permis de travail|titre de séjour|nationalité|visado|permiso de (?:trabajo|residencia)|nacionalidad|(?:um|o|de|com|sem|con|senza|un|il|di) visto|visto (?:de|di|per|para) (?:trabalho|residência|lavoro|trabalhar|lavorare)|permissão de trabalho|título de residência|nacionalidade|permesso di (?:soggiorno|lavoro)|cittadinanza|nazionalità|(?:werk|verblijfs|tewerkstellings)vergunning|nationaliteit|(?:arbets|uppehålls)tillstånd|medborgarskap|(?:arbejds|opholds)tilladelse|(?:arbeids|oppholds)tillatelse|statsborgersk[ae][bp]|wiz(?:a|y|ę)|(?:pozwoleni|zezwoleni)[ea] na (?:pracę|pobyt)|kart[aęy] pobytu|obywatelstw\p{L}*|auto(?:ris|riz)\p{L}*[^.?!]{0,20} (?:travail|trabaj|trabalh|lavor)\p{L}*)(?!\p{L})`, "iu");
+const PERMIT_ABROAD = new RegExp(String.raw`(?<!\p{L})(?:visum|arbeits(?:erlaubnis|genehmigung|berechtig\p{L}*)|aufenthalts\p{L}+|staats(?:angehörigkeit|bürgerschaft)|permis de travail|(?:eu|staats)-?bürger(?:in)?|droit de travailler|autorisée? à travailler|derecho a trabajar|arbeiten dürfen|dürfen sie[^?]{0,40} arbeiten|titre de séjour|nationalité|visado|permiso de (?:trabajo|residencia)|nacionalidad|(?:um|o|de|com|sem|con|senza|un|il|di) visto|visto (?:de|di|per|para) (?:trabalho|residência|lavoro|trabalhar|lavorare)|permissão de trabalho|título de residência|nacionalidade|permesso di (?:soggiorno|lavoro)|cittadinanza|nazionalità|(?:werk|verblijfs|tewerkstellings)vergunning|nationaliteit|(?:arbets|uppehålls)tillstånd|medborgarskap|(?:arbejds|opholds)tilladelse|(?:arbeids|oppholds)tillatelse|statsborgersk[ae][bp]|wiz(?:a|y|ę)|(?:pozwoleni|zezwoleni)[ea] na (?:pracę|pobyt)|kart[aęy] pobytu|obywatelstw\p{L}*|auto(?:ris|riz)\p{L}*[^.?!]{0,20} (?:travail|trabaj|trabalh|lavor)\p{L}*)(?!\p{L})`, "iu");
 
 /** What the English list leaves out: what forms in India ask, and the same questions elsewhere in Europe. "Behindert" alone is also "hinders". */
 const PERSONAL_MORE = new RegExp(String.raw`(?<!\p{L})(?:dob|d\.o\.b|castes?|sc ?/ ?st|obc|transgender|lgbt\p{L}*|differently[- ]abled|married|blood group|salutation|mr\.? ?/ ?m(?:r?s|x)|geschlecht|geburts(?:datum|tag|ort|jahr)|familienstand|schwerbehinder\p{L}*|behinderung|konfession|anrede|date de naissance|situation (?:familiale|matrimoniale)|fecha de nacimiento|estado civil|género|gênero|data de nascimento|data di nascita|stato civile|geboorte(?:datum|plaats)|geslacht|burgerlijke staat|födelsedatum|fødselsdato|data urodzenia|płeć)(?!\p{L})|^\W*age\W*$`, "iu");
@@ -30,7 +30,7 @@ export const SENSITIVE_PATTERNS = [
     // "sponsor" is for "will you now or in the future require sponsorship for employment".
     category: "visa",
     pattern:
-      /\b(visas?|sponsorship|sponsor|immigration|work permits?|h-?1-?b|tn visa|green card|citizenship|citizen of|nationality|residency status|permanent resident)\b/i,
+      /\b(visas?|sponsorship|sponsor|immigration|work permits?|h-?1-?b|tn visa|green card|blue card|ead|stem opt|(?:on|under) (?:opt|cpt)|(?:opt|cpt) ?(?:or|and|\/) ?(?:opt|cpt)|indefinite leave|leave to remain|settled status|citizenship|citizens? of|(?:u\.?s\.?|american|eu|british|canadian|australian|indian|german) (?:citizens?|persons?)|(?:a|or|and) citizens?|citizens? or|nationality|residency status|permanent residents?)\b/i,
   },
   { category: "visa", pattern: PERMIT_ABROAD },
   {
@@ -64,6 +64,18 @@ export const SENSITIVE_PATTERNS = [
     category: "consent",
     pattern:
       /\b(datenschutz(?:erklärung|bestimmungen|hinweise?|richtlinien?|informationen)|einwilligung|ich (?:stimme|willige)|willige ich|i (?:have )?read|i agree|i consent|i accept|consent to|(?:be|being) recorded|privacy (?:notice|policy|statement)|(?<!\bin )terms\b|gdpr|data protection|personal (?:information|data) (?:policy|protection)|processing of (?:my |your )?personal (?:data|information))\b/i,
+  },
+  {
+    // To sign is theirs, also where a form takes their typed name for it. "What is your signature project?" is an ordinary question.
+    category: "consent",
+    pattern:
+      /\bsignature\b(?! (?!below|here|of)\p{L})|\bunterschrift\b|\b(?:typ|writ|enter)\w* (?:in )?(?:your|my) (?:\p{L}+ ){0,3}name\b[^?]{0,80}\b(?:sign|certif|agree|confirm|declar|attest|acknowledg)|\bname\b[^?]{0,20}\bto sign\b/iu,
+  },
+  {
+    // What they declare to be true. "How do you confirm a fix?" is an ordinary question.
+    category: "consent",
+    pattern:
+      /\bi (?:hereby |fully |also )*(?:certify|confirm|declare|attest|acknowledge|understand)\b|\bdo you (?:hereby )?(?:certify|attest|acknowledge)\b|\bby [^.?]{3,60}\byou (?:agree|confirm|certify|acknowledge)\b|^\W*(?:acknowledge?ment|declaration)\b|(?<!\p{L})(?:(?:ich|hiermit) (?:bestätige|versichere|erkläre)|je (?:certifie|confirme|déclare)|j['’](?:accepte|atteste|autorise)|(?:declaro|acepto|aceito|concordo|confirmo) (?:que|la|las|los|el|os?|as?|com)|ik (?:ga akkoord|verklaar|bevestig))(?!\p{L})/iu,
   },
 ];
 

@@ -94,7 +94,7 @@ test('a post that waits is not read once they avoid its company, however the pos
 
 test('one opening is read once, however many cities it is posted in, and only from the list', async () => {
   const jobs = oneEach([
-    { url: 'https://a.example/1', company: 'Mock Metals Inc.', title: 'ML Engineer', posted: '2026-12-01' }, { url: 'https://a.example/2', company: 'Mock Metals', title: 'ML  engineer', posted: '2026-12-20' },
+    { url: 'https://a.example/1', company: 'Mock Metals Inc.', title: 'ML Engineer', posted: '2026-12-01' }, { url: 'https://a.example/3', company: 'Mock Metals Corporation', title: 'ML Engineer', posted: '2026-12-02' }, { url: 'https://a.example/2', company: 'Mock Metals', title: 'ML  engineer', posted: '2026-12-20' },
     { url: 'https://b.example/1', company: 'Other', title: 'ML Engineer', posted: null },
   ]);
   assert.deepEqual(jobs.map((job) => job.url), ['https://a.example/2', 'https://b.example/1']);
@@ -136,6 +136,15 @@ test('a look reads the best titles of all that wait, never the first on the list
   assert.match(asked[0], /^90\. ML Engineer/m, 'every title is weighed');
   assert.equal((await bestToRead({ tracked, waiting: waiting.slice(0, 39) }, 40, { ask })).length, 40);
   assert.equal(asked.length, 1, 'and few enough need no choosing');
+});
+
+test('a job near them is weighed before thousands of newer ones elsewhere, also when nobody says how old it is', async () => {
+  const far = Array.from({ length: 3_000 }, (_, i) => ({ id: `far${i}`, company: `Mock ${i}`, title: 'ML Engineer', place: 'Chennai, India', posted: '2026-12-29' }));
+  const near = [{ id: 'old', company: 'Mock Metals', title: 'ML Engineer', place: 'Pune, India', posted: '2026-12-01' }, { id: 'undated', company: 'Mock Mills', title: 'ML Engineer', place: 'Pune, India', posted: null }];
+  let asked;
+  const best = await choose([...far, ...near], { work: 'AI', place: 'An office in Pune', cities: ['Pune'], years: 4 }, { ask: async ({ prompt }) => { asked = prompt; return { best: [2, 1] }; } });
+  assert.deepEqual(best.map(({ id }) => id), ['undated', 'old']);
+  assert.deepEqual([asked.match(/^\d+\. /gm).length, asked.match(/^3000\. (.*)$/m)[1].split(' | ')[1]], [3_000, 'Mock 2997'], 'and one call never weighs more than it can');
 });
 
 test('jobs already in the tracker leave half of a look for new ones, and one that has ended takes no place', async () => {

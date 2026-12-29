@@ -197,7 +197,7 @@ test('more often, longer, the whole of it and a place they come from are shown, 
 test('a gap left open and a word to whoever asked never reach an employer', () => {
   const about = asMira();
   for (const [said, why] of [['I brought {number} services back.', /leaves "\{number\}" to fill in/], ['I would like to join <company>.', /leaves "<company>"/], ['Dear ___, I run payments.', /leaves "___"/], ['Here is the letter:\n\nI run payments.', /"Here is the letter:" is said to whoever asked/], ['Sure! Here is your cover letter:\nI run payments.', /said to whoever asked/], ['I run payments.\n\nWord count: 120', /said to whoever asked/]]) assert.match(untrue(said, about) ?? '', why, said);
-  for (const said of ['Our parser returns a Promise<string> for each row.', 'I keep the settings in config{env}.', 'Here is the part I liked: the queue never pays twice.', 'Let me know if Tuesday works.']) assert.equal(untrue(said, about), null, said);
+  for (const said of ['Our parser returns a Promise<string> for each row.', 'I keep the settings in config{env}.', 'Here is the part I liked: the queue never pays twice.', 'Let me know if Tuesday works.', 'Here are the answers to your questions:\nI run payments.', 'Here is my email: mira@example.com']) assert.equal(untrue(said, about), null, said);
 });
 
 test('a city is the same one in its own language', () => {

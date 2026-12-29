@@ -221,10 +221,18 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await page.keyboard.type("def double(n):\nreturn n + 2");
     await page.getByRole("button", { name: "Run the examples" }).click();
     await page.locator("main").getByText("It fails the one test.").waitFor({ timeout: 40_000 });
+    await page.getByRole("button", { name: "Run the examples" }).click();
+    await page.getByRole("button", { name: "Running" }).waitFor();
+    assert.ok(await page.locator("main").getByText("It fails the one test.").isVisible(), "what came out last stays until the new run ends");
     await page.reload();
     await editor.getByText("return n + 2").waitFor();
     assert.match(await editor.innerText(), /^def double\(n\):\n {4}return n \+ 2$/, "the draft is still there, with the indent the editor gave it");
     await editor.click();
+    await page.keyboard.press("ControlOrMeta+ArrowDown");
+    await page.keyboard.press("End");
+    await page.keyboard.press("Tab");
+    await page.keyboard.type("# n");
+    assert.match(await editor.innerText(), /\n {4}return n \+ 2 {4}# n$/, "behind a word Tab goes to the next stop, and the line stays in its place");
     await page.keyboard.press("Escape");
     await page.keyboard.press("Tab");
     assert.equal(await page.evaluate(() => document.activeElement.textContent), "Run the examples");
@@ -564,6 +572,29 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await page.close();
   });
 
+  await t.test("what is pressed shows it before it is let go, and a row beside its page is chosen then, once", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(new URL("/jobs", url).href, { waitUntil: "networkidle" });
+    const look = (of) => of.evaluate((el) => { const { backgroundImage, backgroundColor, opacity } = getComputedStyle(el); return `${backgroundImage} ${backgroundColor} ${opacity}`; });
+    for (const of of [page.locator("[aria-current=true]"), page.getByRole("button", { name: "Not for me" }), page.getByRole("link", { name: "Companies" }), page.locator("article summary").first()]) {
+      await of.hover();
+      const before = await look(of);
+      await page.mouse.down();
+      const down = await look(of);
+      await page.mouse.move(700, 5); // let go beside it, it does nothing
+      await page.mouse.up();
+      assert.notEqual(down, before, await of.textContent());
+    }
+    const [row, steps] = [page.locator("[data-row]").nth(2), () => page.evaluate(() => history.length)];
+    const before = await steps();
+    await row.hover();
+    await page.mouse.down();
+    await page.waitForFunction(() => document.querySelectorAll("[data-row]")[2].getAttribute("aria-current") === "true", null, { timeout: 5_000 });
+    await page.mouse.up();
+    assert.deepEqual([await row.evaluate((el) => el === document.activeElement), await steps()], [true, before], "the keyboard goes on from it, and letting go chooses nothing again");
+    await page.close();
+  });
+
   await t.test("in every list Tab stops at one row, letters find one, Space reads on, the right arrow goes in and the left one comes back", async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 560 } });
     const now = () => page.evaluate(() => {
@@ -621,6 +652,9 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     const entered = await row();
     await page.keyboard.press("Enter");
     assert.ok((await read()).includes(entered));
+    await page.evaluate(() => localStorage.setItem("callback:opened-jobs", JSON.stringify([...document.querySelectorAll("[data-row]")].slice(0, 2).map((row) => row.dataset.row))));
+    await page.goto(new URL("/jobs", url).href, { waitUntil: "networkidle" });
+    assert.deepEqual(await page.locator("[data-row] .line-clamp-2").evaluateAll((titles) => titles.slice(0, 2).map((title) => getComputedStyle(title).fontWeight)), ["500", "400"], "the one that is on the page is not grey");
     await page.close();
   });
 
@@ -839,6 +873,39 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await page.close();
   });
 
+  await t.test("one press of the key for undo takes back what was typed at once, and not one letter", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(new URL("/applications/call", url).href, { waitUntil: "networkidle" });
+    const notes = page.getByRole("textbox", { name: /^Your notes/ });
+    await notes.click();
+    await page.keyboard.type("round two on Friday", { delay: 20 });
+    await page.keyboard.press("ControlOrMeta+z");
+    assert.equal(await notes.inputValue(), "");
+    await page.close();
+  });
+
+  await t.test("in the lines of a job the key for undo brings back a line that was split or taken out, and the one for saving saves", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(new URL("/you/work", url).href, { waitUntil: "networkidle" });
+    await page.locator("summary", { hasText: "Work Experience" }).click();
+    await page.getByRole("button", { name: "Edit: Fernway Systems" }).click();
+    const lines = page.getByRole("group", { name: "What you did" }).getByRole("textbox");
+    const words = () => lines.evaluateAll((all) => all.map((one) => one.value));
+    const before = await words();
+    await lines.nth(1).evaluate((box) => { box.focus(); box.setSelectionRange(6, 6); });
+    await page.keyboard.press("Enter");
+    assert.equal((await words()).length, before.length + 1);
+    await page.keyboard.press("ControlOrMeta+z");
+    assert.deepEqual(await words(), before);
+    await page.getByRole("button", { name: "Remove line 1", exact: true }).click();
+    assert.equal((await words()).length, before.length - 1);
+    await page.keyboard.press("ControlOrMeta+z");
+    assert.deepEqual(await words(), before);
+    await page.keyboard.press("ControlOrMeta+s");
+    await lines.first().waitFor({ state: "detached" });
+    await page.close();
+  });
+
   await t.test("the arrows walk the tools over the CV, and what a tool did is said", async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await page.goto(new URL("/you/cv", url).href, { waitUntil: "networkidle" });
@@ -867,6 +934,72 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await line.evaluate(async (el) => { for (let n = 0; n < 120; n += 1) { el.ownerDocument.execCommand("insertText", false, "a"); await null; } });
     assert.match(await line.textContent(), /a{120}/);
     assert.deepEqual(errors, []);
+    await page.close();
+  });
+
+  await t.test("a line of the CV taken by its grip goes back with Escape, and has the caret where it lands", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(new URL("/you/cv", url).href, { waitUntil: "networkidle" });
+    const lines = page.frameLocator("iframe").locator('[data-path^="experience.0.bullets."]');
+    const before = await lines.allTextContents();
+    const take = async () => {
+      await lines.nth(0).hover();
+      const grip = await page.getByTitle("Drag to move").boundingBox();
+      const under = await lines.nth(1).boundingBox();
+      await page.mouse.move(grip.x + 8, grip.y + 8);
+      await page.mouse.down();
+      await page.mouse.move(grip.x + 8, under.y + under.height, { steps: 4 });
+      const held = await lines.nth(0).boundingBox();
+      assert.ok(held.y > under.y - 4, "it follows the hand");
+    };
+    await take();
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    assert.deepEqual(await lines.allTextContents(), before);
+    await take();
+    await page.mouse.up();
+    assert.deepEqual((await lines.allTextContents()).slice(0, 2), [before[1], before[0]]);
+    assert.equal(await page.locator("iframe").evaluate((el) => el.contentDocument.activeElement.dataset.path), "experience.0.bullets.1");
+    await page.keyboard.press("ControlOrMeta+z");
+    assert.deepEqual(await lines.allTextContents(), before);
+    await page.close();
+  });
+
+  await t.test("the tools over the CV stay where they are while it saves", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(new URL("/you/cv", url).href, { waitUntil: "networkidle" });
+    await page.frameLocator("iframe").locator('[data-path="experience.0.bullets.0"]').click();
+    await page.evaluate(() => { window.places = new Set(); (function look() { window.places.add(document.querySelector('[aria-label="Bold"]').getBoundingClientRect().left); requestAnimationFrame(look); })(); });
+    await page.keyboard.type("a");
+    await page.keyboard.press("Backspace");
+    const saved = page.waitForResponse((answer) => answer.url().endsWith("/api/cv-page"));
+    await page.keyboard.press("ControlOrMeta+s");
+    await saved;
+    await page.waitForTimeout(500);
+    assert.equal((await page.evaluate(() => [...window.places])).length, 1);
+    await page.close();
+  });
+
+  await t.test("back on the CV before what they left is saved, their words stand there and the next save goes on from that one", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(new URL("/you/cv", url).href, { waitUntil: "networkidle" });
+    const [saves, slow] = [[], Promise.withResolvers()];
+    await page.route("**/api/cv-page", async (route) => { saves.push(route.request().postDataJSON().version); await slow.promise; await route.fulfill({ json: { version: `save ${saves.length}`, fill: 1 } }); });
+    const line = page.frameLocator("iframe").locator('[data-path="experience.0.bullets.0"]');
+    const write = async (words) => { await line.click(); await page.keyboard.press("End"); await page.keyboard.type(words); };
+    await write(" once");
+    await page.locator("aside nav a", { hasText: "Jobs" }).click();
+    await page.waitForURL("**/jobs");
+    await page.goBack();
+    await line.filter({ hasText: "once" }).waitFor();
+    await page.waitForTimeout(1_200); // longer than it waits before it saves
+    slow.resolve();
+    await page.waitForTimeout(300);
+    assert.match(await line.textContent(), /once/);
+    await write(" twice");
+    await page.frameLocator("iframe").locator('[data-path="experience.0.bullets.1"]').click();
+    await page.waitForResponse("**/api/cv-page");
+    assert.deepEqual(saves.slice(1), ["save 1"]);
     await page.close();
   });
 
@@ -950,6 +1083,27 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await phone.setViewportSize({ width: 1100, height: 664 });
     await phone.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Jobs" }).click({ timeout: 5_000 });
     await phone.waitForURL("**/jobs");
+    await phone.close();
+  });
+
+  await t.test("the menu marks the page they are on when they go back or open a row before the one they pressed has come", async () => {
+    const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    await phone.goto(new URL("/jobs", url).href, { waitUntil: "networkidle" });
+    await phone.locator("[data-row]").first().click();
+    await phone.waitForURL(/job=/);
+    const menu = phone.getByRole("navigation", { name: "Main" });
+    const slow = Promise.withResolvers();
+    await phone.route(/_rsc=/, async (route) => { await slow.promise; await route.continue(); });
+    await menu.getByRole("link", { name: "Interviews" }).click({ noWaitAfter: true });
+    await menu.locator("[aria-current]", { hasText: "Interviews" }).waitFor();
+    await phone.goBack({ waitUntil: "commit" });
+    await menu.locator("[aria-current]", { hasText: "Jobs" }).waitFor({ timeout: 5_000 });
+    await menu.getByRole("link", { name: "Interviews" }).click({ noWaitAfter: true });
+    await menu.locator("[aria-current]", { hasText: "Interviews" }).waitFor();
+    await phone.locator("[data-row]").first().click();
+    await phone.waitForURL(/job=/);
+    slow.resolve();
+    await menu.locator("[aria-current]", { hasText: "Jobs" }).waitFor({ timeout: 5_000 });
     await phone.close();
   });
 
@@ -1046,7 +1200,7 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
   });
 
   await t.test("on a phone Back returns to the list where it was left, and a wide screen gets no step for each click", async () => {
-    const phone = await browser.newPage({ viewport: { width: 375, height: 812 }, hasTouch: true });
+    const phone = await browser.newPage({ viewport: { width: 375, height: 812 }, hasTouch: true, reducedMotion: "reduce" }); // a press on a list that still slides in would scroll it first
     const place = () => phone.evaluate(() => [location.pathname + location.search, scrollY]);
     // A page shows its placeholder first, for as long as this computer is busy.
     const until = async (want, why) => {

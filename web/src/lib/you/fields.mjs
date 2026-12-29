@@ -127,7 +127,7 @@ const HEAD = /^(\*\*)([^*]+?)(:?\*\*:?)(?:(\s*\()((?:[^()]|\([^()]*\))*)(\)))?(\
 const WRAPPED = 60;
 /** The parts whose things are jobs, the way cv-text.mjs finds them, and the ones whose things are made. */
 export const isJobs = (/** @type {string} */ part) => /experience|employment/i.test(part);
-const isMade = (/** @type {string} */ part) => /project|experiment|case.?stud/i.test(part);
+const isMade = (/** @type {string} */ part) => /project|experiment|case.?stud|open.?source/i.test(part);
 
 /** The lines of one thing, each with its fields and everything around them. Put together again they are the same lines. @param {string} text @param {string} part @returns {Row[]} */
 function rowsOf(text, part) {

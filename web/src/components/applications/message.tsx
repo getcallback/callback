@@ -41,7 +41,7 @@ export function Send({ application, replies, message, people, main = true, name 
   const { n, row, company, title } = application;
   const router = useRouter();
   const saved = useSaved(`message-${n}-${message.at}`, message.body, (body, from) => patch(n, { message: message.at, body, from }));
-  const { text, change, flush } = saved;
+  const { text, change, flush, onKeyDown } = saved;
   const gaps = [...new Set(text.match(/\[[^\]]+\]/g))];
   const [problem, setProblem] = useState<string | null>(null);
   const email = addressFor({ ...message, body: text }, replies, people);
@@ -61,7 +61,7 @@ export function Send({ application, replies, message, people, main = true, name 
   return (
     <div className="rounded-2xl bg-page px-5 py-4 shadow-ring">
       {message.left_out && <p className="mb-3 text-sm font-medium">{leftUnsaid(message.left_out)}</p>}
-      <Written message={message}><Textarea aria-label="Your message" value={text} onChange={(e) => change(e.target.value)} onBlur={flush} className="field-sizing-content mt-3 min-h-24" /></Written>
+      <Written message={message}><Textarea aria-label="Your message" value={text} onChange={(e) => change(e.target.value)} onBlur={flush} onKeyDown={onKeyDown} className="field-sizing-content mt-3 min-h-24" /></Written>
       <Doubts claims={message.doubts?.filter((doubt) => text.includes(typeof doubt === "string" ? doubt : doubt.claim))} />
       <NotSaved of={saved} />
       {problem && <Note className="mt-4" kind="problem" title={problem} />}

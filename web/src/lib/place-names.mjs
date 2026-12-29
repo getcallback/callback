@@ -282,5 +282,11 @@ const AROUND = new Map(AREAS.map(([city, ...others]) => [cityKey(city), dedupe(o
 
 /** What a post can name in place of this city, or nothing for a city I have no list for: "Munich" is also Unterföhring. @param {string} city @returns {readonly string[]} */
 export const aroundCity = (city) => AROUND.get(cityKey(city)) ?? [];
+/** Each place in a list above, with its city. The list of jobs asks for the place of thousands, so it is made once. @type {Map<string, { city: string, name: string }[]> | undefined} */
+let within;
 /** The cities this place is in, beside or itself, each by its main name: "Noida" is around Delhi and Gurugram. @param {string} place */
-export const areasWith = (place) => [...AROUND].filter(([city, names]) => city === cityKey(place) || names.some((name) => plain(name) === plain(place.toLowerCase()))).map(([city]) => city);
+export const areasWith = (place) => {
+  within ??= Map.groupBy([...AROUND].flatMap(([city, names]) => names.map((name) => ({ city, name: plain(name) }))), ({ name }) => name);
+  const [key, found] = [cityKey(place), within.get(plain(place.toLowerCase())) ?? []];
+  return [...AROUND.keys()].filter((city) => city === key || found.some((one) => one.city === city));
+};

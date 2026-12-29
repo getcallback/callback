@@ -73,7 +73,7 @@ export function CheckTest({ n, company, test, brief: known, main, plan }: { n: s
             <p className="text-sm text-quiet">It is saved on this computer. Only Claude gets it, to read it.</p>
             {wrong && <Note kind="problem" title={wrong} />}
             <div className="flex flex-wrap items-center gap-2">
-              <Button type="submit" variant="secondary" disabled={busy}>{busy ? work?.step ?? "Starting" : "Check my work"}</Button>
+              <Button type="submit" variant="secondary" className={busy ? "at-work" : undefined} disabled={busy}>{busy ? work?.step ?? "Starting" : "Check my work"}</Button>
               <Button variant="ghost" disabled={busy} onClick={() => file.current?.click()}>Their task is in a file</Button>
               {test.check && !busy && <Button variant="ghost" onClick={() => { setProblem(null); setForm(false); }}>Keep the last check</Button>}
               <input ref={file} type="file" aria-label="The task they sent" accept=".pdf,.docx,.eml,.txt,.md" className="hidden" onChange={(e) => { void open(e.target.files?.[0]); e.target.value = ""; }} />

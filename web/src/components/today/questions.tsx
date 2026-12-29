@@ -190,7 +190,7 @@ export function Questions({ questions, onToday, className }: { questions: Asked[
       ))}
     </ul>
   );
-  return onToday ? <Part name={title} date={more && `${more} after it`}>{list}</Part> : (
+  return onToday ? <Part name={title} date={more && `${more} after it`} words>{list}</Part> : (
     <section aria-labelledby="questions" className={className}>
       <h2 id="questions" className="text-lg font-semibold">{title}</h2>
       {list}

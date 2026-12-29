@@ -4,6 +4,7 @@ import { accessSync, constants, existsSync, mkdirSync, readdirSync, readFileSync
 import path from 'node:path';
 import { DirLockTimeoutError, releaseOrWarn, tryAcquireDirLockSync } from '../engine/lib/dir-lock.mjs';
 import { renameSyncWithRetry } from '../engine/lib/rename-retry.mjs';
+import { whileSame } from '../engine/lib/while-same.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { onThisClock } from './clocks.mjs';
 import { fullWords } from './full-words.mjs';
@@ -45,17 +46,9 @@ const lock = (one) => { if (one && typeof one === 'object') { (one instanceof Ma
 const kept = new Map();
 /**
  * The same, for the files that one page looks at many times, such as every application: each is read once, until it changes. Everybody gets the same one,
- * so it is locked, and whoever wants to change a file reads it with `readJson`. A file that was saved this moment is not kept yet, because a second save could look the same.
+ * so it is locked, and whoever wants to change a file reads it with `readJson`.
  */
-export function readShared(file, read = readJson) {
-  const now = statSync(file, { throwIfNoEntry: false });
-  const mark = now && `${now.mtimeMs} ${now.size} ${now.ino}`;
-  if (mark && kept.get(file)?.mark === mark) return kept.get(file).json;
-  kept.delete(file);
-  const json = lock(read(file));
-  if (mark && Date.now() - now.mtimeMs > 100) kept.set(file, { mark, json });
-  return json;
-}
+export const readShared = (file, read = readJson) => whileSame(kept, file, () => lock(read(file)));
 
 /** The disk is full, or I may not write there. */
 export const isUnsaved = (err) => /^(ENOSPC|EDQUOT|EACCES|EPERM|EROFS)$/.test(err.code);

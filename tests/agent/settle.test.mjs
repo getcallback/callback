@@ -6,7 +6,7 @@ import test from 'node:test';
 
 const root = mkdtempSync(path.join(os.tmpdir(), 'callback-settle-'));
 process.env.CALLBACK_ROOT = root;
-const { dates, datesToCheck, followSigning, itTook, lastDay, planFirstDays, saveSettle, settling, signedFor } = await import('../../agent/settle.mjs');
+const { dates, datesToCheck, followSigning, itTook, lastDay, onACheck, planFirstDays, saveSettle, settling, signedFor } = await import('../../agent/settle.mjs');
 const { saveKit } = await import('../../agent/kits.mjs');
 const { loadApplications } = await import('../../agent/applications.mjs');
 const { screenNow } = await import('../../agent/today.mjs');
@@ -31,6 +31,7 @@ test('the last working day follows the notice, and German law where it applies',
   assert.equal(lastDay('united kingdom', TODAY, 0), '2027-01-11', 'a week is the least');
   assert.equal(lastDay('germany', TODAY, 28), '2027-02-15');
   assert.equal(lastDay('germany', '2027-01-20', 28), '2027-02-28');
+  assert.equal(lastDay('germany', '2027-01-20', 14), '2027-02-03', 'two weeks in probation end on any day');
   assert.equal(lastDay('germany', TODAY, 90), '2027-04-30');
   assert.equal(lastDay('germany', '2027-01-31', 90), '2027-04-30', 'three months, not 90 days');
   assert.equal(lastDay('germany', '2027-07-01', 90), '2027-10-31', 'it is over after 1 October');
@@ -139,6 +140,12 @@ test('each stage follows from what they told me, and undoing it goes back', () =
   saveSettle('7', { done: { id: 'pf', on: true } }, root);
   assert.deepEqual(saveSettle('7', { done: { id: 'letters', on: false } }, root).settle.done, ['pf']);
   assert.throws(() => saveSettle('7', { last_day: '2027-02-31' }, root), /as a date/);
+});
+
+test('the form for the right to work in the US is no background check', () => {
+  assert.equal(onACheck('Your employment is contingent upon Employment Eligibility Verification on Form I-9.'), false);
+  assert.equal(onACheck('This offer is contingent upon employment verification and a background check.'), true);
+  assert.equal(onACheck('This offer is contingent upon a background investigation.'), true);
 });
 
 test('before a background check, the dates on the CV they sent are held against each other and against their own CV', () => {

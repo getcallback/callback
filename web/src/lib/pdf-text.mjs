@@ -24,6 +24,8 @@
 const loadPdfJs = () => import(/* turbopackIgnore: true */ "pdfjs-dist/legacy/build/pdf.mjs");
 
 const MAX_LINKS = 60;
+/** Stands over the addresses that I put below the words of a file. It is mine, so agent/grow.mjs never asks for it. */
+export const LINKS_BELOW = "Links in this file:";
 const asRead = (/** @type {string} */ address) => address.replace(/^(?:https?:\/\/|mailto:)(?:www\.)?/i, "").replace(/\/$/, "").toLowerCase();
 
 /**
@@ -40,7 +42,7 @@ export function withLinks(text, links) {
     const said = line.replace(/\s+/g, " ").trim().slice(0, 160);
     return [`${url.replace(/^mailto:/i, "")}${said && `, on the line "${said}"`}`];
   });
-  return text.trim() && lines.length ? `${text.trim()}\n\nLinks in this file:\n${lines.slice(0, MAX_LINKS).join("\n")}` : text;
+  return text.trim() && lines.length ? `${text.trim()}\n\n${LINKS_BELOW}\n${lines.slice(0, MAX_LINKS).join("\n")}` : text;
 }
 
 /** The line that a link stands on. pdf.js gives a line in one piece, so which of its words is the link is not known. */

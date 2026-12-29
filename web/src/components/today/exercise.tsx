@@ -28,7 +28,7 @@ export function Exercise({ exercise }: { exercise: Offered }) {
   };
   if (skipped) return null;
   return (
-    <Part name={`If you have ${exercise.minutes} minutes`}>
+    <Part name={`If you have ${exercise.minutes} minutes`} words>
       <p className="pt-1 text-pretty break-words font-medium">{exercise.title}</p>
       <p className="mb-3 mt-1 text-pretty text-sm text-quiet">{exercise.why}</p>
       <div className="flex flex-wrap gap-2">

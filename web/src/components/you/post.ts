@@ -1,3 +1,4 @@
+import { forget } from "@/lib/ahead";
 import { STOPPED } from "@/lib/stopped";
 
 /** Send something to the app and get its answer, or an error sentence to show. `now`: nothing was saved, because the words are these since somebody changed them. `gone`: it is not there any more. `failed`: said when the answer does not say why. */
@@ -9,5 +10,7 @@ export async function send<T>(url: string, body?: unknown, method = "POST", fail
     return res.ok && data ? { data, error: null } : { data: null, error: data?.error ?? failed, now: data?.now, gone: res.status === 404 };
   } catch {
     return { data: null, error: STOPPED };
+  } finally {
+    if (method !== "GET") forget();
   }
 }

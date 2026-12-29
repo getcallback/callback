@@ -65,7 +65,7 @@ test('work goes on soon after they sign in, a refused sign-in is tried again aft
     return [(at - start) / 1000, goesOn];
   };
   assert.deepEqual([await waited(3), await waited(1), await waited(3, { error: MISSING })], [[60, true], [300, true], [60, true]]);
-  assert.deepEqual(await waited(400, { error: OLD }), [8000, true], 'an old Claude Code is left alone until there is a newer one, however long that takes');
+  assert.deepEqual(await waited(400, { error: OLD }), [69600, true], 'an old Claude Code is left alone until there is a newer one, however long that takes, and after an hour I look every five minutes');
   assert.deepEqual([await waited(3, { error: NO_LINE }), await waited(1, { error: NO_LINE, held: 4 })], [[60, true], [180, true]], 'a connection that comes and goes is given longer each time');
   assert.deepEqual([await waited(1, { error: BUSY }), await waited(1, { error: BUSY, held: 3 }), await waited(1, { error: BUSY, held: 9 })], [[300, true], [1200, true], [3600, true]]);
   const used = { error: 'Your Claude plan is used up until 5:36pm.' };

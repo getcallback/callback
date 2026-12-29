@@ -165,7 +165,7 @@ function Papers({ s, save, dates }: { s: Settling; save: Save; dates: boolean })
               <span className="min-w-0"><span className={isDone(id) ? "text-quiet line-through" : "font-medium"}>{what}</span><span id={`why-${id}`} className="block text-sm text-quiet">{why}</span></span>
             </label>
             {link && <p className="pl-8 text-sm"><RuleLink link={link} /></p>}
-            {id === "check" && dates && <p className="pl-8 text-sm"><a href="#dates" className="link">See your dates, job by job</a></p>}
+            {id === "check" && dates && <p className="pl-8 text-sm"><a href="#dates" className="link-alone">See your dates, job by job</a></p>}
           </li>
         ))}
       </ul>
@@ -183,7 +183,7 @@ function Plan({ n, s }: { n: string; s: Settling }) {
       {problem && <Note kind="problem" title={problem} className="mb-4" />}
       {!busy && work?.status === "failed" && <Note kind="problem" title="I could not finish the plan." className="mb-4">{work.error}</Note>}
       {s.plan ? <Days plan={s.plan} company={s.company} started={Boolean(s.start_on && s.start_on <= today())} /> : <p>I will plan it from {s.interviews ? "what they said in your interviews" : "the job post and what I know about them"}. It takes about a minute.</p>}
-      <Button variant="secondary" className="mt-4" aria-disabled={busy || undefined} onClick={busy ? undefined : ask}>{busy ? work.step ?? "Starting" : s.plan ? "Plan it again" : "Plan my first 90 days"}</Button>
+      <Button variant="secondary" className={cn("mt-4", busy && "at-work")} aria-disabled={busy || undefined} onClick={busy ? undefined : ask}>{busy ? work.step ?? "Starting" : s.plan ? "Plan it again" : "Plan my first 90 days"}</Button>
     </Part>
   );
 }

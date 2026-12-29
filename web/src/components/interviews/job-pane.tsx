@@ -9,6 +9,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Note } from "@/components/ui/note";
 import { Source } from "@/components/ui/source";
 import { askAgent, useWorkItem } from "@/components/job-list/use-work";
+import { read } from "@/lib/ahead";
 import { answeredWords, dayWords, dueRound, isUntold, midSentence, restWords, startsIn, talkNow } from "@/lib/interviews/words.mjs";
 import { noMarkdownImages } from "@/lib/markdown-options.mjs";
 import { statusName } from "@/lib/statuses.mjs";
@@ -25,7 +26,7 @@ import { Likely, ReadBefore } from "./read-before";
 import { HowItWent } from "./real-form";
 import { STOP } from "./round-pane";
 import { RoundsPart } from "./rounds-part";
-import { send } from "./use-session";
+import { DID_NOT_WORK, send } from "./use-session";
 
 type Found = { target: Target; plan: Planned | null; rounds: RoundSet; meeting: Meeting | null; pay: PayWords | null; asks: string[] };
 const LOOK_MS = 15_000;
@@ -58,11 +59,7 @@ export function JobPane({ n, round, jobs, past, tracks, problem, onStart, onDebr
   useEffect(() => {
     let live = true;
     setFailed(null);
-    void send<Found>(`/api/interviews?job=${n}`, undefined, "GET").then(({ data, error }) => {
-      if (!live) return;
-      if (data) setFound(data);
-      else setFailed(error);
-    });
+    read<Found>(`/api/interviews?job=${n}`).then((data) => { if (live) setFound(data); }, (err: Error) => { if (live) setFailed(err.message || DID_NOT_WORK); });
     return () => { live = false; };
   }, [n, tries, study?.status, date]);
 

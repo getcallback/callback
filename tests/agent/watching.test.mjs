@@ -82,6 +82,24 @@ test('a dead page is found once a week and put right only when asked', async (t)
   assert.ok(!later.broken.some(({ name }) => name === 'Otter Labs'), 'left as it was, so not brought up again');
 });
 
+test('the new board of a company that moved is found among the jobs I met, and one that I put on the list moves by itself', async (t) => {
+  const { root, portals } = folder(t);
+  const mine = loadEmployers().find(({ boards }) => boards.length === 1 && boards[0].provider === 'greenhouse');
+  const slug = mine.name.toLowerCase().replace(/[^a-z0-9]/g, '');
+  writeFileSync(path.join(root, 'portals.yml'), PORTALS.replace('job_boards:', `  - name: ${mine.name}\n    careers_url: ${mine.boards[0].careers_url}\n    provider: greenhouse\n    enabled: true\njob_boards:`));
+  const row = (company, url) => [url, '2026-12-20', 'stapply-api', 'Engineer', company, 'added', ''].join('\t');
+  writeFileSync(path.join(root, 'data', 'scan-history.tsv'), ['url\tfirst_seen\tportal\ttitle\tcompany\tstatus\tlocation', row('Gone', 'https://gone.recruitee.com/o/engineer'), row('Slow', 'https://jobs.ashbyhq.com/somebody-else/1'), row(mine.name, `https://jobs.ashbyhq.com/${slug}/1`)].join('\n'));
+  const missing = (name) => ({ name, list: 'tracked_companies', ats: 'greenhouse', slug: 'x', status: 'missing', errorKind: 'slug_gone' });
+  const check = async (day) => (await checkBoards({ root, now: new Date(`${day}T07:00Z`), ownerOf: async () => null, reach: async () => true, verify: async () => ({ results: ['Gone', 'Slow', mine.name].map(missing) }) })).broken.map(({ name, kind }) => [name, kind]);
+  assert.deepEqual(await check('2026-12-24'), [['Gone', 'moved'], ['Slow', 'gone'], [mine.name, 'moved']], 'a board under another name is no proof');
+  assert.match(portals(), new RegExp(`${mine.boards[0].careers_url}\\n`), 'one bad day moves nobody');
+  assert.deepEqual(await check('2026-12-31'), [['Gone', 'moved'], ['Slow', 'gone']]);
+  assert.match(portals(), new RegExp(`careers_url: https://jobs\\.ashbyhq\\.com/${slug}\\n(?: {4}notes: .*\\n)? {4}provider: ashby\\n`));
+  assert.match(portals(), /careers_url: https:\/\/job-boards\.greenhouse\.io\/gone\n/, 'what they added waits for their yes');
+  await fixBoards(['Gone'], root);
+  assert.match(portals(), /name: Gone\n {4}careers_url: https:\/\/gone\.recruitee\.com\/?\n/);
+});
+
 test('a fix that would damage the list is not saved, and one of two with the same name is found by its list', async (t) => {
   const { root, portals } = folder(t);
   const broken = (...list) => writeFileSync(path.join(root, 'data', 'board-check.json'), JSON.stringify({ at: '2026-12-24T07:00:00Z', left: [], broken: list }));

@@ -21,7 +21,7 @@ export default async function MessagesPage() {
     <Page back={{ href: "/", label: "Today" }} title="Follow-ups" intro="None of these is urgent. Send the ones you still want to send. After two weeks I stop showing the others.">
       <div className="divide-y divide-line border-y border-line">
         {messages.map(({ application, kit, message, people }, at) => (
-          <Part key={application.n} name={<Link href={`/applications/${application.n}`} className="-mx-2 -my-1 inline-block rounded-lg px-2 py-1 hover:bg-fill finger:min-h-11 finger:content-center">{unnamed(application.company)}<span className="block font-normal text-quiet">{application.title}</span></Link>}>
+          <Part key={application.n} name={<Link href={`/applications/${application.n}`} className="press -mx-2 -my-1 inline-block rounded-lg px-2 py-1 hover:bg-fill finger:min-h-11 finger:content-center">{unnamed(application.company)}<span className="block font-normal text-quiet">{application.title}</span></Link>}>
             <div className="max-w-reading">
               {message ? <Send application={application} replies={kit?.replies} message={message} people={people} main={at === 0} />
                 : application.due && application.message && "on" in application.message ? <Write n={application.n} company={application.company} purpose={application.message.purpose} first={toWhom(kit, application.message.purpose, application.sent.length)} people={people} main={at === 0} />

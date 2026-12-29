@@ -171,7 +171,7 @@ const row = (S, id, more = "", why = "") => {
   return `<li data-m="job-${id}" data-to="line-no"><a class="live-row" href="#live-jobs" data-do="job ${id}"${on ? ' aria-current="true"' : ""}>${tile(job.co)}<span class="live-who"><b>${job.title}</b><span>${job.co}, ${job.place}</span>${more}</span>${why && `<span class="live-why">${why}</span>`}<span class="live-score">${job.fake ? "<em>Likely fake</em>" : job.score}${job.old ? "<small>Old post</small>" : ""}</span></a></li>`;
 };
 
-const DAYS = ["", "Monday 4 January", "Monday 4 January", "Monday 4 January", "Monday 4 January", "Wednesday 13 January", "Wednesday 13 January", "Thursday 21 January", "Thursday 28 January"];
+const DAYS = ["", "Monday 4 January", "Monday 4 January", "Monday 4 January", "Monday 4 January", "Friday 8 January", "Friday 8 January", "Thursday 21 January", "Thursday 28 January"];
 const WHEN = "Tuesday 19 January at 3 pm";
 /** The same, in the pieces that a row may end between. Each of them travels by itself. */
 const when = (kind) => ["Tuesday", "19 January", "at 3 pm"].map((part, i) => `<span class="live-piece" data-${kind}="when${i}">${part}</span>`);
@@ -209,7 +209,7 @@ function list(S) {
   const seen = (ids) => ids.filter((id) => !S.no.includes(id));
   const rest = Object.keys(REST).filter((id) => !S.no.includes(id));
   return `<div class="live-side-list" data-list>
-  <h3 class="live-big">Jobs</h3>
+  <h3 class="live-big" tabindex="-1">Jobs</h3>
   <h4 data-m="head-first">Look at these first</h4><ul class="live-list">${seen(FIRST).map((id) => row(S, id)).join("")}</ul>
   ${seen(MORE).length ? `<h4 data-m="head-more">More good matches</h4><ul class="live-list">${seen(MORE).map((id) => row(S, id)).join("")}</ul>` : ""}
   ${S.no.length ? `<button type="button" class="live-fold" data-m="line-no" data-do="fold no" aria-expanded="${S.rest === "no"}">Not for me<span>${S.no.length}</span>${icon("chevron-right")}</button>${S.rest === "no" ? `<ul class="live-list">${S.no.map((id) => row(S, id)).join("")}</ul>` : ""}` : ""}
@@ -291,7 +291,7 @@ function form(S) {
   const [title, why] = n === 0 ? ["Ready to fill in", "Check the answers, and I type them into their form."]
     : n < FULL ? ["I am filling in the form", `${n - 1} of ${ANSWERS.length} answers are in.`]
     : n === FULL ? ["Your form is filled in, and not sent yet", "One box is yours to tick or leave. Then press Submit yourself."]
-    : [`Now ${job.co} has to answer.`, "If they do not answer by Monday 18 January, I will help you write a short note."];
+    : [`Now ${job.co} has to answer.`, "If they do not answer by Monday 11 January, I will help you write a short note."];
   return `<div class="live-view live-form" data-k="form" data-g="form">${head(job.co, title, why)}
   <ul class="live-answers">${ANSWERS.map(([id, ask, say], i) => `<li data-m="ans-${id}"><span class="live-tick">${n > i + 1 ? icon("check") : ""}</span><span>${ask}</span><b>${say(job)}</b></li>`).join("")}<li data-m="ans-theirs"><span class="live-tick"></span><span>${THEIRS}</span><b>Only you can answer this one</b></li></ul>
   <div class="live-acts">${n === 0 ? `${go("Fill it in", "fill")}<p class="live-small-p" data-m="stop-words">I stop before Submit. You press it.</p>` : n < FULL ? button("Skip to the end", "skip", "live-quiet") : ""}</div>
@@ -399,14 +399,14 @@ const says = {
   jobs: (S) => (REST[S.job]?.fake ? "I read a post to its end, so that you do not pay for one like this." : "Press any job. I say why it fits, and what may be wrong with it."),
   cv: (S) => PREP[S.prep][1](JOBS[S.mine]),
   form: (S) => (S.form === 0 ? "Their form is open. One question in it is left to you." : S.form < FULL ? "Only what you told me goes in." : S.form === FULL ? "This is where I stop. The button is yours." : "You sent it. Now they have to answer."),
-  reply: (S) => ["", "Wednesday, nine days later. An email from them.", "I look for the day, the people and what they want from you.", "They want to meet you. Your answer is written.", "It is in your calendar."][S.mail] || "Now they have to answer.",
+  reply: (S) => ["", "Friday, four days later. An email from them.", "I look for the day, the people and what they want from you.", "They want to meet you. Your answer is written.", "It is in your calendar."][S.mail] || "Now they have to answer.",
   practice: (S) => (S.told ? "One thing to change is enough today." : "Better here than in front of them. Say it badly first."),
   call: () => "Read it out as it stands. The least you would take is not on this page, so it cannot slip out.",
   offers: (S) => (S.signed ? "The search rests. Yours can start today." : S.yes ? "You write it, you sign it. I keep the letter beside it." : ["Two letters, and Brindle has the bigger number.", "₹12 lakh of it comes only if they decide so.", "And this is what reaches your bank.", "Compare them line by line. The choice is yours."][S.offer]),
   companies: () => "Every company I found a job at.", apps: () => "Each application has one place, from the first line to the offer.", none: () => "Your first interview comes with the first yes.", you: () => "All I know about you is what you told me.",
 };
 /** Time passes only up here, never in the app. */
-const later = (S) => (S.signed && S.view !== "offers" ? go("Get Callback", "leave", "#start") : S.view === "form" && S.form === SENT ? go("Nine days later", "stop 5") : S.view === "practice" && S.told ? go("Eight days later", "stop 7") : S.m === 7 && !S.ring && S.view === "today" ? go("A week later", "stop 8") : "");
+const later = (S) => (S.signed && S.view !== "offers" ? go("Get Callback", "leave", "#start") : S.view === "form" && S.form === SENT ? go("Four days later", "stop 5") : S.view === "practice" && S.told ? go("Thirteen days later", "stop 7") : S.m === 7 && !S.ring && S.view === "today" ? go("A week later", "stop 8") : "");
 
 /** What comes from outside while the app is open: a mail, or the phone. */
 const outside = (S) => (S.view === "reply" && S.mail === 1 ? `<section class="live-card" data-m="card" data-come="translateY(-24px)" aria-label="A new email"><p>${icon("mail")}<b>${JOBS[S.mine].co}</b></p><h4>Could we talk?</h4><p data-m="words">${letter()}</p></section>`
@@ -605,7 +605,7 @@ function live(root) {
       inside(box, page.content, gone);
       // Whoever holds something that is gone goes on at the heading of what came instead.
       if (S.goto && !box.querySelector(".live-goto").contains(document.activeElement)) $("#live-q").focus({ preventScroll: true });
-      else if (mine && !(box.contains(document.activeElement) && document.activeElement.checkVisibility({ visibilityProperty: true }))) ($(".live-sign, .live-closed button, .live-say .live-go") ?? $(".live-main h3[tabindex]") ?? $(".live-win")).focus({ preventScroll: true });
+      else if (mine && !(box.contains(document.activeElement) && document.activeElement.checkVisibility({ visibilityProperty: true }))) ($(".live-sign, .live-closed button, .live-say .live-go") ?? [...box.querySelectorAll(".live-main > .live-view h3[tabindex]")].findLast((title) => title.checkVisibility()) ?? $(".live-win")).focus({ preventScroll: true });
     });
     // One after the other: the lines I check, and the words I look for.
     if (!still.matches) washes = [...box.querySelectorAll(S.view === "cv" && S.prep === READY - 1 ? ".live-sheet li > button" : S.mail === 2 ? ".live-box mark" : "live-none")].map((el, i) => el.animate([{ opacity: 0 }, { opacity: 1, offset: 0.25 }, { opacity: 1, offset: 0.7 }, { opacity: S.mail === 2 ? 1 : 0 }], { pseudoElement: "::before", duration: 700, delay: 250 + i * (S.mail === 2 ? 260 : 90), fill: S.mail === 2 ? "forwards" : "none" }));

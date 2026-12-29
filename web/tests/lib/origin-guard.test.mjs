@@ -96,7 +96,9 @@ test("the guard runs on page routes, not only on /api", () => {
 
   // Build assets carry no user data, and a 403 on them would break the page that explains the 403.
   assert.equal(matches("/_next/static/chunks/main.js"), false);
-  assert.equal(matches("/favicon.ico"), false);
+
+  // There is no such file, so Next answers with its page for that, and every page carries the companies that have a logo.
+  for (const path of ["/favicon.ico", "/favicon.ico/x", "/_next/staticx", "/_next/image", "/_next/imagex"]) assert.equal(matches(path), true, path);
 });
 
 test("allows a same-origin fetch from the local app", () => {

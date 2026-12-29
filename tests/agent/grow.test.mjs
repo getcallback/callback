@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { countGaps, covered, findCourses, findMissing, firstCv, githubWork, hardened, importCv, leftOff, onPage, placeEntry, planProblem, proposeEntries, proposeFromAnswers, readGaps, stillMissing, thinLines, whatWorked, dropped } from '../../agent/grow.mjs';
+import { countGaps, covered, findCourses, findMissing, firstCv, githubWork, hardened, importCv, leftOff, nearYears, onPage, placeEntry, planProblem, proposeEntries, proposeFromAnswers, readGaps, stillMissing, thinLines, whatWorked, dropped } from '../../agent/grow.mjs';
+import { withLinks } from '../../web/src/lib/pdf-text.mjs';
 
 const CV = `# CV -- Asha Example
 
@@ -433,7 +434,16 @@ Jan 2022 - Now
   assert.deepEqual(cv.education, [{ title: 'B.Tech in Physics', org: 'Example College', year: '2021', description: '' }]);
   assert.equal(cv.skills[0].items, 'Python | AWS (S3, EC2)');
   assert.deepEqual([cv.awards[0].title, cv.sections.awards], ['A talk about kites', 'Publications & Talks']);
+  assert.deepEqual(firstCv('# CV -- Asha Example\n\n## Open-Source Contributions\n\n- **Kite** (2025) -- A small thing').projects, [{ name: 'Kite', badge: '2025', description: 'A small thing' }], 'what they made in the open is on the page like any project');
   assert.equal(firstCv('# CV -- Asha Example\n\n## Skills\n\n- Python'), null);
+  const rows = (skills) => firstCv(`# CV -- Asha Example\n\n## Projects\n\n- **Kite** -- A small thing\n\n## Skills\n\n- **${skills}:** Go, SQL\n\n## Languages\n\n- Hindi (native)`).skills.map(({ category }) => category);
+  assert.deepEqual([rows('Languages'), rows('Tools')], [['Languages', 'Spoken languages'], ['Tools', 'Languages']], 'no two rows with one name');
+  const linked = (year) => `# CV -- Asha Example\n\n## Projects\n\n- **[Kite](https://kite.example)** (${year}) -- A [small](#x) thing\n- [Tide](https://tide.example) -- Draws tides\n\n## Publications\n\n- [Maps of wind](https://doi.example/1), Journal of Air, 2025`;
+  const made = firstCv(linked(2025));
+  assert.deepEqual([made.projects.map(({ name }) => name), made.projects[0].description, made.awards[0]], [['[Kite](https://kite.example)', '[Tide](https://tide.example)'], 'A small thing', { title: '[Maps of wind](https://doi.example/1), Journal of Air', year: '2025', org: '' }], 'a project and a paper keep the link that proves them');
+  const older = { ...made, projects: [{ name: 'Kite', badge: '2025', description: 'A small thing' }] };
+  assert.deepEqual(onPage(older, linked(2025), linked(2026)).projects, [{ name: '[Kite](https://kite.example)', badge: '2026', description: 'A small thing' }], 'a page from before that, without the link, has it once');
+  assert.equal(thinLines(linked(2025))[0].line, 'Kite: A small thing', 'I ask about its line by its name alone, as before, so nobody is asked again');
   assert.equal(firstCv('# CV --\n\n## Projects\n\n- **Tide Tables** -- Draws tides').candidate.name, '', 'a CV with no name on it is asked about, and not refused');
 });
 
@@ -527,7 +537,12 @@ test('what they say of their own permit is no line of a job, and is not offered 
   assert.deepEqual(leftOff(`${cv(portal)}\nLaid off in December. On an H-1B visa, last day of\nthe 60 day period 14 February 2027.\n`, `${cv(portal)}\nLaid off in December.`), [], 'its second line has no word of the visa');
   assert.match(leftOff(`${cv(portal)}\nOn an H-1B visa.\nTaught chess to school children`, cv(portal)).join(), /“Taught chess/, 'the line after it is asked about');
   for (const line of ['Date of Birth: 14 March 1999', "Father's Name - Ravi Example", 'Passport No.: X0000000', 'Nationality: Indian', 'I hereby declare that all of this is true']) assert.deepEqual(leftOff(`${cv(portal)}\n${line}`, cv(portal)), [], line);
+  for (const line of ['Areas of expertise', 'Expérience professionnelle', 'Beruflicher Werdegang', 'Formación académica', 'Curriculum Vitae', 'Geburtsdatum: 3. Mai 1990', 'Geboren am 3. Mai 1990 in Musterstadt', 'Staatsangehörigkeit: deutsch', 'Date de naissance : 3 mai 1990', 'Estado civil: soltero', 'Seite 1 von 2', 'Last updated: December 2026', 'Place: Lagos          Date: 12 December 2026']) assert.deepEqual(leftOff(`${cv(portal)}\n${line}`, cv(portal)), [], line);
+  for (const line of ['Nationality checks: wrote the service behind them', 'Geburtsdatum-Service: Umbau auf Java', 'Curriculum planning tool for 40 schools', 'Formation continue de 12 collègues', 'Date: March 2019 to June 2020']) assert.match(leftOff(`${cv(portal)}\n${line}`, cv(portal)).join(), /^My copy leaves this out/, line);
   assert.match(leftOff(`${cv(portal)}\nPassport office: built its booking page`, cv(portal)).join(), /“Passport office/);
+  for (const line of ['Available on request', 'References: available upon request.', 'References will be provided on request']) assert.deepEqual(leftOff(`${cv(portal)}\nREFEREES\n${line}`, cv(portal)), [], line);
+  assert.match(leftOff(`${cv(portal)}\nCode of the booking page available on request`, cv(portal)).join(), /booking page/);
+  assert.deepEqual(leftOff(withLinks(cv(portal), [{ url: 'https://linkedin.com/in/tara-quill-test', line: 'Find me here' }]), cv(portal)), [], 'the links that I put below the words of a file are no line of theirs');
 });
 
 test('a year the CV gives with two digits may stand in full in my copy, and no other year may', async () => {
@@ -546,6 +561,8 @@ test('a year the CV gives with two digits may stand in full in my copy, and no o
     await importCv(`Asha Example\nPaper Kite Web, ${said}\nTested the billing pages`, async (input) => { check = input.check; });
     assert.equal(Boolean(check({ markdown: copy(`Jun ${year} - Present`) }, 1)), wrong, said);
   }
+  for (const said of ['I got laid off yesterday', 'they let me go two weeks ago', 'I just finished my degree', 'I left last month', 'I started in October', 'an internship last summer']) assert.equal(nearYears(said, '2027-01-04'), '2027 2026', said);
+  for (const said of ['Tester, 2019 - today', 'Tester in October 2019']) assert.equal(nearYears(said, '2027-01-04'), '', said);
   const lost = (mine) => leftOff("Duration: Jan'22 \u2013 Feb'23, Team size: 6", mine).filter((note) => note.startsWith('My copy leaves this out')).length;
   assert.deepEqual([lost('**Policy move** (Jan 2022 - Feb 2023; Team size: 6)'), lost('**Policy move** (Team size: 6)')], [0, 1], 'and a line is not lost when only its years are written out');
 });

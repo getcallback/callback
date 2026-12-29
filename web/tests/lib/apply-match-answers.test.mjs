@@ -44,6 +44,8 @@ test("the name, email and phone of another person are never the ones of the pers
   assert.deepEqual(filled("Full name", "Email", "Phone number", "Name", "Email", "Phone"), ["Ada Test Person", mail, phone, "", "", ""]);
   assert.deepEqual(filled("Your name", "Your email", "Name", "Email"), ["Ada Test Person", mail, "", ""]);
   assert.deepEqual(filled("Last name", "First name", "Legal first name", "Email", "Phone", "City", "Emergency contact name", "Phone", "GitHub", "Your full name"), ["Test Person", "Ada", "Ada", mail, phone, "Testville", "", "", "", "Ada Test Person"]);
+  assert.deepEqual(filled("Candidate name", "Father's name", "Email ID", "Mobile no."), ["Ada Test Person", "", mail, phone], "a form in India asks for the father by the way, and then for them");
+  assert.deepEqual(filled("Full name", "Email", "Father's name", "Phone"), ["Ada Test Person", mail, "", ""]);
   const later = matchFields({ fields: ["Name", "Company", "Email"].map((label) => field(label)), kit, profile, named: true });
   assert.deepEqual(later.map(({ value, another }) => [value, another]), [["", true], ["", undefined], ["", true]], "an earlier page has the name of the person");
   assert.deepEqual(filled("Name of the employee who referred you", "Preferred first name", "First name", "Last name", "Email"), ["", "", "Ada", "Test Person", mail]);
@@ -166,6 +168,13 @@ test("whether they need a visa is said only for a country they told me about", (
   }
 });
 
+test("the UK and the UAE are the countries they told me about by their whole names", () => {
+  const answer = (label, location) => matchFields({ fields: [field(label, { type: "radio", options: ["Yes", "No"], required: true })], kit, profile: { ...profile, location } })[0].value;
+  const home = { country: "United Kingdom", authorized_in: ["United Kingdom"], needs_visa_in: ["United Arab Emirates"] };
+  assert.deepEqual(["Do you have the right to work in the UK?", "Do you require visa sponsorship to work in the U.K.?", "Do you have the right to work in the UK without sponsorship?", "Do you require sponsorship to work in the UAE?", "Do you have the right to work in the UK or the EU?"].map((label) => answer(label, home)), ["Yes", "No", "Yes", "Yes", ""]);
+  assert.deepEqual(["Do you have the right to work in the UK?", "Will you now or in the future require sponsorship to work in the UK?"].map((label) => answer(label, { country: "India", authorized_in: ["India"], needs_visa_in: ["United Kingdom"] })), ["", "Yes"]);
+});
+
 test("a question about a visa without the word sponsor is answered for a country they told me about", () => {
   const answer = (label, location, countries = []) => { const { answer: said, note } = rightToWork({ label, options: ["Yes", "No"] }, { profile: { location }, kit: { evaluation: { where: { countries } } } }); return said ?? note; };
   const told = { authorized_in: ["Testland"], needs_visa_in: ["Farland"] };
@@ -240,6 +249,16 @@ test("a form in German, French, Spanish, Portuguese or Dutch gets the name, and 
   assert.deepEqual([hasTheirName(read(["Vorname", "Nachname"])), hasTheirName(read(["Motivation"]))], [true, false]);
 });
 
+test("the short labels on the page of a small company are read, and never a second time", () => {
+  const values = (labels) => matchFields({ fields: labels.map((label, i) => field(label, { id: String(i) })), kit: {}, profile: tara }).map(({ value }) => value);
+  const { email: mail, phone } = tara.candidate;
+  assert.deepEqual(values(["First", "Last", "Enter Email", "Confirm Email", "Tel.", "First", "Last", "Tel."]), ["Tara", "Quill", mail, mail, phone, "", "", ""]);
+  assert.deepEqual(values(["Name", "Telefonnummer (mobil)", "Confirmez votre adresse e-mail", "Referee name", "First", "Last"]), ["Tara Quill", phone, mail, "", "", ""]);
+  assert.deepEqual(values(["First", "First job", "Last employer"]), ["", "", ""]);
+  assert.deepEqual(values(["Candidate Name", "Country/Region", "Candidate Name"]), ["Tara Quill", "India", ""]);
+  assert.deepEqual([values(["Applicant's full name"]), values(["Name of the candidate"])], [["Tara Quill"], ["Tara Quill"]]);
+});
+
 test("the phone is theirs in every way a form asks for it, and the code of the country stands in it once", () => {
   for (const label of ["Phone (we will call you here)", "Best number to reach you", "Mobile number (with country code)", "Contact no.", "Cell"]) assert.deepEqual(values([label]), ["+91 98765 43210"], label);
   for (const label of ["Home phone", "Alternate phone number", "WhatsApp number", "Phone of your manager"]) assert.deepEqual(values([label]), [""], label);
@@ -248,6 +267,7 @@ test("the phone is theirs in every way a form asks for it, and the code of the c
   assert.deepEqual(values(["Dial code", "Phone number"]), ["+91", "98765 43210"]);
   assert.deepEqual(values([{ ...list, options: list.options.slice(0, 2) }, "Phone number"]), ["", "+91 98765 43210"], "a list without the code leaves the number whole");
   assert.deepEqual(values([list, "Phone number"], { profile: { ...tara, candidate: { ...tara.candidate, phone: "+1 415 555 0100" }, location: { country: "Canada" } } }), ["Canada (+1)", "415 555 0100"]);
+  assert.deepEqual(values(["Full name", { ...list, label: "Mobile Phone", options: ["+1", "+51", "+91"] }, { label: "Mobile Phone", maxLength: 13 }, "Name of your manager", "Mobile Phone"]), ["Tara Quill", "+91", "98765 43210", "", ""], "one label over both");
   assert.deepEqual(values([{ label: "Phone", dial: "+91" }]), ["98765 43210"], "the page shows the code in front of the box");
   const [fixed] = read([{ label: "Phone", dial: "+1", dial_fixed: true }]);
   assert.deepEqual([fixed.value, fixed.note], ["", "This box is for a number that starts with +1, and yours starts with +91."]);
@@ -354,7 +374,14 @@ test("the list to copy goes in the order of a form, says what a form splits, and
 test("a form that asks for the city gets the one they live in, never every place they would work in", () => {
   const cityFor = (lives, places) => match([field("City")], { profile: { ...profile, candidate: { ...profile.candidate, location: lives }, location: { country: "Testland", city: places } } }).City.value;
   assert.equal(cityFor("Testville, Testland", "Farville and Nearville"), "Testville");
+  assert.deepEqual(["Town or city", "City/Town", "Town"].map((label) => match([field(label)], { profile: { ...profile, candidate: { ...profile.candidate, location: "Testville, Testland" }, location: { country: "Testland" } } })[label].value), ["Testville", "Testville", "Testville"]);
   assert.deepEqual([cityFor("Testland", "Testville"), cityFor("Remote, Testland", "Testville and Farville")], ["Testville", ""]);
+});
+
+test("whether they live in a place is a yes for their own city or country, and theirs for any other", () => {
+  const answer = (label) => match([field(label, { type: "radio", options: ["Yes", "No"] })], { profile: { ...profile, candidate: { ...profile.candidate, location: "Bengaluru, India" }, location: { country: "India" } } })[label].value;
+  assert.deepEqual(["Do you currently live in India?", "Are you based in Bangalore?", "Are you currently located in Bengaluru, India?"].map(answer), ["Yes", "Yes", "Yes"]);
+  assert.deepEqual(["Do you live in the United States?", "Are you based in Pune?", "Do you live in India or Nepal?", "Are you based in India without a need to relocate?", "Do you live in Indiana?", "Have you ever lived in India?", "Do you not live in India?"].map(answer), ["", "", "", "", "", "", ""]);
 });
 
 test("a start they gave as a month answers when they can start, and never a field for a day or a number of days", () => {
@@ -418,12 +445,16 @@ test("what they told me once answers the same question on a form, in the way tha
   const notice = { type: "select", options: ["Immediately", "15 to 30 days", "1 to 3 months", "More than 3 months"] };
   assert.deepEqual([ask("Notice period", notice).value, ask("Notice period (in months)", { type: "number" }).value, ask("How soon can you start?").value], ["1 to 3 months", "2", "After my notice period of 60 days"]);
   assert.deepEqual([["< 60 days", "> 60 days"], ["< 30 days", "> 30 days"]].map((options) => ask("Notice period", { type: "select", options }).value), ["", "> 30 days"], "60 days is neither less nor more than 60 days");
+  assert.deepEqual([["90 days or less", "60 days or less", "30 days or less"], ["More than 15 days", "31 to 90 days", "More than 30 days"]].map((options) => ask("Notice period", { type: "select", options }).value), ["60 days or less", "31 to 90 days"], "the closest one that is true");
+  assert.deepEqual([ask("Available To Join (in days)", { type: "number" }).value, ask("Available to join on weekends?", { type: "select", options: ["Yes", "No"] }).value], ["60", ""]);
   assert.equal(ask("What is your notice period?", {}, { profile: { cover_letter: {} } }).note, "You have not told me when you can start.");
   for (const other of ["When can you start interviewing?", "Start date (most recent employer)", "Start date year", "Joining date at present company", "What was the notice period at your last company?", "How soon can you join if we buy out your notice?"]) assert.equal(ask(other).value, "", other);
   assert.deepEqual([ask("When can you start?", { type: "date" }).value, ask("When can you start?", { type: "date" }).suggestion], ["", "2030-03-02"], "the day depends on theirs, so it is only offered");
   // The pay they want, and never the least they would take.
   for (const plain of ["What is your expected CTC (Expected Cost to Company)?", "What are your compensation expectations for this role?", "Salary expectations"]) assert.equal(ask(plain).value, "₹50 lakh", plain);
   assert.deepEqual([ask("Expected CTC (in LPA)", { type: "number" }).value, ask("Expected salary", { type: "select", options: ["30-45 LPA", "46-60 LPA"] }).value], ["50", "46-60 LPA"]);
+  // Choices in other money, or in money that the form does not name, are no place for lakhs.
+  assert.deepEqual([["$150,000 - $200,000", "$200,000+"], ["150-200k", "200k+"], ["30-45 LPA", "46+ LPA"]].map((options) => ask("Expected salary", { type: "select", options }).value), ["", "", "46+ LPA"]);
   // A form that names lakhs asks for one number, and of a range that is the one they ask for first. Never one that is also the least they would take.
   const lakhs = (target_range, more) => ask("What is your expected CTC? (In LPA)", {}, { profile: { compensation: { target_range, currency: "INR", minimum: "₹40 lakh" } }, ...more });
   assert.deepEqual([lakhs("₹50 lakh").value, lakhs("₹46 to 50 lakh").value, ask("Expected salary", {}, { profile: { compensation: { target_range: "₹46 to 50 lakh", currency: "INR" } } }).value], ["50", "46", "₹46 to 50 lakh"]);

@@ -58,7 +58,8 @@ export function splitCompanyBlocks(text) {
   return { lines, blocks };
 }
 
-function resolvedUrls({ ats, slug, eu }) {
+function resolvedUrls({ ats, slug, eu, url }) {
+  if (url) return { careersUrl: url, api: null };
   if (ats === 'greenhouse') {
     return {
       careersUrl: `https://job-boards.greenhouse.io/${slug}`,
@@ -160,7 +161,7 @@ function appendNote(lines, block, notesLine, fieldIndent, note) {
 /**
  * @param {string[]} lines - Full file, split by line (mutated).
  * @param {{name: string, indent: string, startLine: number, endLine: number}} block
- * @param {{ats: string, slug: string, eu?: boolean}} suggested - The new ATS/slug.
+ * @param {{ats: string, slug?: string, eu?: boolean, url?: string}} suggested - The new ATS/slug, or its provider and the address of the board.
  * @param {string} oldAts - The ATS the entry used to resolve to (for the note).
  * @param {string} dateStr - YYYY-MM-DD, embedded in the migration note.
  * @returns {{careersUrlOld: string, careersUrlNew: string}} Summary for the diff printout.
@@ -195,6 +196,9 @@ function applyFix(lines, block, suggested, oldAts, dateStr) {
     lines.splice(apiLine, 1);
     block.endLine -= 1;
   }
+  // `provider:` wins over the address, so the old one would read the new page with the wrong reader.
+  const providerLine = findFieldLine(lines, block.startLine, block.endLine, fieldIndent, 'provider');
+  if (providerLine !== -1) lines[providerLine] = `${fieldIndent}provider: ${suggested.ats}`;
 
   const note = `(slug migrated ${oldAts}->${suggested.ats} ${dateStr}, verify-portals)`;
   const notesLine = findFieldLine(lines, block.startLine, block.endLine, fieldIndent, 'notes');
@@ -234,7 +238,7 @@ export function computeFixes(rawText, results, { dateStr = localToday() } = {}) 
   for (const r of results) {
     // A suggestion can hold only `rejectedAlternate`, a board that was refused. That is for the report.
     if (r.status !== 'missing' || !r.suggested) continue;
-    if (!r.suggested.ats || !r.suggested.slug) continue;
+    if (!r.suggested.ats || !(r.suggested.slug || r.suggested.url)) continue;
     const block = blockOf(r);
     if (!block) continue; // another name, or one of two: leave it alone and do not guess
     pending.push({ r, block });

@@ -22,6 +22,7 @@ const ROUTES = [
   { method: "POST", path: "/api/work" },
   { method: "POST", path: "/api/status" },
   { method: "GET", path: "/jobs" },
+  { method: "GET", path: "/favicon.ico" },
 ];
 
 // Not fetch(): it picks its own Host and Sec-Fetch-Site.

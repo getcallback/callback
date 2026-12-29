@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ariaKeys, commandFor, isWindow, keysOf } from "../../src/lib/commands.mjs";
+import { ariaKeys, commandFor, isForALetter, isWindow, keysOf, letterOn } from "../../src/lib/commands.mjs";
 
 const key = (key, ...held) => ({ key, metaKey: held.includes("meta"), ctrlKey: held.includes("ctrl"), altKey: held.includes("alt"), shiftKey: held.includes("shift") });
 const commands = [
@@ -55,4 +55,24 @@ test("a button that is the main one and has a key of its own takes both, and a s
   assert.equal(ariaKeys(keysOf(both, false), false), "Control+Enter");
   assert.equal(ariaKeys(keysOf({ key: "shift+mod+r" }, true), true), "Shift+Meta+R");
   assert.equal(ariaKeys(keysOf({ key: "mod+n" }, false), true), undefined);
+});
+
+test("a key means the same on a German, a French, a Hindi and a Russian keyboard", () => {
+  const elsewhere = { ...browser, mac: false };
+  const goTo = [{ id: "go", title: "Go to", key: "mod+k" }];
+  assert.equal(found(key("/", "ctrl", "shift"), elsewhere), "keys"); // Shift and 7 in Germany, Shift and : in France
+  assert.equal(found(key("?", "ctrl", "shift"), elsewhere), undefined);
+  for (const written of ["k", "\u0915", "\u043b"]) assert.equal(found({ ...key(written, "ctrl"), keyCode: 75 }, elsewhere, goTo), "go");
+  assert.equal(letterOn({ key: "\u0153", keyCode: 81 }), "q"); // Option and Q on a Mac
+  assert.equal(letterOn({ key: "\u00f6", keyCode: 192 }), "\u00f6");
+  assert.equal(letterOn({ key: "Enter", keyCode: 13 }), "enter");
+});
+
+test("Return and Escape belong to a letter that is still being put together, also where Safari says so only by a number", () => {
+  const press = (key, isComposing = false, keyCode = 0) => isForALetter({ key, isComposing, keyCode });
+  assert.equal(press("Enter", true, 229), true);
+  assert.equal(press("Enter", false, 229), true);
+  assert.equal(press("Escape", false, 229), true);
+  assert.equal(press("Enter", false, 13), false);
+  assert.equal(press("Dead", false, 229), false); // the CV takes out what is picked with the first key of an accent
 });

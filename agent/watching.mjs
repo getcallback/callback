@@ -17,6 +17,7 @@ import { switchEntry } from '../web/src/lib/you/search.mjs';
 import { checkedBoards, isNamedIn, loadOwners, searchSettings, whoseBoard } from './boards.mjs';
 import { companyKey, loadCompanies, markAvoided } from './companies.mjs';
 import { bestEmployers, loadEmployers, renderEmployer } from './employers.mjs';
+import { boardsFound } from './found-boards.mjs';
 import { readJson, readText, writeWhole } from './kits.mjs';
 import { firstNamed, oneOf, whereMostWork } from './network.mjs';
 import { isOnline } from './online.mjs';
@@ -53,7 +54,13 @@ function saveBoardCheck(check, root) {
   writeWhole(checkFile(root), JSON.stringify(check, null, 1));
 }
 
-/** Open every page on the list, once a week, and keep what is wrong. Changes nothing on the list itself. */
+/** The new board of a company whose old one is gone: one with a job I met lately, when its address proves it is theirs. */
+function movedTo(name, old, known, found) {
+  const board = found.find(({ name: company, careers_url: url }) => companyKey(company) === companyKey(name) && url !== old && whoseBoard(url, name, known).own);
+  return board && { ats: board.provider, url: board.careers_url, status: 'live' };
+}
+
+/** Open every page on the list, once a week, and keep what is wrong. Of the list itself it changes only the address of an employer that I put there, when its board was gone a week ago too. */
 export async function checkBoards({ root = getCallbackRoot(), now = new Date(), verify = verifyPortalsFile, ownerOf = nameOnBoard, reach = isOnline } = {}) {
   const last = loadBoardCheck(root);
   if (last && now - Date.parse(last.at) < CHECK_EVERY_DAYS * 86_400_000) return last;
@@ -67,6 +74,13 @@ export async function checkBoards({ root = getCallbackRoot(), now = new Date(), 
   // A page whose address is not the company's name may be someone else's: the page says whose it is.
   // Being on their own list proves nothing here, because that list is what is being checked.
   const known = { checked: checkedBoards(null), owners: loadOwners(root) };
+  const addressOf = (name) => list.tracked_companies?.find((entry) => entry?.name === name)?.careers_url;
+  const gone = broken.filter(({ kind, name }) => kind === 'gone' && addressOf(name));
+  const found = gone.length ? await boardsFound(root, { today: now.toISOString().slice(0, 10) }) : [];
+  for (const page of gone) {
+    const suggested = movedTo(page.name, addressOf(page.name), known, found);
+    if (suggested) Object.assign(page, { kind: 'moved', row: { ...page.row, suggested } });
+  }
   const watched = (list.tracked_companies ?? []).filter((entry) => entry?.name && entry.careers_url && entry.enabled !== false && !broken.some(({ name }) => name === entry.name));
   for (const { name, careers_url: url } of watched) {
     const whose = whoseBoard(url, name, known);
@@ -75,7 +89,12 @@ export async function checkBoards({ root = getCallbackRoot(), now = new Date(), 
     if (owner && !isNamedIn(owner, name)) broken.push({ name, kind: 'other', owner });
   }
 
-  const check = { at: now.toISOString(), left: last?.left ?? [], broken: broken.filter(({ name }) => !last?.left?.includes(name)) };
+  const ours = new Set(loadEmployers().flatMap(({ boards }) => boards.map((board) => board.careers_url)));
+  const wasGone = (name) => last?.broken.some((page) => page.name === name && page.kind === 'moved');
+  const mended = broken.filter(({ name, kind, row }) => kind === 'moved' && row.suggested.status === 'live' && ours.has(addressOf(name)) && wasGone(name));
+  if (mended.length) await changeList(root, (before) => computeFixes(before, mended.map(({ row }) => row)).text).catch((err) => { console.error(err); mended.length = 0; });
+
+  const check = { at: now.toISOString(), left: last?.left ?? [], broken: broken.filter((page) => !mended.includes(page) && !last?.left?.includes(page.name)) };
   if (await reach()) saveBoardCheck(check, root); // without internet no page was opened, and nothing wrong was found
   return check;
 }

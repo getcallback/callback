@@ -54,7 +54,7 @@ function Entry({ entry, work }: { entry: Application; work?: string }) {
           {entry.stage === "looked" && <Fit score={entry.score} className="shrink-0 text-sm" />}
         </span>
         <span className="line-clamp-2 text-xs text-quiet">{entry.title}</span>
-        {(act || fact || careful) && <span className="line-clamp-3 text-pretty text-xs">{act && <span className="font-medium">{act}{(fact || careful) && ". "}</span>}{careful && <span className="font-medium text-careful">{careful}{fact && ". "}</span>}{fact && <span className="text-quiet">{fact}</span>}</span>}
+        {(act || fact || careful) && <span className="line-clamp-3 text-pretty text-xs">{act && <span className="font-medium">{act}{(fact || careful) && ". "}</span>}{careful && <span className="font-medium text-careful">{careful}{fact && ". "}</span>}{fact && <span className="text-quiet">{fact.replace(/ (?=[ap]m\b)/g, "\u00a0")}</span>}</span>}
       </span>
     </>
   );
@@ -98,12 +98,12 @@ export function ApplicationsScreen({ applications, weighed, office, preparing, c
   // Beside the list there is always one open. The address says which, so what they do there is about that one.
   useEffect(() => {
     if (here || asked || !first) return;
-    const look = () => { if (fits("two")) router.replace(`${LIST}/${first}`); };
+    const look = () => { if (fits("two")) startTransition(() => { pick(first); router.replace(`${LIST}/${first}`); }); };
     look();
     const room = new ResizeObserver(look);
     room.observe(document.getElementById("main-content")!);
     return () => room.disconnect();
-  }, [here, asked, first, router]);
+  }, [here, asked, first, router, pick]);
 
   const moving = picked !== here;
   const [slow, setSlow] = useState(false);
@@ -168,7 +168,7 @@ export function ApplicationsScreen({ applications, weighed, office, preparing, c
       onPick={go}
       head={<>
         {!open && <KeepPlace />}
-        <ListHead title="Applications" action={many && <Filter aria-label="Sort by" value={sort} onChange={(e) => setSort(e.target.value)} className="-mr-3 in-data-[window=mac]:-ml-3">{SORTS.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</Filter>}>
+        <ListHead title="Applications" action={many && <Filter aria-label="Sort by" value={sort} onChange={(e) => setSort(e.target.value)} className="-mx-3">{SORTS.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</Filter>}>
           {many && <Search aria-label="Search your applications" placeholder="Search company or job" value={query} onChange={(e) => setQuery(e.target.value)} className="mt-3" />}
           <Button ref={opener} variant="secondary" size="sm" aria-expanded={pasting} onClick={pasting ? closePaste : openPaste} className="mt-3">{PASTE}</Button>
         </ListHead>

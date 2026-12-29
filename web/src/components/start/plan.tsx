@@ -91,7 +91,7 @@ export function Plan({ view, act, busy, error, onNext, onBack }: { view: Meeting
   const keys = useCommand(open === null && !writing && !going && !pending && !behind && { id: "open", title: button, main: true, run: () => go() });
   const who = (
     <details ref={about} open={Boolean(incomplete) || undefined} className={cn("border-line [&_:is(summary,input)]:scroll-mb-40", incomplete ? "mt-6 border-b" : "border-y")}>
-      <summary className="press py-3 text-sm font-medium hover:text-link">{incomplete || `Your name, ${[facts.contact.phone ? "email, phone" : "email", (facts.years || facts.doctorate) && yearsWords({ years: facts.years ?? 0, doctorate: facts.doctorate })].filter(Boolean).join(" and ")}, as employers will see them`}</summary>
+      <summary className="py-3 text-sm font-medium hover:text-link">{incomplete || `Your name, ${[facts.contact.phone ? "email, phone" : "email", (facts.years || facts.doctorate) && yearsWords({ years: facts.years ?? 0, doctorate: facts.doctorate })].filter(Boolean).join(" and ")}, as employers will see them`}</summary>
       <div className="grid gap-x-4 gap-y-4 pb-6 pt-1 @sentence:grid-cols-2">
         {field("name", "Name", facts.contact.full_name, (value) => ({ contact: { full_name: value } }), { autoComplete: "name" })}
         {field("email", "Email", facts.contact.email, (value) => ({ contact: { email: value } }), { type: "email", autoComplete: "email" })}

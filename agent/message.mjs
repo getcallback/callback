@@ -44,7 +44,7 @@ const STILL_OPEN = { day: 'on which day they want to talk', time: 'at which hour
 /** The note after a phone call. The company has never seen the engineer's notes of it, so they are no message from it. */
 function afterCall({ kind, facts = [], ...notes }, { interview_on: on, interview, hear_by }) {
   const [clash] = notes.clash?.replace(/^Your/, 'the').split('. ') ?? [];
-  const agreed = !clash && notes.interview?.on && notes.interview.on === on ? `They agreed to talk on ${dayWords(on)}${interview?.at ? ` at ${interview.at}` : ''}.` : '';
+  const agreed = !clash && notes.interview?.on && notes.interview.on === on ? `They agreed to talk on ${dayWords(on)}${interview?.at ? ` at ${interview.at}${interview.there ? ` (${interview.there})` : ''}` : ''}.` : '';
   const open = leftOpen({ ...notes, kind, hear_by: notes.hear_by ?? hear_by });
   // With the days worked out: "tomorrow" is wrong in a message that goes out a day later.
   const wants = notes.asks?.length ? `What the company asked for: ${hidePrivatePay(notes.asks.join('. '))}. Write a day with its date, and not as "tomorrow".` : '';

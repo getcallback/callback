@@ -133,7 +133,7 @@ export default async function TodayPage() {
             </div>
           )}
           {permit && (
-            <Part name="Your work permit">
+            <Part name="Your work permit" words>
               <p className="pt-1 font-medium">{permit.title}</p>
               {permit.pace && <p className="mt-1 text-pretty">{permit.pace.aim}</p>}
               <p className="mt-2 text-pretty text-sm text-quiet">{permit.pace?.why} {permit.why} <Link href="/you#visa" className="link whitespace-nowrap">Change the day</Link></p>

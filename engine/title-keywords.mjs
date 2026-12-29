@@ -40,9 +40,9 @@ function compilePrefixedKeyword(kw) {
 }
 
 // Takes the accents off keyword and title: many Spanish and Portuguese boards write titles in capitals
-// without accents. Not engine/lib/ascii-fold.mjs, which also drops spaces, ".NET" and "L&D".
+// without accents. The dotless i of Turkish is a letter of its own, and in capitals an I. Not engine/lib/ascii-fold.mjs, which also drops spaces, ".NET" and "L&D".
 function foldAccents(s) {
-  return String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  return String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ı/g, 'i');
 }
 
 // Also turns no-break and double spaces into one, or "product manager" misses "Product\u00a0Manager".

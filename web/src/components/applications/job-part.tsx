@@ -96,7 +96,7 @@ export function JobPart({ application, kit, people, post, study, pay }: { applic
             </div>
           </div>
         </details>
-        {pages.length > 0 && <details className="border-t border-line"><summary className="py-3 font-semibold">Where I found what I say about them</summary><ul className="pb-4 text-sm">{pages.map((href) => <li key={href}><a href={href} target="_blank" rel="noreferrer" className="block truncate py-1 text-link @max-reading:py-3 underline-offset-4 hover:underline">{href.replace(/^https?:\/\/(www\.)?/, "")}</a></li>)}</ul></details>}
+        {pages.length > 0 && <details className="border-t border-line"><summary className="py-3 font-semibold">Where I found what I say about them</summary><ul className="pb-4 text-sm">{pages.map((href) => <li key={href}><a href={href} target="_blank" rel="noreferrer" className="link block truncate py-1 @max-reading:py-3">{href.replace(/^https?:\/\/(www\.)?/, "")}</a></li>)}</ul></details>}
         {saved}
       </div>
       {/[\p{L}\p{N}]/u.test(application.company) && <p className="flex flex-wrap gap-x-6 gap-y-2 text-sm font-semibold text-link">

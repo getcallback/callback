@@ -23,7 +23,7 @@ import { whenBack } from "@/lib/when-back.mjs";
 import { Band, Busy, today } from "./band";
 import { BeforePart } from "./before-part";
 import { AnswersPart, Copy, LetterPart } from "./words";
-import { CvPart } from "./cv-part";
+import { CvPart, EditsLeft } from "./cv-part";
 import { Done } from "./done";
 import { JobPart } from "./job-part";
 import { LookUp, type Part } from "./look-up";
@@ -94,13 +94,16 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
     const res = await fetch(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
     if (!res?.ok) setProblem(await whyNotSaved(res));
     if (res?.ok || res?.status === 409) router.refresh(); // 409: it moved in another tab, so show where it stands
-    void landed().then(() => setSaving(false)); // what they pressed looks pressed until the page shows what came of it
+    void landed().then(() => { setSaving(false); setPicked(null); }); // what they pressed looks pressed until the page shows what came of it
     return res?.ok ? ((await res.json().catch(() => ({}))) as { rests?: boolean | null }) : null;
   };
   const row = { n: application.row, expectStatus: status, expectReport: application.report_link };
   /** Whether my search rests, as the answer to signing said. */
   const [rests, setRests] = useState(false);
+  /** The stage they picked, while it saves. */
+  const [picked, setPicked] = useState<string | null>(null);
   const setStatus = async (next: string) => {
+    setPicked(next);
     const saved = await save("/api/status", "POST", { ...row, status: next });
     if (!saved) return false;
     if (next === "Hired") {
@@ -192,7 +195,7 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
   const count = messages.length + received.length;
   const wrote: Part = { id: "messages", name: "Messages", about: pasteName(company), open: notRead, body: (
     <div className="max-w-reading space-y-6">
-      {paste !== "top" && <div id="wrote" role="group" aria-label={pasteName(company)} className="scroll-mt-6 space-y-4"><PasteReply n={n} company={company} asked /><p className="text-sm"><Link href={`/applications/call?n=${n}`} className="link">They called me</Link></p></div>}
+      {paste !== "top" && <div id="wrote" role="group" aria-label={pasteName(company)} className="scroll-mt-6 space-y-4"><PasteReply n={n} company={company} asked /><p className="text-sm"><Link href={`/applications/call?n=${n}`} className="link-alone">They called me</Link></p></div>}
       {count > 0 && <ul className="divide-y divide-line">
         {[...messages.map((message) => ({ at: message.at, body: <><Written message={message} /><Copy text={message.body} what="what you wrote" /></> })), ...received.map((entry) => ({ at: entry.at, body: <><p className="text-sm text-quiet">{entry.posed ? unnamed(`Somebody else ${entry.call ? "called" : "wrote this"} in the name of ${company}`) : entry.call ? "Your notes of the call" : "They wrote"}</p><p className="mt-2 whitespace-pre-line break-words">{entry.text}</p></> }))].sort((a, b) => b.at.localeCompare(a.at)).map(({ at, body }) => <li key={at} className="py-6">{body}</li>)}
       </ul>}
@@ -238,6 +241,7 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
       {!before && client && stage !== "closed" && <ClientNote client={client} />}
       {(moved === status || kept) && !sent && !unread && <Note kind="good" title={moved === status ? `Saved. This now says “${statusName(status, keeps)}”.` : "Saved."} action={<Button size="sm" variant="secondary" disabled={saving} onClick={undoStatus}>Undo</Button>} />}
       {moved === null && status === "Rejected" && newest?.by_itself && !kit?.outcome && <Done title={`Saved. This now says “${statusName(status)}”.`} path={`/api/applications/${n}/reply`} method="POST" body={{ at: newest.at, undo: true }}>If I read it wrong, undo it and tell me.</Done>}
+      {before && kit?.cv && <EditsLeft n={n} />}
       {before && jobId && kit?.cv && <NotOnPage told={kit.cv.told} letter={Boolean(kit.letter)} jobId={jobId} company={company} />}
       {stopped && !(panel && away) && !(stage === "offer" && stopped.kind === "offer" && !kit?.offer) && <Note title={stopped.error ?? "Your Claude plan is used up."} action={<SwitchAccount />}>{before && ready ? `I continue ${whenBack(stopped.error)}. You can wait, or send this one now.` : `I continue ${whenBack(stopped.error)}.`}</Note>}
     </div>
@@ -265,12 +269,12 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
       <Head level="h2" tile={company} title={name} titleRef={top} under={under} {...(before && !ready ? { score: application.score, words: application.words } : {})} facts={<>
         <label className="-ml-3 min-w-0">
           <span className="sr-only">Where this stands</span>
-          <Filter value={status} disabled={saving} onKeyDown={noLetters} onChange={(e) => setStatus(e.target.value)}>
+          <Filter value={picked ?? status} disabled={saving} onKeyDown={noLetters} onChange={(e) => setStatus(e.target.value)}>
             {!STATUSES.some(([id]) => id === status) && <option value={status}>{status}</option>}
             {STATUSES.map(([id]) => <option key={id} value={id}>{id === status && application.no_answer ? "No answer" : statusName(id, keeps)}</option>)}
           </Filter>
         </label>
-        {url && <a href={url} target="_blank" rel="noreferrer" aria-keyshortcuts={seePost} className="press inline-flex min-h-8 items-center gap-1 font-medium hover:text-ink finger:min-h-11">See the post <ArrowUpRight aria-hidden className="size-4" /></a>}
+        {url && <a href={url} target="_blank" rel="noreferrer" aria-keyshortcuts={seePost} className="dims inline-flex min-h-8 items-center gap-1 font-medium hover:text-ink finger:min-h-11">See the post <ArrowUpRight aria-hidden className="size-4" /></a>}
         {application.waits?.on && !sent && stage !== "offer" && <span>{application.waits.since}</span>}
         {application.closing && <span className="font-medium text-careful">{application.closing}</span>}
       </>} />

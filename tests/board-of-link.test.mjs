@@ -109,6 +109,7 @@ try {
     atsBoardUrlOf('https://acme.wd5.myworkdayjobs.com/en-US/Careers/job/Toronto/Role_R1', 'workday'),
     'https://acme.wd5.myworkdayjobs.com/Careers',
   );
+  assert.equal(atsBoardUrlOf('https://career5.successfactors.eu/sfcareer/jobreqcareer?jobId=1&company=acme', 'successfactors'), null, 'a host that all its customers share is not the board of one');
   assert.equal(
     atsBoardUrlOf('https://acme.successfactors.eu/Brand/job/Toronto/Role/1/', 'successfactors'),
     'https://acme.successfactors.eu/Brand',

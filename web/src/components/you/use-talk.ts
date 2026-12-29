@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { TalkView } from "@/lib/you/types";
+import { askWhileSeen } from "@/lib/once.mjs";
 import { send } from "./post";
 
 /** The talk about their work, as it is on disk. `act` says whether it saved. */
@@ -20,8 +21,7 @@ export function useTalk(initial: TalkView | null) {
       if (next && move === moves.current) setView(next);
     };
     if (!every) { void look(); return; }
-    const timer = setInterval(look, every);
-    return () => clearInterval(timer);
+    return askWhileSeen(look, every);
   }, [every]);
   const act = useCallback(async (body: { do: string; id?: string; words?: string }) => {
     moves.current += 1;

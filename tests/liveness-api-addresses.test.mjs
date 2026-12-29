@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fetchJdViaKnownApi, workdayCxsUrl } from '../engine/browser-extract.mjs';
-import { resolveAtsApi } from '../engine/liveness-api.mjs';
+import { openOnBoard, resolveAtsApi } from '../engine/liveness-api.mjs';
 
 const UUID = '2f4f6cd5-2ad8-4a0c-847b-5b3c12cc63e9';
 const ZOHO = '100000000001853029';
@@ -61,9 +61,12 @@ const ADDRESSES = {
     'https://acme.hirehive.com/api/v1/jobs/214176': ['https://acme.hirehive.com/job/214176/backend-engineer', 'https://ACME.hirehive.com/job/214176/'],
   },
   hibob: { [`https://acme.careers.hibob.com/api/job-ad/${UUID}/application-form`]: ['', '/', '/apply', '?utm_source=x'].map((end) => `https://ACME.careers.hibob.com/jobs/${UUID}${end}`) },
+  '4dayweek': { 'https://4dayweek.io/api/v2/jobs/data-engineer-at-acme-1a2b3c4d': ['', '/', '?utm_source=x'].map((end) => `https://4dayweek.io/job/data-engineer-at-acme-1a2b3c4d${end}`) },
+  jobtech: { 'https://jobsearch.api.jobtechdev.se/ad/12345678': ['https://arbetsformedlingen.se/platsbanken/annonser/12345678', 'https://www.arbetsformedlingen.se/platsbanken/annonser/12345678/'] },
 };
 
 const NOTHING = [
+  'https://4dayweek.io/jobs', 'https://4dayweek.io.evil.test/job/data-engineer-1a2b3c4d', 'https://4dayweek.io/job/a/b', 'https://arbetsformedlingen.se/platsbanken/annonser/abc', 'https://exempel.arbetsformedlingen.se/platsbanken/annonser/12345678',
   'https://example.com/jobs/123', 'http://acme.com/careers', 'http://acme.com/careers?gh_jid=abc', 'ftp://acme.com/?gh_jid=1',
   'https://boards.greenhouse.io/acme/jobs/not-a-number', 'https://boards.greenhouse.io/embed/job_app?for=acme%2Fprivate&token=1', 'https://boards.greenhouse.io/embed/job_app?for=..&token=1', 'https://boards.greenhouse.io/embed/job_app?for=&token=1', 'https://boards.greenhouse.io/embed/job_app?for=acme&token=abc',
   'https://boards.greenhouse.io/embed/job_board?for=acme', 'https://boards.greenhouse.io/embed/jobs/1', 'https://boards-api.greenhouse.io/embed/job_app?for=acme&token=1', 'https://evil.example/embed/job_app?for=acme&token=1', 'http://boards.greenhouse.io/embed/job_app?token=1',
@@ -89,6 +92,10 @@ test('each link of a posting becomes its address at the hiring system', () => {
   }
   assert.equal(workdayCxsUrl(WORKDAY), CXS);
   assert.deepEqual(resolveAtsApi(`https://acme-641e1b39232b.careers.hibob.com/jobs/${UUID}`).headers, { companyidentifier: 'acme-641e1b39232b' });
+});
+
+test('a board that answers for its own jobs says open, gone, or nothing when it speaks of another job', () => {
+  assert.deepEqual([openOnBoard('Example', 200, true), openOnBoard('Example', 200, true, true), openOnBoard('Example', 404, false), openOnBoard('Example', 200, false, true)].map((said) => said?.result), ['active', 'expired', 'expired', undefined]);
 });
 
 test('any other link becomes nothing', () => {

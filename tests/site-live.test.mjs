@@ -10,6 +10,7 @@ import { gzipSync } from 'node:zlib';
 import { chromium } from 'playwright';
 import { packageSums } from '../agent/ctc.mjs';
 import { fitScore, fitWords } from '../agent/score.mjs';
+import { DEFAULT_CADENCE } from '../engine/followup-cadence.mjs';
 import { browserLaunchOptions } from '../engine/lib/browser-launch.mjs';
 import { ACTS, JOBS, OFFERS, REST, THEIRS, hear, next, show, start } from '../site/live.js';
 import { sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
@@ -54,6 +55,11 @@ test('the scores, the words of trust and what to say on the phone are the app’
   const call = words(show({ ...start(), view: 'call' }));
   for (const said of ['I would rather talk about what this role is worth.', 'Does that fit your budget for this role?', 'Good questions to ask', 'What is the budget for this role, the fixed part and all of it?', 'Which rounds are there, how long do they take, and who decides?']) assert.ok(call.includes(said) && code.includes(said), said);
   for (const said of ['Verified', 'Likely fake', 'Congratulations.', 'I have stopped looking']) assert.ok(code.includes(said), said);
+});
+
+test('the note after an application falls on the day the app sets for it', () => {
+  const day = new Date(Date.UTC(2027, 0, 4 + DEFAULT_CADENCE.applied_first)).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).replace(',', '');
+  assert.ok(words(show({ ...start(), m: 4, view: 'form', prep: 11, form: 9 })).includes(`If they do not answer by ${day}, I will help you write a short note.`), day);
 });
 
 test('the box they have to agree to is left to them, and what I left out is from their own history', () => {
@@ -180,6 +186,14 @@ test('the window in a browser', async (t) => {
       await tab.keyboard.press('Enter');
       assert.equal(await tab.evaluate(() => document.activeElement.className), 'live-win');
     }
+    for (const width of [390, 720]) {
+      await tab.setViewportSize({ width, height: 900 });
+      await tab.locator('.live-stops li button').first().click();
+      for (const act of ['see jobs', 'job quill', 'close']) {
+        await tab.locator(`.live-main [data-do="${act}"]`).press('Enter');
+        assert.equal(await tab.evaluate(() => document.activeElement.closest('.live-win') !== null), true, `${width} px: after ${act} the keyboard is still in the window`);
+      }
+    }
     await tab.context().close();
   });
 
@@ -233,7 +247,7 @@ test('the window in a browser', async (t) => {
       await tab.setViewportSize({ width, height: 900 });
       await tab.locator('.live-stops li button').first().click();
       const first = await top();
-      for (const [step, press, then] of [[2], [3], [4], [5], [6, 'Send answer', 'Eight days later'], [7], [8]]) {
+      for (const [step, press, then] of [[2], [3], [4], [5], [6, 'Send answer', 'Thirteen days later'], [7], [8]]) {
         await tab.locator('.live-stops li button').nth(step - 1).click();
         if (press) await tab.getByRole('button', { name: press }).click({ clickCount: 2 }); // the first press writes an answer, the second sends it
         if (then) await tab.getByRole('button', { name: then }).waitFor();

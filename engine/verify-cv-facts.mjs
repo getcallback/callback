@@ -3989,8 +3989,8 @@ export function printFactWarnings(result, print = console.warn) {
   }
 }
 
-/** Gives back the exit code. */
-export function runCli(args = process.argv.slice(2)) {
+/** Gives back the exit code. `console`: where it says what it found, for a program that calls it. */
+export function runCli(args = process.argv.slice(2), console = globalThis.console) {
   let parsed;
   try {
     parsed = parseCliArgs(args);

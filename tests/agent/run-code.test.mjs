@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import test from 'node:test';
-import { runCases } from '../../agent/run-code.mjs';
+import { chromium } from 'playwright';
+import { getReady, runCases } from '../../agent/run-code.mjs';
 import { CASES } from './quality-code.mjs';
 
 const oks = (results) => results.map((result) => result.ok);
@@ -51,6 +52,22 @@ def both():
   const [deep, waits, over, after] = await runCases({ language: 'Python', code, cases: [['steps(900)', '900'], ['both()', '[1, 2]'], ['endless(1)', '1'], ['steps(5)', '5']].map(([run, expect]) => ({ run, expect })) });
   assert.deepEqual([deep.got, waits.got, after.got], ['900', '[1, 2]', '5']);
   assert.match(over.error, /^RecursionError: /);
+});
+
+test('the page that starts while they write takes the first press', { timeout: 120_000 }, async (t) => {
+  const { mock } = t.mock.method(chromium, 'launch');
+  getReady('Python');
+  getReady('Python');
+  assert.deepEqual(oks(await runCases({ language: 'Python', code: 'def f():\n    return 1', cases: [{ run: 'f()', expect: '1' }] })), [true]);
+  assert.equal(mock.callCount(), 1);
+});
+
+test('the page kept for the next press runs it, holds nothing of the press before, and closes by itself', { timeout: 120_000 }, async () => {
+  const press = (code) => runCases({ language: 'Python', code, cases: [{ run: 'f()', expect: 'False' }] }, { spareMs: 3_000 });
+  const seen = 'import builtins\ndef f():\n    return hasattr(builtins, "left")\n';
+  assert.deepEqual(oks(await press(`${seen}was = f()\nbuiltins.left = 1\ndef f():\n    return was`)), [true]);
+  await new Promise((resolve) => { setTimeout(resolve, 1_500); }); // the next page is there, or on its way
+  assert.deepEqual(oks(await press(seen)), [true]);
 });
 
 test('a query that ends in a comment gives its rows, and a quote that never ends is a mistake', async () => {

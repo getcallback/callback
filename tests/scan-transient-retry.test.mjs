@@ -114,13 +114,29 @@ test('boards that answer with an error were reached, so they are tried again, fi
   assert.deepEqual([receipt.failed_boards, receipt.recovered_boards.length], [[], 12]);
 });
 
+test('the hour that the lid was closed is not taken from the time of a board', async (t) => {
+  const { withTimeout } = await import('../engine/providers/_connection-scope.mjs');
+  const [wait, clock] = [globalThis.setTimeout, Date.now];
+  t.after(() => { [globalThis.setTimeout, Date.now] = [wait, clock]; });
+  // The lid closes after half a minute. What was due meanwhile comes when it opens again.
+  const [closed, opened] = [30_000, 3_630_000];
+  let now = 0;
+  Date.now = () => now;
+  globalThis.setTimeout = (done, ms) => {
+    const due = now + ms;
+    return wait(() => { now = Math.max(now, due > closed ? Math.max(due, opened) : due); done(); }, 0);
+  };
+  await assert.rejects(withTimeout(new Promise(() => {}), 300_000, 'nodesk'), /timed out after 300s/);
+  assert.equal(now, opened + 260_000);
+});
+
 test('a board that never ends is given up after its time, and the others are still read', () => {
-  // The clock jumps over a wait of five minutes or more.
+  // The clock jumps over a wait of five seconds or more.
   const { said, receipt } = scanWith(`
     const [wait, now] = [setTimeout, Date.now];
     let ahead = 0;
     Date.now = () => now() + ahead;
-    globalThis.setTimeout = (done, ms, ...rest) => (ms < 300_000 ? wait(done, ms, ...rest) : wait(() => { ahead += ms; done(); }, 20));
+    globalThis.setTimeout = (done, ms, ...rest) => (ms < 5_000 ? wait(done, ms, ...rest) : wait(() => { ahead += ms; done(); }, 2));
     nodesk.fetch = async ({ name }) => (name === 'Stuck Co' ? new Promise(() => {}) : []);
     stapply.fetch = () => new Promise(() => {});`, { tracked_companies: [{ name: 'Stuck Co', provider: 'nodesk' }, { name: 'Next Co', provider: 'nodesk' }], job_boards: [{ name: 'Open index', provider: 'stapply' }] });
   assert.deepEqual(receipt.failed_boards.map(({ company, reason }) => [company, reason]).sort(), [['Open index', 'stapply: timed out after 1800s'], ['Stuck Co', 'nodesk: timed out after 300s']]);

@@ -42,7 +42,8 @@ function runInPage({ job, bootMs, eachMs }) {
     const tell = (i, result) => { told.push(self.tell(i, result)); };
     let stopped = 0;
     const start = (from) => {
-      const worker = new Worker('/worker.js');
+      const worker = self.ready ?? new Worker('/worker.js');
+      self.ready = null; // a worker runs one set of tests
       let at = from;
       let timer;
       const end = (result) => {
@@ -104,23 +105,8 @@ async function withoutTypes({ code, solution, cases }) {
   }
 }
 
-const plain = (source) => source.replace(/^export\s*\{[^}]*\}/gm, '').replace(/^export\s+(?:default\s+|(?=(?:async|function|class|const|let|var)\b))/gm, '');
-
-/**
- * Run `code` on every test. With a `solution`, an answer is right when it equals the solution's; without one, when it equals the test's own `expect`. `run` is code whose last line gives the value, or for SQL the tables. `any_order`: the problem says that the order of a list does not matter.
- * @param {{ language: string, code: string, solution?: string | null, any_order?: boolean, cases: { run: string, expect?: string | null }[] }} job
- * @returns {Promise<{ ok: boolean, got?: string, should?: string, error?: string, line?: number | null, ms?: number, printed?: string,
- *   stopped?: number, skipped?: boolean, broken?: string, mixed?: boolean }[]>} one for each test, in order. `broken`: the test itself is at fault. `stopped`: the seconds it had.
- *   `skipped`: I had to stop before it. `mixed`: not right, and only because the same things come in another order.
- */
-export async function runCases({ language, code, solution = null, any_order = false, cases }, { eachMs = 5_000, allMs = 120_000 } = {}) {
-  let job = { language, code, solution, any_order, cases: cases.map(({ run, expect = null }) => ({ run, expect })) };
-  if (language === 'TypeScript') {
-    const { problem, ...stripped } = await withoutTypes(job);
-    if (problem) return cases.map(() => problem);
-    job = { ...job, ...stripped };
-  }
-  if (/Script$/.test(language)) job = { ...job, code: plain(job.code), solution: job.solution && plain(job.solution) };
+/** A browser with an empty page and a worker that knows nothing yet. `python`: the worker starts it at once, which takes seconds. */
+async function openPage(python) {
   const browser = await chromium.launch(browserLaunchOptions({ headless: true, proxy: { server: 'http://127.0.0.1:9' }, args: [`--js-flags=--max-old-space-size=512 --stack-size=${STACK} --wasm-stack-switching-stack-size=${STACK}`] }));
   try {
     const context = await browser.newContext({ offline: true, serviceWorkers: 'block' });
@@ -132,6 +118,58 @@ export async function runCases({ language, code, solution = null, any_order = fa
     });
     const page = await context.newPage();
     await page.goto(PAGE);
+    if (python) await page.evaluate(() => { self.ready = new Worker('/worker.js'); self.ready.postMessage({ ready: true }); });
+    return { browser, context, page };
+  } catch (err) {
+    await browser.close();
+    throw err;
+  }
+}
+
+/** The page for the next press of "Run". Nobody has used it, and it closes by itself when nobody presses. */
+let spare = null;
+const close = (opened) => opened.then(({ browser }) => browser.close()).catch(() => {});
+function keepSpare(python, ms) {
+  const mine = (spare ??= { python, opened: openPage(python) });
+  mine.opened.catch(() => {}); // the next press opens its own, and says what is wrong
+  clearTimeout(mine.timer);
+  mine.timer = setTimeout(() => { if (spare === mine) spare = null; close(mine.opened); }, ms).unref();
+}
+/** They are writing code, so the first press finds a page too. Each time they go on writing, it stays longer. */
+export const getReady = (/** @type {string} */ language) => keepSpare(!/Script$/.test(language), 2 * 60_000);
+async function takePage(python) {
+  const mine = spare;
+  spare = null;
+  clearTimeout(mine?.timer);
+  const kept = mine?.python === python && await mine.opened.catch(() => null);
+  if (kept && await Promise.race([kept.page.evaluate(() => true).catch(() => false), pause(1_000, false, { ref: false })])) return kept;
+  if (mine) close(mine.opened);
+  return openPage(python);
+}
+
+const plain = (source) => source.replace(/^export\s*\{[^}]*\}/gm, '').replace(/^export\s+(?:default\s+|(?=(?:async|function|class|const|let|var)\b))/gm, '');
+
+/**
+ * Run `code` on every test. With a `solution`, an answer is right when it equals the solution's; without one, when it equals the test's own `expect`. `run` is code whose last line gives the value, or for SQL the tables. `any_order`: the problem says that the order of a list does not matter.
+ * @param {{ language: string, code: string, solution?: string | null, any_order?: boolean, cases: { run: string, expect?: string | null }[] }} job
+ * @returns {Promise<{ ok: boolean, got?: string, should?: string, error?: string, line?: number | null, ms?: number, printed?: string,
+ *   stopped?: number, skipped?: boolean, broken?: string, mixed?: boolean }[]>} one for each test, in order. `broken`: the test itself is at fault. `stopped`: the seconds it had.
+ *   `skipped`: I had to stop before it. `mixed`: not right, and only because the same things come in another order.
+ * `spareMs`: how long a page stays open for the next run, for someone who tries, changes a line and tries again.
+ */
+export async function runCases({ language, code, solution = null, any_order = false, cases }, { eachMs = 5_000, allMs = 120_000, spareMs = 0 } = {}) {
+  const python = !/Script$/.test(language);
+  const opened = takePage(python);
+  opened.catch(() => {}); // said below, where it is waited for
+  let job = { language, code, solution, any_order, cases: cases.map(({ run, expect = null }) => ({ run, expect })) };
+  try {
+    if (language === 'TypeScript') {
+      const { problem, ...stripped } = await withoutTypes(job);
+      if (problem) return cases.map(() => problem);
+      job = { ...job, ...stripped };
+    }
+    if (!python) job = { ...job, code: plain(job.code), solution: job.solution && plain(job.solution) };
+    const { context, page } = await opened;
     const results = []; // kept out here, because too much memory takes the page down with everything in it
     await page.exposeFunction('tell', (i, result) => { results[i] = result; });
     const crashed = new Promise((resolve) => { page.once('crash', () => resolve(TOO_MUCH)); });
@@ -147,6 +185,7 @@ export async function runCases({ language, code, solution = null, any_order = fa
     for (const [i, { error, broken = error }] of all.entries()) if (/^RangeError: Maximum call stack/.test(broken)) all[i] = await inPage(context, job, i, 2 * eachMs) ?? all[i];
     return language === 'TypeScript' ? all.map(({ line, ...rest }) => rest) : all; // without the types, the lines have moved
   } finally {
-    await browser.close();
+    const closed = close(opened); // what came out does not wait for it
+    if (spareMs) closed.then(() => keepSpare(python, spareMs));
   }
 }

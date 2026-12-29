@@ -21,7 +21,7 @@ function headline({ kind, scam, interview, test, start_on: start, answer_by: by,
   if (declined) return `You told ${company} no.`;
   if (elsewhere) return `That call was not about ${company}.`;
   const meet = interview?.off ? "took your interview off" : (interview || kind === "interview") && `${passed ? "wanted" : "wants"} to meet you${interview?.on ? ` ${onDay(interview.on)}${interview.at ? ` at ${atWords(interview.at, interview.there)}` : ""}` : ""}`;
-  const task = (test || kind === "test") && `sent you a test${test?.on ? `, due ${onDay(test.on)}` : ""}`;
+  const task = (test || kind === "test") && `sent you a test${test?.on ? `, due ${onDay(test.on)}${test.at ? ` at ${atWords(test.at, test.there)}` : ""}` : ""}`;
   if (meet || task) return `${company} ${[meet, task].filter(Boolean).join(", and ")}.`;
   if (start) return `${company} ${call ? "says" : "writes"} that you start on ${longDay(start.on)}.`;
   if (kind === "other" && by) return `${company} wants your answer by ${longDay(by)}.`;
@@ -36,11 +36,11 @@ const ASK = { day: "Which day did you agree on?", time: "At what time do you tal
 
 /** What is known about a call: who, how long, where and what to have ready. */
 export function Meeting({ interview }: { interview: Interview }) {
-  const facts = [["Round", interview.round_name], ["With", interview.with.join(", ")], ["How long", interview.minutes && `${interview.minutes} minutes`], ["Where", interview.link && <a href={interview.link} target="_blank" rel="noreferrer" className="link inline-block min-h-5 content-center [overflow-wrap:anywhere] finger:min-h-11">{interview.link.replace(/^https?:\/\//, "")}</a>]].filter(([, value]) => value) as [string, React.ReactNode][];
+  const facts = [["Round", interview.round_name], ["With", interview.with.join(", ")], ["How long", interview.minutes && `${interview.minutes} minutes`], ["Where", interview.link && <a href={interview.link} target="_blank" rel="noreferrer" className="link inline-flex min-h-5 items-center [overflow-wrap:anywhere] finger:min-h-11">{interview.link.replace(/^https?:\/\//, "")}</a>]].filter(([, value]) => value) as [string, React.ReactNode][];
   if (!facts.length && !interview.notes.length) return null;
   return (
     <div className="max-w-reading space-y-4 text-sm">
-      {facts.length > 0 && <dl className="grid grid-cols-dates gap-x-3 gap-y-1">{facts.map(([name, value]) => <div key={name} className="contents"><dt className="text-quiet">{name}</dt><dd>{value}</dd></div>)}</dl>}
+      {facts.length > 0 && <dl className="grid grid-cols-dates items-baseline gap-x-3 gap-y-1">{facts.map(([name, value]) => <div key={name} className="contents"><dt className="text-quiet">{name}</dt><dd>{value}</dd></div>)}</dl>}
       {interview.notes.length > 0 && <ul className="list-disc space-y-1 pl-5 marker:text-quiet">{interview.notes.map((note) => <li key={note}>{note}</li>)}</ul>}
     </div>
   );
@@ -175,9 +175,9 @@ export function ReplyCard({ n, company, keeps, reply, passed, clash, times, stat
       {open && <p id="missing" className="font-medium">{ASK[open]} <span className="font-normal text-quiet">If nobody said, leave it empty. The note to them then asks.</span></p>}
       {open === "hear" && <Field label="Day" className="max-w-field"><Input type="date" value={hear} aria-describedby="missing" onChange={(e) => setHear(e.target.value)} /></Field>}
       {set && changing && (
-        <div className="flex max-w-field gap-3">
-          <Field label={reply.interview && reply.test ? "Day you meet" : "Day"} className="flex-1"><Input type="date" value={date} onChange={(e) => setWhen([e.target.value, time])} /></Field>
-          <Field label="Your time" className="flex-1"><Input type="time" value={time} onChange={(e) => setWhen([date, e.target.value])} /></Field>
+        <div className="flex max-w-field flex-wrap gap-3">
+          <Field label={reply.interview && reply.test ? "Day you meet" : "Day"} className="min-w-0 flex-1 basis-40"><Input type="date" value={date} onChange={(e) => setWhen([e.target.value, time])} /></Field>
+          <Field label="Your time" className="min-w-0 flex-1 basis-40"><Input type="time" value={time} onChange={(e) => setWhen([date, e.target.value])} /></Field>
         </div>
       )}
       {failed && <Note kind="problem" title={failed} />}

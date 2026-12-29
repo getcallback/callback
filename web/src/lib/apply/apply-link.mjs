@@ -25,7 +25,8 @@ export function isApplicationHref(href) {
   try {
     const url = new URL(href);
     if (VENDOR_SITES.has(url.hostname.toLowerCase().replace(/\.$/, "").replace(/^www\./, ""))) return false;
-    return url.pathname.replace(/\/+$/, "") !== "";
+    // A banner about an outage links to the board's status page.
+    return !/^(?:status(?:page)?|support|help|blog)\./i.test(url.hostname) && url.pathname.replace(/\/+$/, "") !== "";
   } catch {
     return false;
   }
@@ -47,4 +48,21 @@ export function pickApplicationHref(hrefs, pageUrl) {
   };
   const links = hrefs.filter((href) => isApplicationHref(href) && !leadsUp(href));
   return links.find((href) => /\/(apply|application)$/i.test(pathOf(new URL(href)))) ?? links[0] ?? null;
+}
+
+/** What the control says that opens a form, in the languages of the jobs I find. Zoho Recruit has "interested" on its button. */
+export const SAYS_APPLY = /\bapply\b|\b(?:start|begin) (?:your |the |my )?application\b|^\W*i.?m interested\b|\bbewerben\b|zur bewerbung|\bpostuler?\b|\bje postule\b|\bcandidater\b|\bsollicite(?:er|ren)\b|\baplicar\b|\bpost[uú]late\b|\bpostular(?:me|se)?\b|\bcandidat(?:ar|e)-se\b|\bcandidati\b|ansök|ansøg|\bsøg (?:jobbet|stillingen)|\bsøk (?:på )?(?:jobben|stilling)|sök (?:jobbet|tjänsten)|\bhae (?:työ)?(?:paikkaa|tehtävää)|\baplikuj|\baplică|başvur|応募|지원하기|申请|應徵|应聘|ứng tuyển|\blamar\b/i;
+/** "Apply with Indeed" opens another company's form, "Apply later" none, and "Apply filters" belongs to a list of jobs. */
+const OTHER_WAY = /\b(?:with|via|using|through|on) (?:your )?(?:indeed|linked ?in|seek|xing|google|facebook|naukri|glassdoor|monster|ziprecruiter|stepstone|whatsapp)\b|\blater\b|\bhow to\b|filt(?:er|r)/i;
+const NOT_NOW = /submit|applied|withdraw/i;
+
+/**
+ * Which of a page's controls opens the application form, or -1. One that starts with the word comes first: "Apply now"
+ * before "Alumni who apply again". A first one that sends, or says that they have applied, means there is nothing to open.
+ * @param {string[]} names what each says, in page order
+ */
+export function pickApplyControl(names) {
+  const fits = names.map((name, at) => ({ name: name.replace(/\s+/g, " ").trim(), at })).filter(({ name }) => SAYS_APPLY.test(name) && !OTHER_WAY.test(name));
+  if (!fits.length || NOT_NOW.test(fits[0].name)) return -1;
+  return (fits.find(({ name }) => name.search(SAYS_APPLY) === 0 && !NOT_NOW.test(name)) ?? fits[0]).at;
 }

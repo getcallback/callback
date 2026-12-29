@@ -57,6 +57,7 @@ test("edits on an earlier CV are kept beside the new ones", () => {
   assert.deepEqual(openKept([{ version: "1", cv: first }], "2"), { cv: null, older: [first] });
   assert.deepEqual(openKept([{ version: "2", cv: second, older: [first] }], "2"), { cv: second, older: [first] });
   assert.deepEqual(openKept([{ version: "2", cv: second, older: [first] }], "3"), { cv: null, older: [second, first] });
+  assert.deepEqual(openKept([{ version: "2", cv: second, older: [first] }], "3", (cv) => cv === second), { cv: null, older: [first] }, "they left while these were being saved, and there is nothing to bring back");
 });
 
 test("edits of two windows are both kept, the newest on the page", () => {

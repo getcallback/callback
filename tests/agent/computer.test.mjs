@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -32,6 +32,21 @@ test('a path in a line to paste reaches the program whole, whatever the folder i
     assert.equal(spawnSync('sh', ['-c', line], { encoding: 'utf8', env: { ...process.env, HOME: home } }).stdout, `${home}/${name}/install.sh`, name);
   }
   assert.equal(short(`${home}/callback/install.sh`, home), '~/callback/install.sh');
+});
+
+test('what is started after Homebrew replaced the Node that runs this still starts', { skip: WIN && 'it has no Homebrew' }, async (t) => {
+  const dir = folder(t);
+  const [cellar, link] = [path.join(dir, 'Cellar', 'node'), path.join(dir, 'opt', 'node')];
+  for (const version of ['1', '2']) { mkdirSync(path.join(cellar, version, 'bin'), { recursive: true }); symlinkSync(process.execPath, path.join(cellar, version, 'bin', 'node')); }
+  mkdirSync(path.dirname(link));
+  symlinkSync(path.join(cellar, '1'), link);
+  const code = `import { rmSync, symlinkSync } from 'node:fs';
+    process.execPath = ${JSON.stringify(path.join(cellar, '1', 'bin', 'node'))};
+    const { startApart } = await import(${JSON.stringify(new URL('../../engine/lib/computer.mjs', import.meta.url).href)});
+    rmSync(${JSON.stringify(path.join(cellar, '1'))}, { recursive: true }); rmSync(${JSON.stringify(link)}); symlinkSync(${JSON.stringify(path.join(cellar, '2'))}, ${JSON.stringify(link)});
+    startApart(['-e', 'console.log("started")'], ${JSON.stringify(path.join(dir, 'worker.log'))});`;
+  assert.equal(spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8' }).stderr, '');
+  await until(() => readFileSync(path.join(dir, 'worker.log'), 'utf8').includes('started'));
 });
 
 test('npm starts on this computer', () => {

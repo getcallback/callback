@@ -78,3 +78,20 @@ chrome("on a small screen the window ends on the screen, and the form in it can 
   assert.ok(top + height <= 720, `the window ends at ${top + height}`);
   assert.ok(inside < height && bottom <= inside, `${bottom} of ${inside} in a window of ${height}`);
 });
+
+chrome("the browser goes once they have closed the last window of their form, and not while the form has another one open", async (t) => {
+  const { id, page } = await open(t, '<a href="/test" target="_blank">Our test</a>');
+  await blockSending(id);
+  await allowSending(id);
+  await handoffSession(id);
+  const context = page.context();
+  const [test] = await Promise.all([context.waitForEvent("page", { timeout: 3000 }), page.getByRole("link", { name: "Our test" }).click()]);
+  await page.close();
+  assert.ok(getSession(id), "their test is still open");
+  globalThis.__coIdleTimer = undefined;
+  await test.close();
+  // From then on the browser itself is waiting to be closed.
+  for (let waited = 0; !globalThis.__coIdleTimer && waited < 3000; waited += 50) await new Promise((resolve) => { setTimeout(resolve, 50); });
+  assert.ok(globalThis.__coIdleTimer);
+  assert.equal(getSession(id), undefined);
+});

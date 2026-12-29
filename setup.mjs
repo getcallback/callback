@@ -472,7 +472,8 @@ async function failing(pages, mine) {
 
 /** `app`: open the app they have. On Windows and Linux that is a script, which finds their browser and shows a window. */
 function open(address, app) {
-  const [command, ...argv] = MAC ? ['open', app ? appFile : address] : app ? [process.execPath, OPENER] : WIN ? ['explorer.exe', address] : [process.env.WSL_DISTRO_NAME ? 'explorer.exe' : 'xdg-open', address];
+  // -n: a window that is still open is the program from before the update. The new one asks it to go (desktop/App.swift).
+  const [command, ...argv] = MAC ? ['open', ...(app ? ['-n', appFile] : [address])] : app ? [process.execPath, OPENER] : WIN ? ['explorer.exe', address] : [process.env.WSL_DISTRO_NAME ? 'explorer.exe' : 'xdg-open', address];
   spawn(command, argv, { stdio: 'ignore', detached: true, windowsHide: true, env: { ...env } }).on('error', () => {}).unref(); // the address is on screen too
 }
 

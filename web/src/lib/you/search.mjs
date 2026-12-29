@@ -1,6 +1,7 @@
 /** What the job search uses, from portals.yml, and the changes Settings makes to it. */
 import * as yaml from "js-yaml";
 import { isDeepStrictEqual } from "node:util";
+import { asMeant } from "../as-meant.mjs";
 import { loadYaml } from "../core/yaml-document.mjs";
 import { isMapping, watchedCompanies } from "../portals-config.mjs";
 import { patchProfileText } from "../profile-yaml-edit.mjs";
@@ -22,12 +23,12 @@ const once = (entries) => entries.filter((entry, i) => entries.findIndex(({ name
 
 /** @param {Record<string, any>} doc */
 export function readSearch(doc) {
-  const { title_filter: titles = {}, location_filter: places = {} } = doc;
+  const { title_filter: titles = {}, location_filter: places = {}, ...lists } = asMeant(doc);
   return {
     titles: strings(titles.positive).map(shown),
     places: [...new Set([...strings(places.always_allow), ...strings(places.allow)].map(shown))],
-    companies: once(watchedCompanies(doc)),
-    boards: once(watchedCompanies({ tracked_companies: doc.job_boards })),
+    companies: once(watchedCompanies(lists)),
+    boards: once(watchedCompanies({ tracked_companies: lists.job_boards })),
   };
 }
 

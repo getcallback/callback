@@ -13,6 +13,7 @@ import { Note } from "@/components/ui/note";
 import { isMissing, notOnCv } from "@/lib/interviews/words.mjs";
 import type { Round, Story } from "@/lib/interviews/types";
 import { noMarkdownImages } from "@/lib/markdown-options.mjs";
+import { onSaveKey } from "@/lib/use-mac";
 import { useOpener } from "@/lib/use-opener";
 import { moveWords, useRewrite } from "@/lib/use-rewrite";
 import { useCommand } from "@/lib/use-command";
@@ -108,7 +109,7 @@ function StoryPart({ story, part, name, ask }: { story: Story; part: Part; name:
         {!editing && <button ref={edit} type="button" className="link-alone -my-2 shrink-0 text-sm" aria-label={`${missing ? "Write it" : "Edit"}: ${name}`} onClick={() => setEditing(true)}>{missing ? "Write it" : "Edit"}</button>}
       </div>
       {editing ? (
-        <div className="mt-3" onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setEditing(false); } }}>
+        <div className="mt-3" onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setEditing(false); } onSaveKey(event, () => { if (text.trim() && !state.saving) void save(); }); }}>
           <Textarea autoFocus aria-label={name} placeholder={ask} value={text} onChange={(event) => write(event.target.value)} className="field-sizing-content" />
           {state.now !== undefined ? <Changed now={state.now} onMine={() => void save(state.now)} onOther={done} /> : state.problem && <p role="alert" className="mt-2 text-sm font-medium text-problem">{state.problem}</p>}
           <div className="mt-4 flex gap-2"><Button variant="secondary" onClick={() => save()} disabled={!text.trim() || state.saving}>{state.saving ? "Saving" : "Save"}</Button><Button variant="ghost" onClick={() => setEditing(false)}>Cancel</Button></div>

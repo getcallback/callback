@@ -73,6 +73,11 @@ test('a CV cannot claim a rank, an employer, a tool, a project or a clearance th
   assert.match(check({ headline: 'Principal Engineer' }).wrong, /says "principal"/);
   assert.match(check({ headline: 'Engineer, PhD' }).wrong, /says "PhD"/);
   assert.match(check({ headline: 'Engineer, ex-Google' }).wrong, /names "Google", where they have not worked/);
+  const as = (role, headline) => { const one = { ...approved, experience: [{ ...approved.experience[0], role }] }; return longHeadline(headline, one) ?? headlineProblem(headline, one); };
+  assert.equal(as('Senior Software Engineer / Technical Lead - Payments Platform', 'Senior Software Engineer building payment APIs'), null, 'the whole title is longer than a headline may be');
+  assert.equal(as('Data Scientist / ML Engineer II', 'ML Engineer building search'), null);
+  assert.match(as('Software Engineer / Designer', 'Web Designer building shops'), /names no job title/);
+  assert.match(as('UI/UX Designer', 'UI specialist for banks'), /names no job title.*UI\/UX Designer\./);
   const graduate = { ...approved, experience: [] };
   assert.equal(headlineProblem('Computer science graduate, Python and Go', graduate), null);
   assert.match(headlineProblem('Senior Engineer', graduate), /calls them "Engineer", and they have not had such a job/);

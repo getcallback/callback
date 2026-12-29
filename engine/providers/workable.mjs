@@ -78,11 +78,12 @@ export default {
     return serialized(async () => {
       const apiUrl = assertWorkableUrl(widgetUrlFor(slug));
       let payload = null;
+      let why = new Error('workable: the answer has no list of jobs');
       try {
         payload = await fetchJsonWithRetry(ctx, apiUrl, { redirect: 'error' }, RETRY_POLICY);
       } catch (err) {
         if (isRefusal(err)) throw err;
-        payload = null; // the markdown feed below
+        why = err; // the markdown feed below
       }
       if (payload && Array.isArray(payload.jobs)) {
         return parseWorkableWidget(payload, entry.name, slug);
@@ -90,7 +91,10 @@ export default {
 
       const feedUrl = assertWorkableUrl(feedUrlFor(slug));
       const text = await fetchTextWithRetry(ctx, feedUrl, { redirect: 'error' }, RETRY_POLICY);
-      return parseWorkableMarkdown(text, entry.name);
+      const jobs = parseWorkableMarkdown(text, entry.name);
+      // An account without jobs says so in the first answer. Here it is a summary of departments, or a page that is no list.
+      if (!jobs.length) throw why;
+      return jobs;
     });
   },
 };

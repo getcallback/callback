@@ -10,6 +10,15 @@ const MUST_REFUSE = [
   ["visa", "Are you a citizen of the United Kingdom?"],
   ["visa", "Do you hold a green card?"],
   ["visa", "What is your nationality?"],
+  ["visa", "Are you a US citizen?"],
+  ["visa", "Are you a U.S. person under ITAR?"],
+  ["visa", "Are you a citizen or permanent resident of Canada?"],
+  ["visa", "Are you on OPT or CPT?"],
+  ["visa", "Do you have indefinite leave to remain?"],
+  ["visa", "Sind Sie EU-Bürger?"],
+  ["visa", "Do you have a valid EAD?"],
+  ["visa", "Do you need an EU Blue Card?"],
+  ["visa", "Avez-vous le droit de travailler en France ?"],
   ["visa", "Precisas de visto para trabalhar em Portugal?"],
   ["visa", "Tens autorização para trabalhar em Portugal?"],
   ["visa", "Benötigen Sie eine Arbeitserlaubnis für Deutschland?"],
@@ -53,6 +62,8 @@ const MUST_ALLOW = [
   "What is the most impactful thing you have built?",
   "Tell us about a time you disagreed with a decision and what you did.",
   "How do you approach code review on a team of eight?",
+  "How would you design an app for senior citizens?",
+  "Do you opt in to feature flags, or roll out to all?",
   "What would your first 90 days look like?",
   // Ordinary English, although "terms" alone is a consent label.
   "In terms of impact, what are you proudest of?",
@@ -74,6 +85,16 @@ test("what forms in India and in the rest of Europe ask about the person is thei
   for (const label of ["Aadhaar number", "PAN card number", "Passport number", "Haben Sie Vorstrafen?"]) assert.equal(sensitiveCategory(label), "legal", label);
   for (const label of ["Ich habe die Datenschutzerklärung gelesen und stimme zu.", "Hiermit willige ich ein, dass meine Daten gespeichert werden"]) assert.equal(sensitiveCategory(label), "consent", label);
   for (const label of ["How do you manage a team at this stage?", "Was behindert Sie bei der Arbeit am meisten?", "Welche Erfahrung haben Sie mit Datenschutz?", "What do you broadcast?", "Job title", "How do you handle an age-old codebase?"]) assert.equal(sensitiveCategory(label), null, label);
+});
+
+test("their signature is theirs, also where a form takes a typed name for it", () => {
+  for (const label of ["Signature", "Electronic signature (type your full legal name)", "Full name (signature)", "Applicant's signature", "Unterschrift", "Please type your name to certify that the above is true"]) assert.equal(sensitiveCategory(label), "consent", label);
+  for (const label of ["What is your signature project?", "Type your full name", "Have you worked with digital signatures?", "What would your team name as your strength?"]) assert.equal(sensitiveCategory(label), null, label);
+});
+
+test("what they declare to be true is theirs to say", () => {
+  for (const label of ["I certify that the information in this application is true", "I confirm that everything I wrote here is correct", "I understand that a false statement can end my employment", "Do you acknowledge that this role is on site?", "By ticking this box you confirm that the information is correct", "Acknowledgement", "Ich bestätige die Richtigkeit meiner Angaben", "J’atteste l’exactitude de ces informations", "Declaro que la información es verdadera", "Ik ga akkoord met de voorwaarden"]) assert.equal(sensitiveCategory(label), "consent", label);
+  for (const label of ["How do you confirm that a fix works?", "What do you understand by good design?", "Tell us about a time you had to declare an incident", "How would you handle message acknowledgements in a queue?"]) assert.equal(sensitiveCategory(label), null, label);
 });
 
 test("ordinary free-text questions are still draftable", () => {

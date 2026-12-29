@@ -53,7 +53,7 @@ const RULES = {
       item('exit', 'new', 'Check your exit date in the EPFO member portal', `If ${now?.company ?? 'your old employer'} has not entered it two months after you left, you can enter it yourself under Mark Exit.`, page('EPFO booklet for employees', 'https://www.epfo.gov.in/wp-content/themes/epfo-child/assets/pdfs/Employees_Information_Booklet.pdf')),
     ],
     careful: [
-      { what: 'Your contract sets the notice. Some states set a least one too: in Delhi it is a month.', link: page('Delhi Shops and Establishments Act, section 30', 'https://indiacode.gov.in/server/api/core/bitstreams/956ac45e-8b35-4a9e-8934-28ceb1f8ae8e/content') },
+      { what: 'Your contract sets the notice. Some states set a least one too: in Delhi it is a month, in writing, once you have worked there for three months, or you pay a month of pay instead.', link: page('Delhi Shops and Establishments Act, section 30', 'https://indiacode.gov.in/server/api/core/bitstreams/956ac45e-8b35-4a9e-8934-28ceb1f8ae8e/content') },
       { what: 'If they ask for money under a bond, or for a joining bonus back, get the amount in writing. The law allows them reasonable compensation, up to the amount in the contract. Ask a labour lawyer before you pay.', link: CONTRACT_ACT },
       { what: 'If they say you cannot join a competitor, ask a labour lawyer. The law makes most promises like that void.', link: CONTRACT_ACT },
     ],
@@ -87,10 +87,10 @@ const RULES = {
     ],
     careful: [
       { what: 'Resign on paper, signed by hand. An email does not count, and leaving earlier than your notice also needs paper with both signatures.', link: page('BGB, section 623', 'https://www.gesetze-im-internet.de/bgb/__623.html') },
-      { what: 'The law asks for four weeks, to the 15th or the end of a month. Your contract can ask for more, so check the date I worked out against it.', link: page('BGB, section 622', 'https://www.gesetze-im-internet.de/bgb/__622.html') },
+      { what: 'The law asks for four weeks, to the 15th or the end of a month. In an agreed probation, for six months at most, it is two weeks, to any day. Your contract or a collective agreement can say otherwise, so check the date I worked out against it.', link: page('BGB, section 622', 'https://www.gesetze-im-internet.de/bgb/__622.html') },
       { what: 'If your contract limits where you can work next, ask an employment lawyer before you resign.', link: null },
       // Read on 29 December 2026.
-      { what: `${BLUE_CARD} So in those months, resign once it has said nothing for 30 days. With another permit for work, ask the office before you resign.`, link: page('AufenthG, section 18g', 'https://www.gesetze-im-internet.de/aufenthg_2004/__18g.html') },
+      { what: `${BLUE_CARD} So in those months, ask the office before you resign. With another permit for work, ask it too.`, link: page('AufenthG, section 18g', 'https://www.gesetze-im-internet.de/aufenthg_2004/__18g.html') },
     ],
   }),
   'united states': () => ({

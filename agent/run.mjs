@@ -15,7 +15,8 @@ export function run(file, args = [], options = {}) {
   return Object.assign(going.catch((err) => { throw withoutTheirs(err, file, args); }), { child: going.child });
 }
 
-function withoutTheirs(err, file, args) {
+/** @param {Error & { stdout?: string, stderr?: string }} err what `execFile` gave back */
+export function withoutTheirs(err, file, args) {
   const name = path.basename(args.find((arg) => arg.endsWith('.mjs') && !arg.startsWith('file:')) ?? file);
   const where = String(err.stderr ?? '').match(/^ {4}at .+:\d+:\d+\)?$/gm) ?? [];
   // It met a full disk or a closed folder, and so will the next one. Its number alone would read as a fault of what it was given.

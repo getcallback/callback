@@ -158,6 +158,9 @@ test('a choice made for them is doubted when no line of theirs backs it', () => 
     ['Do you have experience with Java?', yesNo, 'Yes'], ['How would you rate your Kubernetes?', ['Beginner', 'Expert'], 'Expert'], ['How many people have you managed in a team?', [], '12'],
   ];
   for (const [question, options, answer] of guessed) assert.deepEqual(choiceWithoutProof({ question, options }, answer, own), [`${question} ${answer}`], question);
+  // A longer yes leans on what the question names.
+  assert.deepEqual(['Yes, five years of running it in production.', 'No, I have only read about it so far.'].map((answer) => choiceWithoutProof({ question: 'Do you have experience with Terraform?', options: [] }, answer, '- Built search with Kafka')), [['Terraform'], []]);
+  assert.deepEqual(choiceWithoutProof({ question: 'Have you worked with Kafka?', options: [] }, 'Yes, I built search with it.', '- Built search with Kafka'), []);
   // Words that every form uses are no claim, and neither are the examples or a name that is spelled out.
   const claims = `${own}\n- Built a claims chatbot with the OpenAI API and LangChain`;
   for (const [question, answer, backs] of [

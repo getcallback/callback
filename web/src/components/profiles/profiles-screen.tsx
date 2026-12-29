@@ -10,6 +10,7 @@ import { askAgent, useNewer, useWorkItem } from "@/components/job-list/use-work"
 import { SwitchAccount } from "@/components/settings/claude";
 import { Button } from "@/components/ui/button";
 import { Note } from "@/components/ui/note";
+import { AsWide } from "@/components/ui/press";
 import { Fold } from "@/components/ui/fold";
 import { send } from "@/components/you/post";
 import type { ProfileField, Profiles } from "@/lib/agent/types";
@@ -26,7 +27,7 @@ export function ProfilesScreen({ at, profiles, hasCv }: { at: string; profiles: 
   const status = work?.status;
   useNewer(at, work);
   const write = async () => setProblem(await askAgent("profiles", "cv", "Write your profiles from your CV"));
-  const button = (label: string, variant: "primary" | "secondary" = "primary") => <Button variant={variant} aria-disabled={busy || undefined} onClick={busy ? undefined : write}>{busy ? work.step ?? "Starting" : label}</Button>;
+  const button = (label: string, variant: "primary" | "secondary" = "primary") => <Button variant={variant} className={busy ? "at-work" : undefined} aria-disabled={busy || undefined} onClick={busy ? undefined : write}>{busy ? work.step ?? "Starting" : label}</Button>;
   const wrong = <>
     {problem && <Note kind="problem" title={problem} />}
     {status === "failed" && <Note kind="problem" title="I could not write your profiles.">{work!.error}</Note>}
@@ -84,7 +85,7 @@ function Text({ field: { key, name, text, note, count, most, state, on, doubts }
           </p>
           {state === "changed" && <p className="text-sm font-medium text-careful">Paste it again. It changed since you copied it {onDay(on!)}.</p>}
         </div>
-        <Button size="sm" variant="secondary" aria-label={`Copy: ${name}`} onClick={copy}><span aria-live="polite">{copied ? "Copied" : "Copy"}</span></Button>
+        <Button size="sm" variant="secondary" aria-label={`Copy: ${name}`} onClick={copy}><span aria-live="polite"><AsWide most="Copied">{copied ? "Copied" : "Copy"}</AsWide></span></Button>
       </div>
       {note && <p className="mt-1 text-sm text-quiet">{note}</p>}
       <p className={`mt-3 whitespace-pre-line break-words ${long && !open ? "line-clamp-5" : ""}`}>{text}</p>

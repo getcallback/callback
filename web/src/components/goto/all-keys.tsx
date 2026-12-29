@@ -20,7 +20,7 @@ export function AllKeys({ inWindow }: { inWindow: boolean }) {
   return (
     <dialog
       ref={dialog} aria-labelledby="keys-title"
-      onClose={() => { if (!dialog.current?.open) setShown(false); }} // it says so a moment late, and they can have opened it again
+      onClose={() => void Promise.allSettled(dialog.current!.getAnimations().map(({ finished }) => finished)).then(() => { if (!dialog.current?.open) setShown(false); })} // what is in it goes with it, and they can have opened it again
       onClick={(event) => { if (event.target === dialog.current) close(); }}
       onKeyDown={(event) => { if (event.key === "/" && (isMac() ? event.metaKey : event.ctrlKey)) { event.preventDefault(); close(); } }}
       className="m-auto w-11/12 max-w-page rounded-3xl bg-page p-0 text-ink shadow-float backdrop:bg-black/40 focus-visible:outline-none"

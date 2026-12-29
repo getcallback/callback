@@ -3,7 +3,7 @@
 // If-None-Match and keeps the saved body when the server answers 304.
 import { createServer } from 'node:http';
 import { listenOnSafePort } from '../helpers/listen-safe-port.mjs';
-import { mkdtempSync, readdirSync, utimesSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -15,6 +15,8 @@ const { withHttpCache } = await import(pathToFileURL(join(ROOT, 'engine/provider
 const EVERY_BYTE = Array.from({ length: 256 }, (_, i) => i);
 const FEED_DATE = 'Fri, 25 Dec 2026 01:53:21 GMT';
 const hits = [];
+/** What the server says about its large file: the version, and when it answers wrong. */
+let built = { etag: '"monday"' };
 const server = createServer((req, res) => {
   const chunks = [];
   req.on('data', (chunk) => chunks.push(chunk));
@@ -22,8 +24,8 @@ const server = createServer((req, res) => {
     const bodyIn = Buffer.concat(chunks).toString('utf8');
     hits.push({ url: req.url, method: req.method, body: bodyIn, inm: req.headers['if-none-match'] || '', ims: req.headers['if-modified-since'] || '' });
     if (req.url === '/bytes') {
-      res.writeHead(200, { 'content-type': 'application/octet-stream', etag: '"v1"' });
-      res.end(Buffer.from(EVERY_BYTE));
+      res.writeHead(built.status ?? 206, { 'content-type': 'application/octet-stream', etag: built.etag, 'content-range': 'bytes 0-255/9000' });
+      res.end(Buffer.from(EVERY_BYTE).subarray(0, built.length ?? 256));
       return;
     }
     if (req.url === '/feed') {
@@ -237,9 +239,19 @@ const board = `${origin}/v1/boards/northwind/jobs`;
   now += 60_000; // long after a board would be rechecked
   const again = await read('"monday"');
   const same = hits.length - before === 1 && bytes(first) === bytes(again) && bytes(again) === Buffer.from(EVERY_BYTE).toString('hex');
+  built = { etag: '"tuesday"' };
   await read('"tuesday"');
   if (same && hits.length - before === 2) pass('a piece that names the version of its file is asked for once, comes back byte for byte, and not for another version');
   else fail(`pieces: ${hits.length - before} requests, same bytes ${bytes(first) === bytes(again)}`);
+  for (const [what, answer] of [['the page of a network that wants a login', { etag: '"friday"', status: 200 }], ['half a piece', { etag: '"friday"', length: 100 }], ['a piece of a newer file', { etag: '"saturday"' }]]) {
+    built = answer;
+    await read('"friday"');
+    built = { etag: '"friday"' };
+    if ((await read('"friday"')).length === 256 && !readdirSync(dir).every((name) => !name.endsWith('.piece'))) pass(`${what} is not kept as the piece, so the next search asks again`);
+    else fail(`${what} was kept as the piece`);
+    for (const name of readdirSync(dir)) if (name.endsWith('.piece')) rmSync(join(dir, name));
+  }
+  await read('"friday"');
   const piece = readdirSync(dir).find((name) => name.endsWith('.piece'));
   utimesSync(join(dir, piece), new Date(0), new Date(1_000));
   const at = now;

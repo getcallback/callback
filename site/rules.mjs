@@ -61,6 +61,8 @@ const RETOLD = /\b(?:she|he|they|hr|recruiter) (?:said|says|asked|told)\b|\btold
 const HELLO = /^\s*(?:hi|hello|hey|dear|subject:|from:)/i;
 const OFFER = /offer letter|pleased to offer|(?:our|your|this|job) offer\b|date of joining|joining (?:date|bonus)/i;
 const WORK = /\b(?:I|we) (?:\w+ly )?(?:built|wrote|made|shipped|designed|reduced|cut|created|launched|fixed|taught|moved|automated|improved)\b/i;
+/** The best known of the sites whose rules keep software out. The app has the whole list. */
+const CLOSED = ['LinkedIn', 'Naukri', 'Indeed', 'Glassdoor', 'Wellfound', 'Instahyre'];
 /** The first press only carries it to the right box. */
 const YES = 'One press puts it in its box, a second one saves it.';
 const count = (signs, text) => signs.filter((sign) => sign.test(text)).length;
@@ -71,6 +73,8 @@ export function whatIsIt(given) {
   const who = THEIRS.find((name) => named(name).test(text));
   const host = text.match(/^https?:\/\/(?:www\.)?([^\s/?#:@]+)\S*$/i)?.[1].toLowerCase();
   if (host) {
+    const closed = CLOSED.find((name) => new RegExp(`(?:^|\\.)${name}\\.(?:com?\\.)?[a-z]{2,3}$`, 'i').test(host));
+    if (closed) return [`This is a link to a job on ${closed}.`, `${closed} does not let software read its pages, so I ask you for the text of the post.`];
     if (/(?:^|\.)(?:github\.com|gitlab\.com|huggingface\.co|kaggle\.com|arxiv\.org)$/.test(host)) return [`This is a page on ${host}. Is it work of yours, or a job?`, 'I ask when I am not sure.'];
     if (/job|career|vacanc|position|opening|greenhouse|lever\.co|ashby/i.test(text)) return [`This is a link to a job on ${host}.`, `${YES} Then I say if it is worth your evening.`];
     return [`This is a link to ${host}. Is it a job?`, 'I ask when I am not sure.'];

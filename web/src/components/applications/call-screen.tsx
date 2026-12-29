@@ -114,7 +114,7 @@ export function CallScreen({ applications, about, pay, notice, why, away, asks, 
         {/* The toolbar of the window on a Mac has both, so there they take no place, and the company begins at the top. */}
         <div className="in-data-[window=mac]:sr-only">
           <Back href="/applications" label="Applications" />
-          <h1 className="text-2xl font-semibold">A recruiter is calling</h1>
+          <h1 className="text-2xl font-semibold finger:min-h-11 finger:content-center">A recruiter is calling</h1>
         </div>
         <Field label="Which company?" className="self-end max-w-field @sentence/page:w-64 @beside/page:col-start-2 @beside/page:row-start-1 @beside/page:w-auto"><Input type="search" value={typed} onChange={(event) => { setTyped(event.target.value); setPicked(null); }} onKeyDown={onEnter} autoFocus={!from} autoComplete="off" spellCheck={false} enterKeyHint="done" placeholder="Two letters are enough" className="text-lg" /></Field>
         <section ref={stand} aria-label="Where you stand with them" className="min-w-0 space-y-4 @sentence/page:col-span-2 @beside/page:col-span-1 @beside/page:col-start-1 in-data-[window=mac]:@beside/page:row-span-2 in-data-[window=mac]:@beside/page:row-start-1">
@@ -138,7 +138,7 @@ export function CallScreen({ applications, about, pay, notice, why, away, asks, 
               <Say when="What you earn now" more={own.earns && <>On their form you wrote: {own.earns}</>}>&ldquo;{own.now}&rdquo;</Say>
               <Say when="Why you are looking" more={why.own && <>You told me: &ldquo;{why.own}&rdquo; Say it kindly, and in one sentence.</>}>&ldquo;{why.say}&rdquo;</Say>
               {away && <Say when={`About ${away.dates}`} more={<>{away.own && <>Your CV says: {away.own}. </>}You do not have to say more than that.</>}>&ldquo;{away.say}&rdquo;</Say>}
-              <Say when="When you can talk again" more={taken.length > 0 && <>You are taken {taken.slice(0, SHOWN).map(({ n, company, when }, at) => <span key={n}>{at > 0 && ", "}{when} ({company})</span>)}{taken.length > SHOWN ? <>, and {taken.length - SHOWN} more. <Link href="/interviews" className="link">See all</Link></> : "."}</>}>&ldquo;Can you send me the day, the hour and who will be there by email?&rdquo;</Say>
+              <Say when="When you can talk again" more={taken.length > 0 && <>Already taken: {taken.slice(0, SHOWN).map(({ n, company, when }, at) => <span key={n}>{at > 0 && ", "}{when} ({company})</span>)}{taken.length > SHOWN ? <>, and {taken.length - SHOWN} more. <Link href="/interviews" className="link">See all</Link></> : "."}</>}>&ldquo;Can you send me the day, the hour and who will be there by email?&rdquo;</Say>
             </dl>
           </section>
           <section aria-labelledby="ask" className={shows("ask")}>
@@ -166,7 +166,7 @@ function Stands({ entry, name }: { entry: Entry; name: React.Ref<HTMLHeadingElem
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline gap-x-3">
           <h2 ref={name} tabIndex={-1} className="text-xl font-semibold wrap-anywhere">{unnamed(company)}</h2>
-          <p className="wrap-anywhere"><Link href={`/applications/${n}`} className="link">{title}</Link></p>
+          <p className="wrap-anywhere"><Link href={`/applications/${n}`} className="link-alone">{title}</Link></p>
         </div>
         {scam && <Note kind="problem" inText title={scam} className="mt-3" />}
         <p className="mt-1 text-pretty font-medium">{stands.join(" ")}</p>

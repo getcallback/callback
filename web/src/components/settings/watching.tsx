@@ -37,18 +37,19 @@ function SwitchList({ title, list, entries, onChange }: { title: string; list: "
   const [find, setFind] = useState("");
   const [all, setAll] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [saving, setSaving] = useState<string | null>(null);
+  /** Ticked at once, and put back when it did not save. */
+  const [ticked, setTicked] = useState<Record<string, boolean>>({});
   // Ticked ones come first. One unticked just now keeps its place, so a slip is easy to undo.
   const [atFirst] = useState(() => new Set(entries.filter((entry) => entry.enabled).map((entry) => entry.name)));
   const isOn = (entry: Watched) => Number(entry.enabled || atFirst.has(entry.name));
-  const on = entries.filter((entry) => entry.enabled).length;
+  const on = entries.filter((entry) => ticked[entry.name] ?? entry.enabled).length;
   const words = find.trim();
   const fits = searchFor(words);
   const matches = words ? entries.filter((entry) => fits(`${entry.name} ${entry.host}`)) : [...entries].sort((a, b) => isOn(b) - isOn(a) || a.name.localeCompare(b.name));
-  const flip = async (entry: Watched) => {
-    setSaving(entry.name);
-    const { data, error } = await turn(() => send<Search>("/api/you/search", { list, name: entry.name, on: !entry.enabled }));
-    setSaving((now) => (now === entry.name ? null : now));
+  const flip = async (name: string, on: boolean) => {
+    setTicked((now) => ({ ...now, [name]: on }));
+    const { data, error } = await turn(() => send<Search>("/api/you/search", { list, name, on }));
+    setTicked((now) => { const { [name]: last, ...rest } = now; return last === on ? rest : now; }); // they can have pressed it again
     setProblem(error);
     if (data) onChange(data);
   };
@@ -65,7 +66,7 @@ function SwitchList({ title, list, entries, onChange }: { title: string; list: "
         {(all || words ? matches : matches.slice(0, SHOWN)).map((entry) => (
           <li key={entry.name}>
             <label className="row -mx-3 flex min-h-11 cursor-pointer items-center gap-3">
-              <input type="checkbox" checked={entry.enabled} aria-disabled={saving === entry.name || undefined} onChange={() => { if (saving !== entry.name) void flip(entry); }} />
+              <input type="checkbox" checked={ticked[entry.name] ?? entry.enabled} onChange={(event) => void flip(entry.name, event.target.checked)} />
               <span className="min-w-0 flex-1 truncate font-medium">{entry.name}</span>
               <span className="max-w-1/2 truncate text-sm text-quiet">{entry.host}</span>
             </label>

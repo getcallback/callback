@@ -84,7 +84,7 @@ export function CvAsRead({ view, act, busy, clash, onClash, onOpen, onAnother }:
   };
   return (
     <details ref={fold} className="mt-6 border-y border-line">
-      <summary className="press rounded-lg py-3 text-sm font-medium hover:text-link">The CV I will work from</summary>
+      <summary className="rounded-lg py-3 text-sm font-medium hover:text-link">The CV I will work from</summary>
       <div className="pb-6 pt-1">
         <p className="text-sm text-quiet">Every number and link in it is from you, and every CV and letter I write starts from it. A one-page CV leaves some of it out. {street}</p>
         {text === null ? <div tabIndex={0} role="region" aria-label="Your CV as I read it" className="mt-4 h-[60dvh] overflow-y-auto rounded-xl border border-line px-5 py-4 text-sm"><Prose>{asRead(markdown)}</Prose></div>

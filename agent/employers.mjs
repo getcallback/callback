@@ -3,6 +3,7 @@
  *
  * employers/list.json: one entry per company, in order of preference (tier 1 is a dream job, 2 strong, 3 good), with its public job boards and where every fact came from. Its cities, remote regions and kinds of work are what those boards listed on the day in `checked`.
  * `remote`: where its remote jobs can be done from. For an employer without an office in India also where its offices with engineering jobs are, but then never as Asia Pacific or Worldwide: a person in India would take that for a remote job.
+ * `offices`: the countries, India apart, that had an engineering job on its boards that day. `anywhere`: the regions its remote jobs named that day. Without `offices` (its boards name no places) `remote` is all there is.
  * `owner` on a board: how I know it is theirs, in the shape data/board-owners.json keeps: `linked` when their own site shows its jobs, `how` when I know it another way. `slow`: it takes over 25 seconds to read.
  * employers/no-board.json: good employers a program cannot read, with the careers page a person can open.
  */
@@ -11,6 +12,7 @@ import path from 'node:path';
 import { dump } from 'js-yaml';
 import { loadDeadBoards, shouldSkipDeadBoard } from '../engine/dead-boards.mjs';
 import { insertIntoTrackedCompanies, partitionBlacklisted, splicedCorrectly } from '../engine/discover-ats.mjs';
+import { countryCodeOf } from '../engine/providers/_country.mjs';
 import { dropOldCopies } from '../engine/lib/old-copies.mjs';
 import { backupStamp } from '../engine/lib/portal-entries.mjs';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
@@ -18,12 +20,12 @@ import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { withPipelineLock } from '../engine/pipeline-lock.mjs';
 import { loadBlacklist } from '../engine/scan.mjs';
 import { companyKey } from './companies.mjs';
-import { writeWhole } from './kits.mjs';
+import { readShared, writeWhole } from './kits.mjs';
 
 const HERE = import.meta.dirname;
 /** The ones whose own careers page I cannot read or may not read, each with the reason. The rest of that file had no job for an engineer on the day I looked. */
 export const loadUnread = () => JSON.parse(readFileSync(path.join(HERE, 'employers', 'no-board.json'), 'utf8')).filter(({ reason }) => /cannot read|not allow software/.test(reason));
-export const loadEmployers = () => JSON.parse(readFileSync(path.join(HERE, 'employers', 'list.json'), 'utf8'));
+export const loadEmployers = () => readShared(path.join(HERE, 'employers', 'list.json'));
 
 /** The names a city goes by in job posts. An employer's cities use the first. */
 export const CITIES = Object.entries({
@@ -54,11 +56,12 @@ const IN_COUNTRY = {
   phenom: (country) => ({ phenom: { selectedFields: { country: [country] } } }),
   eightfold: (country) => ({ eightfold: { queries: ['engineer', 'scientist'], location: country } }),
 };
+export const inCountry = (provider, country) => (country ? IN_COUNTRY[provider]?.(country) : undefined);
 
 /** The entry portals.yml keeps for one board. A company with two boards has two entries, both in its own name, which the scan allows. `in` on a board is what its own system needs for a country. */
 function entryFor(employer, board, country) {
   const { in: own, owner: _owner, slow: _slow, ...at } = board;
-  return { name: employer.name, ...at, ...(country && (own?.[country] ?? IN_COUNTRY[board.provider]?.(country))), enabled: true,
+  return { name: employer.name, ...at, ...(country && (own?.[country] ?? inCountry(board.provider, country))), enabled: true,
     notes: `${employer.what}. ${employer.stage}. Tier ${employer.tier}: ${employer.why}.` };
 }
 
@@ -80,16 +83,19 @@ export function bestEmployers({ country = 'India', remote = false, cities = [], 
   const near = citiesIn(cities.join(' '));
   const here = new Set([...regionsIn(country), 'Worldwide']);
   const india = /^india$/i.test(country.trim());
+  const code = india ? '' : countryCodeOf(country);
   return employers
     .map((employer) => {
-      const office = india && employer.india.length > 0;
-      const away = employer.remote.some((region) => here.has(region));
-      // Only India's offices are on file. Elsewhere, hiring in the person's region is the best sign there is.
+      const office = india ? employer.india.length > 0 : Boolean(employer.offices?.includes(code));
+      // Where the countries are on file, an office in the next country is no job here: only a remote job is.
+      const unsure = !india && !employer.offices;
+      const away = (india || unsure ? employer.remote : employer.anywhere ?? []).some((region) => here.has(region));
       if (!office && !(away && (remote || !india))) return null;
       const place = (office && employer.india.some((city) => near.includes(city))) || (remote && away);
       // A job done from anywhere does not name India, so asking a board for India would miss it.
-      const ask = office || !india ? country : undefined;
-      return { employer, ask, score: -2 * employer.tier + (tracks.flatMap((track) => WORKS_WITH[track] ?? [track]).some((track) => employer.tracks.includes(track)) ? 3 : 0) + (place ? 1 : 0) };
+      const ask = office || unsure ? country : undefined;
+      // Outside India, an employer with jobs in their country comes before any that only hires from afar.
+      return { employer, ask, score: (!india && office ? 10 : 0) - 2 * employer.tier + (tracks.flatMap((track) => WORKS_WITH[track] ?? [track]).some((track) => employer.tracks.includes(track)) ? 3 : 0) + (place ? 1 : 0) };
     })
     .filter((found) => found && ![found.employer.name, ...(found.employer.also ?? [])].some((name) => names.has(companyKey(name))) && !found.employer.boards.some((board) => boards.has(boardId(board.careers_url))))
     .sort((a, b) => b.score - a.score)

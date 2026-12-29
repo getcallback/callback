@@ -550,7 +550,7 @@ try {
         jobPostings: postings('unfaceted', body.offset),
       };
     }
-    // 10 pages: the first is fresh, and the second is past the window and ends the read.
+    // 10 pages: the first is fresh, and the second is past the window.
     if (body.offset === 0) return { total: 200, facets: [], jobPostings: postings(key, 0) };
     return {
       total: 200,
@@ -560,11 +560,11 @@ try {
     };
   }, { sinceMs: Date.now() - 7 * 24 * 60 * 60 * 1000 })));
 
-  // 2 slices x 2 pages. More would mean that the early stop never happened, and then the next check proves nothing.
-  if (earlyStopCalls.length === 4) {
-    pass('workday.fetch() stops a slice at the first page past the --since window instead of paginating its full total');
+  // The first slice reads four pages more, in case old jobs were put first. More than 8 would mean that the early stop never happened, and then the next check proves nothing.
+  if (earlyStopCalls.length === 8) {
+    pass('workday.fetch() stops a slice after a page past the --since window instead of paginating its full total');
   } else {
-    fail(`early-stop slices made ${earlyStopCalls.length} requests, expected 4 (2 slices x 2 pages) — early-stop did not fire`);
+    fail(`early-stop slices made ${earlyStopCalls.length} requests, expected 8 (6 pages and 2) — early-stop did not fire`);
   }
 
   if (earlyStopJobs.workdayTruncated === undefined) {
@@ -718,10 +718,10 @@ try {
       jobPostings: body.offset === 0 ? page : page.map((p) => ({ ...p, postedOn: 'Posted 20 Days Ago' })),
     };
   }, { sinceMs: Date.now() - 3 * 24 * 60 * 60 * 1000 })));
-  if (earlyRootCalls.length === 2 && earlyRootCalls.every((k) => k === '')) {
+  if (earlyRootCalls.length === 6 && earlyRootCalls.every((k) => k === '')) {
     pass('workday.fetch() skips the facet split when the unfaceted crawl early-stopped past the --since window');
   } else {
-    fail(`early-stopped clamped board issued ${JSON.stringify(earlyRootCalls)}, expected 2 unfaceted pages and no slice`);
+    fail(`early-stopped clamped board issued ${JSON.stringify(earlyRootCalls)}, expected 6 unfaceted pages and no slice`);
   }
 
   const healthyCalls = [];

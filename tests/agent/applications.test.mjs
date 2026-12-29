@@ -127,6 +127,48 @@ test('one saved job with a rating missing waits to be read again, and the rest o
   assert.deepEqual(jobs.map((job) => [job.state, job.read === null, viewOf(job)]), [['read', false, 'best'], ['unread', true, 'unread'], ['unread', true, 'unread']]);
 });
 
+test('a pass on one job makes only that job anew in the list, under any of its links, and never one they applied to', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'cb-ticks-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'data'));
+  const put = (file, text) => writeFileSync(path.join(root, 'data', file), text);
+  const [one, twin, two, sent] = ['https://a.example/jobs/1', 'https://b.example/jobs/1', 'https://a.example/jobs/2', 'https://a.example/jobs/3'];
+  const post = (url, company) => JSON.stringify({ id: jobId(url), url, company, title: 'AI Engineer', at: '2026-01-02T00:00Z', state: 'read', trust: { verdict: 'verified', reasons: [] }, read: { company } });
+  put('job-reads.jsonl', [post(one, 'Quillstack'), post(twin, 'Quillstack'), post(two, 'Umbra'), post(sent, 'Glasshouse')].join('\n'));
+  const track = (status, company = 'Glasshouse') => put('applications.md', `| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n| 1 | 2026-01-03 | ${company} | AI Engineer | 4.5/5 | ${status} |  | [001](reports/001.md) |  | ${sent} |\n`);
+  track('Applied');
+  const tick = (...urls) => { put('pipeline.md', [one, twin, two, sent].map((url) => `- [${urls.includes(url) ? 'x' : ' '}] ${url} | Acme | AI Engineer\n`).join('')); return loadJobs(root); };
+  const saysOf = (jobs) => Object.fromEntries(jobs.map((job) => [job.company, [job.passed, job.let_go]]));
+  const before = tick();
+  assert.deepEqual(saysOf(before), { Quillstack: [false, false], Umbra: [false, false], Glasshouse: [false, false] });
+  assert.equal(loadJobs(root), before, 'the same list for as long as nothing changes');
+  const after = tick(twin, sent);
+  assert.deepEqual(saysOf(after), { Quillstack: [true, true], Umbra: [false, false], Glasshouse: [false, true] });
+  assert.equal(after.find(({ company }) => company === 'Umbra'), before.find(({ company }) => company === 'Umbra'), 'the very same');
+  assert.deepEqual(saysOf(tick(two)), { Quillstack: [false, false], Umbra: [true, true], Glasshouse: [false, false] });
+  // What I made of a post is kept too, and its row in the tracker, their list of companies to avoid and the post itself still count at once.
+  const sentOne = () => { const { tracked, passed, avoided } = loadJobs(root).find((job) => job.url === sent); return [tracked.status, passed, avoided]; };
+  assert.deepEqual(sentOne(), ['Applied', false, false]);
+  track('SKIP');
+  assert.deepEqual(sentOne(), ['SKIP', true, false]);
+  put('blacklist.md', '| Company | Since | Scope | Reason |\n|---|---|---|---|\n| Umbra | 2026-01-03 | company | Theirs |\n| Glasshouse | 2026-01-03 | company | Theirs |\n');
+  assert.deepEqual(sentOne(), ['SKIP', true, true]);
+  assert.equal(loadJobs(root).find(({ company }) => company === 'Umbra').avoided, true);
+});
+
+test('a job put up again after they passed on it can be passed on again', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'cb-again-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'data'));
+  const url = 'https://a.example/jobs/1';
+  const put = (file, text) => writeFileSync(path.join(root, 'data', file), text);
+  put('job-reads.jsonl', JSON.stringify({ id: jobId(url), url, company: 'Umbra', title: 'AI Engineer', posted: '2026-01-10', at: '2026-01-11T00:00Z', state: 'read', trust: { verdict: 'verified', reasons: [] }, read: { company: 'Umbra' } }));
+  put('applications.md', `| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n| 1 | 2026-01-03 | Umbra | AI Engineer | 4.5/5 | SKIP |  | [001](reports/001.md) |  | ${url} |\n`);
+  assert.deepEqual(loadJobs(root).map(({ tracked, passed }) => [tracked, passed]), [[null, false]]);
+  put('pipeline.md', `- [x] ${url} | Umbra | AI Engineer\n`);
+  assert.deepEqual(loadJobs(root).map(({ tracked, passed }) => [tracked, passed]), [[null, true]]);
+});
+
 test('a company name never ends in a full stop, so a sentence about it has one', () => {
   assert.deepEqual(['Acme Inc.', 'Merck & Co.', 'Acme Pvt. Ltd.', 'J.P. Morgan', 'Inc.'].map(plainName), ['Acme', 'Merck & Co', 'Acme', 'J.P. Morgan', 'Inc']);
 });

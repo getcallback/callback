@@ -41,6 +41,7 @@ final class PageWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
     web.navigationDelegate = self
     web.uiDelegate = self
     web.allowsBackForwardNavigationGestures = !isSettings
+    web.allowsLinkPreview = false // a firm press on a row would show it as a web page in a bubble
     web.pageZoom = defaults.object(forKey: "zoom") as? Double ?? 1
     web.underPageBackgroundColor = ground
     // The colour of the window shows until the page has drawn, never white. The name is WebKit's own, and one day it can be gone.
@@ -48,17 +49,17 @@ final class PageWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
     finder.client = web
     finder.findBarContainer = page
     finder.isIncrementalSearchingEnabled = true
+    wait() // first, so that WebKit starts while the window is made
     dress(window!)
     watching = [
       web.observe(\.url) { [weak self] _, _ in self?.moved() },
-      web.observe(\.title) { [weak self] _, _ in self?.named() },
+      web.observe(\.title) { [weak self] _, _ in self?.renamed() },
       web.observe(\.canGoBack) { [weak self] _, _ in self?.window?.toolbar?.validateVisibleItems() },
       web.observe(\.canGoForward) { [weak self] _, _ in self?.window?.toolbar?.validateVisibleItems() },
       web.observe(\.effectiveAppearance) { [weak self] _, _ in self?.colour() },
     ]
     NotificationCenter.default.addObserver(self, selector: #selector(colour), name: NSColor.systemColorsDidChangeNotification, object: nil)
     NotificationCenter.default.addObserver(self, selector: #selector(named), name: Waits.changed, object: nil)
-    wait()
   }
   required init?(coder: NSCoder) { nil }
 
@@ -81,7 +82,9 @@ final class PageWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
       bar.delegate = self
       bar.displayMode = .iconAndLabel
       window.toolbar = bar
-      return window.center()
+      window.center()
+      if app.keepsPlaces { window.setFrameAutosaveName("Settings") }
+      return
     }
     let side = NSSplitViewItem(sidebarWithViewController: sidebar)
     side.minimumThickness = 180
@@ -168,12 +171,17 @@ final class PageWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
     }
     sidebar.pick(waits ? nil : placeOf(path))
     window?.invalidateRestorableState()
-    named()
+    renamed()
     app.waits.look()
+  }
+  /// Between two pages React takes one title away before the next is there, and for a frame there is none or the one of the first page.
+  private func renamed() {
+    NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(named), object: nil)
+    perform(#selector(named), with: nil, afterDelay: 0.08)
   }
   /// "Platform Engineer, Acme, Jobs" of the page is "Platform Engineer" with "Acme" under it, because the sidebar says Jobs. On the page of a place, what waits there stands under it.
   @objc private func named() {
-    guard let window, !isSettings else { return }
+    guard let window, !isSettings, waits || web.title?.isEmpty == false else { return }
     let place = placeOf(path).map { places[$0] }
     var parts = (web.title ?? "").replacingOccurrences(of: " | Callback", with: "").components(separatedBy: ", ")
     if parts.count > 1, parts.last == place?.title { parts.removeLast() }
@@ -203,6 +211,7 @@ final class PageWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
     case "part": if let id = body["part"] as? String { turned(to: id, high: body["height"] as? Double) }
     case "untaken": note("I cannot take a file here.", "Go to the place that asks for it, and give it to me there.")
     case "open": if let path = body["path"] as? String { app.bring(path) }
+    case "menu": web.under = body["link"] as? String
     case "ask": return ask(body["title"] as? String ?? "", body["text"] as? String ?? "", yes: body["yes"] as? String ?? "OK", danger: body["danger"] as? Bool ?? false) { replyHandler($0, nil) }
     case "look":
       defaults.set(body["theme"] as? String, forKey: "look")
@@ -318,11 +327,13 @@ final class PageWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
     case #selector(command): return can(item.representedObject as? String ?? "")
     case #selector(takeBack): return can(item.representedObject as? String ?? "") || (item.representedObject as? String == "redo" ? web.undoManager?.canRedo : web.undoManager?.canUndo) == true
     case #selector(showPaper): return ready != nil
-    case #selector(printPaper): return ready != nil || can("pdf")
+    case #selector(printPaper): return !waits
     case #selector(back): return web.canGoBack
     case #selector(forward): return web.canGoForward
     case #selector(newWindowForTab), #selector(again): return !isSettings && !waits
     case #selector(actualSize): return web.pageZoom != 1
+    case #selector(bigger): return web.pageZoom < 1.99
+    case #selector(smaller): return web.pageZoom > 0.61
     case #selector(performFind): return NSTextFinder.Action(rawValue: item.tag).map(finder.validateAction) ?? false
     default: return true
     }
@@ -336,6 +347,7 @@ final class PageWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
     app.stopListening(for: self)
     web.configuration.userContentController.removeAllScriptMessageHandlers() // they hold this window, and it holds them
     watching = []
+    window?.setFrameAutosaveName("") // the next window can have this place, even while this one is still in memory
     app.closed(self)
   }
 
@@ -351,8 +363,8 @@ final class PageWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
   func webView(_ view: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
     guard let url = action.request.url else { return decisionHandler(.cancel) }
     if action.shouldPerformDownload { return decisionHandler(.download) }
-    // Command and a press opens a tab, and Shift with it a window, as in Safari.
-    let aside = action.navigationType == .linkActivated && action.modifierFlags.contains(.command)
+    // Command and a press opens a tab, as does the wheel of a mouse, and Shift with it a window, as in Safari.
+    let aside = action.navigationType == .linkActivated && (action.modifierFlags.contains(.command) || action.buttonNumber > 1)
     if !aside, isOurs(url) || ["about", "blob", "data"].contains(url.scheme) { return decisionHandler(.allow) }
     leave(url, tab: !action.modifierFlags.contains(.shift))
     decisionHandler(.cancel)

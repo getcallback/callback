@@ -5,8 +5,9 @@ import { atsVendorOf, KNOWN_ATS_VENDORS } from '../engine/ats-vendor.mjs';
 import { boardOfPosting } from '../engine/confirm-at-employer.mjs';
 import { asciiFold } from '../engine/lib/ascii-fold.mjs';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
+import { asMeant } from '../web/src/lib/as-meant.mjs';
 import { howToMend, mistakeIn } from '../web/src/lib/portals-config.mjs';
-import { asOneStep, readJson, readText, writeWhole } from './kits.mjs';
+import { asOneStep, readJson, readShared, readText, writeWhole } from './kits.mjs';
 import { hostOf } from './same-job.mjs';
 
 const EMPLOYERS = fileURLToPath(new URL('./employers/list.json', import.meta.url));
@@ -116,21 +117,25 @@ export const ownerKey = (url, company) => `${boardOf(url).key} ${namesIn(company
 export function searchSettings(root, { search = false } = {}) {
   const source = readText(path.join(root, 'portals.yml'));
   try {
-    return loadYaml(source) ?? {};
+    return asMeant(loadYaml(source));
   } catch (err) {
     if (search) throw new Error(howToMend(mistakeIn(err, source)));
     return {};
   }
 }
 const listIn = ({ tracked_companies: companies }) => (companies ?? []).filter((entry) => entry?.careers_url && entry.name);
+const keyAndName = ({ careers_url: url, name }) => [boardOf(url).key, name];
+let ours = {};
+/** The boards of the employers Callback comes with. There are many, and every new list of jobs asks for them, so they are read out once for as long as that file stays the same. */
+function ourBoards() {
+  const list = readShared(EMPLOYERS);
+  if (ours.list !== list) ours = { list, boards: list.flatMap(({ name, boards }) => boards.filter((board) => board.careers_url).map((board) => keyAndName({ ...board, name }))) };
+  return ours.boards;
+}
 /** Boards somebody checked: the ones of the employers Callback comes with and, given a `root`, the ones this person follows. */
 export function checkedBoards(root) {
   const boards = new Map();
-  const ours = readJson(EMPLOYERS).flatMap(({ name, boards }) => boards.filter((board) => board.careers_url).map((board) => ({ ...board, name })));
-  for (const entry of [...ours, ...(root ? listIn(searchSettings(root)) : [])]) {
-    const { key } = boardOf(entry.careers_url);
-    boards.set(key, [...(boards.get(key) ?? []), entry.name]);
-  }
+  for (const [key, name] of [...ourBoards(), ...(root ? listIn(searchSettings(root)).map(keyAndName) : [])]) boards.set(key, [...(boards.get(key) ?? []), name]);
   return boards;
 }
 

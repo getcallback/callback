@@ -50,6 +50,31 @@ test('Himalayas JD reuses publisher identity checks and caps the returned descri
   assert.equal(await fetchJdViaKnownApi(job.applicationLink), null);
 });
 
+test('the text of a job on 4 Day Week comes from its API, and its page is never opened in its place', async (t) => {
+  const link = 'https://4dayweek.io/job/data-engineer-at-acme-1a2b3c4d';
+  let answer = Response.json({ slug: 'data-engineer-at-acme-1a2b3c4d', title: 'Data Engineer', description: '**What you do**\n\nBuild pipelines.' });
+  t.mock.method(globalThis, 'fetch', async (url) => { assert.equal(String(url), 'https://4dayweek.io/api/v2/jobs/data-engineer-at-acme-1a2b3c4d'); return answer; });
+  assert.deepEqual(await fetchJdViaKnownApi(link), { url: link, title: 'Data Engineer', text: '**What you do**\n\nBuild pipelines.', ats: '4dayweek' });
+  answer = Response.json({ error: { code: 404 } }, { status: 404 });
+  assert.equal((await fetchJdViaKnownApi(link)).closed, true);
+  answer = Response.json({}, { status: 429 });
+  assert.equal((await fetchJdViaKnownApi(link)).refused, 429);
+  answer = Response.json({}, { status: 500 });
+  await assert.rejects(fetchJdViaKnownApi(link), /no clear answer/);
+});
+
+test('the text of an ad on Platsbanken comes from the open API, with where to apply', async (t) => {
+  const link = 'https://arbetsformedlingen.se/platsbanken/annonser/12345678';
+  const ad = { id: 12345678, headline: 'Systemutvecklare', removed: false, description: { text: 'Du bygger tjänster.' }, application_deadline: '2027-01-20T23:59:59', application_details: { url: 'https://exempel.se/jobb' }, workplace_model: { label: 'Hybridarbete' } };
+  t.mock.method(globalThis, 'fetch', async (url) => { assert.equal(String(url), 'https://jobsearch.api.jobtechdev.se/ad/12345678'); return Response.json(ad); });
+  const { title, text } = await fetchJdViaKnownApi(link);
+  assert.deepEqual([title, text], ['Systemutvecklare', 'Work model: Hybridarbete\nLast day to apply: 2027-01-20\nApply at: https://exempel.se/jobb\n\nDu bygger tjänster.']);
+  ad.removed = true;
+  assert.equal((await fetchJdViaKnownApi(link)).closed, true);
+  ad.id = 87654321;
+  assert.equal(await fetchJdViaKnownApi(link), null, 'an answer about another ad');
+});
+
 test('a Himalayas posting the API answers 410 expired is a closure, not a miss', async (t) => {
   const link = himalayas.job.applicationLink;
   t.mock.method(globalThis, 'fetch', async () => Response.json(

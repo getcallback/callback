@@ -630,6 +630,8 @@ try {
     ['ultipro', 'https://recruiting.ultipro.com/EXA1000EXCO/JobBoard/0c8a6f9e-2b1d-4e57-9a3c-5d7f1e2b4c60/OpportunityDetail?opportunityId=5e0c2b9a-7f41-4d2e-8b6a-1c9d3e7f2a10'],
     ['hirehive', 'https://acme.hirehive.com/backend-engineer-berlin-Ab12Cd'],
     ['hibob', 'https://acme.careers.hibob.com/jobs/0b1c2d3e-0000-4000-8000-000000000001'],
+    ['4dayweek', 'https://4dayweek.io/job/backend-engineer-at-acme-1a2b3c4d'],
+    ['jobtech', 'https://arbetsformedlingen.se/platsbanken/annonser/12345678'],
   ];
   const routed = ATS_URL_SHAPES.map(([ats, url]) => {
     const resolved = resolveAtsApi(url);
@@ -687,7 +689,8 @@ try {
     globalThis.setTimeout = realSetTimeout;
   }
   if (Object.keys(discards).sort().join(',') === fetcherIds
-      && Object.values(discards).every((d) => d.result === null && d.sent > 0 && d.ended === d.sent)) {
+      // Two boards answer 404 for a job that is gone, and that is their answer.
+      && Object.values(discards).every((d) => (d.result === null || d.result.closed) && d.sent > 0 && d.ended === d.sent)) {
     pass('every JD fetcher ends the body of a response it gives up on before returning');
   } else {
     fail(`JD fetchers left a body open => ${JSON.stringify(discards)}`);

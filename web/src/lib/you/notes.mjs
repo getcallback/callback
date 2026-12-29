@@ -3,6 +3,7 @@
  * the agent reads modes/_profile.md and modes/_brief.md before it judges a job, so a change has to reach all three.
  */
 import * as yaml from "js-yaml";
+import { asMeant } from "../as-meant.mjs";
 import { loadYaml } from "../core/yaml-document.mjs";
 import { inDigits, moneyIn, readPay } from "../money.mjs";
 import { placeName } from "../place-names.mjs";
@@ -185,7 +186,7 @@ const bulletsOf = (lines, at) => (at ? lines.slice(at.start, at.end).filter((lin
 
 /** @param {string} profileText @param {string} notes the text of modes/_profile.md */
 export function readNotes(profileText, notes) {
-  const doc = /** @type {Record<string, any>} */ (loadYaml(profileText) ?? {});
+  const doc = asMeant(loadYaml(profileText));
   const at = (key) => doc[FIELDS[key][0]]?.[FIELDS[key][1]];
   const lines = notes.split(/\r?\n/);
   const pay = (mark) => plain(bulletsOf(lines, sectionAt(lines, PAY)).map((line) => line.match(mark)?.[1]).find(Boolean) ?? "");

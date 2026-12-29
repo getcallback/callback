@@ -13,6 +13,7 @@ import { asOneStep, fromLastTime, holdsUp, loadKit, readJson, readShared, saveKi
 import { findLogos, loadLogos } from '../../agent/logos.mjs';
 import { markThese } from '../../agent/more-on-cvs.mjs';
 import { keepAsk } from '../../agent/network.mjs';
+import { readProfile } from '../../agent/person.mjs';
 import { answerQuestion, changeAsked } from '../../agent/questions.mjs';
 import { saveSettle } from '../../agent/settle.mjs';
 import { scanSources } from '../../agent/sources.mjs';
@@ -230,6 +231,21 @@ test('a file that many ask for is read again only when it changed, and nobody ca
   assert.equal(looks, 5);
   rmSync(file);
   assert.equal(look(), null);
+});
+
+test('the profile is read once for many, and each has an own copy of it', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'profile-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'config'));
+  const file = path.join(root, 'config', 'profile.yml');
+  const save = (city, secondsAgo) => { writeFileSync(file, `location:\n  city: ${city}\n`); const at = Math.floor(Date.now() / 1000) - secondsAgo; utimesSync(file, at, at); };
+  save('Pune', 60);
+  readProfile(root).location.city = 'Mine';
+  assert.equal(readProfile(root).location.city, 'Pune');
+  save('Bonn', 60);
+  assert.equal(readProfile(root).location.city, 'Pune', 'same time and same size, so it is not opened');
+  save('Bonn', 30);
+  assert.equal(readProfile(root).location.city, 'Bonn');
 });
 
 test('a file they keep elsewhere, with a link to it here, is written there', { skip: process.platform === 'win32' && 'a link needs a right that few have on Windows' }, (t) => {

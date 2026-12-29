@@ -123,7 +123,7 @@ export function PasteReply({ n, company, applications = [], main = false, asked:
       )}
       {(problem ?? (work?.status === "failed" ? work.error : null)) && <Note kind="problem" title={problem ?? work?.error ?? ""} />}
       <div className="flex flex-wrap items-center gap-2 pt-2">
-        <Button type="submit" variant={main ? "primary" : "secondary"} disabled={busy || !text.trim() || Boolean(choices && !picked)}>{busy ? work?.step ?? "Reading it" : call ? "Read my notes again" : "Tell me what it means"}</Button>
+        <Button type="submit" variant={main ? "primary" : "secondary"} className={busy ? "at-work" : undefined} disabled={busy || !text.trim() || Boolean(choices && !picked)}>{busy ? work?.step ?? "Reading it" : call ? "Read my notes again" : "Tell me what it means"}</Button>
         <Button type="button" variant="ghost" disabled={busy} onClick={() => file.current?.click()}>Choose a file</Button>
         <input ref={file} type="file" aria-label="The file they sent" accept=".eml,.ics,.pdf,.docx,.txt,.md" className="hidden" onChange={(e) => { void take(e.target.files?.[0]); e.target.value = ""; }} />
       </div>

@@ -19,6 +19,7 @@ import { readFile } from 'fs/promises';
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'fs';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { randomUUID } from 'node:crypto';
+import { format as inWords } from 'node:util';
 import { OTHER_DASH, between, onOneRow, paint, spread, withCodes } from '../web/src/lib/cv-page/one-row.mjs';
 import { getCallbackRoot, getProfilePath, hasProfileOverride } from './path-resolver.mjs';
 import { readStyleTokens, injectThemeStyle, readCvSectionOrder, readLockedSections, readCvPageBudget } from './theme-style.mjs';
@@ -1362,8 +1363,7 @@ function printUsage(print) {
 }
 
 /** @returns {Promise<{outputPath: string, pageCount: number, size: number}>} */
-async function generatePDF() {
-  const args = process.argv.slice(2);
+async function generatePDF(args = process.argv.slice(2), launchBrowser = undefined) {
   if (args.length === 1 && (args[0] === '--help' || args[0] === '-h')) {
     printUsage(console.log);
     return;
@@ -1536,6 +1536,7 @@ async function generatePDF() {
     maxPages: budget.maxPages,
     strictPages: budget.strictPages,
     styleTokens: readStyleTokens(workspaceProfilePath()),
+    launchBrowser,
   });
 
 }
@@ -1895,11 +1896,42 @@ async function renderInPage(browser, html, outputPath, opts = {}) {
   }
 }
 
-if (isMainModule(import.meta.url)) {
-  generatePDF().catch((err) => {
-    console.error('❌ PDF generation failed:', err.message);
-    process.exit(1);
+const failed = (err) => console.error('❌ PDF generation failed:', err.message);
+
+/** How long the browser of `--many` stays open for another page. */
+const REST_MS = 10_000;
+
+/**
+ * Prints pages for the program that started this one (agent/printer.mjs), one after another in one browser. A message holds the arguments of one page,
+ * and the answer what this script would have printed for it. It ends when no page came for a while, and with that program.
+ */
+function printMany() {
+  const said = { stdout: '', stderr: '' };
+  for (const [name, to] of [['log', 'stdout'], ['warn', 'stderr'], ['error', 'stderr']]) console[name] = (...words) => { said[to] += `${inWords(...words)}\n`; };
+  const opening = launchChromium({ headless: true, projectRoot: getCallbackRoot() });
+  const end = () => process.exit(); // Playwright ends its browser and clears its folder on the way out
+  let rest = setTimeout(end, REST_MS);
+  let last = opening;
+  let left = 0;
+  process.on('disconnect', end);
+  process.on('message', ({ id, args }) => {
+    clearTimeout(rest);
+    left += 1;
+    last = last.then(async () => {
+      const browser = await opening;
+      Object.assign(said, { stdout: '', stderr: '' });
+      const code = await generatePDF(args, async () => ({ newContext: (options) => browser.newContext(options), close: async () => {} })).then(() => 0, (err) => { failed(err); return 1; });
+      if (!browser.isConnected()) process.exit(1); // that is no fault of the page, so it is printed by a program of its own
+      process.send({ id, code, ...said });
+      left -= 1;
+      if (!left) rest = setTimeout(end, REST_MS);
+    });
   });
+}
+
+if (isMainModule(import.meta.url)) {
+  if (process.argv[2] === '--many' && process.send) printMany();
+  else generatePDF().catch((err) => { failed(err); process.exit(1); });
 }
 
 export { normalizeTextForATS, sectionKey };

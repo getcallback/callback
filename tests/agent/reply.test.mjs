@@ -34,6 +34,15 @@ test('an invite becomes a day, a time here, a link and what to have ready', asyn
   assert.deepEqual([reply.status, reply.interview.on, reply.interview.at, reply.interview.link], ['Interview', '2027-01-06', '15:30', 'https://meet.google.com/abc-defg-hij']);
   assert.match(reply.interview.notes.join(' '), /camera has to be on/);
   assert.equal(reply.clash, null);
+  const invite = 'BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:1\nDTSTART:20270106T100000Z\nSUMMARY:Talk\nLOCATION:Zoom\nEND:VEVENT\nEND:VCALENDAR';
+  assert.equal((await read(`${said}\n\n${invite}`, { kind: 'interview', meaning: 'They want to meet you.', quote: 'We would like to meet you' })).interview.link, 'https://meet.google.com/abc-defg-hij', 'the room stands in the mail, and not in its invite');
+  const atTheOffice = invite.replace('LOCATION:Zoom', 'LOCATION:Hauptstr. 1, Berlin').replace('BEGIN:VEVENT', 'BEGIN:VTIMEZONE\nTZID:Europe/Berlin\nTZURL:http://tzurl.org/zoneinfo-outlook/Europe/Berlin\nEND:VTIMEZONE\nBEGIN:VEVENT');
+  assert.equal((await read(`We would like to meet you.\n\n${atTheOffice}`, { kind: 'interview', meaning: 'They want to meet you.', quote: 'We would like to meet you' })).interview.link, null, 'the address of a time zone is no room');
+});
+
+test('an invitation that names what the job pays before tax is no scam', async () => {
+  const reply = await read('Hi Tara,\nWe pay €60,000 a year before tax. Can we talk on 6 January at 10:00?\nImran', { kind: 'interview', meaning: 'They want to talk.', quote: 'Can we talk on 6 January at 10:00?', interview: { date: '2027-01-06', time: '10:00', zone: null } });
+  assert.deepEqual([reply.scam, reply.interview?.on], [false, '2027-01-06']);
 });
 
 test('a no says whether they had talked and why, in the words of the message', async () => {
@@ -107,6 +116,10 @@ test('they offer three times, one press picks one, and it stands in the answer i
   assert.equal(loadKit(n, root).messages.length, 0);
   await back();
   assert.equal(loadKit(n, root).messages.length, 1, 'Undo brings it back');
+  // The company reads the hour that they propose on its own clock.
+  saveKit(n, { replies: [{ ...moved, interview: { ...moved.interview, ...momentOf({ date: '2027-01-07', time: '17:00', zone: 'America/Los_Angeles' }) } }], messages: [], interview_on: null, interview: null }, root);
+  await keepReply(n, moved.at, { date: '2027-01-08', time: '21:00' }, root);
+  assert.deepEqual([loadKit(n, root).interview.at, loadKit(n, root).interview.starts, loadKit(n, root).interview.there], ['21:00', '2027-01-08T15:30:00.000Z', '07:30 in Los Angeles']);
   one();
   await writes('Hello Imran,\n\nWednesday works for me.\n\nTara', () => keepReply(n, moved.at, { date: '2027-01-07', time: '15:30' }, root));
   assert.equal(loadKit(n, root).messages.length, 0);
@@ -537,6 +550,9 @@ test('a question they never answered, a call taken off and a message after the t
   clockTo(4, 0.5);
   await wrote('Here is the link: https://meet.google.com/abc-defg-hij', talk(null));
   assert.deepEqual([loadKit(n, root).interview.link, (await now())[3]], ['https://meet.google.com/abc-defg-hij', localToday(new Date(zero + 6 * 86_400_000))], 'a link that comes later joins its call');
+  clockTo(4, 0.6);
+  await wrote('See you then. Read this before: https://sol.example/how', talk(new Date(zero + 6 * 86_400_000)));
+  assert.equal(loadKit(n, root).interview.link, 'https://meet.google.com/abc-defg-hij', 'another link does not take the place of the room');
   clockTo(4, 0.7);
   await wrote('The call of last week is off', talk(null, { off: true, was: localToday(in3) }));
   assert.equal((await now())[3], localToday(new Date(zero + 6 * 86_400_000)), 'another call taken off leaves this one');

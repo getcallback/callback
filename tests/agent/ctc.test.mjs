@@ -31,8 +31,20 @@ test('what they may decide not to pay is never in the sum that is certain', () =
   const sums = (promised, over) => { const { sure, unsure, whole } = packageSums(offer({ currency: 'USD', lines: [line('fixed', 178_000)], variable: { amount: null, percent_of_fixed: 10, in_total: false, promised, quote: '' }, ...over }), day); return [sure, unsure, whole].map(Math.round); };
   assert.deepEqual(sums(false), [178_000, 17_800, 195_800]);
   assert.deepEqual(sums(true), [195_800, 0, 195_800]);
+  assert.deepEqual(sums(false, { lines: [line('basic', 178_000)] }), [178_000, 17_800, 195_800], 'a share of a "base salary" is a share of the pay too');
   const stock = { what: '', amount: 40_000, years: 4, in_total: false, quote: 'worth $40,000' };
   assert.deepEqual([sums(false, { stock: { ...stock, listed: false } })[0], sums(false, { stock: { ...stock, listed: true } })[0]], [178_000, 188_000]);
+});
+
+test('a variable part inside a CTC is never counted as certain, with its share or without a figure', () => {
+  const inside = (over) => { const { paid, variable, sure, month } = packageSums(offer({ total: { amount: 4_400_000, quote: '' }, variable: { amount: null, percent_of_fixed: null, in_total: true, quote: '', ...over } }), day); return [paid, variable, sure, Boolean(month)]; };
+  assert.deepEqual(inside({ percent_of_fixed: 10 }).map((n) => (typeof n === 'number' ? Math.round(n) : n)), [4_000_000, 400_000, 4_000_000, true]);
+  assert.deepEqual(inside(), [null, null, null, false], 'nobody can say how much of it is certain');
+  assert.equal(inside({ in_total: false })[2], 4_400_000);
+  assert.equal(Math.round(packageSums(offer({ total: { amount: 4_400_000, quote: '' }, lines: [line('basic', 1_600_000)], variable: { amount: null, percent_of_fixed: 10, in_total: true, quote: '' } }), day).variable), 400_000, 'a basic pay that is a part of the fixed pay is not all of it');
+  const holds = (over) => packageSums(offer({ total: { amount: 6_000_000, quote: '' }, ...over }), day).sure;
+  assert.deepEqual([holds({ stock: { what: 'ESOPs', amount: null, in_total: true } }), holds({ once: [{ name: 'Joining bonus', amount: null, in_total: true, quote: '' }] })], [null, null], 'shares or a bonus inside it, without a figure');
+  assert.deepEqual([holds({ stock: { what: 'ESOPs', amount: null, in_total: false } }), holds({ lines: [line('fixed', 4_500_000)], stock: { what: 'ESOPs', amount: null, in_total: true } })], [6_000_000, 4_500_000]);
 });
 
 test('one fixed figure without PF gives a range, and says why', () => {
@@ -120,6 +132,8 @@ test('a salary paid 14 times a year is counted 14 times, and only when the offer
   assert.equal(checkPackage(made(14), text), null);
   assert.match(checkPackage(made(13), text), /`salaries_a_year` is 13, and the offer does not say that/);
   assert.deepEqual([packageSums(made(14), day).paid, packageSums(made(undefined), day).paid], [28_000, 24_000]);
+  const said = { 13: ['a thirteenth salary', 'Das Gehalt wird dreizehnmal im Jahr gezahlt', 'ein dreizehntes Monatsgehalt', 'un treizième mois', 'in tredici mensilità', 'trece pagas', 'een dertiende maand', 'One month of Annual Wage Supplement'], 14: ['vierzehn Gehälter', 'quatorze mois', 'quattordici mensilità', 'catorce pagas'] };
+  for (const [times, words] of Object.entries(said)) for (const one of words) assert.equal(checkPackage(offer({ salaries_a_year: Number(times) }), one), null, one);
 });
 
 test('shares in another currency keep their own amount, and never count as rupees or as nothing', () => {
@@ -172,6 +186,10 @@ test('a new version of an offer says what is better, what is worse, what is new 
   assert.equal(changes[1].why, '28 January. It was 25 January, so that is 3 days later.');
   assert.equal(offerChanges(second, first).find(({ what }) => what === 'Fixed pay, a year').state, 'Worse');
   assert.deepEqual(offerChanges(second, second).filter(({ state }) => state !== 'Still missing'), [], 'the same version changes nothing');
+  const monthly = (amount) => version('', { currency: 'EUR', salaries_a_year: 13, lines: [line('fixed', amount, 'in fixed', 'month')] });
+  assert.equal(offerChanges(monthly(5_800), monthly(6_100))[0].why, '€79,300. It was €75,400, so that is €3,900 more.', 'all 13 salaries');
+  const matched = (pay, match) => version(`${pay} ${match}`, { lines: [quoted(pay, `${pay}`), { ...line('benefit', null, 'on top'), quote: match }] }, [['Pension', match]]);
+  assert.deepEqual(offerChanges(matched(5e6, 'We match 4%'), matched(6e6, 'We match 2%')).slice(0, 2).map(({ what, state }) => [state, what]), [['Better', 'Fixed pay, a year'], ['New words', 'Pension']], 'better pay hides nothing that they take away');
   const joining = (amount, quote) => ({ text: quote, clauses: [], promised: [], package: offer({ once: [{ name: 'Joining bonus', amount, quote }] }) });
   const paidOnce = (a, b) => offerChanges(a, b).find(({ what }) => what === 'Paid once');
   assert.deepEqual(paidOnce(joining(5e5, 'Joining bonus ₹5,00,000'), joining(1e4, 'Joining bonus $10,000')), { what: 'Paid once', why: '$10,000. It was ₹5 lakh. They are in two currencies, so I do not say which is more.', state: 'Different' });

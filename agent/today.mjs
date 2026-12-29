@@ -178,11 +178,11 @@ export function today({ applications, jobs, looks = null, daily = true, now = Da
   const alone = settled.filter((a) => !a.test && !meeting(a) && (a.owes || (a.due && FIRST.test(a.message.purpose) && !lapsed(a, day))));
   // Somebody who waits for them today comes before a talk later in the week.
   steps.push(...alone.map((a) => (a.owes ? answer(a) : write(a))), ...meetings.filter((a) => !pressing.includes(a)).flatMap(meet), ...tests.filter((a) => !hasty.includes(a) && !meetings.includes(a)).flatMap((a) => withAnswer(a, doTest(a))), ...(many ? [] : news.map(write)));
-  // The note they owe goes first, because it says that this is coming.
-  for (const a of settled.filter((one) => !(one.owes || (one.due && FIRST.test(one.message.purpose))))) {
+  // The note they owe goes first, because it says that this is coming. A day that is here or comes tomorrow does not wait for that note.
+  for (const a of settled) {
     const promised = stillPromised(a, day);
-    if (!promised.length) continue;
     const by = promised.map((one) => one.by).filter(Boolean).sort()[0];
+    if (!promised.length || ((a.owes || (a.due && FIRST.test(a.message.purpose))) && !(by <= tomorrow))) continue;
     steps.push(step('promise', `You promised ${a.company} something${by ? ` ${by < day ? `by ${dayWords(by)}, and that day has gone` : `by ${when(by).replace(/^on /, '')}`}` : ''}.`, promised.map(({ what }) => (/[.!?]$/.test(what) ? what : `${what}.`)).join(' '), 'See what you promised', `/applications/${a.n}#next`, a.company, which(a, by < day ? `Promised by ${dayWords(by)}` : 'Something you promised'), null, waited(by)));
   }
   if (goodbye.length && leaves.last_day > tomorrow) steps.push(...goodbye);

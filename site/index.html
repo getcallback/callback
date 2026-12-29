@@ -171,7 +171,7 @@
   <section class="wrap wishes" id="wish">
     <h2><span>How do you know what I want?</span> You tell me once.</h2>
     <p class="words">Where you live, whether remote is fine, and the least you would take. I sort new jobs by their titles and read the best against that, up to 40 at a time. Each one I then leave out keeps its reason, and the rest wait.</p>
-      <form class="wish">
+      <form class="wish" autocomplete="off">
         <fieldset>
           <legend>You live in</legend>
           <div class="choice">
@@ -235,6 +235,7 @@
         <p id="line-says">Here is one line of a draft. <span class="try">Write something else in it.</span></p>
       </div>
       <div class="proof">
+        <label class="sr" for="line">A line of a CV</label>
         <div class="write"><textarea id="line" rows="2" maxlength="300" aria-describedby="line-says verdict" spellcheck="false" autocomplete="off">Cut wrong answers by 90% with a hybrid search index and a reranker</textarea><p class="behind" aria-hidden="true">Cut wrong answers by <mark>90%</mark> with a hybrid search index and a reranker</p></div>
         <div class="tries">
           <button type="button" class="quiet" data-line="Cut wrong answers by 90% with a hybrid search index and a reranker">Say 90%</button>
@@ -277,7 +278,7 @@
       <h2><span>One CV for every job?</span> No. Each job gets its own page.</h2>
       <p>What this job needs moves up, and what it does not need goes. The words can change, the facts do not. It stays one page, or two if you choose that after ten years of work.</p>
       <div class="job">
-        <label><input type="radio" name="page" value="search" checked><b>AI Engineer, Search</b> <span>Quillstack</span></label>
+        <label><input type="radio" name="page" value="search" autocomplete="off" checked><b>AI Engineer, Search</b> <span>Quillstack</span></label>
         <ol class="asks" aria-label="What Quillstack asks for, and where the page shows it">
           <li><span>Search and ranking <small>Wrong answers from 14% to 3%</small></span></li>
           <li><span>A way to measure whether it works <small>The evaluation set of 1,800 real questions</small></span></li>
@@ -285,7 +286,7 @@
         </ol>
       </div>
       <div class="job">
-        <label><input type="radio" name="page" value="papers"><b>Machine Learning Engineer</b> <span>Oakline Health</span></label>
+        <label><input type="radio" name="page" value="papers" autocomplete="off"><b>Machine Learning Engineer</b> <span>Oakline Health</span></label>
         <ol class="asks" aria-label="What Oakline Health asks for, and where the page shows it">
           <li><span>Reports read into one format <small>Scanned invoices in 6 languages</small></span></li>
           <li><span>A way to measure whether it works <small>The evaluation set of 1,800 real questions</small></span></li>
@@ -357,7 +358,7 @@
           <dt>The employer’s own page, while its form is filled in with you</dt>
           <dd>Your answers, your CV and your letter. The page, and anything it loads, can see them before you press Submit, and a page can send them by itself.</dd>
           <dt>Job boards such as Greenhouse, Lever and Ashby, companies’ own sites, links you give it, and pages Claude’s web search finds</dt>
-          <dd>Requests for their pages, in Callback’s own name. Himalayas also gets the country you live in, because it lists jobs by country.</dd>
+          <dd>Requests for their pages, in Callback’s own name. Himalayas and 4 Day Week also get the country you live in, because they list jobs by country.</dd>
           <dt>storage.stapply.ai, GitHub and gov.uk</dt>
           <dd>Requests for public lists: open jobs, about 90 of the 110 MB of each search, companies that hire, and employers that can sponsor a visa.</dd>
           <dt>GitHub</dt>
@@ -401,11 +402,11 @@
     <section class="more" aria-label="More questions">
     <details>
       <summary><h3>Which Claude plan do I need?</h3></summary>
-      <p>A paid one. The free plan does not include Claude Code, which I think with. One application took about 8 calls to Claude and 4 minutes, measured with three made-up jobs. How many a 20 dollar plan is enough for, nobody has measured. Settings shows how much of yours is left. You can cancel at any time, at least a day before the next payment. It then runs to the end of the time you paid for.</p>
+      <p>A paid one. The free plan does not include Claude Code, which I think with. One application took about 8 calls to Claude and 4 minutes, measured with three made-up jobs. Nobody has measured how many applications a 20 dollar plan is enough for. Settings shows how much of yours is left. You can cancel at any time, at least a day before the next payment. It then runs to the end of the time you paid for.</p>
     </details>
     <details>
       <summary><h3>Do you work outside India?</h3></summary>
-      <p>Yes. I find and check jobs, and write for them, in any country. I know the most about India: more employers there, and only there what an offer leaves in your bank each month. I know the rules for leaving a job in India, the UK, Germany and the United States, and which employers in the UK and the United States can sponsor a visa.</p>
+      <p>Yes. I find and check jobs, and write for them, in any country. I know the most about India: I know more employers there, and it is the only country where I work out what an offer leaves in your bank each month. I know the rules for leaving a job in India, the UK, Germany and the United States, and which employers in the UK and the United States can sponsor a visa.</p>
     </details>
     <details>
       <summary><h3>Which sites do you read?</h3></summary>

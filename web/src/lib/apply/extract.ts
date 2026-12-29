@@ -31,7 +31,7 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
     const title = (s: string | null | undefined) => normalize(s).slice(0, 600);
     const isUuid = (s: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s.trim());
     // placeholders that pose as labels (Ashby, react-select)
-    const isGenericPh = (s: string) => /^(start typing|select\b|choose|search\b|type\b(?=.)|--|please select|e\.?g\.?)/i.test(s.trim());
+    const isGenericPh = (s: string) => /^(start typing|select\b|choose|search\b|type\b(?=.)|--|-\s?none\s?-|please select|e\.?g\.?)/i.test(s.trim());
     const named = (s: string | null | undefined) => {
       const t = (s || "").trim();
       return /[\p{L}\p{N}]/u.test(t) && !isUuid(t) && !isGenericPh(t) ? t : ""; // the star of a neighbour is no name
@@ -103,7 +103,7 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
       const type = ((node as HTMLInputElement).type || "").toLowerCase();
       if (["file", "radio", "checkbox"].includes(type) || node.getAttribute("role") === "combobox") return false;
       const said = `${Array.from((node as HTMLInputElement).labels ?? []).map((l) => l.textContent).join(" ")} ${node.getAttribute("aria-label") ?? ""}`;
-      if (/\b(ro)?bots? only\b|\bif you(['\u2019]| a)re (a )?human\b/i.test(said)) return true;
+      if (/\b(ro)?bots? only\b|\bif you(['\u2019]| a)re (a )?human\b|\bleave th(is|e) (field|box) (blank|empty)(?! (if|when|unless))\b/i.test(said)) return true;
       if (/honey-?_?pot|beecatcher|bot-?_?field/i.test(`${node.id} ${node.getAttribute("name") ?? ""} ${node.getAttribute("data-automation-id") ?? ""} ${node.className}`)) return true;
       // A styled list keeps the page's own list hidden beside what it draws, and that one is real.
       if (node.tagName === "SELECT" || node.parentElement?.querySelector('[role="combobox"], [aria-haspopup]')) return false;
@@ -111,7 +111,7 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
       if (box.width < 5 || box.height < 5 || box.right + scrollX <= 0 || box.bottom + scrollY <= 0) return true;
       for (let at: Element | null = node; at && at !== document.body; at = at.parentElement) {
         const style = getComputedStyle(at);
-        if (at === node && style.opacity === "0" && node.getAttribute("tabindex") === "-1") return true;
+        if (style.opacity === "0" && node.getAttribute("tabindex") === "-1") return true;
         // Hidden from a screen reader with nothing else in there, or cut down to nothing by its own box.
         if (at.getAttribute("aria-hidden") === "true" && at.querySelectorAll("input:not([type=hidden]), textarea, select").length <= 1) return true;
         const cut = at.getBoundingClientRect();
@@ -121,10 +121,13 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
     }
 
     // A hidden trap or an autofill helper is not a second question, and must not knock out the wrapper's title.
+    /** A box that only says "Years" or "Months", beside the one it is about. */
+    const isUnit = (node: Element) => node.matches("input[readonly]") && /^(?:years?|months?|weeks?|days?)$/i.test((node as HTMLInputElement).value.trim());
+
     function isEligibleControl(node: Element): boolean {
       const tag = node.tagName.toLowerCase();
       const type = ((node as HTMLInputElement).type || "").toLowerCase();
-      if (tag === "input" && ["hidden", "submit", "button", "image", "reset"].includes(type)) return false;
+      if (tag === "input" && ["hidden", "submit", "button", "image", "reset"].includes(type) || isUnit(node)) return false;
       // A visibility:hidden panel keeps its layout box, so offsetParent alone is not enough.
       if ((node as HTMLElement).offsetParent === null || getComputedStyle(node).visibility === "hidden") {
         // A styled radio, checkbox or file box hides its own <input>, so it still counts while one of its labels or its
@@ -134,7 +137,10 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
         const labels = Array.from((node as HTMLInputElement).labels ?? []);
         if (!labels.some(drawn) && !drawn(node.parentElement ?? hostOf(node) ?? null)) return false;
       }
-      if (node.closest('[class*="autofill" i]')) return false;
+      // The helper has one box. Many sites use the word in the styles of their real boxes: "no-autofill-highlight", "[--ui-autofill-bg:white]".
+      let helper = node.closest('[class*="autofill" i]');
+      while (helper && !(helper.getAttribute("class") ?? "").split(/\s+/).some((name) => /autofill/i.test(name) && !/[:[]|no-?autofill/i.test(name))) helper = helper.parentElement?.closest('[class*="autofill" i]') ?? null;
+      if (helper && helper.querySelectorAll("input:not([type=hidden]), textarea, select").length < 2) return false;
       // What a list that is drawn by the page (Material UI) hands on to the form. The list itself is the question.
       if (tag === "input" && node.getAttribute("aria-hidden") === "true" && node.getAttribute("tabindex") === "-1" && Array.from(node.parentElement?.children ?? []).some(isList)) return false;
       return !isTrap(node);
@@ -193,7 +199,7 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
 
     /** The words just before a control, on a plain page that has no labels. Not past another control, a label (it can be of either) or a heading of the page. */
     function wordsBefore(el: Element): string {
-      const walk = document.createTreeWalker(document.body);
+      const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT); // a page can have comments in between
       walk.currentNode = el;
       let words = "";
       for (let node = walk.previousNode(); node; node = walk.previousNode()) {
@@ -234,8 +240,26 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
       }
       return {};
     }
+    /** The box for text that a small drawn list stands in front of, on one line: "Mr" before a name, "+91" before a number. */
+    const boxBehind = (list: Element) => Array.from(document.querySelectorAll("input:not([type=hidden])")).find((el) => {
+      const [at, box] = [list.getBoundingClientRect(), el.getBoundingClientRect()];
+      return at.width < box.width && at.right <= box.left + 4 && box.left - at.right < 32 && at.top < box.bottom && box.top < at.bottom && isEligibleControl(el);
+    });
+    const saysCode = (list: Element) => /^\(?\+\d{1,3}\)?$/.test(normalize(list.textContent));
+    /** The name of a drawn list. One label over the list and the box behind it is of the box. */
+    function listName(list: Element): string {
+      const [label, box] = [labelFor(list), boxBehind(list)];
+      return !box || (label && labelFor(box) !== label) ? label : saysCode(list) ? "Country code" : "";
+    }
     /** The list of codes that shares a box named "phone" with the number. It can be called "Country" there. */
-    const isDialList = (el: Element) => Array.from(el.closest('[class*="phone" i]')?.querySelectorAll("input:not([type=hidden]), select, button[role=combobox]") ?? []).some((other) => other !== el && ((other as HTMLInputElement).type === "tel" || /phone|mobile/i.test(`${other.id} ${(other as HTMLInputElement).name}`)) && isEligibleControl(other)) || undefined;
+    const isDialList = (el: Element) => {
+      if (isList(el) && saysCode(el) && boxBehind(el)) return true;
+      // The list can have a box of its own in there, named "phone-input__country".
+      for (let box = el.closest('[class*="phone" i]'); box; box = box.parentElement?.closest('[class*="phone" i]') ?? null) {
+        if (Array.from(box.querySelectorAll("input:not([type=hidden]), select, button[role=combobox]")).some((other) => other !== el && ((other as HTMLInputElement).type === "tel" || /phone|mobile/i.test(`${other.id} ${(other as HTMLInputElement).name}`)) && isEligibleControl(other))) return true;
+      }
+      return undefined;
+    };
 
     /** The control that a page hides behind another it draws in its place (Chosen, an editor), with its label. */
     function behind(el: Element): { label: string; over: Element } | null {
@@ -258,7 +282,7 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
       for (const node of Array.from(document.querySelectorAll('label, [class*="label" i]'))) {
         if (!isVisibleNode(node) || node.querySelector('input, textarea, select, label, [class*="label" i]') || (node as HTMLLabelElement).control) continue;
         const at = node.getBoundingClientRect();
-        const over = at.bottom <= box.top + 4 && at.left < box.right && at.right > box.left && at.left > box.left - 12;
+        const over = at.bottom <= box.top + 4 && at.left < box.right && at.right > box.left && at.left > box.left - 24;
         const middle = (at.top + at.bottom) / 2;
         const before = box.top < middle && middle < box.bottom && at.right <= box.left + 4;
         const between = boxes.some((one) => (over ? one.top >= at.bottom - 4 && one.bottom <= box.top + 4 && one.left < box.right && one.right > box.left : one.left >= at.right - 4 && one.right <= box.left + 4 && one.top < middle && middle < one.bottom));
@@ -325,10 +349,26 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
         const outside = [host.getAttribute("label"), pure(host), labelFor(host, isFile)].find((text) => ok(text) && normalize(text).length <= 300);
         if (outside) return outside;
       }
+      // One label over a box for the years and a list for the months, each with its unit beside it.
+      let part = el.parentElement;
+      for (let i = 0; i < 3 && part && !hasOtherControl(part, el) && !Array.from(part.querySelectorAll("input")).some(isUnit); i++) part = part.parentElement;
+      const unit = part && !hasOtherControl(part, el) && (Array.from(part.querySelectorAll("input")).find(isUnit) as HTMLInputElement | undefined)?.value.trim().toLowerCase();
+      for (let i = 0; i < 5 && unit && part && part.tagName !== "FORM"; i++, part = part.parentElement) {
+        const lab = pure(Array.from(part.querySelectorAll("label")).reverse().find((node) => el.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING && isVisibleNode(node) && ok(pure(node))) ?? null);
+        if (lab) return `${lab.replace(/\s*[*\u2731]$/, "").replace(/\s*\((?:in )?(?:years?|months?|weeks?|days?)\)$/i, "")} (${unit})${starred(lab) ? "*" : ""}`;
+      }
       const beside = isFile ? "" : labelNear(el);
       if (ok(beside)) return beside;
       const ph = (el as HTMLInputElement).placeholder;
       if (ok(ph)) return ph;
+      // The label of a row can stand further out, over a small list and this box.
+      if (!isFile && el.matches("input:not([type=radio], [type=checkbox]), textarea")) {
+        for (let i = 0, row = el.parentElement; i < 8 && row && row.tagName !== "FORM" && !hasOtherControl(row, el); i++, row = row.parentElement) {
+          if (Array.from(row.querySelectorAll("*")).some((one) => isList(one) && isVisibleNode(one) && boxBehind(one) !== el)) break;
+          const lab = Array.from(row.querySelectorAll("label")).find((node) => isVisibleNode(node) && !node.control && ok(pure(node)));
+          if (lab) return pure(lab);
+        }
+      }
       const words = ["radio", "checkbox"].includes((el as HTMLInputElement).type) ? wordsAfter(el) : wordsBefore(el);
       if (ok(words)) return words;
       return (el.matches("select") && ok((el as HTMLElement).title)) || ok(readable((el as HTMLInputElement).name)); // "": the page gives it no name
@@ -396,14 +436,14 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
 
     // Only a star at an end, or "(required)", is the required mark, read on the full label.
     const starred = (label: string) => /^[*\u2731](?!\s*(required|indicates|mandatory|=))|[*\u2731]$|\(required\)$/i.test(normalize(label));
-    const choices = (el: Element) => Array.from((el as HTMLSelectElement).options ?? []).map((o) => clean(o.textContent)).filter((o) => o && !/^\W*((please )?(select|choose|make a selection)\b)|^--/i.test(o));
+    const choices = (el: Element) => Array.from((el as HTMLSelectElement).options ?? []).map((o) => clean(o.textContent)).filter((o) => o && !/^\W*((please )?(select|choose|make a selection)\b)|^--|^-\s?none\s?-$/i.test(o));
     const fields: Array<Record<string, unknown>> = [];
     const seenRadio = new Set<Element>();
     const seenCheckbox = new Set<Element>();
     // A list that is a button (Headless UI). Only with a name and in a form, because a page has other menus too, and not the flag at a phone box, which follows
     // the number. Radix keeps a real list beside it, which is read instead.
     const atPhone = (el: Element) => !!el.closest('.iti, [class*="phone" i]') || (!normalize(el.textContent).replace(/^\+\d+$/, "") && !!el.parentElement!.querySelector("input[type=tel]"));
-    const listButton = (el: Element) => isList(el) && !!closest(el, "form") && !atPhone(el) && !el.parentElement!.querySelector("select") && !!labelFor(el);
+    const listButton = (el: Element) => isList(el) && !!closest(el, "form") && !atPhone(el) && !el.parentElement!.querySelector("select") && !!listName(el);
     // A box for text with its own bold and lists is no textarea. One without a name can be a chat window, so it is passed over.
     const rich = (el: Element) => (el as HTMLElement).isContentEditable && !el.parentElement?.isContentEditable;
     // A form that is built of such parts can do without a <form>. Then it has a box for the CV, and a search or a filter has none.
@@ -440,7 +480,7 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
 
       if (isCombobox) {
         el.setAttribute("data-co-field", fid);
-        const labelRaw = labelFor(el);
+        const labelRaw = isList(el) ? listName(el) : labelFor(el);
         const label = title(labelRaw);
         fields.push({ id: fid, type: "select", combobox: true, label, required: requiredFor(labelRaw), options: [], nativeId, nativeName, dial_list: isDialList(el), many: !!el.closest('[class*="is-multi" i], [aria-multiselectable="true"]') || undefined });
         continue;

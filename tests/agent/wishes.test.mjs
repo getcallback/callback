@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { placesAbroad, readerPrompt } from '../../agent/read-jobs.mjs';
 import { followPlaces, followRoles, keepKinds, lookingFor, missedTitle, noLongerNew, outOfPlace, placesPicked, skipBesideTheirs } from '../../agent/wishes.mjs';
+import { areasOf } from '../../engine/lib/location-normalize.mjs';
 import { loadYaml } from '../../engine/lib/yaml-document.mjs';
 import { buildPortals, normalizeAnswers } from '../../engine/onboard-write.mjs';
 import { buildTitleFilter } from '../../engine/title-keywords.mjs';
@@ -63,6 +64,7 @@ test('a title of a kind of work brings every word for it, also after it was gone
   assert.deepEqual(inBerlin(german('data'), data, backend, data), german('data'), 'with the titles in German');
   assert.ok(inBerlin(german('backend'), backend, [...backend, 'Data Analyst']).includes('Datenanalyst'));
   assert.deepEqual(follow(['Backend'], backend, [...backend, 'Staff Backend Engineer']), ['Backend', 'Software Engineer'], 'another level is no new kind of work');
+  assert.deepEqual(follow([...words('platform'), ...words('data')], ['Platform Engineer', 'Site Reliability Engineer', ...data], data), words('data'), 'and a word that has to stand alone goes with the others');
 });
 
 test('the same titles saved again change nothing, and every one of them is looked for', () => {
@@ -106,12 +108,12 @@ test('a place abroad named later is one the posts are read for, and no longer on
 
   assert.deepEqual(say(lagos, home, abroad), { ...lagos, city: 'Lagos and Berlin', work_in: ['Nigeria', 'Germany'] });
   assert.match(prompt(), /places they picked: Lagos, Berlin\./);
-  const posts = ['A', 'B', 'C'].map((company) => ['2026-12-20', 'Senior Datenanalyst', company, 'skipped_title', 'Berlin'].join('\t'));
-  writeFileSync(path.join(root, 'data', 'scan-history.tsv'), ['first_seen\ttitle\tcompany\tstatus\tlocation', ...posts].join('\n'));
+  const posts = ['A', 'B', 'C'].map((company) => ['https://x.example', '2026-12-20', 'x', 'Senior Datenanalyst', company, 'skipped_title', 'Berlin'].join('\t'));
+  writeFileSync(path.join(root, 'data', 'scan-history.tsv'), ['url\tfirst_seen\tportal\ttitle\tcompany\tstatus\tlocation', ...posts].join('\n'));
   const portals = { title_filter: { positive: ['Data Engineer'] }, location_filter: { allow: ['Nigeria', 'Berlin'] } };
   assert.equal(missedTitle(portals, root, '2026-12-14').word, 'Datenanalyst', 'and the usual titles there can be offered');
   write({ ...lagos, work_in: ['Spain'] });
-  writeFileSync(path.join(root, 'data', 'scan-history.tsv'), ['first_seen\ttitle\tcompany\tstatus\tlocation', ...posts].join('\n').replaceAll('Senior Datenanalyst', 'Ingeniera de Datos'));
+  writeFileSync(path.join(root, 'data', 'scan-history.tsv'), ['url\tfirst_seen\tportal\ttitle\tcompany\tstatus\tlocation', ...posts].join('\n').replaceAll('Senior Datenanalyst', 'Ingeniera de Datos'));
   assert.deepEqual(missedTitle(portals, root, '2026-12-14'), { word: 'Ingenier + Datos', name: 'Ingeniera de Datos', posts: 3 }, 'by a title from a post, and never by half a word');
   assert.deepEqual(say(lagos, home, abroad, home), { ...lagos, taken_out: ['Berlin'] });
   assert.doesNotMatch(prompt(), /places they picked/);
@@ -155,6 +157,13 @@ test('a job is in a place they do not want only when their words and the place l
   assert.deepEqual(near.filter(([city, there]) => against(`An office in ${city}`, there, { city })), [], 'the next town is no other place');
   assert.deepEqual([['Pretoria', 'Cape Town'], ['Mannheim', 'Stuttgart'], ['San Francisco', 'Los Angeles, CA']].filter(([city, there]) => !against(`An office in ${city}`, there, { city })), []);
   assert.equal(against('Hybrid is fine', 'Berlin', { ...moved, city: '' }), null);
+});
+
+test('the place of thousands of jobs is looked up in a moment', () => {
+  areasOf('Delhi');
+  const start = performance.now();
+  for (let i = 0; i < 5000; i++) assert.ok(areasOf(['Noida', 'Unterföhring', 'Bellevue, WA', 'Pune or Hinjewadi'][i % 4]).size);
+  assert.ok(performance.now() - start < 1500, 'a page waits for all of them after each change'); // it takes about 30 ms, and took 4 s without the index
 });
 
 test('a search with no list of places takes any place, and still does', () => {
@@ -205,6 +214,20 @@ test('an earlier version skipped a title for the language beside theirs: only th
   assert.equal(skipBesideTheirs(old, 'Payroll and hiring'), old);
 });
 
+test('what the search passed over is read once until the file changes', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'callback-once-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const folder of ['config', 'data']) mkdirSync(path.join(root, folder));
+  writeFileSync(path.join(root, 'config', 'profile.yml'), JSON.stringify({ candidate: { years_of_experience: 6 }, location: { country: 'India', city: 'Bengaluru' } }));
+  const history = path.join(root, 'data', 'scan-history.tsv');
+  const found = (status, at) => {
+    writeFileSync(history, ['A', 'B', 'C'].map((company) => ['https://x.example', '2026-12-20', 'x', 'Staff Engineer', company, status, 'Bengaluru'].join('\t')).join('\n'));
+    utimesSync(history, at, at);
+    return missedTitle({ title_filter: { positive: ['Backend', 'Software Engineer'] }, location_filter: { allow: ['Bengaluru'] } }, root, '2026-12-14')?.name ?? null;
+  };
+  assert.deepEqual([found('skipped_title', 1_000), found('skipped_other', 1_000), found('skipped_other', 2_000)], ['Staff Engineer', 'Staff Engineer', null]);
+});
+
 test('a title that names no kind of work is offered to those it fits, and goes with the last kind of engineering', (t) => {
   const root = mkdtempSync(path.join(tmpdir(), 'callback-general-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -213,7 +236,7 @@ test('a title that names no kind of work is offered to those it fits, and goes w
   const portals = { title_filter: { positive: ['Backend', 'Software Engineer'] }, location_filter: { allow: ['India', 'Bengaluru'] } };
   const missed = (title, years) => {
     writeFileSync(path.join(root, 'config', 'profile.yml'), JSON.stringify({ candidate: { years_of_experience: years }, location: { country: 'India', city: 'Bengaluru' } }));
-    writeFileSync(path.join(root, 'data', 'scan-history.tsv'), ['first_seen\ttitle\tcompany\tstatus\tlocation', ...['A', 'B', 'C'].map((company) => ['2026-12-20', title, company, 'skipped_title', 'Bengaluru'].join('\t'))].join('\n'));
+    writeFileSync(path.join(root, 'data', 'scan-history.tsv'), ['url\tfirst_seen\tportal\ttitle\tcompany\tstatus\tlocation', ...['A', 'B', 'C'].map((company) => ['https://x.example', '2026-12-20', 'x', title, company, 'skipped_title', 'Bengaluru'].join('\t'))].join('\n'));
     return missedTitle(portals, root, '2026-12-14')?.name ?? null;
   };
   assert.equal(missed('Staff Engineer, Payments', 6), 'Staff Engineer');

@@ -12,6 +12,7 @@ import { doubtsOnce, theirNo } from '../web/src/lib/applications.mjs';
 import { answeredBefore } from '../web/src/lib/apply/match-answers.mjs';
 import { sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { tooLong } from '../web/src/lib/cv/upload.mjs';
+import { asMeant } from '../web/src/lib/as-meant.mjs';
 import { changeHistory, unreadable } from '../web/src/lib/you/history.mjs';
 import { changeNote, noSuchDay, readNotes, setField, setLine, startFields, startWhen } from '../web/src/lib/you/notes.mjs';
 import { changeSearch, readSearch, shown as asTitle } from '../web/src/lib/you/search.mjs';
@@ -48,7 +49,7 @@ import { setStatus } from './status.mjs';
 import { silentStretch } from './stuck.mjs';
 import { calledOff, daysFrom, dayWords, invitations, plus, workingDayAfter } from './timeline.mjs';
 import { says } from './untrue.mjs';
-import { lookingFor, missedTitle, newNames, skippedOver } from './wishes.mjs';
+import { lookingFor, missedTitle, newNames, newSkips, skippedOver } from './wishes.mjs';
 import { everythingTold, knownOf, theirWords } from './told.mjs';
 import { addWork, isWork, listWork } from './work.mjs';
 
@@ -171,7 +172,7 @@ const leavingAnyway = (applications, root) => applications.map((a) => ({ n: a.n,
 });
 
 /** The search has started again, and the CV that every other one starts from does not have the job they signed for here. */
-const lookingAgain = (applications, root) => applications.filter((a) => /^hired$/i.test(a.status) && loadKit(a.n, root)?.settle?.looking).flatMap(({ n, company }) => {
+const lookingAgain = (applications, root) => applications.filter((a) => /^hired$/i.test(a.status) && seeKit(a.n, root)?.settle?.looking).flatMap(({ n, company }) => {
   const since = notOnCv({ n, company }, root);
   return since ? [{
     id: `settle:${n}-cv`, now: true, by: null, company, href: '/you/work', to: { n, key: 'cv' }, what: `You have worked at ${company} since ${since}, and your CV does not say so. Shall we add it before I write the next one?`,
@@ -221,7 +222,7 @@ export function formsFollow(before, root = getCallbackRoot(), said = null) {
   if (!text) return []; // a profile that is not there says nothing about what a form should say
   // What the forms followed last. Somebody can also change the file itself, and then `before` has it already.
   const seen = readText(file);
-  const [was, now] = [loadYaml(seen || before) ?? {}, readProfile(root)];
+  const [was, now] = [asMeant(loadYaml(seen || before)), readProfile(root)];
   const changed = [];
   if (seen === text) return changed;
   for (const { n, company, stage } of loadApplications(root)) {
@@ -526,7 +527,7 @@ const KINDS = {
   /** Only they were told the day. */
   when: {
     weight: 100,
-    from: ({ applications, root }) => applications.filter((a) => /^interview$/i.test(a.status) && !a.interview_on && !a.wrote && !a.scam && !calledOff(loadKit(a.n, root)) && !loadKit(a.n, root)?.replies?.[0]?.interview?.none).map((a) => [a, dayNamed(loadKit(a.n, root)?.messages?.find((m) => m.purpose === 'reply' && a.sent.length > (m.logged ?? 0))?.body ?? ''), invitations(loadKit(a.n, root)).length])
+    from: ({ applications, root }) => applications.filter((a) => /^interview$/i.test(a.status) && !a.interview_on && !a.wrote && !a.scam && !calledOff(seeKit(a.n, root)) && !seeKit(a.n, root)?.replies?.[0]?.interview?.none).map((a) => [a, dayNamed(seeKit(a.n, root)?.messages?.find((m) => m.purpose === 'reply' && a.sent.length > (m.logged ?? 0))?.body ?? ''), invitations(seeKit(a.n, root)).length])
       // Once they have written what times suit them, the day is for the company to name.
       .filter(([a, day]) => day || a.waits?.on !== 'them').map(([a, day, round]) => ({
       id: `when:${a.n}${round > 1 ? `-${round}` : ''}`, now: true, by: null, company: a.company, href: `/applications/${a.n}`, what: `What day do you meet ${a.company}?`, why: `${day ? `Your last reply names ${lastDay(day)}. ` : ''}I plan your practice and your thank-you around it.`,
@@ -543,7 +544,7 @@ const KINDS = {
   longer: {
     weight: 99,
     from: ({ applications, root }) => applications.filter((a) => a.test && !a.wrote && !a.scam).flatMap((a) => {
-      const { test, replies = [] } = loadKit(a.n, root) ?? {};
+      const { test, replies = [] } = seeKit(a.n, root) ?? {};
       const since = replies.slice(0, Math.max(0, replies.findIndex((reply) => reply.kept && reply.test))).find((reply) => reply.kept && !reply.scam && !reply.test && MORE_TIME.test(`${reply.meaning} ${reply.quote}`));
       return test && since && !(test.moved >= since.at) ? [{
         id: `longer:${a.n}-${slug(since.at)}`, now: true, by: null, company: a.company, href: `/applications/${a.n}`, what: `Did ${a.company} give you more time for the test?`, why: `They wrote “${since.quote.replace(/[\s.]+$/, '')}”. ${test.on ? `I have it as due on ${dayWords(test.on)}.` : 'I have no day for it.'}`,
@@ -708,7 +709,7 @@ const KINDS = {
       const today = localToday();
       const waits = (a) => (a.due && FIRST.test(a.message.purpose)) || a.sent.some(({ date }) => date === today);
       return openOffers(applications).filter((a) => !a.keeps).slice(0, 1).flatMap((offer) => {
-        const open = applications.filter((a) => /^(applied|responded|assessment|interview)$/i.test(a.status) && a.company !== offer.company && !a.scam && !a.message?.stop && loadKit(a.n, root)?.sooner?.offer !== offer.n);
+        const open = applications.filter((a) => /^(applied|responded|assessment|interview)$/i.test(a.status) && a.company !== offer.company && !a.scam && !a.message?.stop && seeKit(a.n, root)?.sooner?.offer !== offer.n);
         const talking = open.filter((a) => !/^applied$/i.test(a.status));
         // One that waits for their reply or for a test that is late, or whose message is not read yet, is not the slow one.
         const everyone = open.filter((a) => !a.owes && !a.wrote && !(a.test?.hours_left < 0)).map((a) => ({ n: a.n, company: a.company, later: Boolean(waits(a)) }));
@@ -745,7 +746,7 @@ const KINDS = {
     from({ applications, root }) {
       const signed = signedFor(applications, root);
       // Until they have saved what the new company wrote, nobody hears a no.
-      const open = signed && !signed.wrote ? applications.filter((a) => /^(responded|assessment|interview|offer)$/i.test(a.status) && !a.keeps && !loadKit(a.n, root)?.out_since) : [];
+      const open = signed && !signed.wrote ? applications.filter((a) => /^(responded|assessment|interview|offer)$/i.test(a.status) && !a.keeps && !seeKit(a.n, root)?.out_since) : [];
       return open.length ? [{
         id: `others:${signed.n}`, now: true, by: null, company: signed.company, href: '/applications', what: `Shall I write to ${few(open.map((a) => a.company), 3)} that you ${signed.keeps ? 'are staying where you are' : 'took another job'}?`,
         why: `They still expect you, and after a kind note you can write to them again one day. ${signed.keeps ? `Wait until what you agreed with ${signed.company} is in writing.` : 'If a signature, a background check or a visa is still open, wait for that first.'}`, choices: [yes('Yes, write it for me to send', { best: true }), no('No, I will tell them')],
@@ -882,7 +883,7 @@ const KINDS = {
   /** Before `result`: what came of a line is worth asking once it says what they did. */
   unsaid: {
     weight: 62,
-    from: ({ root }) => linesUnsaid(readText(path.join(root, 'cv.md')), everythingTold(root)),
+    from: ({ root, told }) => linesUnsaid(readText(path.join(root, 'cv.md')), told()),
     async keep(to, answer, root) {
       const line = lineSaid({ to }, answer);
       if (line && !await changeLine(root, to.was, line)) throw new Error('That line is not in your history any more. Open Your work to see what it says now.');
@@ -1018,12 +1019,12 @@ const KINDS = {
     async keep({ words }, { value }, root) {
       const portals = searchSettings(root);
       const added = value === 'yes' ? newNames(portals, root).words.filter((name) => words.includes(name)) : []; // without one they added themselves since I asked
-      const unskipped = skippedOver(portals, added);
-      if (added.length) await changeTitles(root, (titles) => [...titles, ...added], { byHand: false, block: (skipped) => skipped.filter((word) => !unskipped.includes(word)) });
-      return { added, unskipped };
+      const [unskipped, skips] = [skippedOver(portals, added), newSkips(portals, added, root)];
+      if (added.length) await changeTitles(root, (titles) => [...titles, ...added], { byHand: false, block: (skipped) => [...skipped.filter((word) => !unskipped.includes(word)), ...skips] });
+      return { added, unskipped, skips };
     },
-    async back(_, { added, unskipped }, root) {
-      if (added.length) await changeTitles(root, (titles) => titles.filter((title) => !added.map(asTitle).includes(title)), { byHand: false, block: (skipped) => [...skipped, ...unskipped] });
+    async back(_, { added, unskipped, skips = [] }, root) {
+      if (added.length) await changeTitles(root, (titles) => titles.filter((title) => !added.map(asTitle).includes(title)), { byHand: false, block: (skipped) => [...skipped.filter((word) => !skips.includes(word)), ...unskipped] });
     },
   },
   /** Days without one good new job. Looking wider is theirs to decide, and a job still has to score as high. */
@@ -1155,7 +1156,7 @@ const KINDS = {
   ended: {
     weight: 10,
     from: ({ applications, root }) => applications.filter((a) => a.status === 'Rejected' && (a.met || a.interview_on)).filter((a) => {
-      const kit = loadKit(a.n, root);
+      const kit = seeKit(a.n, root);
       const no = theirNo(kit);
       const met = a.met || a.interview_on <= localToday(no ? new Date(no.at) : new Date()); // a no can come before the day they would have met
       return met && !kit?.offer && !kit?.outcome && !no?.ended?.reason && !(no && daysFrom(localToday(new Date(no.at)), localToday()) < LET_IT_BE);
@@ -1184,7 +1185,7 @@ const KINDS = {
 
 /** Half of those CVs or more start their newest job without a number, while a line under it has one. */
 function newStart(silent, root) {
-  const jobs = silent.map(({ n }) => loadKit(n, root)?.cv?.json).filter(Boolean).map((json) => readJson(path.join(root, json))?.experience?.find((job) => job.bullets?.length)?.bullets ?? []);
+  const jobs = silent.map(({ n }) => seeKit(n, root)?.cv?.json).filter(Boolean).map((json) => readJson(path.join(root, json))?.experience?.find((job) => job.bullets?.length)?.bullets ?? []);
   const lower = jobs.filter(([first, ...rest]) => first && !hasFigure(first) && rest.some(hasFigure));
   return lower.length * 2 < silent.length || houseRules(root).includes(START) ? null : {
     what: 'Shall your CV start with a result from now on?', quote: lower[0].find(hasFigure), why: `On ${word(lower.length)} of those CVs, the first line under your newest job has no number, and this one stands further down.`,
@@ -1207,7 +1208,7 @@ function otherTitle(_, root) {
 /** Few of them had a note to a person beside the form. */
 function someoneFirst(silent, root) {
   const [keyOf, asked] = [loadNameBook(root), placesAsked(root)];
-  const wrote = silent.filter(({ n, company }) => asked.has(keyOf(company)) || loadKit(n, root)?.people?.found?.some((person) => person.message?.sent)).length;
+  const wrote = silent.filter(({ n, company }) => asked.has(keyOf(company)) || seeKit(n, root)?.people?.found?.some((person) => person.message?.sent)).length;
   return wrote * 4 > silent.length || writesFirst(root) ? null : {
     what: 'Shall we write to someone there before you apply?', why: `I know of ${wrote ? `a note from you to a person for ${word(wrote)}` : 'no note from you to a person for any'} of them. A short one to the right person can help.`,
     say: 'Write to someone first', done: 'When an application is ready and I have found someone there, I name them before you apply.', to: { change: 'person' },
@@ -1295,9 +1296,12 @@ export function openQuestions({ applications, jobs, quiet = false }, root = getC
   const ready = rests ? [] : applications.filter((a) => a.stage === 'ready' && !a.after);
   const closes = (a) => jobs.find((job) => job.ids.includes(a.job_id))?.read?.closes_on ?? null;
   let bare;
-  /** The lines of their CV without a result. Two kinds of question start from them, and what they told me about those is in every application. */
-  const bareLines = () => (bare ??= thinLines(readText(path.join(root, 'cv.md')), everythingTold(root)));
-  return Object.entries(KINDS).filter(([kind]) => !rests || WHILE_RESTING.test(kind)).flatMap(([kind, { from, weight }]) => from({ applications, ready, jobs, closes, root, quiet, bareLines }).map((q) => ({ kind, weight, now: false, words: null, ...q })));
+  let all;
+  /** What they told me, which is in every application. Three kinds of question look at it. */
+  const told = () => (all ??= everythingTold(root));
+  /** The lines of their CV without a result. Two kinds of question start from them. */
+  const bareLines = () => (bare ??= thinLines(readText(path.join(root, 'cv.md')), told()));
+  return Object.entries(KINDS).filter(([kind]) => !rests || WHILE_RESTING.test(kind)).flatMap(([kind, { from, weight }]) => from({ applications, ready, jobs, closes, root, quiet, told, bareLines }).map((q) => ({ kind, weight, now: false, words: null, ...q })));
 }
 
 const rested = (entry, day) => !entry.answer && !entry.gone && !entry.turn && daysFrom(entry.shown, day) >= restsAfter(entry.q?.id);

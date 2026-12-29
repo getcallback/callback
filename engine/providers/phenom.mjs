@@ -184,6 +184,7 @@ export default {
             locationData: {},
           }),
         });
+        if (!Array.isArray(json?.refineSearch?.data?.jobs) && json?.refineSearch?.totalHits !== 0) throw new Error('phenom: the answer has no list of jobs');
       } catch (err) {
         // Keep the earlier pages. When no page ever worked the board is broken, and an empty list would read as "no jobs".
         if (!anyPageSucceeded) throw err;

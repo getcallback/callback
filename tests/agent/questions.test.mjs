@@ -824,6 +824,7 @@ test('someone who set up with version 1.8 is asked once about all the newer name
   assert.deepEqual(titles().slice(0, 3), ['Backend', 'Software Engineer', 'SRE']);
   assert.ok(['SWE', 'Staff Engineer', 'Python'].every((name) => titles().includes(name)));
   assert.ok(!titles().includes('Software Developer'), 'a name from before that they do not have may be one they took out');
+  assert.deepEqual(['Senior Engineer', 'Senior Engineer - Piping'].map(buildTitleFilter(loadYaml(portals()).title_filter)), [true, false]);
   assert.match(portals(), /^# my list\n[\s\S]*# what I do\n[\s\S]*added_by_hand:\n {2}titles:\n {4}- "SRE"\n$/);
   assert.equal(ask(), undefined);
 

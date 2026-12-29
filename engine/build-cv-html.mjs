@@ -15,6 +15,7 @@ import { styleOf } from '../web/src/lib/cv-page/design.mjs';
 import { elsewhere, shortPlace, shownUrl, withBars } from '../web/src/lib/cv-page/one-row.mjs';
 import { datesAlike } from '../web/src/lib/cv-page/periods.mjs';
 import { loadYaml } from './lib/yaml-document.mjs';
+import { isMainModule } from './lib/is-main-module.mjs';
 import { stripEmptySections } from './cv-sections-core.mjs';
 import { getCallbackRoot, getProfilePath } from './path-resolver.mjs';
 import { validateLockedSections, sectionKey } from './generate-pdf.mjs';
@@ -25,14 +26,10 @@ import { PAGE_WIDTHS, resolvePageFormat } from './lib/page-format.mjs';
 import { PARTIAL_SECTIONS, declaredSections, parseMeta } from './lib/template-manifest.mjs';
 
 const CODE_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
-const DATA_ROOT = getCallbackRoot();
-const trackerPath = resolveTrackerPath(DATA_ROOT);
-const workspaceRoot = resolveWorkspaceRoot(trackerPath);
 const TEMPLATE_PATH = resolve(CODE_ROOT, 'templates', 'cv-template.html');
 const CONTACT_ROW_RE = /<div class="contact-row">[\s\S]*?<\/div>/;
 const TITLE_BLOCK_RE = /\n([ \t]*)\{\{TITLE_BLOCK\}\}/g;
 
-const PROFILE_PATH = getProfilePath();
 const PHOTO_MIME_BY_EXT = new Map([
   ['.png', 'image/png'],
   ['.jpg', 'image/jpeg'],
@@ -108,7 +105,7 @@ function sanitizeImageSrc(src) {
 // the one in config/profile.yml.
 function profilePhotoValue() {
   try {
-    const doc = loadYaml(readFileSync(PROFILE_PATH, 'utf-8'));
+    const doc = loadYaml(readFileSync(getProfilePath(), 'utf-8'));
     const value = doc?.candidate?.photo;
     return typeof value === 'string' ? value.trim() : '';
   } catch {
@@ -118,7 +115,7 @@ function profilePhotoValue() {
 
 // Beside the profile first, then in the program's own folder, for a photo that stayed there when the data moved.
 function resolveProfileRelative(photo) {
-  const fromDataRoot = resolve(DATA_ROOT, photo);
+  const fromDataRoot = resolve(getCallbackRoot(), photo);
   if (existsSync(fromDataRoot)) return fromDataRoot;
   const fromCheckout = resolve(CODE_ROOT, photo);
   return existsSync(fromCheckout) ? fromCheckout : fromDataRoot;
@@ -634,7 +631,7 @@ function renderReport(given, partials) {
   const sectionTitles = { ...DEFAULT_SECTION_TITLES, ...(payload.sections || {}) };
   const candidate = payload.candidate || {};
   const placed = (list) => (Array.isArray(list) ? list.map((one) => (one?.location ? { ...one, location: elsewhere(String(one.location), candidate.location) } : one)) : list);
-  const pageWidth = PAGE_WIDTHS[resolvePageFormat(payload.page_format, { profilePath: PROFILE_PATH })];
+  const pageWidth = PAGE_WIDTHS[resolvePageFormat(payload.page_format, { profilePath: getProfilePath() })];
 
   const substitutions = {
     LANG: escapeHtml(payload.lang || 'en'),
@@ -733,12 +730,12 @@ function countBullets(payload) {
   return ex.length;
 }
 
-async function writeAndReport(html, absOutput, payload, warnings) {
+async function writeAndReport(html, absOutput, payload, warnings, console) {
   const outDir = dirname(absOutput);
   if (!existsSync(outDir)) await mkdir(outDir, { recursive: true });
 
-  const lockedKeys = readLockedSections(PROFILE_PATH, sectionKey);
-  const cvPath = resolve(workspaceRoot, 'cv.md');
+  const lockedKeys = readLockedSections(getProfilePath(), sectionKey);
+  const cvPath = resolve(resolveWorkspaceRoot(resolveTrackerPath(getCallbackRoot())), 'cv.md');
   const cvMarkdown = existsSync(cvPath) ? readFileSync(cvPath, 'utf-8') : '';
   validateLockedSections(html, cvMarkdown, lockedKeys);
 
@@ -771,9 +768,8 @@ const HTML_SECTION_SLOTS = {
   awards: 'AWARDS', interests: 'INTERESTS', skills: 'SKILLS', consent: 'CONSENT',
 };
 
-async function main() {
-  const args = process.argv.slice(2);
-
+/** Gives back the exit code. `console`: where it says what it did, for a program that calls it. */
+export async function runCli(args = process.argv.slice(2), console = globalThis.console) {
   if (args.length === 0 || args.includes('--help')) {
     console.error('Usage:');
     console.error('  node engine/build-cv-html.mjs <input.json> <output.html> [template.html]');
@@ -790,7 +786,7 @@ async function main() {
     console.error('  `sections: all` or `sections: experience, education` in the');
     console.error('  <!-- callback-template --> block makes a missing or malformed');
     console.error('  partial fail the build instead of falling back.');
-    process.exit(args.includes('--help') ? 0 : 1);
+    return args.includes('--help') ? 0 : 1;
   }
 
   // Taken by position, a mistyped flag would become the name of the output file.
@@ -798,12 +794,12 @@ async function main() {
   if (stray) {
     console.error(`Unknown flag: ${stray}`);
     console.error('Usage: node engine/build-cv-html.mjs <input.json> <output.html> [template.html]');
-    process.exit(1);
+    return 1;
   }
   const [inputPath, outputPath, templateArg] = args;
   if (!inputPath || !outputPath) {
     console.error('Usage: node engine/build-cv-html.mjs <input.json> <output.html> [template.html]');
-    process.exit(1);
+    return 1;
   }
 
   const absInput = resolve(inputPath);
@@ -812,18 +808,18 @@ async function main() {
 
   if (!existsSync(absInput)) {
     console.error(`Input file not found: ${absInput}`);
-    process.exit(1);
+    return 1;
   }
   const inputStat = await stat(absInput, { bigint: true });
   const outputStat = existsSync(absOutput) ? await stat(absOutput, { bigint: true }) : null;
   if (outputStat && (realpathSync.native(absOutput) === realpathSync.native(absInput)
     || (inputStat.ino !== 0n && inputStat.dev === outputStat.dev && inputStat.ino === outputStat.ino))) {
     console.error(`Output path is the input file: ${absOutput}`);
-    process.exit(1);
+    return 1;
   }
   if (!existsSync(templatePath)) {
     console.error(`Template not found: ${templatePath}`);
-    process.exit(1);
+    return 1;
   }
 
   let payload;
@@ -832,7 +828,7 @@ async function main() {
     payload.candidate = await prepareCandidatePhoto(payload.candidate);
   } catch (err) {
     console.error(`Failed to prepare CV input: ${err.message}`);
-    process.exit(1);
+    return 1;
   }
 
   const { errors, warnings } = validatePayload(payload);
@@ -840,7 +836,7 @@ async function main() {
     console.error('Invalid CV payload:');
     for (const message of errors) console.error(`  - ${message}`);
     console.error(JSON.stringify({ valid: false, errors, warnings }, null, 2));
-    process.exit(1);
+    return 1;
   }
 
   const template = await readFile(templatePath, 'utf-8');
@@ -852,11 +848,11 @@ async function main() {
     html = renderHtml(template, payload, templatePath);
   } catch (err) {
     console.error(err.message);
-    process.exit(1);
+    return 1;
   }
 
-  await writeAndReport(html, absOutput, payload, warnings);
-  process.exit(0);
+  await writeAndReport(html, absOutput, payload, warnings, console);
+  return 0;
 }
 
-main();
+if (isMainModule(import.meta.url)) process.exit(await runCli());

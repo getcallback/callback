@@ -14,7 +14,7 @@ for (const one of systems) one.addEventListener('change', () => choose(one.value
 if (system === 'windows') document.documentElement.classList.add('computer'); // with only a touch screen, style.css takes it for a tablet
 
 async function copy(button, text, then, otherwise) {
-  const label = button.textContent;
+  const label = button.dataset.label ??= button.textContent; // the second of two quick presses finds “Copied” there
   const done = await clipboard.writeText(text).then(() => true, () => false); // an app that shows web pages inside itself can say no
   button.textContent = done ? 'Copied' : 'Not copied';
   part('said').textContent = done ? `Copied. ${then}` : `Not copied. ${otherwise}`;

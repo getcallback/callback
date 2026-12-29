@@ -251,6 +251,10 @@ export function paperHtml(cv) {
 const MARKS = { "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'", "&nbsp;": " ", "&amp;": "&" };
 /** The page as plain text, for a form that has a box and takes no file. @param {import("./types").Cv} cv */
 export const paperText = (cv) => paperHtml(cv).replace(/\s+/g, " ").replace(/(class="skill-category"[^>]*>[^<]+)/g, "$1:")
+  // On the page its style writes what stands between two parts, and an address is behind "linkedin/ada". A text has only its words.
+  .replace(/(?<=<div class="contact-row"> ).*?(?= <\/div>)/, (row) => row.replaceAll("> <", "> | <"))
+  .replace(/(?<!">)<\/span>(?= <span class="(?:job-company|edu-org|cert-org|cert-year)")/g, "</span>,")
+  .replace(/<a href="https?:\/\/(?:www\.)?([^"]+?)\/?"([^>]*)>(.*?)<\/a>/g, (_, to, at, words) => (at.includes("candidate.") || words === to ? to : `${words} (${to})`))
   .replace(/<div class="section"[^>]*>/g, "\n\f").replace(/<li\b[^>]*>/g, "\n- ").replace(/<\/(?:div|h1|ul)>/g, "\n").split(/<[^>]+>/).join("")
   .replace(/&(?:lt|gt|quot|#39|nbsp|amp);/g, (mark) => MARKS[mark])
   .replace(/ {2,}/g, " ").replace(/ *\n[ \n]*/g, "\n").replace(/\f ?/g, "\n").trim();

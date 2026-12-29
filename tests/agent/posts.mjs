@@ -121,9 +121,19 @@ export const ASKS_MONEY = [
   'We pay well and a registration fee of ₹2,000 applies.',
   'Acme pays your salary once the joining fee of ₹3,000 is received.',
   'We handle visas for a processing fee of $200.',
+  'Then pay $50 to start your training.',
+  'Please pay a deposit of 200 USD for your laptop before we send the contract.',
+  'Transfer 150 € before Friday to keep your place.',
+  'Pay: ₹1,999 before your onboarding call.',
+  'You get paid daily, but first pay $45 a month to unlock the tasks.',
 ];
 /** And in these the employer pays, or the money is part of the work. */
 export const NO_FEE = [
+  'You will build the service that computes processing fees of $0.10 for each payment.',
+  'You own our deposit product: customers deposit $500 before they start to trade.',
+  'You will build features that let customers top up their wallet in two taps.',
+  'Own the top-up service: users recharge their prepaid account in 120 countries.',
+  'You will build the platform where tenants pay a refundable deposit of $500.',
   'Visa costs are paid by the company.',
   'Visa fees will be borne by the employer.',
   'All visa and work permit costs are paid by us.',
@@ -169,6 +179,13 @@ export const NO_FEE = [
   'Pay: $120,000 to $150,000 a year.',
   'Please send your CV with your expected salary, e.g. $90,000.',
   'You are responsible for keeping inference costs below $1 a day.',
+  'We pay €60,000 a year before tax.',
+  'We would pay you $60 an hour to start.',
+  'Acme can pay up to $180,000 to start, more after a year.',
+  'Starting pay $85,000 to $95,000 before bonus.',
+  'Pay: ₹30,00,000 a year to build UPI payments and to secure our cloud.',
+  'We pay 60.000 € a year before tax, and up to 5,000 EUR for a move.',
+  'You will send reports to 3 European teams before each release.',
 ];
 /** What the code still gets wrong. A sentence that comes right moves up to its list. */
 export const NOT_YET = {
@@ -180,7 +197,7 @@ export const NOT_YET = {
     'Buy the software licence for $90 and we pay you back in the first month.',
   ],
   flagged: [
-    'You will build the service that computes processing fees of $0.10 for each payment.',
-    'You own our deposit product: customers deposit $500 before they start to trade.',
+    'We move the registration fee online: today students pay $50 in five steps.',
+    'Merchants add funds to their balance and pay suppliers in 30 currencies.',
   ],
 };

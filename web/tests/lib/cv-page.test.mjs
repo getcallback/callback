@@ -78,8 +78,8 @@ test("the room between the margins is a whole px, as a browser prints it", () =>
 });
 
 test("the page as text has every word of it, a line for each bullet, and no markup", () => {
-  const cv = { candidate: { name: "Tara Quill", title: "Backend engineer", email: "tara@example.com" }, experience: [{ company: "Lumen & Co", role: "Engineer", dates: "2022 - Now", bullets: ["Cut **search to 600 ms**", "Built the [cache](https://x.example)"] }], skills: [{ category: "Languages", items: "Go | SQL" }] };
-  assert.equal(paperText(cv), "Tara Quill\nBackend engineer\ntara@example.com\n\nWork Experience\nEngineer Lumen & Co\n2022 - Now\n- Cut search to 600 ms\n- Built the cache\n\nSkills\nLanguages: Go | SQL");
+  const cv = { candidate: { name: "Tara Quill", title: "Backend engineer", email: "tara@example.com", linkedin: { url: "https://www.linkedin.com/in/tara-example/", display: "linkedin/tara-example" } }, experience: [{ company: "Lumen & Co", role: "Engineer", dates: "2022 - Now", bullets: ["Cut **search to 600 ms**", "Built the [cache](https://x.example/a?b=1&c=2)"] }], skills: [{ category: "Languages", items: "Go | SQL" }] };
+  assert.equal(paperText(cv), "Tara Quill\nBackend engineer\ntara@example.com | linkedin.com/in/tara-example\n\nWork Experience\nEngineer, Lumen & Co\n2022 - Now\n- Cut search to 600 ms\n- Built the cache (x.example/a?b=1&c=2)\n\nSkills\nLanguages: Go | SQL", "each address is one that opens");
 });
 
 test("a link is as short as people say it, and a job says its place only when the top of the page does not", () => {

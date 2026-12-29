@@ -343,15 +343,20 @@ function describeTime(t, warnings, label, vtimezones = new Map()) {
 }
 
 const URL_RE = /https?:\/\/[^\s<>"'\\)\]]+/gi;
-const MEETING_HOST_RE = /(zoom\.us|zoomgov\.com|teams\.microsoft\.com|teams\.live\.com|meet\.google\.com|webex\.com|gotomeeting\.com|goto\.com|whereby\.com|bluejeans\.com|chime\.aws|hirevue\.com|calendly\.com)/i;
+const MEETING_HOST_RE = /(zoom\.us|zoomgov\.com|teams\.microsoft\.com|teams\.live\.com|meet\.google\.com|webex\.com|gotomeeting\.com|goto\.com|whereby\.com|bluejeans\.com|chime\.aws|hirevue\.com)/i;
+const BOOKING_RE = /calendly\.com/i;
+/** Nobody meets on the front page of a company, on somebody's profile or where a mailing list is left. */
+const NO_ROOM_RE = /^https?:\/\/[^/?#]+\/?$|\/\/(?:[\w-]+\.)*(?:linkedin|twitter|x|facebook|instagram|youtube|glassdoor)\.com\/|unsubscribe|privacy|preferences/i;
 
-/** The first link that looks like a meeting, else the first link, else null. */
+export const isMeetingUrl = (url) => MEETING_HOST_RE.test(url ?? '');
+
+/** The first link that looks like a meeting, else one to pick a time with, else the first that can be a room, else null. */
 export function findMeetingUrl(...texts) {
   const urls = [];
   for (const t of texts) {
     for (const m of String(t ?? '').matchAll(URL_RE)) urls.push(m[0].replace(/[.,;:!?]+$/, ''));
   }
-  return urls.find((u) => MEETING_HOST_RE.test(u)) ?? urls[0] ?? null;
+  return urls.find(isMeetingUrl) ?? urls.find((u) => BOOKING_RE.test(u)) ?? urls.find((u) => !NO_ROOM_RE.test(u)) ?? null;
 }
 
 function personName(prop) {

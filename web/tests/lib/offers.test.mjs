@@ -78,6 +78,8 @@ test("offers beside each other compare like with like, and a row that says nothi
   assert.deepEqual(row("Shares"), ["$100,000 over 4 years. The first part after 1 year", "None named"]);
   assert.deepEqual(row("Answer by"), ["Tomorrow, 26 December", "Not stated"]);
   assert.equal(row("On call"), undefined, "neither speaks of it");
+  const whole = offerRows([entry("1", null, { total: { amount: 44e5, quote: "" }, paid: null, fixed: null, sure: null, whole: null }), entry("2", null, {})]);
+  assert.deepEqual(whole.find(({ name }) => name === "In a full year").cells[0], { main: "₹44 lakh", notes: ["They do not say how much of it is certain"] });
   const tied = offerRows([entry("1", null, { terms: { compete: "You may not work in payroll for 12 months.", on_call: null, own_work: null }, stock_terms: { ...shares(null), options: true, price: "at $4 each", leaving: "You lose what you have not bought after 90 days." } }), entry("2", null, {})]);
   assert.deepEqual(tied.find(({ name }) => name === "Working for a competitor afterwards").cells.map(({ main }) => main), ["You may not work in payroll for 12 months.", "Nothing named"]);
   assert.deepEqual(tied.find(({ name }) => name === "Shares").cells[0].notes, ["They bring you money only when a share is worth more than the price in the offer", "You lose what you have not bought after 90 days."]);

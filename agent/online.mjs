@@ -4,6 +4,8 @@ import { connect } from 'node:net';
 const HOST = 'api.anthropic.com';
 export const NO_LINE = 'I cannot reach Claude. Check your internet connection.';
 export const OFFLINE = NO_LINE.replace(/\.$/, ', then try again.');
+/** How a search ends that reached nothing, as behind the page where a hotel asks for a login. It waits for the line like the rest, or the morning would be without a search. */
+export const NO_BOARDS = 'job board could be read. Check the internet connection.';
 
 /** Fifteen seconds is long for one connection, so a slow line that works still counts. */
 const reachable = () => new Promise((resolve) => {

@@ -17,13 +17,13 @@ const FILES = {
 };
 
 /** A server that answers byte ranges, through the text decoder the provider asks for. */
-function serve(files, { asked = [], etags } = {}) {
+function serve(files, { asked = [], etags, headers: more = {} } = {}) {
   return {
     asked,
     fetchText: async (url, { headers, charset, redirect, version, onResponse }) => {
       const system = url.match(/\/jobs\/v1\/(\w+)\/jobs\.parquet$/)[1];
       asked.push(`${system} ${headers.range}${version ? ` of ${version}` : ''}`);
-      onResponse?.({ status: 206, headers: new Headers({ etag: etags?.[asked.length] ?? '"today"' }) });
+      onResponse?.({ status: 206, headers: new Headers({ etag: etags?.[asked.length] ?? '"today"', ...more }) });
       if (!files[system]) throw Object.assign(new Error('HTTP 404'), { status: 404 });
       if (redirect !== 'error') throw new Error('a redirect must be refused');
       const [, from, to] = headers.range.match(/^bytes=(\d*)-(\d+)$/);
@@ -81,10 +81,24 @@ await check('a row that is older than the last look is kept when its group has s
     Date.now = realNow;
   }
 });
+await check('a job without a date is taken only from the system that gives none, and gets no made-up day', async () => {
+  const undated = async (system) => (await stapply.fetch({ systems: [system] }, { ...serve({ [system]: FILES.plain }), sinceMs, titleWanted })).filter((job) => !('postedAt' in job)).map(({ company }) => company);
+  deepStrictEqual([await undated('ashby'), await undated('successfactors')], [[], ['Undated']]);
+});
 await check('one system that fails is named, and the others are still read', async () => {
   const jobs = await stapply.fetch({ systems: ['ashby', 'lever'] }, { ...serve({ ashby: FILES.plain }), sinceMs, titleWanted });
   deepStrictEqual(jobs.length, 2);
-  deepStrictEqual(jobs.truncated, { reason: "could not read lever (HTTP 404)" });
+  deepStrictEqual(jobs.truncated, { reason: "could not read lever (HTTP 404)", away: ['lever'] });
+});
+await check('a file that was not built again for three days is said, by the clock of the site and not of this computer', async () => {
+  const read = (built, date = 'Mon, 28 Dec 2026 01:00:00 GMT') => stapply.fetch({ systems: ['ashby'] }, { ...serve({ ashby: FILES.plain }, { headers: { date, 'last-modified': built } }), sinceMs, titleWanted });
+  const [old, new_] = [await read('Fri, 25 Dec 2026 00:00:00 GMT'), await read('Sun, 27 Dec 2026 00:00:00 GMT')];
+  deepStrictEqual([old.length, old.truncated, new_.truncated], [2, { reason: 'old', away: ['ashby'] }, undefined]);
+});
+await check('dates written in another way are an error, never a day without new jobs', async () => {
+  const changed = Buffer.from(FILES.dictionary.toString('latin1').replaceAll('2025-01-01', 'last month'), 'latin1');
+  const err = await stapply.fetch({ systems: ['ashby'] }, { ...serve({ ashby: changed }), sinceMs: Date.parse('2027-01-01'), titleWanted }).then(() => null, (e) => e);
+  if (!/dates are written in a way I cannot read/.test(err?.message ?? '')) throw new Error(`got ${err?.message}`);
 });
 await check('a first search with enough jobs starts no further system', async () => {
   const ctx = serve({ ashby: FILES.plain, lever: FILES.plain });
@@ -97,6 +111,24 @@ await check('a site that says no is not asked for the next system', async () => 
   const fetchText = async () => { asked += 1; throw Object.assign(new Error('HTTP 403'), { status: 403 }); };
   const err = await stapply.fetch({ systems: ['ashby', 'lever', 'gem', 'keka', 'workable', 'recruitee', 'personio', 'comeet'] }, { fetchText, sleep: async () => {}, sinceMs }).then(() => null, (e) => e);
   deepStrictEqual([asked, err?.status], [6, 403]);
+});
+await check('after a no, the pieces that wait for their turn are not asked for', async () => {
+  const { currentAbortSignal } = await import('../../engine/providers/_connection-scope.mjs');
+  let turns = 0;
+  const fetchText = async (url) => {
+    if (url.includes('ashby')) throw Object.assign(new Error('HTTP 429'), { status: 429 });
+    await new Promise((resolve) => { currentAbortSignal().addEventListener('abort', resolve); });
+    turns += 1;
+    throw new Error('stopped');
+  };
+  const err = await stapply.fetch({ systems: ['ashby', 'lever', 'gem'] }, { fetchText, sleep: async () => {}, sinceMs }).then(() => null, (e) => e);
+  deepStrictEqual([turns, err?.status], [2, 429]);
+});
+await check('when the first six get no answer, the others are not waited for', async () => {
+  const asked = [];
+  const systems = Array.from({ length: 20 }, (_, i) => `system_${i}`);
+  const err = await stapply.fetch({ systems }, { ...serve({}, { asked }), sleep: async () => {}, sinceMs, titleWanted }).then(() => null, (e) => e);
+  deepStrictEqual([/nothing could be read/.test(err?.message ?? ''), new Set(asked.map((a) => JSON.stringify(a.url ?? a))).size], [true, 6]);
 });
 await check('a file that is built again while it is read is an error, never a mix of two files', async () => {
   const jobs = await stapply.fetch({ systems: ['ashby'] }, { ...serve({ ashby: FILES.plain }, { etags: { 7: '"tomorrow"' } }), sinceMs, titleWanted }).then(() => null, (e) => e);

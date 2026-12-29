@@ -5,12 +5,15 @@ import { fileURLToPath } from 'node:url';
 import { renameSyncWithRetry } from '../engine/lib/rename-retry.mjs';
 import { inDigits } from '../web/src/lib/money.mjs';
 import { newestFirst } from '../engine/cv-experience-order.mjs';
+import { runCli as drawCv } from '../engine/build-cv-html.mjs';
 import { applyManifestRow, launchChromium } from '../engine/generate-pdf.mjs';
 import { extractSkills } from '../engine/skill-extract.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { withPipelineLock } from '../engine/pipeline-lock.mjs';
 import { injectThemeStyle, readStyleTokens } from '../engine/theme-style.mjs';
 import { resolvePdfIndexPath, writeFileAtomic } from '../engine/tracker-utils.mjs';
+import { auditAts, isPass } from '../engine/verify-ats.mjs';
+import { runCli as checkFacts } from '../engine/verify-cv-facts.mjs';
 import { byFacts, lineSaying, loose, projectLines } from '../web/src/lib/cv-page/edits.mjs';
 import { askClaude } from './claude.mjs';
 import { loadPost } from './job-reads.mjs';
@@ -26,6 +29,7 @@ import { ownSummary, sectionOrder, withDates, yearsOn } from './grow.mjs';
 import { candidateOwnWords, voiceIssues, voiceTellMessage } from '../engine/cv-voice.mjs';
 import { CARRIES, CO_WORK, droppedCredit, flat, foreignName, historyLines, historyParts, inHistory, inOnePart, inventedLink, isTheirTool, isTheirTrade, leakedPay, ledNobody, namesOnly, newNames, newWording, problems, sameCount, saysMore, sentences, sharedWords, standsIn, unknownName, unlinked, yearsGiven, yearsIn } from './grounding.mjs';
 import { pagePicture } from './page-picture.mjs';
+import { openPrinter, printPdf } from './printer.mjs';
 import { approvedCv, hidePrivatePay, houseRules, isBreak, isIntern, mayHaveLeft, neverSay, pagesOf, paperFor, privatePay, profileSections, readProfile } from './person.mjs';
 import { knownOf, theirWords, toldElsewhere } from './told.mjs';
 import { trackOf } from './rounds.mjs';
@@ -100,12 +104,17 @@ export function cvSchema(approved, needs = [], wish = null, summary = false, poi
 }
 
 const WORK = 'engineer|developer|programmer|scientist|analyst|designer|researcher|architect|manager';
+const IS_TITLE = new RegExp(`\\b(?:${WORK}|lead)$`, 'i');
 /** What they call themselves at the top of their own CV: "Frontend developer who builds forms. Web designer at Kite" gives both. @param {string} facts */
 const callThemselves = (facts) => ownSummary(facts).split(/(?<=[.!?;])\s+|\n/).flatMap((one) => one.match(new RegExp(`^(?:(?:an?|the) )?((?:[\\p{L}\\d+#/-]+ ){0,3}(?:${WORK}))\\b`, 'iu'))?.[1] ?? []);
 /** More than this and it is no headline: it is read in one look, under the name. */
 const HEADLINE_WORDS = 7;
-/** The titles of the jobs they have had, without what stands behind them: "Backend Engineer (contract)" is "Backend Engineer". */
-const titlesHeld = ({ experience }) => [...new Set(experience.filter((job) => !isBreak(job) && !isIntern(job)).map((job) => job.role.replace(/\s*[(,|].*/, '')))];
+/** The titles of the jobs they have had, without what stands behind them: "Backend Engineer (contract)" is "Backend Engineer", and so is "Backend Engineer II - Payments". "Data Scientist / ML Engineer" is two, and "UI/UX Designer" is one. */
+const titlesHeld = ({ experience }) => [...new Set(experience.filter((job) => !isBreak(job) && !isIntern(job)).flatMap((job) => {
+  const role = job.role.replace(/\s*[(,|].*/, '');
+  const [first, ...more] = role.split(/\s*\/\s*|\s+[-\u2013\u2014]\s+/).map((part) => part.replace(/\s+(?:I{1,3}|IV|V|\d)$/, ''));
+  return IS_TITLE.test(first) ? [first, ...more.filter((part) => /\s/.test(part) && IS_TITLE.test(part))] : [role];
+}))];
 /** Where the title of a headline ends and the work begins: "Backend Engineer building payment APIs". */
 const ITS_WORK = /:|\s(?:who|that|for|with|(?!(?:learning|engineering|testing|computing|marketing)\b)\p{Ll}{2,}ing)\s/u;
 /** Why a new headline is no headline yet, or null. For the writer alone: what they type themselves is theirs. @param {object} approved the CV they approved */
@@ -557,10 +566,13 @@ async function canDraw() {
 export async function buildCv(payload, { json, html, pdf }, most = pagesOf(), vouched = '', was = null, history = null) {
   const script = (name, ...args) => run(process.execPath, [path.join(CODE_ROOT, name), ...args], { cwd: getCallbackRoot(), maxBuffer: 8e6 });
   const failed = (wrong, facts) => ({ wrong, needs: onlyThey(wrong, payload), ...(facts && { facts }) });
-  const draw = (page) => { writeFileSync(json, JSON.stringify(page, null, 1)); return script('engine/build-cv-html.mjs', json, html, TEMPLATE); };
+  const draw = async (page) => {
+    writeFileSync(json, JSON.stringify(page, null, 1));
+    if (await drawCv([json, html, TEMPLATE], { log() {}, error() {} }).catch(() => 1)) await script('engine/build-cv-html.mjs', json, html, TEMPLATE); // which says what is wrong
+  };
   const print = async () => {
     // Its own fact and voice checks are the two below, which have run by then.
-    const output = outputOf(await script('engine/generate-pdf.mjs', html, pdf, `--format=${payload.page_format ?? 'a4'}`, `--max-pages=${most}`, '--strict-pages', '--allow-reorder', '--skip-fact-check').catch(async (err) => { await canDraw(); throw err; }));
+    const output = outputOf(await printPdf(html, pdf, `--format=${payload.page_format ?? 'a4'}`, `--max-pages=${most}`, '--strict-pages', '--allow-reorder', '--skip-fact-check').catch(async (err) => { await canDraw(); throw err; }));
     return { output, fill: Number(output.match(/Page fill: (\d+)%/)?.[1]) || null };
   };
   const said = ({ output }, what) => output.split('\n').filter((line) => line.startsWith(`⚠️  ${what}`)).map((line) => line.replace(/^⚠️\s*/, ''));
@@ -568,6 +580,7 @@ export async function buildCv(payload, { json, html, pdf }, most = pagesOf(), vo
   try {
     const gaps = (payload.experience ?? []).map((job) => ['company', 'role', 'dates'].filter((field) => !String(job?.[field] ?? '').trim()).join(', '));
     if (gaps.some(Boolean)) return failed(gaps.flatMap((none, at) => (none ? `experience[${at}] is missing ${none}` : [])).join('; '));
+    if (most) openPrinter();
     await draw({ ...payload, hidden: undefined }); // what they hide can come back, and it counts as true from then on
     const known = `${theirWords(knownOf())}\n\n${vouched}`;
     // The engine reads files, and what they told me since is in none of theirs.
@@ -596,7 +609,7 @@ export async function buildCv(payload, { json, html, pdf }, most = pagesOf(), vo
     const page = readFileSync(html, 'utf8');
     const voice = voiceTellMessage(voiceIssues(page, `${readFileSync(path.join(getCallbackRoot(), 'cv.md'), 'utf8')}\n${candidateOwnWords(getCallbackRoot())}`), 'the CV');
     if (voice) return failed(voice);
-    await script('engine/verify-ats.mjs', html);
+    if (!isPass(auditAts(page))) await script('engine/verify-ats.mjs', html); // which says what is wrong
     if (!most) return { polish: null, fill: null, unsure, rows: [] };
     const small = payload.design?.size ? null : smallerType(was);
     printed = last = await print().catch((err) => {
@@ -609,10 +622,12 @@ export async function buildCv(payload, { json, html, pdf }, most = pagesOf(), vo
     if (larger && fill && fill < larger.under) {
       // Type that pushes a line onto a third row is no help to the reader. The editor chooses the same way (paper.tsx).
       const long = (page) => said(page, 'Line check').filter((line) => /runs to \d+ lines/.test(line)).length;
-      for (const style of [larger.style, null]) {
-        writeFileSync(html, style ? injectThemeStyle(page, style) : page);
-        last = await print().catch((err) => { if (!style) throw err; });
-        if (last && long(last) <= long(printed)) break;
+      const usual = [html, pdf].map((file) => [file, readFileSync(file)]);
+      writeFileSync(html, injectThemeStyle(page, larger.style));
+      last = await print().catch(() => null);
+      if (!last || long(last) > long(printed)) {
+        for (const [file, was] of usual) writeFileSync(file, was);
+        last = printed;
       }
     }
   } catch (err) {
@@ -632,12 +647,11 @@ export const theirFiles = (root = getCallbackRoot()) => ['cv.md', 'article-diges
 
 /** What the fact check has against a rendered page, claim by claim. `verdict` is "block" when it cannot be used. `sources`: files to check against instead of their history alone. */
 export async function factProblems(html, sources = []) {
-  try {
-    return JSON.parse((await run(process.execPath, [path.join(CODE_ROOT, 'engine/verify-cv-facts.mjs'), '--json', html, ...sources.flatMap((file) => ['--source', file])], { cwd: getCallbackRoot(), maxBuffer: 8e6 })).stdout);
-  } catch (err) {
-    if (typeof err.code !== 'number' || !err.stdout) throw err;
-    return JSON.parse(err.stdout);
-  }
+  let [stdout, stderr] = ['', ''];
+  // Here and not in a program of its own: its patterns are slow to make, and from the second page on they are there.
+  checkFacts(['--json', html, '--config', path.join(getCallbackRoot(), 'config', 'cv-facts.json'), ...sources.flatMap((file) => ['--source', file])], { log: (text) => { stdout = text; }, error: (text) => { stderr += `${text}\n`; } });
+  if (!stdout) throw Object.assign(new Error('The fact check could not start.'), { code: 1, stderr });
+  return JSON.parse(stdout);
 }
 
 export const cvFiles = (number, company, name, root = getCallbackRoot()) => {
@@ -816,8 +830,11 @@ export async function writeCv({ number, job, post, evaluation, step = () => {}, 
     const refused = problems(loose, secret, claims, yearsOfTools(data.headline, approved, facts), data.headline !== now?.candidate?.title && longHeadline(data.headline, approved), deniedClaim(payload, fresh), lostJobs(payload, approved), plea && `"${plea}" is about their own permit. When an employer hears of that is theirs to decide, so leave it out, and out of \`left_out\`. A line about work they did opens with the verb of that work.`);
     // Both, whatever the first one says: a fault that is only named on the next try costs a try.
     const result = await buildCv(payload, draft, pages, '', was);
-    return { ...result, wrong: problems(refused, result.wrong), data, payload, fresh, words: [...new Set([...(refused ? refusedWords(refused) : []), ...(result.wrong ? refusedWords(result.wrong, result.facts) : [])])] };
+    // The next draft is written over these, so whoever goes back to this one puts them back.
+    const files = result.wrong ? [] : [draft.json, draft.html, draft.pdf].map((file) => [file, readFileSync(file)]);
+    return { ...result, files, wrong: problems(refused, result.wrong), data, payload, fresh, words: [...new Set([...(refused ? refusedWords(refused) : []), ...(result.wrong ? refusedWords(result.wrong, result.facts) : [])])] };
   };
+  const putBack = ({ files }) => { for (const [file, was] of files) writeFileSync(file, was); };
   try {
     await ask({
       task: 'write', schema: cvSchema(approved, asks.map(({ need }) => need), wish, byThem || Boolean(now?.summary) || changesWork(approved, job.title), now?.projects?.some(({ bullets }) => bullets?.length) || undefined), retries: TRIES - 1,
@@ -849,7 +866,7 @@ export async function writeCv({ number, job, post, evaluation, step = () => {}, 
           for (let some = more; some.length; some = some.slice(0, -1)) {
             const fuller = await judge(add(from, some));
             if (!fuller.wrong && overTwoLines(fuller.polish, fuller.data).every((line) => theirOwn.has(line))) { result = fuller; return; }
-            if (some.length === 1) await buildCv(result.payload, draft, pages, '', was); // the files are the ones of the page that stays
+            if (some.length === 1) putBack(result); // the files are the ones of the page that stays
           }
         };
         await fill(result.data, awardsForRoom(spareAwards, result.data, result.fill), withAwards);
@@ -863,10 +880,10 @@ export async function writeCv({ number, job, post, evaluation, step = () => {}, 
         toldOfRoom ||= /Page fill:/.test(result.polish ?? '');
         return polish && attempt < TRIES_FOR_POLISH - 1 ? `the page needs a little work: ${polish}` : null;
       },
-    }).catch(async (err) => {
+    }).catch((err) => {
       // A page that passed every fact check and only wanted polish beats no page at all.
       if (!built) throw stop && err.fix ? new Error(stop) : err;
-      await buildCv(built.payload, draft, pages, '', was);
+      putBack(built);
     });
     if (!stillWanted()) return null;
     // One more look at the lines that leave white behind them. The page is good without it, so nothing that goes wrong here stops it.
@@ -874,15 +891,15 @@ export async function writeCv({ number, job, post, evaluation, step = () => {}, 
     const early = worthMore(workLines(built.data).filter((line) => !theirOwn.has(line)), rowOf, hasRoom);
     if (early.length) {
       step('Giving each line its full row');
-      const [good, files] = [built, [draft.json, draft.html, draft.pdf].map((file) => [file, readFileSync(file)])]; // each try writes over them
+      const good = built;
       try {
         const ways = await otherWays(early.map((line) => ({ line, want: fuller(line, rowOf(line), hasRoom) })), { page: good.payload, post, known, rules, ask });
         const next = await withFuller(good, early.map((line, i) => ({ line, ways: ways[i] ?? [] })), judge, theirOwn);
-        if (next !== good && !(await buildCv(next.payload, draft, pages, '', was)).wrong) built = { ...next, fresh: [...new Set([...next.fresh, ...next.unsure])] };
+        if (next !== good) built = { ...next, fresh: [...new Set([...next.fresh, ...next.unsure])] };
       } catch (err) {
         console.error(err);
       }
-      if (built === good) for (const [file, was] of files) writeFileSync(file, was);
+      putBack(built);
     }
     if (!stillWanted()) return null;
     const files = cvFiles(number, job.company, approved.candidate.name);

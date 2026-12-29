@@ -313,6 +313,28 @@ const ATS_PROVIDERS = [
     interpret: (json, { id }, status) => classifyVdabVacancy(json, id, status),
   },
   {
+    id: '4dayweek',
+    // 4dayweek.io/job/{slug}. The terms of the site keep software off this page and let it use the API.
+    match(u) {
+      const m = u.hostname === '4dayweek.io' ? u.pathname.match(/^\/job\/([a-z0-9-]+)\/?$/) : null;
+      return m ? { slug: m[1] } : null;
+    },
+    api: ({ slug }) => `https://4dayweek.io/api/v2/jobs/${slug}`,
+    interpretStatuses: [200, 404],
+    interpret: (json, { slug }, status) => openOnBoard('4 Day Week', status, json?.slug === slug),
+  },
+  {
+    id: 'jobtech',
+    // arbetsformedlingen.se/platsbanken/annonser/{id}, of the Swedish employment service. The page is empty until its script ran.
+    match(u) {
+      const m = /^(?:www\.)?arbetsformedlingen\.se$/.test(u.hostname) ? u.pathname.match(/^\/platsbanken\/annonser\/(\d+)\/?$/) : null;
+      return m ? { id: m[1] } : null;
+    },
+    api: ({ id }) => `https://jobsearch.api.jobtechdev.se/ad/${id}`,
+    interpretStatuses: [200, 404],
+    interpret: (json, { id }, status) => openOnBoard('Platsbanken', status, isSameId(json?.id, id), json?.removed === true),
+  },
+  {
     id: 'greenhouse-embedded',
     // Last in the list, so a board with its own entry answers for its own links.
     // The careers page of a company can have only gh_jid and no board. The redirect of the embed names the board, and the
@@ -405,6 +427,20 @@ export function classifyNoFluffJobsPosting(posting, httpStatus = 200) {
     code: 'nofluffjobs_status_unrecognised',
     reason: `No Fluff Jobs reports status ${String(posting.status)}; not a clear answer`,
   };
+}
+
+/**
+ * A board that answers 404 for a job it does not have, and otherwise with the job itself.
+ *
+ * @param {string} board
+ * @param {number} status
+ * @param {boolean} same whether the answer is about this job
+ * @param {boolean} [removed]
+ * @returns {{ result: 'active' | 'expired', code: string, reason: string } | null} null: not readable
+ */
+export function openOnBoard(board, status, same, removed = false) {
+  if (status === 404 || (same && removed)) return { result: 'expired', code: 'board_api_gone', reason: `${board} no longer has this job` };
+  return same ? { result: 'active', code: 'board_api_open', reason: `${board} returns the job (live)` } : null;
 }
 
 // A number too large to be exact (a 19-digit Tencent id) never matches.
@@ -578,6 +614,7 @@ export function resolveAtsApi(rawUrl) {
 // The systems whose public address gives the text of the job. BambooHR and Himalayas have their own in resolveJdApi().
 // One on each line, in alphabetical order, so that two changes seldom touch the same line.
 export const JD_TEXT_API_ATS = new Set([
+  '4dayweek',
   'ashby',
   'bamboohr',
   'greenhouse',
@@ -585,6 +622,7 @@ export const JD_TEXT_API_ATS = new Set([
   'hibob',
   'himalayas',
   'hirehive',
+  'jobtech',
   'lever',
   'smartrecruiters',
   'ultipro',
