@@ -78,7 +78,9 @@ export async function claimsWithoutProof(text, { kit, post = '', said = '' }, ro
     // "My two projects" counts what stands on their CV.
     const myProjects = (claim) => /^\d+ projects?$/.test(claim) && Number.parseInt(claim, 10) <= (approvedCv(root)?.projects ?? []).length;
     const proven = (claim) => myProjects(claim) || !stillInvented([claim], lines, history).length && !unsure.some((line) => numbers(inDigits(line)).includes(numbers(claim)[0]));
-    const counted = claims.filter((claim) => !isTheirs(claim) && !proven(claim) && !sameCount(claim, inDigits(text), inDigits(own)) && !byDates(claim, text, root));
+    // "I can join in 2 months", from somebody with 60 days of notice.
+    const isNotice = (claim) => /^\d+ months?$/.test(claim) && new RegExp(`\\b${Number.parseInt(claim, 10) * 30} days\\b`).test(own) && lines.some((line) => /\b(?:notice|start|join|leave|available)\b/i.test(line) && inDigits(line).includes(claim));
+    const counted = claims.filter((claim) => !isTheirs(claim) && !isNotice(claim) && !proven(claim) && !sameCount(claim, inDigits(text), inDigits(own)) && !byDates(claim, text, root));
     // The fact check says "₹90l" for "₹90 lakh". They see their own words.
     const asWritten = (claim) => { const [sum] = moneyIn(claim); return (sum && !sum.bare && moneyIn(text).find(({ low, high }) => low === sum.low && high === sum.high)?.said) || claim; };
     // One doubt for one figure, also when its whole sentence is in doubt for it.
