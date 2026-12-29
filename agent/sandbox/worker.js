@@ -13,6 +13,7 @@ const show = (v) => {
 const short = (text) => (text.length > 300 ? `${text.slice(0, 300)} …` : text);
 
 function same(a, b) {
+  if (Number.isSafeInteger(a) && Number.isSafeInteger(b)) return a === b; // a count that is one too high is wrong, however large it is
   if (typeof a === 'number' && typeof b === 'number') return a === b || Math.abs(a - b) <= Math.max(1e-9, 1e-6 * Math.max(Math.abs(a), Math.abs(b))) || (a !== a && b !== b);
   if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return a === b;
   if (Array.isArray(a) !== Array.isArray(b)) return false;

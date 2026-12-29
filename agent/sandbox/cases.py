@@ -22,6 +22,8 @@ class Printed(io.StringIO):
 def same(a, b):
     if isinstance(a, bool) or isinstance(b, bool):
         return a is b
+    if isinstance(a, int) and isinstance(b, int):  # a count that is one too high is wrong, however large it is
+        return a == b
     if isinstance(a, (int, float)) and isinstance(b, (int, float)):
         return a == b or math.isclose(a, b, rel_tol=1e-6, abs_tol=1e-9) or (a != a and b != b)
     if isinstance(a, (list, tuple, deque)) and isinstance(b, (list, tuple, deque)):

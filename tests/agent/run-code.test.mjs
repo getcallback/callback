@@ -68,6 +68,11 @@ test('rows without an order are the same when 10 is written 10.0, and never when
   assert.equal(await ask('SELECT MIN(a, 2) FROM t', 'SELECT MAX(1, MIN(a, 2)) - (a = 10) FROM t'), false);
 });
 
+test('a large whole number that is one off is wrong, and a fraction may differ by a hair', async () => {
+  const cases = [['f(2000000)', '2000000'], ['f(2000001)', '2000000'], ['f(0.1) + f(0.2)', '0.3']].map(([run, expect]) => ({ run, expect }));
+  for (const [language, code] of [['JavaScript', 'const f = (n) => n;'], ['Python', 'def f(n):\n    return n']]) assert.deepEqual(oks(await runCases({ language, code, cases })), [true, false, true], language);
+});
+
 test('their code cannot reach the network, this computer or the app', async (t) => {
   const asked = [];
   const server = createServer((req, res) => { asked.push(req.url); res.setHeader('access-control-allow-origin', '*').end('hello'); });
