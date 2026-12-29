@@ -127,6 +127,8 @@ test("a new pay or new years change no word they said, and not what they earn no
   const asked = changeNote(files, "goal", "50 LPA").files.notes;
   assert.ok(asked.includes(quoted) && asked.includes(more), asked);
   assert.match(asked, /Target:\*\* 50 LPA\./);
+  const one = changeNote({ ...files, notes: "## Your Comp Targets\n\n- Now at 40 LPA, want 40 LPA\n" }, "goal", "50 LPA").files.notes;
+  assert.match(one, /Now at 40 LPA, want 40 LPA\n[^]*in place of an older figure here:\*\* 50 LPA\./, "a line about both stays, and the new figure is beside it");
   const older = changeNote(files, "years", 6).files.notes;
   assert.ok(older.includes(quoted), older);
   assert.match(older, /^6 years of experience\./m);
