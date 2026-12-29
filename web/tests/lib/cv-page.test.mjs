@@ -300,6 +300,15 @@ test("what they pick can end in a section of their own", () => {
   assert.deepEqual([cv.more, cv.skills.length], [[], 2]);
 });
 
+test("a school or an issuer they emptied has its line on the page until it is written again, because a save asks for it", () => {
+  const drawn = (cv, path) => paperHtml(cv).includes(` data-path="${path}"`);
+  for (const path of ["education.0.org", "certifications.1.org"]) {
+    const empty = setRuns(CV, path, []);
+    assert.deepEqual([missingOn(CV, empty)?.path, drawn(empty, path)], [path, true]);
+  }
+  assert.equal(drawn(setRuns(CV, "certifications.0.title", runsOf("ML")), "certifications.0.org"), false, "one that was never there has no line");
+});
+
 test("the caret stays in a line when the one it was in is not drawn any more", () => {
   const page = { ...CV, experience: [{ ...CV.experience[0], location: "Halle" }] };
   const linesAt = (cv) => [...paperHtml(cv).matchAll(/ data-path="([^"]+)"/g)].map(([, path]) => path);
