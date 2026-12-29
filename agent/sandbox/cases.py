@@ -21,19 +21,33 @@ class Printed(io.StringIO):
 
 
 def same(a, b):
-    if isinstance(a, bool) or isinstance(b, bool):
-        return a is b
-    if isinstance(a, int) and isinstance(b, int):  # a count that is one too high is wrong, however large it is
-        return a == b
-    if isinstance(a, Number) and isinstance(b, Number):  # Decimal and Fraction too
-        return a == b or cmath.isclose(a, b, rel_tol=1e-6, abs_tol=1e-9) or (a != a and b != b)
-    if isinstance(a, (list, tuple, deque)) and isinstance(b, (list, tuple, deque)):
-        return len(a) == len(b) and all(map(same, a, b))
-    if isinstance(a, dict) and isinstance(b, dict):
-        return a.keys() == b.keys() and all(same(a[key], b[key]) for key in a)
-    if type(a) is not type(b) and type(a).__name__ == type(b).__name__ and hasattr(a, '__dict__'):  # a class of theirs, and the solution's own of that name
-        return same(vars(a), vars(b))
-    return a == b
+    """Step by step, and no pair twice: a list of nodes can be long, or lead back to its start."""
+    todo, seen = [(a, b)], set()
+    while todo:
+        a, b = todo.pop()
+        if (id(a), id(b)) in seen:
+            continue
+        seen.add((id(a), id(b)))
+        if isinstance(a, bool) or isinstance(b, bool):
+            alike = a is b
+        elif isinstance(a, int) and isinstance(b, int):  # a count that is one too high is wrong, however large it is
+            alike = a == b
+        elif isinstance(a, Number) and isinstance(b, Number):  # Decimal and Fraction too
+            alike = a == b or cmath.isclose(a, b, rel_tol=1e-6, abs_tol=1e-9) or (a != a and b != b)
+        elif isinstance(a, (list, tuple, deque)) and isinstance(b, (list, tuple, deque)):
+            alike = len(a) == len(b)
+            todo += zip(a, b)
+        elif isinstance(a, dict) and isinstance(b, dict):
+            alike = a.keys() == b.keys()
+            todo += [(a[key], b[key]) for key in a if alike]
+        elif type(a) is not type(b) and type(a).__name__ == type(b).__name__ and hasattr(a, '__dict__'):  # a class of theirs, and the solution's own of that name
+            todo.append((vars(a), vars(b)))
+            alike = True
+        else:
+            alike = a == b
+        if not alike:
+            return False
+    return True
 
 
 def same_rows(a, b):
@@ -80,7 +94,10 @@ def in_order(source):
 
 
 def show(value, language):
-    text = json.dumps(value, ensure_ascii=False) if language == 'SQL' else repr(value)
+    try:
+        text = json.dumps(value, ensure_ascii=False) if language == 'SQL' else repr(value)
+    except RecursionError:  # a list of 900 nodes that each write out the next one
+        return f'a long {type(value).__name__}'
     return text if len(text) <= 300 else text[:300] + ' …'
 
 

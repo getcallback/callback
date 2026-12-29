@@ -1,29 +1,47 @@
 // Runs inside the page that agent/run-code.mjs opens. Their code can reach only what is in this worker.
 const post = self.postMessage.bind(self);
-const show = (v) => {
+/** `left`: how many more it writes out. Only the first 300 letters are shown, and a list of nodes can lead back to its start. */
+const show = (v, left = { n: 500 }) => {
   if (typeof v === 'string') return JSON.stringify(v);
   if (typeof v === 'function') return 'a function';
   if (v === null || typeof v !== 'object') return Object.is(v, -0) ? '0' : typeof v === 'bigint' ? `${v}n` : String(v);
-  if (Array.isArray(v)) return `[${v.map(show).join(', ')}]`;
-  if (v instanceof Map || v instanceof Set) return `${v.constructor.name}(${show([...v])})`;
+  if (left.n-- <= 0) return '…';
+  if (Array.isArray(v)) return `[${v.map((one) => show(one, left)).join(', ')}]`;
+  if (v instanceof Map || v instanceof Set) return `${v.constructor.name}(${show([...v], left)})`;
   if (v instanceof Date || v instanceof RegExp) return String(v);
   if (v instanceof Error) return `${v.name}: ${v.message}`;
-  return `{ ${Object.entries(v).map(([key, value]) => `${key}: ${show(value)}`).join(', ')} }`.replace('{  }', '{}');
+  return `{ ${Object.entries(v).map(([key, value]) => `${key}: ${show(value, left)}`).join(', ')} }`.replace('{  }', '{}');
 };
 const short = (text) => (text.length > 300 ? `${text.slice(0, 300)} …` : text);
 
-function same(a, b) {
-  if (Number.isSafeInteger(a) && Number.isSafeInteger(b)) return a === b; // a count that is one too high is wrong, however large it is
-  if (typeof a === 'number' && typeof b === 'number') return a === b || Math.abs(a - b) <= Math.max(1e-9, 1e-6 * Math.max(Math.abs(a), Math.abs(b))) || (a !== a && b !== b);
-  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return a === b;
-  if (Array.isArray(a) !== Array.isArray(b)) return false;
-  if (a instanceof Date) return b instanceof Date && +a === +b;
-  if (a instanceof Map || a instanceof Set) { // what is in it, whatever went in first
-    const rest = a.constructor === b.constructor ? [...b] : [];
-    return a.size === rest.length && [...a].every((one) => { const at = rest.findIndex((other) => same(one, other)); return at >= 0 && rest.splice(at, 1); });
+/** Step by step, and no pair twice: a list of nodes can be long, or lead back to its start. */
+function same(one, other) {
+  const [todo, seen] = [[[one, other]], new Map()];
+  while (todo.length) {
+    const [a, b] = todo.pop();
+    if (Number.isSafeInteger(a) && Number.isSafeInteger(b)) { // a count that is one too high is wrong, however large it is
+      if (a !== b) return false;
+    } else if (typeof a === 'number' && typeof b === 'number') {
+      if (!(a === b || Math.abs(a - b) <= Math.max(1e-9, 1e-6 * Math.max(Math.abs(a), Math.abs(b))) || (a !== a && b !== b))) return false;
+    } else if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') {
+      if (a !== b) return false;
+    } else if (!seen.get(a)?.has(b)) {
+      seen.set(a, (seen.get(a) ?? new Set()).add(b));
+      if (Array.isArray(a) !== Array.isArray(b)) return false;
+      if (a instanceof Date) {
+        if (!(b instanceof Date && +a === +b)) return false;
+      } else if (a instanceof Map || a instanceof Set) { // what is in it, whatever went in first
+        if (a.constructor !== b.constructor || a.size !== b.size) return false;
+        const rest = [...b];
+        if (![...a].every((it) => { const at = rest.findIndex((its) => same(it, its)); return at >= 0 && rest.splice(at, 1); })) return false;
+      } else {
+        const keys = Object.keys(a);
+        if (keys.length !== Object.keys(b).length || !keys.every((key) => key in b)) return false;
+        for (const key of keys) todo.push([a[key], b[key]]);
+      }
+    }
   }
-  const keys = Object.keys(a);
-  return keys.length === Object.keys(b).length && keys.every((key) => key in b && same(a[key], b[key]));
+  return true;
 }
 
 /** Their code and the test share one function, so nothing it declares is there for the next test. */

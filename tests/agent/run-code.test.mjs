@@ -82,6 +82,15 @@ test('an object of their own class is held against the one of the solution by wh
   const code = (last) => `class Node:\n    def __init__(self, value, next=None):\n        self.value, self.next = value, next\ndef chain():\n    return Node(1, Node(${last}))`;
   const ask = async (last) => (await runCases({ language: 'Python', code: code(last), solution: code(2), cases: [{ run: 'chain()' }] }))[0].ok;
   assert.deepEqual([await ask(2), await ask(3)], [true, false]);
+  const ring = (n) => `class Node:\n    def __init__(self, value):\n        self.value, self.next, self.before = value, None, None\ndef ring():\n    nodes = [Node(i) for i in range(${n})]\n    for one, two in zip(nodes, nodes[1:] + nodes[:1]):\n        one.next, two.before = two, one\n    return nodes[0]`;
+  const [round] = await runCases({ language: 'Python', code: ring(900), solution: ring(900), cases: [{ run: 'ring()' }] });
+  assert.equal(round.ok, true, round.error ?? 'a long list that leads back to its start');
+  const long = 'from dataclasses import dataclass\n@dataclass\nclass Node:\n    value: int\n    next: object = None\ndef chain():\n    node = None\n    for i in range(900):\n        node = Node(i, node)\n    return node';
+  const [chain] = await runCases({ language: 'Python', code: long, solution: long, cases: [{ run: 'chain()' }] });
+  assert.deepEqual([chain.ok, chain.got], [true, 'a long Node']);
+  const inJs = `function ring() { const all = Array.from({ length: 9000 }, (_, i) => ({ i, next: null })); all.forEach((one, i) => { one.next = all[(i + 1) % all.length]; }); return all[0]; }`;
+  const [js] = await runCases({ language: 'JavaScript', code: inJs, solution: inJs, cases: [{ run: 'ring()' }] });
+  assert.equal(js.ok, true, js.error ?? 'the same in JavaScript');
 });
 
 test('input() says that nobody types here', async () => {
