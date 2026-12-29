@@ -174,6 +174,8 @@ test('what they propose is held against the limits of the engineer, and a filing
 
 test('a weekday that does not match its date is pointed out', () => {
   assert.match(dayClash('2027-01-06', 'on Tuesday, January 6 at 3pm'), /Tuesday.*Wednesday/);
+  for (const words of ['Tuesday, January 6th', 'Tuesday, 06 January', 'Tue, Jan 06']) assert.match(dayClash('2027-01-06', words) ?? '', /Tuesday.*Wednesday/, words);
+  assert.equal(dayClash('2027-01-06', 'on Tuesday, January 16th or January 60'), null);
   assert.equal(dayClash('2027-01-06', 'on Wed 6th January'), null);
   assert.equal(dayClash('2027-01-06', 'on Tuesday or on 6 January'), null);
 });

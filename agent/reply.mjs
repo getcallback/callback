@@ -141,7 +141,7 @@ export function dayClash(day, said) {
   if (!day) return null;
   const [y, m, d] = day.split('-').map(Number);
   const right = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
-  const date = String.raw`(?:${d}(?:st|nd|rd|th)?\s+(?:of\s+)?${MONTHS[m - 1]}|${MONTHS[m - 1]}[a-z]*\.?\s+${d}\b)`;
+  const date = String.raw`(?:0?${d}(?:st|nd|rd|th)?\s+(?:of\s+)?${MONTHS[m - 1]}|${MONTHS[m - 1]}[a-z]*\.?\s+0?${d}(?:st|nd|rd|th)?\b)`;
   const named = String(said).toLowerCase().match(new RegExp(String.raw`\b(sun|mon|tue|wed|thu|fri|sat)[a-z]*\.?,?\s+(?:the\s+)?${date}`))?.[1];
   if (!named || WEEKDAYS[right].startsWith(named)) return null;
   const [theirs, ours] = [WEEKDAYS.find((name) => name.startsWith(named)), WEEKDAYS[right]].map((name) => name[0].toUpperCase() + name.slice(1));
