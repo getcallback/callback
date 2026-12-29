@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { run, withoutTheirs } from './run.mjs';
 
-const SCRIPT = path.join(path.dirname(path.dirname(fileURLToPath(import.meta.url))), 'engine', 'generate-pdf.mjs');
+const CODE_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const SCRIPT = path.join(CODE_ROOT, 'engine', 'generate-pdf.mjs');
 let printer = null;
 let asked = 0;
 
@@ -13,7 +14,8 @@ let asked = 0;
 export function openPrinter() {
   const root = getCallbackRoot();
   if (printer?.root === root) return printer;
-  const child = fork(SCRIPT, ['--many'], { cwd: root, execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'], windowsHide: true });
+  // It stays open for a while, and on Windows nobody can move or delete the folder a program stands in. So it does not stand in theirs.
+  const child = fork(SCRIPT, ['--many'], { cwd: CODE_ROOT, env: { ...process.env, CALLBACK_ROOT: root }, execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'], windowsHide: true });
   const waiting = new Map();
   const answer = (id, said) => { waiting.get(id)?.(said); waiting.delete(id); if (!waiting.size) { child.channel?.unref(); child.unref(); } };
   const mine = { root, child, waiting, answer };
