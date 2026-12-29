@@ -508,6 +508,20 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await page.close();
   });
 
+  await t.test("a key held down in the CV, with no pause between the letters, breaks nothing", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const errors = [];
+    page.on("pageerror", (err) => errors.push(err.message));
+    await page.goto(new URL("/you/cv", url).href, { waitUntil: "networkidle" });
+    const line = page.frameLocator("iframe").locator('[data-path="experience.0.bullets.0"]');
+    await line.click();
+    await page.keyboard.press("End");
+    await line.evaluate(async (el) => { for (let n = 0; n < 120; n += 1) { el.ownerDocument.execCommand("insertText", false, "a"); await null; } });
+    assert.match(await line.textContent(), /a{120}/);
+    assert.deepEqual(errors, []);
+    await page.close();
+  });
+
   await t.test("two lines picked over the CV move as one, and stay picked", async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await page.goto(new URL("/you/cv", url).href, { waitUntil: "networkidle" });
