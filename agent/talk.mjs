@@ -112,9 +112,9 @@ export function startTalk(root = getCallbackRoot(), { again = false, start = sta
 
 const READ_SCHEMA = shape({ known: list(MOST + QUICK, { type: 'integer' }), follow_up: maybe });
 
-const FOR_ME = /^\W*i (?:just|only) (?:did|do) (?:my|the|what)\b|\bno idea\b|\b(?:never|not|n['’]?t) (?:really )?(?:count|measur)/i;
-/** What they said, without what is for me alone: "not sure exactly, around 6,000 to 7,000" is "around 6,000 to 7,000", and "I do not remember" is nothing. */
-export const asFact = (words) => words.split(/(?<=[,.;])\s+/).filter((part) => !(DOUBTS_SELF.test(part) || FOR_ME.test(part)) || /\d/.test(part)).join(' ').replace(/[\s,;]+$/, '');
+const FOR_ME = /^\W*(?:(?:but|and|so)\b[\s,]*)?i (?:just|only) (?:did|do) (?:what\b|(?:my (?:job|work|part|bit|duty|best)|the (?:job|work|usual))\W*$)|\bno idea\b|\b(?:never|not|n['’]?t) (?:really )?(?:count|measur)/i;
+/** What they said, without what is for me alone: "not sure exactly, around 6,000 to 7,000" is "around 6,000 to 7,000", and "I do not remember" is nothing. What follows a "but" is a fact of its own: "we never measured it but tickets fell by half". */
+export const asFact = (words) => words.split(/(?<=[,.;])\s+|\s+(?=but\b)/i).filter((part) => !(DOUBTS_SELF.test(part) || FOR_ME.test(part)) || /\d/.test(part)).join(' ').replace(/^but\b[\s,]*|[\s,;]+$/gi, '');
 
 /** What they said to a question. Empty when they do not know, or have not been asked. */
 const heardOf = ({ answer }) => (!answer || answer.value === 'none' ? '' : answer.words || answer.value);

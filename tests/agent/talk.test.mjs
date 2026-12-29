@@ -99,6 +99,10 @@ test('what they say to me alone is no fact for a CV', () => {
   for (const [said, fact] of [['not sure exactly, around 6,000 to 7,000, but i dont know', 'around 6,000 to 7,000'], ['dont remember', ''], ['No idea, never counted', ''], ['I didn’t measure it. It felt quicker', 'It felt quicker'], ['I just did my job. A failed run every month', 'A failed run every month'], ['Cut it from 3 hours to 10 minutes.', 'Cut it from 3 hours to 10 minutes.']]) assert.equal(asFact(said), fact);
 });
 
+test('a fact beside a doubt is kept, and so is the only part they did', () => {
+  for (const [said, fact] of [['We never measured it but tickets fell by half', 'tickets fell by half'], ['I do not know how to say this but I built the whole pipeline', 'I built the whole pipeline'], ['I just did the deployment, the migration and the alerts', 'I just did the deployment, the migration and the alerts'], ['I only did the backend part.', 'I only did the backend part.'], ['It was small but used every day', 'It was small but used every day']]) assert.equal(asFact(said), fact);
+});
+
 test('a question names work that is on the CV, asks one thing, was not asked before, and brings no figure of its own', () => {
   const judge = (more) => checkPlan([{ ...HOW_MANY, ...more }], { works: [JOB, 'Kite'], cv: CV, told: '', asked: ['who uses kite'] });
   assert.equal(judge({}), null);
