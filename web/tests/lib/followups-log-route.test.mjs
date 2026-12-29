@@ -11,7 +11,7 @@ import path from "node:path";
 import { tmpdir } from "node:os";
 import "../helpers/web-ts-alias-loader.mjs";
 
-const { POST } = await import("../../src/app/api/followups/log/route.ts");
+const { DELETE, POST } = await import("../../src/app/api/followups/log/route.ts");
 
 for (const channel of [20261124, true, {}, ["Email"]]) {
   test(`a non-string channel (${JSON.stringify(channel)}) answers 400`, async () => {
@@ -38,4 +38,14 @@ test("a full disk leaves the follow-ups as they were, and says that nothing was 
   }
   assert.equal((await save()).status, 500);
   assert.equal(fs.readFileSync(file, "utf8"), before);
+});
+
+test("a message that was taken back in another window is said to be gone, in words", async (t) => {
+  const file = path.join(fs.mkdtempSync(path.join(tmpdir(), "followups-")), "follow-ups.md");
+  process.env.CALLBACK_FOLLOWUPS = file;
+  t.after(() => { delete process.env.CALLBACK_FOLLOWUPS; fs.rmSync(path.dirname(file), { recursive: true, force: true }); });
+  const undo = async () => (await (await DELETE(new Request("http://127.0.0.1/api/followups/log", { method: "DELETE", body: JSON.stringify({ num: 3 }) }))).json()).error;
+  assert.equal(await undo(), "That one is already gone. Reload the page.");
+  fs.writeFileSync(file, "# Follow-ups\n");
+  assert.equal(await undo(), "That one is already gone. Reload the page.");
 });

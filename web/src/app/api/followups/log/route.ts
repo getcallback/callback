@@ -105,12 +105,13 @@ export async function DELETE(req: Request) {
   if (num === null) return Response.json({ error: "num required" }, { status: 400 });
 
   const file = followupsLogPath();
-  if (!fs.existsSync(file)) return Response.json({ error: "no follow-up log" }, { status: 404 });
+  const gone = () => Response.json({ error: "That one is already gone. Reload the page." }, { status: 404 });
+  if (!fs.existsSync(file)) return gone();
   try {
     const done = await withFollowupsWrite(file, () => {
       const lines = fs.readFileSync(file, "utf8").split("\n");
       const idx = lines.findIndex((line) => new RegExp(`^\\|\\s*0*${num}\\s*\\|`).test(line));
-      if (idx < 0) return Response.json({ error: `follow-up #${num} not found` }, { status: 404 });
+      if (idx < 0) return gone();
       lines.splice(idx, 1);
       atomicWrite(file, lines.join("\n"));
       return Response.json({ ok: true, num });
