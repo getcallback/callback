@@ -45,6 +45,8 @@ const args = process.argv.slice(2);
 const has = (flag) => args.includes(flag);
 const dry = has('--dry-run');
 const AGAIN = installLine();
+/** The same with another port, as each terminal takes it. */
+export const withPort = (port, windows = WIN) => `${windows ? `$env:PORT = ${port}; ` : `PORT=${port} `}${AGAIN}`;
 
 // npm and npx start with `#!/usr/bin/env node`, so the Node running this has to be the first one they find.
 // What npm downloads stays in this folder, so removing Callback removes it, and a repair can do without the internet.
@@ -207,7 +209,7 @@ const startHere = (port = state.port ?? PORT) => startServer([], { ...env, PORT:
 
 async function choosePort() {
   const wanted = Number(process.env.PORT || state.port || PORT);
-  if (process.env.PORT && await taken(wanted)) throw new Stop(`Something else is using port ${wanted}. Choose another: PORT=${wanted + 1} ${AGAIN}`);
+  if (process.env.PORT && await taken(wanted)) throw new Stop(`Something else is using port ${wanted}. Choose another: ${withPort(wanted + 1)}`);
   let port = wanted;
   while (await taken(port)) port++;
   return port;
@@ -467,7 +469,7 @@ async function install() {
   if (!existsSync(mine)) throw new Stop(`Your files belong in ${short(mine)}, and that folder is not there. If it is on another disk, connect that. Otherwise make the folder, or set CALLBACK_ROOT to the right one. Then run: ${AGAIN}`);
   const { PORT: asked } = process.env;
   // Said now, and not after all the downloads.
-  if (asked && !(Number.isInteger(Number(asked)) && asked >= 1 && asked <= 65535)) throw new Stop(`PORT is set to “${asked}”, and it has to be a number from 1 to 65535, such as: PORT=${PORT} ${AGAIN}`);
+  if (asked && !(Number.isInteger(Number(asked)) && asked >= 1 && asked <= 65535)) throw new Stop(`PORT is set to “${asked}”, and it has to be a number from 1 to 65535, such as: ${withPort(PORT)}`);
   if (has('--update') || has('--back')) {
     const wasRunning = running();
     const pages = [...MENU, SETTINGS].map(({ href }) => href);

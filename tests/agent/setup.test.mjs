@@ -9,7 +9,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { nodeFloor } from '../../engine/lib/node-floor.mjs';
-import { browserLine, browserParts, taken, whatToDo } from '../../setup.mjs';
+import { browserLine, browserParts, taken, whatToDo, withPort } from '../../setup.mjs';
 import { hasChrome } from '../../engine/lib/computer.mjs';
 import { addWork, listWork, pauseWork } from '../../agent/work.mjs';
 import { argsIn } from '../../web/src/lib/web-service.mjs';
@@ -34,6 +34,11 @@ test('the line that repairs the browser downloads it too, and is one that the te
   assert.equal(line('C:\\n\\node.exe', true, false), 'C:\\n\\node.exe cli install chromium');
   assert.equal(line('C:\\Program Files\\node.exe', true, false), '& "C:\\Program Files\\node.exe" cli install chromium');
   assert.equal(line("C:\\O'Brien\\node.exe", true, false), '& "C:\\O\'Brien\\node.exe" cli install chromium');
+});
+
+test('the line with another port is one that the terminal takes', () => {
+  assert.match(withPort(3101, true), /^\$env:PORT = 3101; \S/);
+  assert.match(withPort(3101, false), /^PORT=3101 \S/);
 });
 
 test('the whole browser is downloaded only where no Google Chrome can fill in the forms', () => {
