@@ -16,7 +16,8 @@ import { asksFigure } from '../web/src/lib/apply/told-once.mjs';
 import { choiceWithoutProof, claimsWithoutProof } from './letter.mjs';
 import { marketRules } from './market.mjs';
 import { firstName } from './network.mjs';
-import { forbiddenPhrases, neverSay, privatePay, readProfile, underMinimum, voice } from './person.mjs';
+import { paidIn } from './pay-range.mjs';
+import { forbiddenPhrases, neverSay, privatePay, readProfile, theirPay, underMinimum, voice } from './person.mjs';
 import { tellable } from './research.mjs';
 import { shape } from './schema.mjs';
 import { letterWithPermit, permitTold, permitWords } from './sponsor.mjs';
@@ -25,6 +26,7 @@ import { AI_IS_THEIRS, isAboutAiHere, isAiDirectedField } from '../web/src/lib/a
 import { rightToWork } from '../web/src/lib/apply/match-answers.mjs';
 import { aboutPay, asksPresentPay, sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { whoReads } from '../web/src/lib/apply/where-to-write.mjs';
+import { readPay } from '../web/src/lib/money.mjs';
 import { deniedWords } from './untrue.mjs';
 
 const PROMPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'prompts', 'application.md');
@@ -130,11 +132,15 @@ function forWriter({ needs = [], strengths = [] } = {}, research) {
 const withPage = (page) => (page ? `\n\n<cv_that_goes_with_it>\n${page}\n</cv_that_goes_with_it>` : '');
 /** `letter`: false when only answers are asked for, so the part about the letter is left out. */
 const systemWith = (about, letter = true) => `${letter ? readFileSync(PROMPT, 'utf8') : readFileSync(PROMPT, 'utf8').replace(/## The letter\n[\s\S]*?(?=## The answers)/, '')}\n\n<their_voice>\n${voice()}\n</their_voice>\n\n<engineer>\n${about}\n</engineer>\n\n<what_they_want>\n${wishes()}\n</what_they_want>\n\n${marketRules('form')}${neverSay(TELLS)}`;
-/** What to put beside a question about pay when the job pays more than they planned to ask for, or the most in the post is less. Which number to give is theirs to weigh. */
-const payNote = ({ pay } = {}) => {
+/** What to put beside a question about pay when the job pays more than they planned to ask for, the most in the post is less, or it pays in other money. Which number to give is theirs to weigh. */
+const payNote = (evaluation) => {
   const { target_range: goal, currency } = readProfile().compensation ?? {};
+  const pay = evaluation?.pay;
   if (pay?.more) return `This job may pay more than the ${goal} you planned to ask for. I found ${pay.more}.`;
-  return pay?.stated && goal && underMinimum(pay.stated, { minimum: goal, currency }) ? `Their post says ${pay.stated.replace(/\.$/, '')}, and you planned to ask for ${goal}. Say what you would ask for here.` : null;
+  const says = pay?.stated && `Their post says ${pay.stated.replace(/\.$/, '')}, and you`;
+  if (says && goal && underMinimum(pay.stated, { minimum: goal, currency })) return `${says} planned to ask for ${goal}. Say what you would ask for here.`;
+  const [there, wanted] = [readPay(pay?.stated, { home: paidIn(evaluation) })?.currency ?? paidIn(evaluation), theirPay(goal, currency)?.currency];
+  return there && wanted && there !== wanted ? `${says || 'This job pays in other money, and you'} told me ${goal}. Say what you would ask for here, in their money.` : null;
 };
 
 /** What I answer or leave to them myself, whatever the writer says: what is about AI in this application, pay when this job pays other than they planned, and where they may work. Null for a question that is the writer's. */
