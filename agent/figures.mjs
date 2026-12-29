@@ -174,9 +174,11 @@ const near = (a, b, by = 1e-6) => Math.abs(a - b) <= by * Math.max(1, Math.abs(b
 const changes = ({ figures }, fold) => figures.filter((one) => one.was && one.value)
   .map((one) => ({ ...one, role: 'by', ...(one.value < one.was && !fold ? { kind: '%', value: (1 - one.value / one.was) * 100 } : { kind: 'x', value: Math.max(one.value / one.was, one.was / one.value) }) }));
 
+/** "Two months" of notice is 60 days. */
+const thirty = (one, other) => one.kind === 'time' && one.size === SECONDS.month && other.kind === 'time' && other.size === SECONDS.day && Number(other.n) === 30 * Number(one.n);
 /** Whether what a line says is true when the history gives `own`: the same number, or a rounder one that claims less. */
 function holds(said, own) {
-  const same = near(said.value, own.value) || ((said.words || own.words) && said.kind === '%' && Math.abs(said.value - own.value) <= 0.7);
+  const same = near(said.value, own.value) || thirty(said, own) || thirty(own, said) || ((said.words || own.words) && said.kind === '%' && Math.abs(said.value - own.value) <= 0.7);
   if ((own.many && !said.many) || (own.currency && said.currency && own.currency !== said.currency)) return false;
   if (own.bound === 'nearly' || own.bound === 'most') return same && ['nearly', 'most', 'about', 'part', 'under'].includes(said.bound);
   if (own.bound === 'under') return same || (said.bound === 'under' && said.value > own.value);

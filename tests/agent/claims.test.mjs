@@ -8,6 +8,7 @@ import { writeAsk } from '../../agent/ask.mjs';
 import { onPage, plainSkills, toSettle, untrue } from '../../agent/claims.mjs';
 import { emptyCompany } from '../../agent/companies.mjs';
 import { firstCv } from '../../agent/grow.mjs';
+import { unknownName } from '../../agent/grounding.mjs';
 import { claimsWithoutProof } from '../../agent/letter.mjs';
 import { writeMessage } from '../../agent/message.mjs';
 import { loadAsks, saveConnections } from '../../agent/network.mjs';
@@ -249,6 +250,20 @@ test('a change is theirs only as their history gives it: the same way round, in 
     assert.equal(untrue(said, about), null, said);
     assert.deepEqual([toSettle(said, about), await inLetter(said)], [[], []], said);
   }
+});
+
+test('a name without its accents, a degree with a dot and a notice in months are still theirs', async () => {
+  put('cv.md', '# CV -- Nikhil Rao\n\n## Work Experience\n\n### Café Fédéral -- Pune\n\n**Software Engineer**\nJul 2022 - Present\n\n- Built the tracking API with the São Paulo office\n\n## Education\n\n- BTech in Information Technology, Example Institute (2020)\n');
+  put('article-digest.md', '# What they told me\n\n- My notice period is 60 days.\n');
+  put('config/profile.yml', 'candidate:\n  years_of_experience: 4\n');
+  put('data/cv-approved.json', JSON.stringify(firstCv(readFileSync(path.join(root, 'cv.md'), 'utf8'))));
+  const own = theirWords(aboutThem());
+  const about = { own, given: own, figures: own, secret: [], company: 'Quarrystone', to: 'Engineer' };
+  const both = async (said) => [toSettle(said, about), await claimsWithoutProof(said, { kit: { company: 'Quarrystone', title: 'Engineer', place: 'Pune' } })];
+  for (const said of ['I am at Cafe Federal now, and I work with the Sao Paulo office.', 'I hold a B.Tech in Information Technology.', 'My notice period is two months.']) assert.deepEqual(await both(said), [[], []], said);
+  assert.deepEqual(await both('I work with the Lyon office.'), [['Lyon'], ['Lyon']]);
+  assert.deepEqual((await both('My notice period is three months.'))[1], ['3 months']);
+  assert.equal(unknownName(['Built the tracking API with the Sao Paulo office'], own), null, 'on a CV that was refused');
 });
 
 test('every text that goes out is held to it', async () => {
