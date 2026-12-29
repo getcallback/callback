@@ -186,7 +186,7 @@ sections: all
   html[lang|="en"] .job:has(li) .job-company::before, html[lang|="en"] .edu-org::before { content: "at "; }
 
   .job-location, .edu-location { font-weight: 400; }
-  .award-org + .award-year::before { content: "| "; font-weight: 400; }
+  .award-org:not(:empty) + .award-year::before { content: "| "; font-weight: 400; }
 
   /* === BODY TEXT ===
      --max-lines is read by generate-pdf.mjs, which warns when an element runs

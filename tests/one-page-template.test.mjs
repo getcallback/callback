@@ -210,6 +210,12 @@ try {
     const bar = await lone.evaluate(() => getComputedStyle(document.querySelector('.edu-item .school'), '::after').content);
     await lone.close();
     check(!bar.includes('|'), 'no bar stands after a school with nothing beside it', { bar });
+    // The page they edit keeps a place for where a talk was given, and there the year had a bar before it that no paper has.
+    const talk = await browser.newPage();
+    await talk.setContent(readFileSync(TEMPLATE, 'utf-8').replace('{{AWARDS}}', '<span class="award-org">Oslo</span> <span class="award-year">2024</span> <span class="award-org"></span> <span class="award-year">2025</span>'));
+    const years = await talk.evaluate(() => [...document.querySelectorAll('.award-year')].map((one) => getComputedStyle(one, '::before').content));
+    await talk.close();
+    check(years[0].includes('|') && !years[1].includes('|'), 'a year has a bar before it only after a place', years);
 
     const li = (text) => `<ul><li>${text}</li></ul>`;
     const flaws = [
