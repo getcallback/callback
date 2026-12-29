@@ -85,7 +85,7 @@ export async function claimsWithoutProof(text, { kit, post = '', said = '' }, ro
     const asWritten = (claim) => { const [sum] = moneyIn(claim); return (sum && !sum.bare && moneyIn(text).find(({ low, high }) => low === sum.low && high === sum.high)?.said) || claim; };
     // One doubt for one figure, also when its whole sentence is in doubt for it.
     const once = changeCheck(history);
-    const twice = (claim) => counted.some((said) => Number.parseFloat(said) === Number.parseFloat(claim) || (typeof claim === 'string' && inDigits(claim).includes(said) && once(claim)));
+    const twice = (claim) => counted.some((said) => Number.parseFloat(said) === Number.parseFloat(claim) || (typeof claim === 'string' && inDigits(claim).includes(said) && (once(claim) || /\bnotice\b/i.test(claim))));
     return [...new Set([...counted.map(asWritten), ...unsupportedFacts.filter((fact) => !isTheirTool(fact, own)).map((fact) => fact.value), ...found.filter((claim) => !twice(claim))])];
   } finally {
     rmSync(folder, { recursive: true, force: true, maxRetries: 5 });

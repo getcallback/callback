@@ -289,6 +289,7 @@ test('a name without its accents, a degree with a dot and a notice in months are
   const about = { own, given: own, figures: own, secret: [], company: 'Quarrystone', to: 'Engineer' };
   const both = async (said) => [toSettle(said, about), await claimsWithoutProof(said, { kit: { company: 'Quarrystone', title: 'Engineer', place: 'Pune' } })];
   for (const said of ['I am at Cafe Federal now, and I work with the Sao Paulo office.', 'I hold a B.Tech in Information Technology.', 'My notice period is two months.', 'I can join in 2 months.']) assert.deepEqual(await both(said), [[], []], said);
+  for (const said of ['My notice period is one month', 'I have one month of notice']) assert.deepEqual(await both(`${said}.`), [[said], [said]], said);
   assert.deepEqual(await both('I work with the Lyon office.'), [['Lyon'], ['Lyon']]);
   assert.deepEqual((await both('My notice period is three months.'))[1], ['3 months']);
   assert.equal(unknownName(['Built the tracking API with the Sao Paulo office'], own), null, 'on a CV that was refused');

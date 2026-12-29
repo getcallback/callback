@@ -205,6 +205,14 @@ const NONE = /\b(?:with(?:out(?: (?:any|an?|one|a single))?| no| zero)|had (?:no
 /** "With no downtime", when nobody measured it. */
 const nothingWrong = (part, { lines }) => { const [, what] = part.match(NONE) ?? []; return what && !lines.some((line) => new RegExp(`\\b(?:no|zero|without|0|never)\\b[^.;]{0,25}\\b${what}`, 'i').test(line)); };
 
+const NOTICE = /\b(\d+)[ -](day|week|month)s?\b[^.;\d]{0,15}\bnotice\b|\bnotice\b[^.;\d]{0,30}\b(\d+) (day|week|month)s?\b/gi;
+const noticesIn = (text) => [...inDigits(text).matchAll(NOTICE)].map(([, n, unit, other, its]) => (n ?? other) * { day: 1, week: 7, month: 30 }[(unit ?? its).toLowerCase()]);
+/** Another notice period than the one they gave. "One month" has no number that stands out, and an employer plans with it. */
+function otherNotice(part, { own }) {
+  const [theirs, said] = [noticesIn(own), noticesIn(part)];
+  return theirs.length > 0 && said.some((days) => !theirs.some((n) => Math.abs(n - days) <= n / 10)); // eight weeks are about two months
+}
+
 const RESULT = /\bsaved?s?\b[^.;]{0,45}?\b(money|costs?|a fortune|millions)\b|\b(?:won|wins?|brought|brings|grew|increased|raised|boosted|drove|generated|earned|improved|added|doubled|tripled|made|gained)\b[^.;]{0,45}?\b((?:revenue|profits?|turnover|sales)(?! (?:people|person|team|staff|reps?|calls?|force|floor|tools?|quotes?|data|reports?|page|orders?|charts?|dashboards?|figures|numbers|forecasts?)\b)|new (?:customers?|clients?|business))\b|\d[\d,.]* paying (\p{L}+)/iu;
 /** Money or customers that their work brought. No I has to stand in it: "The API won new customers." */
 function businessResult(sentence, { lines, company }) {
@@ -274,7 +282,7 @@ function offerTalk(sentence, { said, typed, offer, asked }) {
   return !(open && would) && (!asked || open || would || /\blook forward\b/i.test(sentence) || 'it answers the offer for them. Only they say yes or no to it, so leave that out');
 }
 
-const BY_PART = [holdings, titleAbove, (part, known) => tooLong(part, known) || otherYears(part, known), otherTeam, notAlone, learnedAsKnown, borrowedName, borrowedFigure, usedTheirs, nothingWrong, movedTool];
+const BY_PART = [holdings, titleAbove, (part, known) => tooLong(part, known) || otherYears(part, known), otherTeam, notAlone, learnedAsKnown, borrowedName, borrowedFigure, usedTheirs, nothingWrong, movedTool, otherNotice];
 /** "The role asks for a team lead, which I was for years" says it of them too. */
 const ASKED = /^\W*(?:you|your (?:post|team)|the (?:post|role|job|position)) (?:\p{L}+ )?(?:asks?|asked|wants?|needs?|looks?|calls?|mentions?|names?|says|lists?|describes?)(?: for)? (.{3,150}?),? (?:(?:which|and that)(?: is (?:what|who))?|and|as) I (?:am|was|hold|have|did)(?: done| been| one)?(?=\W*$|,| (?:for|at|since)\b)/iu;
 /**
