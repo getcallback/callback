@@ -108,7 +108,7 @@ export async function runTests(code, { language, solution, cases }, run) {
 
 /** Why the tests say nothing about their code: it needs something I do not have. SQL written for another database is not wrong for that. */
 export function cannotRun(ran, language) {
-  const needs = { Python: /^ModuleNotFoundError: No module named '([\w.]+)|^RuntimeError: can't start new (thread)/, SQL: /^\w+: (.+)/ }[language] ?? /(?:^ReferenceError: (require|document|window|React|process|Buffer|setImmediate|localStorage|prompt)\b|Cannot use (import statement))/;
+  const needs = { Python: /^ModuleNotFoundError: No module named '([\w.]+)|^RuntimeError: can.t start new (thread)/, SQL: /^\w+: (.+)/ }[language] ?? /(?:^ReferenceError: (require|document|window|React|process|Buffer|setImmediate|localStorage|prompt)\b|Cannot use (import statement))/;
   // A list with nothing in it often needs no thread, so what passed says little. A query is the same for every test.
   const [first, ...rest] = (language === 'SQL' ? ran : failures(ran)).map((test) => test.error?.match(needs));
   const found = rest.every(Boolean) && first;
