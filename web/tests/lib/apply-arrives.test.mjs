@@ -103,6 +103,16 @@ chrome("a list without the answer is left, and the box that the form stands in s
   assert.deepEqual([inForm, said], [{ name: "Tara Quill", place: "", phone: "+351 900 000 000" }, { "fill-unverified": ["Where are you based?"] }]);
 });
 
+chrome("an answer is never chosen in the list of another question that is still open", async (t) => {
+  const list = (name) => `<div><label for="${name}">${name}</label><input id="${name}" name="${name}" role="combobox"><ul hidden></ul></div>`;
+  const { inForm, said } = await fill(t, `<form>${NAME}${list("Visa")}${list("Travel")}</form><script>for (const box of document.querySelectorAll("[role=combobox]")) {
+    const menu = box.nextElementSibling;
+    box.onfocus = () => { menu.hidden = false; menu.innerHTML = '<li role="option">Yes</li><li role="option">No</li>'; };
+    menu.onclick = (e) => { box.value = e.target.textContent; menu.hidden = true; };
+  }</script>`, { "Full name": "Tara Quill", Visa: "Only for Spain", Travel: "Yes" });
+  assert.deepEqual([inForm.Visa, inForm.Travel, said], ["Only for Spain", "Yes", {}]);
+});
+
 chrome("a page that shows the name of the CV in place of its upload has taken the CV", async (t) => {
   const html = `<form>${NAME}<label>Resume * <input type="file" id="cv" required></label></form><script>document.querySelector("#cv").onchange = ({ target }) => { target.parentElement.outerHTML = "<p>" + target.files[0].name + "</p>"; };</script>`;
   const { issues } = await fill(t, html, { "Full name": "Tara Quill" }, { cv });

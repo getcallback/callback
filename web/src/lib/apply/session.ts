@@ -490,8 +490,9 @@ export async function readOpenPage(id: string): Promise<OpenPage | { code: "noth
   return { fields: form.fields, there: await readAnswers(frame), url: frame.url(), notes: [...issues.flatMap((issue) => issue?.code ?? []), ...(form.fields.some((f) => !(f.label || "").trim()) ? ["unlabeled-fields"] : [])] };
 }
 
-/** The choices of a list that is open: react-select, and any other that says what they are. */
-const CHOICES = '.select__menu .select__option:visible, [role="option"]:visible';
+/** The choices of the list I just opened: react-select, and any other that says what they are. One that was on the page before is of another question. */
+const CHOICES = ".select__menu .select__option:visible:not([data-co-seen]), [role=option]:visible:not([data-co-seen])";
+const markSeen = (frame: Frame) => frame.evaluate(() => { for (const one of document.querySelectorAll(".select__option, [role=option]")) one.toggleAttribute("data-co-seen", one.getClientRects().length > 0); });
 
 type FillStep = { fieldId: string; ok: boolean };
 
@@ -623,6 +624,7 @@ export async function fillSession(
       if (meta.combobox) {
         // react-select: type to filter, then CLICK the matching option. Never press Enter: in a form it can submit.
         await loc.scrollIntoViewIfNeeded().catch(() => {});
+        await markSeen(s.frame);
         await loc.click();
         await s.page.waitForTimeout(150);
         // No line breaks reach the keyboard: an Enter in a form can submit it.
