@@ -84,7 +84,7 @@ def show(value, language):
 
 def attempt(source, run, language):
     printed, out = Printed(), sys.stdout
-    sys.stdout = printed
+    sys.stdout, sys.stdin = printed, io.StringIO()  # nobody types here, and that is all input() may say
     started = time.perf_counter()
     try:
         value = (sql if language == 'SQL' else python)(source, run)

@@ -78,6 +78,11 @@ test('money as a Decimal is the same as 0.3', async () => {
   assert.deepEqual(oks(await runCases({ language: 'Python', code: 'from decimal import Decimal', cases })), [true, false]);
 });
 
+test('input() says that nobody types here', async () => {
+  const [asks] = await runCases({ language: 'Python', code: 'def f():\n    return int(input())', cases: [{ run: 'f()', expect: '1' }] });
+  assert.deepEqual([asks.error, asks.line], ['EOFError: EOF when reading a line', 2]);
+});
+
 test('their code cannot reach the network, this computer or the app', async (t) => {
   const asked = [];
   const server = createServer((req, res) => { asked.push(req.url); res.setHeader('access-control-allow-origin', '*').end('hello'); });
