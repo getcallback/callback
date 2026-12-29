@@ -39,6 +39,10 @@ test("Callback accepts the answers, and the You page can read and change what wa
   assert.equal(answers.compensation.currency, "INR");
   assert.deepEqual(answers.portals.cities, ["Pune"]);
   const { profile: notes, brief } = notesFor(want);
+  assert.match(notes, /worldwide": score \*\*4\.0/);
+  const office = notesFor({ ...want, remote: false, cities: ["Pune"] });
+  assert.match(office.profile, /A remote job: score \*\*2\.5/);
+  assert.doesNotMatch(office.profile + office.brief, /worldwide/, "somebody who wants an office gets no good mark for remote work");
   assert.deepEqual(readNotes("candidate: {}\n", notes).rules, ["No regular night shifts"]);
   const { files } = changeNote({ profile: 'compensation:\n  minimum: "30 LPA"\n', notes, brief }, "floor", "32 LPA");
   assert.match(files.notes, /Walk-away:\*\* 32 LPA/);

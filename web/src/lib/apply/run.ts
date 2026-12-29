@@ -23,6 +23,8 @@ type Run = {
   state: ApplyState; sessionId?: string; cvPath?: string; leaving?: ReturnType<typeof setTimeout>; ended?: boolean;
   /** The page I filled in last, and how many of their jobs and schools the form had before it and with it. A later page goes on from there. */
   last?: { print: string; before?: Used; used: Used };
+  /** A page of the form had their name, so a name on a later one is somebody else's. */
+  named?: boolean;
 };
 
 declare global {
@@ -78,7 +80,7 @@ async function pastOn(kit: Kit | null): Promise<Past | null> {
   const cv = kit?.cv?.json ? readOwn(inRoot(kit.cv.json)) : null;
   if (cv === null) return null;
   try {
-    return (await agent<{ pastOf(cv: object): Past }>("form")).pastOf(JSON.parse(cv));
+    return (await agent<{ pastOf(cv: object, profile: object): Past }>("form")).pastOf(JSON.parse(cv), readApplyProfile(callbackRoot()));
   } catch (err) {
     console.error(`apply ${kit!.n}: I cannot read ${kit!.cv!.json}:`, err);
     return null;
@@ -174,7 +176,8 @@ async function answer(run: Run, n: string, fields: Fields, ask: Ask, before?: Us
   const row = (await readApplications()).find((entry) => entry.n === n)!.row;
   const { payToAsk } = await agent<{ payToAsk(kit: Kit | null, row: string, root: string): { words: string } | null }>("offer");
   const { answers: history, used } = pastAnswers(fields, await pastOn(kit), before);
-  state.questions = matchFields({ fields, kit, profile, asks: payToAsk(kit, row, root)?.words, history });
+  state.questions = matchFields({ fields, kit, profile, asks: payToAsk(kit, row, root)?.words, history, named: run.named });
+  run.named ||= state.questions.some((q) => q.from === "profile" && /\bname\b/i.test(q.label));
   try {
     state.questions = await matchByMeaning({ questions: state.questions, kit, profile, ask });
   } catch (err) {
@@ -248,7 +251,8 @@ export async function answerApply(n: string, id: string, answer: string) {
   const caution = await givesAway(question.label, value);
   Object.assign(question, { value, from: "you", matched: undefined, doubts: undefined, caution });
   const { loadKit, saveKit, shareAnswer } = await kits();
-  if (!loadKit(n, callbackRoot())) return;
+  // The next time, "Email" would find the address of the referee.
+  if (question.another || !loadKit(n, callbackRoot())) return;
   const mine = { answer: value, from_you: true, from_last: undefined, doubts: undefined, caution };
   const { answers = [] } = saveKit(n, ({ answers: now = [] }) => {
     const at = answerIndex(now, state.questions, question);

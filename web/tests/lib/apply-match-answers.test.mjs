@@ -34,6 +34,27 @@ test("prepared answers come first, then the letter, then the profile", () => {
   assert.deepEqual([q["Company name"].value, q["Company name"].yours], ["", true]);
 });
 
+test("the name, email and phone of another person are never the ones of the person who applies", () => {
+  const filled = (...labels) => matchFields({ fields: labels.map((label, i) => field(label, { id: i })), kit, profile }).map(({ value }) => value);
+  const [mail, phone] = [profile.candidate.email, profile.candidate.phone];
+  assert.deepEqual(filled("First name", "Last name", "Email", "Phone", "LinkedIn", "Reference name", "Company", "Email address", "Mobile"), ["Ada", "Test Person", mail, phone, "https://linkedin.com/in/ada-test", "", "", "", ""]);
+  assert.deepEqual(filled("Full name", "Email", "Phone number", "Name", "Email", "Phone"), ["Ada Test Person", mail, phone, "", "", ""]);
+  assert.deepEqual(filled("Your name", "Your email", "Name", "Email"), ["Ada Test Person", mail, "", ""]);
+  assert.deepEqual(filled("Last name", "First name", "Legal first name", "Email", "Phone", "City", "Emergency contact name", "Phone", "GitHub", "Your full name"), ["Test Person", "Ada", "Ada", mail, phone, "Testville", "", "", "", "Ada Test Person"]);
+  const later = matchFields({ fields: ["Name", "Company", "Email"].map((label) => field(label)), kit, profile, named: true });
+  assert.deepEqual(later.map(({ value, another }) => [value, another]), [["", true], ["", undefined], ["", true]], "an earlier page has the name of the person");
+  assert.deepEqual(filled("Name of the employee who referred you", "Preferred first name", "First name", "Last name", "Email"), ["", "", "Ada", "Test Person", mail]);
+});
+
+test("a title or a degree is no part of the first or the last name", () => {
+  const parts = (full_name) => Object.values(match([field("First name"), field("Last name"), field("Your full name")], { profile: { ...profile, candidate: { ...profile.candidate, full_name } } })).map(({ value }) => value);
+  assert.deepEqual(parts("Dr. Ada Test"), ["Ada", "Test", "Dr. Ada Test"]);
+  assert.deepEqual(parts("Prof. Dr. Ada Test Person"), ["Ada", "Test Person", "Prof. Dr. Ada Test Person"]);
+  assert.deepEqual(["Ada Test, PhD", "Ada Test, M.Tech, PMP", "Ada Test MBA"].map((name) => parts(name)[1]), ["Test", "Test", "Test"]);
+  assert.deepEqual(parts("Test, Ada").slice(0, 2), ["", ""], "I cannot tell which one is the first");
+  assert.deepEqual(["Er Test", "Drew Msc Person", "Mira Phd"].map((name) => parts(name).slice(0, 2).join("|")), ["Er|Test", "Drew|Msc Person", "Mira|Phd"], "a name that only looks like one stays");
+});
+
 test("personal, legal and pay questions stay with the user unless the profile states the fact", () => {
   const yesNo = { type: "radio", options: ["Yes", "No"], required: true };
   const q = match([field("Expected CTC", { required: true }), field("Current CTC"), field("Gender", { type: "select", options: ["Woman", "Man"] }), field("Will you require visa sponsorship to work in Testland?", yesNo), field("Are you authorized to work in Elsewhere?", yesNo), field("Years of experience", { type: "number" })]);
@@ -269,6 +290,10 @@ test("a start they gave as a month answers when they can start, and never a fiel
   const free = { ...profile, cover_letter: { start_from: "June 2027" } };
   const q = match([field("When can you start?"), field("Earliest start date", { type: "date" }), field("Notice period"), field("Notice period (days)", { type: "number" })], { profile: free });
   assert.deepEqual(Object.values(q).map(({ value }) => value), ["June 2027", "", "June 2027", ""]);
+  for (const other of ["Start date of current employment", "What is the start date of your current job?", "Is there anything that affects your start date?", "Can you confirm that your start date is flexible?"]) {
+    const { value, suggestion } = match([field(other)], { profile: free })[other];
+    assert.deepEqual([value, suggestion], ["", undefined], other);
+  }
   const none = (location) => match([field("Notice period")], { profile: { ...profile, location: { ...profile.location, ...location }, cover_letter: { notice_period_days: 0 } } })["Notice period"].value;
   assert.deepEqual([none({}), none({ needs_visa_in: ["United States"] })], ["None, I can start now", "None"], "nobody starts now where a permit comes first");
   const left = { ...profile, cover_letter: { notice_period_days: 0, start_from: "March 2027" } };

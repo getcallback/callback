@@ -134,6 +134,14 @@ test("an answer typed on the form keeps what the agent saved at that moment", as
   assert.deepEqual(JSON.parse(readFileSync(kitFile, "utf8")).answers.slice(answers.length).map((a) => [a.question, a.answer]), [["Do you have a badge?", "No"], ["Do you have a car?", "Yes"]]);
 });
 
+test("what they typed about a referee is not kept as an answer about themselves", async (t) => {
+  t.after(() => { clearTimeout(globalThis.__coIdleTimer); globalThis.__applyRuns.delete("7"); });
+  const run = { state: { phase: "ready", questions: [{ id: "mine", label: "Email", type: "email" }, { id: "theirs", label: "Email", type: "email", another: true }] }, sessionId: "x7" };
+  globalThis.__applyRuns.set("7", run);
+  await post({ do: "answer", id: "theirs", value: "referee@example.test" });
+  assert.deepEqual([run.state.questions[1].value, JSON.parse(readFileSync(kitFile, "utf8")).answers.length], ["referee@example.test", answers.length]);
+});
+
 test("a window stays for a while after they say it was sent, with the form as it was, and none stays for ever", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   const closed = [];

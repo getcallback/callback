@@ -28,10 +28,27 @@ test("each job on the form gets one job of the CV, with its dates as each field 
   assert.deepEqual(said(fields("Company", "Title", "End date"), { jobs: 2, schools: 0 }), Array(3).fill("Your CV has 2 jobs, and this asks for one more."));
 });
 
+test("a job they told me they left is not where they work now, whatever the CV says", () => {
+  const { answers } = pastAnswers(fields("Company", "I currently work here", "To", "Current company"), { ...past, jobs: [{ ...past.jobs[0], now: false, left: true }] });
+  assert.deepEqual([...answers.values()].map(({ value, note }) => value ?? note), ["Farco", "No", "You told me that you left, and your CV does not say when."]);
+});
+
 test("the same words about something else are left alone", () => {
   assert.deepEqual(said(fields("Referee name", "Company", "Title", "Email")), Array(4).fill(undefined), "a referee has a company too");
   assert.deepEqual(said(fields("Start date", "Location", "Current company", "Skills")), [undefined, undefined, "Farco", "Python, Docker"]);
+  assert.deepEqual(said(fields("Position", "First name", "Last name", "City", "Start date")), Array(5).fill(undefined), "the job they apply for, and when they could start");
   assert.equal(said(fields("Company", "Title", "From", "To", "Location")).at(-1), undefined, "after the dates it is where they live");
+});
+
+test("the place of a job or a school is never the one where they live", () => {
+  const at = ["Your CV says “Testville”.", "Your CV does not say where this job is."];
+  assert.deepEqual(said(fields("Company", "Title", "City", "Country", "From", "To")).slice(2, 4), ["Testville", at[0]]);
+  assert.deepEqual(said(fields("School", "City", "Country", "Degree", "Graduation year")), ["Example Institute", ...Array(2).fill("Your CV does not say where this school is."), "BSc", "2019"]);
+  const job = ["Company", "Title", "From", "To", "Location", "Country"];
+  assert.deepEqual(said(fields(...job, ...job)).filter((_, i) => i % 6 > 3), ["Testville", at[0], null, at[1]], "each job has the field, so the last one is no other question");
+  assert.deepEqual(said(fields("Company", "Title", "From", "To", "Location", "Description")).slice(-2), ["Testville", "Built 9 forms. Cut errors"]);
+  assert.deepEqual(said(fields("Company", "Title", "From", "To", "Country", "Why us?")).slice(-2), [undefined, undefined], "after the last dates it is where they live");
+  assert.deepEqual(said(fields("Name", "City", "Country", "School", "Degree")).slice(0, 3), Array(3).fill(undefined));
 });
 
 test("what the CV says is typed, and on a later page neither over their words nor with a doubt in it", () => {

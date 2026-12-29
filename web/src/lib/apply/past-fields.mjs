@@ -4,7 +4,7 @@
  */
 
 /** @typedef {{ year: number, month: number | null } | null} Moment */
-/** @typedef {{ dates: string, from: Moment, to: Moment, now: boolean }} Span */
+/** @typedef {{ dates: string, from: Moment, to: Moment, now: boolean, left?: boolean }} Span `left`: they told me that they left, and the CV does not say when */
 /** @typedef {{ jobs: (Span & { title: string, company: string, place: string, did: string[] })[], schools: (Span & { school: string, degree: string, subject: string, result: string })[], languages: { name: string, level: string }[], skills: string }} Past what agent/form.mjs reads from the CV of this job */
 /** @typedef {{ jobs: number, schools: number }} Used how many of each the form has by now */
 
@@ -34,26 +34,32 @@ const PARTS = {
 const STARTS = { jobs: ["title", "company"], schools: ["school", "degree"] };
 const partOf = (kind, key) => Object.keys(PARTS[kind]).find((part) => PARTS[kind][part].test(key));
 
+/** Between the fields of one job or school these ask where that was. At the end of the last one they ask where the person lives, unless an earlier one had the same field. */
+const WHERE = /^(?:location|city|country)(?: (?:city|country|city country|and country))?$/;
+
 /** The jobs and schools that the form asks for, each with its fields. Without dates or a description, "Company" and "Title" can be about somebody else, such as a referee. */
 function blocksOf(fields) {
   const blocks = [];
   let block = null;
+  const between = (one) => one?.fields.push(...one.where.splice(0));
   for (const field of fields) {
     const key = questionKey(field.label);
     let part = block && partOf(block.kind, key);
     const dated = block?.fields.some((one) => one.part === "from" || one.part === "to");
-    // After the dates, "Location" is where they live now.
-    if (part && ((part === "place" && dated) || block.fields.some((one) => one.key === key))) part = null;
+    if (part && block.fields.some((one) => one.key === key)) part = null;
+    else if (block && WHERE.test(key) && (dated || !part)) { block.where.push({ field, key, part: part ?? "where" }); continue; }
     if (!part) {
       const kind = Object.keys(STARTS).find((one) => STARTS[one].includes(partOf(one, key)));
-      if (kind) blocks.push(block = { kind, fields: [] });
+      if (kind) { between(block); blocks.push(block = { kind, fields: [], where: [] }); }
       else if (dated) block = null;
       if (!kind) continue;
       part = partOf(kind, key);
-    }
+    } else between(block);
     block.fields.push({ field, key, part });
   }
-  return blocks.filter(({ kind, fields: own }) => own.some(({ part }) => (kind === "jobs" ? ["from", "to", "now", "did"] : ["subject", "from", "to", "result"]).includes(part)) || (kind === "schools" && own.length > 1));
+  for (const one of blocks) one.fields.push(...one.where.filter(({ key }) => blocks.some((other) => other !== one && other.kind === one.kind && other.fields.some((field) => field.key === key))));
+  // "Position" with no company is the job they apply for, and then "Start date" is when they could start.
+  return blocks.filter(({ kind, fields: own }) => (kind === "schools" || own.some(({ part }) => part === "company")) && own.some(({ part }) => (kind === "jobs" ? ["from", "to", "now", "did"] : ["subject", "from", "to", "result"]).includes(part)) || (kind === "schools" && own.length > 1));
 }
 
 /** A day of theirs as this field takes it. Without a value, `note` says what the CV has. */
@@ -105,8 +111,10 @@ export function pastAnswers(fields, past, used = { jobs: 0, schools: 0 }) {
     const what = kind === "jobs" ? "job" : "school";
     for (const { field, key, part } of own) {
       answers.set(field.id, !one ? { note: `Your CV has ${all ? `${all} ${what}${all === 1 ? "" : "s"}` : `no ${what}`}, and this asks for one more.` }
+        : part === "where" ? { note: one.place ? `Your CV says “${one.place}”.` : `Your CV does not say where this ${what} is.` }
         : part === "now" ? { value: one.now ? "Yes" : "No" }
         : part === "to" && one.now ? { blank: true, note: kind === "jobs" ? "You work there now, so this stays empty." : "You are still there, so this stays empty." }
+        : part === "to" && one.left ? { note: "You told me that you left, and your CV does not say when." }
         : part === "from" || part === "to" ? (one.from || one.to ? day(field, key, one[part]) : { note: one.dates ? `Your CV says “${one.dates}”.` : undefined })
         : part === "did" ? lines(field, one.did) : { value: one[part] });
     }

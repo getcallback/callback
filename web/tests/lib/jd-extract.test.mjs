@@ -409,6 +409,19 @@ test("extractDocx: the headers of the pages come first, each text once", () => {
   assert.match(extractDocx(zip([["word/header1.xml", header(own)], ["word/document.xml", wordXml([])]])).error ?? "", /no readable text/, "a picture of a CV stays one");
 });
 
+test("the address behind a word such as LinkedIn is kept, in a Word file and in a PDF", async () => {
+  const link = (id, words) => `<w:hyperlink r:id="${id}"><w:r><w:t>${words}</w:t></w:r></w:hyperlink>`;
+  const xml = `<w:document><w:body><w:p>${link("r1", "LinkedIn")}<w:r><w:t> | </w:t></w:r>${link("r2", "asha.example")}</w:p><w:p><w:r><w:t>Kiln </w:t></w:r><w:r><w:instrText xml:space="preserve"> HYPERLINK "https://kiln.example/?a=1&amp;b=2" </w:instrText></w:r><w:r><w:t>Demo</w:t></w:r></w:p></w:body></w:document>`;
+  const target = (id, url) => `<Relationship Id="${id}" Type="hyperlink" Target="${url}" TargetMode="External"/>`;
+  const read = extractDocx(zip([["word/document.xml", xml], ["word/_rels/document.xml.rels", `<Relationships>${target("r1", "https://www.linkedin.com/in/asha-rao")}${target("r2", "https://asha.example/")}${target("r3", "https://unused.example/")}</Relationships>`]]));
+  assert.equal(read.ok && read.text, 'LinkedIn | asha.example\nKiln Demo\n\nLinks in this file:\nhttps://www.linkedin.com/in/asha-rao, on the line "LinkedIn | asha.example"\nhttps://kiln.example/?a=1&b=2, on the line "Kiln Demo"');
+  const items = [{ str: "asha@example.com | LinkedIn", width: 150, transform: [12, 0, 0, 12, 10, 700] }, { str: "Kiln", width: 20, transform: [12, 0, 0, 12, 10, 650] }];
+  const annotations = [["https://www.linkedin.com/in/asha-rao", 698], ["mailto:asha@example.com", 698], ["javascript:alert(1)", 648]].map(([url, low]) => ({ subtype: "Link", url, rect: [100, low, 160, low + 14] }));
+  const load = (getAnnotations) => async () => ({ getDocument: () => ({ promise: Promise.resolve({ numPages: 1, getPage: async () => ({ getTextContent: async () => ({ items }), getAnnotations, cleanup() {} }) }), destroy: async () => {} }) });
+  assert.deepEqual(await readPdf(pdf(), { load: load(async () => annotations) }), { ok: true, text: 'asha@example.com | LinkedInKiln\n\nLinks in this file:\nhttps://www.linkedin.com/in/asha-rao, on the line "asha@example.com | LinkedIn"' });
+  assert.deepEqual(await readPdf(pdf(), { load: load(async () => { throw new Error("broken"); }) }), { ok: true, text: "asha@example.com | LinkedInKiln" }, "links that cannot be read cost no words");
+});
+
 test("extractDocx: WordprocessingML under a prefix other than w: is refused, not read in part", () => {
   const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
   const STRICT = "http://purl.oclc.org/ooxml/wordprocessingml/main";

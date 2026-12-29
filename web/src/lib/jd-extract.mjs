@@ -8,7 +8,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { crc32, inflateRawSync } from "node:zlib";
 import { resolveCodeRoot } from "./core/code-root.mjs";
-import { extractPdfText } from "./pdf-text.mjs";
+import { extractPdfText, withLinks } from "./pdf-text.mjs";
 
 /** In characters. The same as MAX_PASTED_JD_CHARS in capture-jd.mjs. */
 export const MAX_JD_CHARS = 200_000;
@@ -343,6 +343,27 @@ function docxPart(bytes, name) {
 }
 
 /**
+ * Where the links of one part go. Word keeps the addresses in a file beside it, or in a field code.
+ * @param {Uint8Array} bytes @param {string} name @returns {{ url: string, line: string }[]}
+ */
+function docxLinks(bytes, name) {
+  const xml = readZipEntry(bytes, `word/${name}`);
+  if (!xml.ok) return [];
+  const source = decodeXml(xml.data);
+  const beside = readZipEntry(bytes, `word/_rels/${name}.rels`);
+  const targets = new Map((beside.ok ? decodeXml(beside.data).match(/<Relationship\b[^<>]*>/g) ?? [] : []).map((tag) => [/\bId="([^"]*)"/.exec(tag)?.[1], decodeXmlEntities(/\bTarget="([^"]*)"/.exec(tag)?.[1] ?? "")]));
+  return [...source.matchAll(/<w:p[ >]/g)].flatMap(({ index }, i, all) => {
+    const paragraph = source.slice(index, all[i + 1]?.index);
+    const urls = [
+      ...[...paragraph.matchAll(/<w:hyperlink\b[^<>]*\br:id="([^"]*)"/g)].map(([, id]) => targets.get(id) ?? ""),
+      ...[...paragraph.matchAll(/<w:instrText\b[^<>]*>\s*HYPERLINK\s+(?:"|&quot;)((?:[^"<>&]|&amp;)*)/g)].map(([, url]) => decodeXmlEntities(url)),
+    ];
+    const line = urls.length ? docxXmlToText(paragraph) ?? "" : "";
+    return urls.map((url) => ({ url, line }));
+  });
+}
+
+/**
  * The headers of the pages come first: a CV often has the name, the email and the phone there.
  * @param {Uint8Array} bytes
  * @returns {Extracted}
@@ -358,7 +379,8 @@ export function extractDocx(bytes) {
     if (header.ok) headers.add(header.text);
     else if (header.error !== DOCX_REFUSALS.missing) return header;
   }
-  return finish([...headers, body.text].join("\n\n"), "");
+  const links = ["header1.xml", "header2.xml", "header3.xml", "document.xml"].flatMap((name) => docxLinks(bytes, name));
+  return finish(withLinks([...headers, body.text].join("\n\n"), links), "");
 }
 
 const JD_PDF = {

@@ -91,6 +91,15 @@ test("a guess is cleared and a profile fact is kept", () => {
   assert.equal(classifyApplyQuestion({ type: "file", label: "Cover letter" }), null);
 });
 
+test("that they would move answers only the plain question", () => {
+  const move = (label, options = ["Yes", "No"], more = {}) => statedAnswer("relocation", { type: "radio", label, options }, { location: { country: "India", work_in: ["India", "Germany"], city: "Pune and Kochi", willing_to_relocate: true, ...more } });
+  for (const label of ["Are you willing to relocate?", "Can you relocate?", "Would you consider relocating for this role?", "Are you open to relocation if required?", "Are you willing to relocate to Pune?", "Are you based in Germany, or willing to relocate?"]) assert.equal(move(label), "Yes", label);
+  assert.equal(move("Are you willing to relocate?", ["Yes, I am willing to relocate", "No"]), "Yes, I am willing to relocate");
+  assert.equal(move("Are you willing to relocate?", undefined, { willing_to_relocate: false }), "No");
+  for (const label of ["Are you unwilling to relocate?", "Is relocation a problem for you?", "Do you need relocation assistance?", "Do you require relocation?", "Are you willing to relocate at your own cost?", "Are you willing to relocate to Testville?", "Have you ever relocated for a job?"]) assert.equal(move(label), null, label);
+  assert.equal(move("Are you willing to relocate?", ["Yes, with relocation assistance", "No"]), null);
+});
+
 test("a number salary box gets the bottom of the profile range", () => {
   const field = { type: "number", label: "Desired salary" };
   const text = { type: "text", label: "Desired salary" };

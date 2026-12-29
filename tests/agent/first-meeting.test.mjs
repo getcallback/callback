@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { loadYaml } from '../../engine/lib/yaml-document.mjs';
 import { answersFor, yearsWords } from '../../web/src/lib/you/start.mjs';
-import { checkAnswer, checkIntro, copy, doctorateIn, namesTitle, take } from '../../agent/first-ai.mjs';
+import { checkAnswer, checkIntro, copy, doctorateIn, namesTitle, take, yearsFrom } from '../../agent/first-ai.mjs';
 import { bestEmployers } from '../../agent/employers.mjs';
 import { ClaudeLimitError } from '../../agent/claude.mjs';
 import { makeDemo } from '../../agent/demo.mjs';
@@ -199,11 +199,12 @@ test('another CV in place of the first one keeps what they told me themselves', 
   await saveAnswer({ id: 'where', picked: [], said: 'Pune, two days a week' }, root);
   await saveAnswer({ id: 'own1', picked: ['Research'] }, root);
   await saveAnswer({ id: 'lowest', said: '30 LPA' }, root);
+  await saveAnswer({ id: 'start', picked: ['left'] }, root);
   const started = [];
   await begin({ text: CV.replace('12%', '14%'), file: 'new.pdf' }, root, (names) => { started.push(...names); });
   assert.deepEqual(started, ['copy', 'introduce', 'answer:where'], 'words I had not understood yet are read again, beside the new CV');
   const { answers, details, fixes, cv } = loadMeeting(root);
-  assert.deepEqual([Object.keys(answers), details.years, fixes, cv], [['work', 'where', 'lowest'], 5, [{ words: 'It was 14%.', earlier: true }], null], 'only the question the old CV raised is gone');
+  assert.deepEqual([Object.keys(answers), details.years, fixes, cv], [['work', 'where', 'lowest'], 5, [{ words: 'It was 14%.', earlier: true }], null], 'only the question the old CV raised is gone, and that they left the company it named: a newer CV can name another one');
   let prompt;
   await copy(root, async (input) => { prompt = input.prompt; return { markdown: CV.replace('12%', '14%'), check: [] }; });
   assert.match(prompt, /<their_words>\nAbout the CV they gave before this one: It was 14%\.\n<\/their_words>/, 'what they put right goes into the new copy too');
@@ -800,6 +801,7 @@ test('years of experience are counted from the dates, each month once, and never
   assert.equal(yearsWorked([job('2017-01', null)], now), 9, 'the month that runs is not over yet');
   assert.deepEqual([yearsWorked([job('2025-06', null)], now), yearsWorked([job('2023', '2026')], now), yearsWorked([job(null, null, '2 months')], now), yearsWorked([], now)], [1.5, 3, 0.17, 0]);
   assert.deepEqual([yearsWorked([job(null, null, '1 yr 6 mos')], now), yearsWorked([job('2022', '2022', '2022 - 2022')], now)], [1.5, 0.33], 'the way LinkedIn writes it, and a stay inside one year');
+  assert.deepEqual([yearsFrom([job('2022-03', null), job(null, null)]), yearsFrom([job(null, null, '2 months')]), yearsFrom([])], [null, 0.17, 0], 'a job without dates is asked about, and never counts as no work');
 });
 
 test('a job title they named is kept, and one they did not name is not', () => {
