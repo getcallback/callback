@@ -6,6 +6,7 @@ import * as yaml from "js-yaml";
 import { loadYaml } from "../core/yaml-document.mjs";
 import { inDigits, moneyIn, readPay } from "../money.mjs";
 import { patchProfileText } from "../profile-yaml-edit.mjs";
+import { inEnglish } from "./in-english.mjs";
 import { isDay } from "./start.mjs";
 
 const RULES = "Dealbreakers (hard no)";
@@ -53,15 +54,20 @@ const stillThere = (/** @type {string} */ said) => partsOf(said).some((part) => 
 export const hasLeft = (said) => partsOf(said).some(saysLeft) && !stillThere(said);
 const AT_ONCE = /\b(?:now|immediate(?:ly)?|at once|(?:right|straight) away|any ?time|no notice)\b|^(?:none|nil|no)\b\W*$/i;
 const COUNT = "\\d+(?:[.,]\\d+)?|half an?|an?";
-const LENGTH = new RegExp(`\\b(?:(?:${COUNT})\\s*(?:-|–|to|or)\\s*)?(${COUNT})(\\s+and\\s+a\\s+half)?[\\s-]*(d(?:ays?)?|w(?:eeks?)?|m(?:onths?)?|y(?:ears?)?)\\b`, "i");
+/** "One calendar month", "30 working days". */
+const WHOLE = "(?:calendar|working|business|full|whole|clear|complete|consecutive)";
+const LENGTH = new RegExp(`\\b(?:(?:${COUNT})\\s*(?:-|–|to|or)\\s*)?(${COUNT})(\\s+and\\s+a\\s+half)?[\\s-]*(?:${WHOLE}[\\s-]+)?(d(?:ays?)?|w(?:(?:ee)?ks?)?|m(?:onths?|n?ths?|os?)?|y(?:ea)?r?s?)\\b`, "i");
+/** A number is days when nothing beside it says that it is something else: "60" and "90, negotiable", but not "after Q2", "the 15th" or "3 terms". */
+const ALONE = /(?<![-\d.\p{L}]|\b(?:week|month|day|quarter|phase)\s)\d+(?![\d\p{L}]|[.,]\d)(?!\s*(?!(?:notice|period|and|but|or|if|as|with|for|per|from|after|negotiable|maximum|max|minimum|at|in|once)\b)\p{L})/iu;
 /** Their notice in days, from their own words: the first length they name, and the longer end of a range. 0 when they can start at once or have no job to leave, null when they name none. @param {string} said */
 export function noticeDays(said) {
   if (hasLeft(said)) return 0;
-  const words = inDigits(said).replace(new RegExp(`${LENGTH.source}\\s+ago\\b`, "gi"), ""); // "2 weeks ago" is no notice
-  const [, count, half, unit] = words.match(LENGTH) ?? [];
+  const words = inDigits(inEnglish(said)).replace(new RegExp(`${LENGTH.source}\\s+ago\\b`, "gi"), ""); // "2 weeks ago" is no notice
+  const [length = "", count, half, unit] = words.match(LENGTH) ?? [];
   if (!unit && AT_ONCE.test(said)) return 0;
-  const many = /^half/i.test(count ?? "") ? 0.5 : /^an?$/i.test(count ?? "") ? 1 : Number((count ?? words.match(/(?<![-\d.])\d+/)?.[0])?.replace(",", "."));
-  const days = Math.round((many + (half ? 0.5 : 0)) * DAYS[/** @type {keyof typeof DAYS} */ (unit?.[0].toLowerCase() ?? "d")]);
+  const many = /^half/i.test(count ?? "") ? 0.5 : /^an?$/i.test(count ?? "") ? 1 : Number((count ?? words.match(ALONE)?.[0])?.replace(",", "."));
+  const week = /working|business/i.test(length) ? 7 / 5 : 1; // five of them are a week
+  const days = Math.round((many + (half ? 0.5 : 0)) * week * DAYS[/** @type {keyof typeof DAYS} */ (unit?.[0].toLowerCase() ?? "d")]);
   return days <= 365 ? days : null;
 }
 /** The length they call their notice: 30 in "30 days notice, and then my visa, so maybe 3 months". @param {string} said */
@@ -77,7 +83,7 @@ const MONTHS = "janfebmaraprmayjunjulaugsepoctnovdec";
 const isReal = (day, month, year = "2028") => isDay(`${year.padStart(4, "20")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`);
 /** What to say to a day that no calendar has, such as 31 February, or "" when there is none in it. @param {string} said */
 export function noSuchDay(said) {
-  for (const { 0: words, groups: g = {} } of said.matchAll(A_DAY)) {
+  for (const { 0: words, groups: g = {} } of inEnglish(said).matchAll(A_DAY)) {
     const [day, month] = [g.d ?? g.d2, g.m ?? g.m2];
     const real = g.iso ? isDay(g.iso) : month ? isReal(day, MONTHS.indexOf(month.slice(0, 3).toLowerCase()) / 3 + 1, g.y ?? g.y2) : isReal(g.one, g.two, g.y3) || isReal(g.two, g.one, g.y3);
     if (!real) return `There is no ${words.replace(/\b[a-z](?=[a-z]{2})/, (letter) => letter.toUpperCase())}. Write the day again, or only the month.`;
@@ -92,6 +98,9 @@ const A_TIME = /\b20\d\d\b|\b(?:spring|summer|autumn|fall|winter)\b|\b(?:after|o
  */
 export function startWhen(said) {
   if (noSuchDay(said)) return null;
+  const english = inEnglish(said);
+  // Half in English is worse than their own words.
+  if (english !== said) { const when = startWhen(english); return typeof when === "string" && (hasMore(when) || THEIRS.test(when)) ? said.trim() : when; }
   const parts = partsOf(said), others = parts.filter((part) => !saysLeft(part));
   if (!hasLeft(said)) {
     const words = (others.length < parts.length ? others.join(", ") : said).replace(new RegExp(`^.*${NO_JOB.source}\\s*`, "i"), "").trim();
@@ -101,13 +110,17 @@ export function startWhen(said) {
 }
 /** The words of an answer that is a length of time and no more: "I can start in 2 months", "60 days after you sign". */
 const PLAIN = /^(?:and|can|could|may|will|would|able|start|starting|join|joining|begin|have|has|need|give|serve|notice|period|about|around|after|from|the|you|your|sign|signing|now|once|right|straight|away|immediate(?:ly)?|any|time|left|none|days?|weeks?|months?|that|with|for|per|already|just|only)$/i;
+/** A short word of another language: "im", "en", "ab". */
+const THEIRS = /(?<!\p{L})(?!(?:in|by|on|of|at|to|or|if|my|st|nd|rd|th)(?!\p{L}))\p{L}{2}(?!\p{L})/iu;
+/** Is there a word that says more than when? @param {string} words */
+const hasMore = (words) => Boolean(words.replace(new RegExp(`\\b${MONTH}\\b`, "gi"), " ").match(/\p{L}{3,}/gu)?.some((word) => !PLAIN.test(word)));
 /** All they said about when they can start, when a number of days or one part of it leaves something out: "3 months to the end of a month". "" when it does not. It goes on forms, so it is without how or when they left the last job. @param {string} said */
 export function startInFull(said) {
   const when = startWhen(said);
   const parts = partsOf(said), fit = parts.filter((part) => !NO_JOB.test(part) && !/\b(?:ago|since|was|ended|ran)\b/i.test(part));
   const words = fit.length < parts.length ? fit.join(", ") : said.trim();
-  const rest = typeof when === "string" ? words.replace(when, "") : inDigits(words).replace(new RegExp(LENGTH.source, "gi"), " ");
-  return rest.match(/\p{L}{3,}/gu)?.some((word) => !PLAIN.test(word)) ? words : "";
+  const rest = typeof when === "string" ? inEnglish(words).replace(inEnglish(when), "") : inDigits(inEnglish(words)).replace(new RegExp(LENGTH.source, "gi"), " ");
+  return hasMore(rest) ? words : "";
 }
 /** The fields that is kept in: the days, and their own words when those say more. With a day they named, a notice of 0 says that they have no job to leave. `left_company` is true until I know which one they left. @param {number | string} said @param {unknown} [before] the notice kept so far */
 export function startFields(said, before) {
