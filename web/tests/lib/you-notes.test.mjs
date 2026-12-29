@@ -160,6 +160,11 @@ test("notice and years are read the way people write them", () => {
   assert.deepEqual(["5 months", "9 months", "18 months"].map(yearsOf), [0.42, 0.75, 1.5]);
 });
 
+test("no part of a word is read as a length of time", () => {
+  assert.deepEqual(["any time", "I am available now", "I am free immediately"].map(startWhen), [0, 0, 0]);
+  assert.deepEqual(["I am on notice", "flexible and open", "at the end of a project"].map(startWhen), [null, null, null], "asked again");
+});
+
 test("a number is days only when nothing beside it says otherwise", () => {
   const read = (all) => Object.fromEntries(all.map((said) => [said, startWhen(said)]));
   assert.deepEqual(read(["60", "30 notice", "90, negotiable to 30", "one calendar month", "3 full months", "2 mos", "3 mths", "6 wks", "30 working days"]), { 60: 60, "30 notice": 30, "90, negotiable to 30": 90, "one calendar month": 30, "3 full months": 90, "2 mos": 60, "3 mths": 90, "6 wks": 42, "30 working days": 42 });

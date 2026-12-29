@@ -53,7 +53,8 @@ const stillThere = (/** @type {string} */ said) => partsOf(said).some((part) => 
 /** Do they say that they have no job to leave? @param {string} said */
 export const hasLeft = (said) => partsOf(said).some(saysLeft) && !stillThere(said);
 const AT_ONCE = /\b(?:now|immediate(?:ly)?|at once|(?:right|straight) away|any ?time|no notice)\b|^(?:none|nil|no)\b\W*$/i;
-const COUNT = "\\d+(?:[.,]\\d+)?|half an?|an?";
+// The word has to end there: "and" is not "an d", a day, and "I am" not "a m", a month.
+const COUNT = "\\d+(?:[.,]\\d+)?|(?:half )?an?(?![a-z])";
 /** "One calendar month", "30 working days". */
 const WHOLE = "(?:calendar|working|business|full|whole|clear|complete|consecutive)";
 const LENGTH = new RegExp(`\\b(?:(?:${COUNT})\\s*(?:-|–|to|or)\\s*)?(${COUNT})(\\s+and\\s+a\\s+half)?[\\s-]*(?:${WHOLE}[\\s-]+)?(d(?:ays?)?|w(?:(?:ee)?ks?)?|m(?:onths?|n?ths?|os?)?|y(?:ea)?r?s?)\\b`, "i");
