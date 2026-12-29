@@ -221,7 +221,9 @@ export function loadApplications(root = getCallbackRoot(), { followUps = new Map
   return pointOutClashes(oneAtATime(rows.map((row) => {
     const report = reportOf(row);
     const n = report ? String(Number.parseInt(report, 10)) : null;
-    const kit = report ? seeKit(report, root) : null;
+    const seen = report ? seeKit(report, root) : null;
+    // A goodbye is for somebody who signed. When that is off, or they look again, this company counts as it did before.
+    const kit = seen && !signed && (seen.out_since || seen.messages?.some(({ purpose }) => purpose === 'withdraw')) ? { ...seen, out_since: undefined, messages: seen.messages?.filter(({ purpose }) => purpose !== 'withdraw') } : seen;
     const url = extractCellUrl(row.url) || kit?.url || '';
     const score = parseScore(row.score) || null; // "N/A" is no score, and never a bad one
     const wrong = kit?.cv?.untrue?.length > 0; // it is not ready until a CV without that line is saved

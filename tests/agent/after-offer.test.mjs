@@ -184,6 +184,21 @@ test('the last day in the old job reads as such, and its papers stay one press a
   assert.doesNotMatch(top().next.why, /missing/, 'and not when they have them all');
 });
 
+test('the signing falls through: nobody is told to say goodbye any more, and a company that asks them back is no company they are done with', () => {
+  person({ days: 30 });
+  on('2027-01-07');
+  saveKit('2', { company: 'Paperlantern', title: 'AI Engineer', interview_on: '2027-01-12', interview: { on: '2027-01-12', at: '15:00', with: [], notes: [] }, out_since: '2027-01-05', messages: [{ purpose: 'withdraw', at: '2027-01-05T10:00:00Z', body: 'x' }, { purpose: 'reply', at: '2027-01-04T10:00:00Z', body: 'x' }] }, root);
+  const says = (brindle, sent) => { tracker([1, 'Brindle', brindle], [2, 'Paperlantern', 'Interview']); const { next, draft, yours } = list(sent).find(({ company }) => company === 'Paperlantern'); return [next, draft, yours]; };
+  const goodbye = ['Tell them you are no longer applying', '2027-01-05T10:00:00Z', true];
+  assert.deepEqual(says('Hired'), goodbye);
+  for (const status of ['Offer', 'Discarded']) assert.deepEqual(says(status), ['Reply to them', '2027-01-04T10:00:00Z', true], status);
+  assert.deepEqual(says('Offer', { 2: [['2027-01-05', 'Withdrawing your application']] }), ['Practise for the interview', null, true], 'it went out, and they asked them back');
+  saveSettle('1', { looking: true }, root);
+  assert.equal(says('Hired')[0], 'Reply to them', 'the same when they look again');
+  saveSettle('1', { looking: false }, root);
+  assert.deepEqual(says('Hired'), goodbye, 'and it is there again once they sign');
+});
+
 test('laid off: the new job keeps its place while another offer waits for a no', () => {
   person({ days: 0, jobs: [{ ...OLD_JOB, dates: 'Mar 2024 - Dec 2026' }] });
   on('2027-01-07');
