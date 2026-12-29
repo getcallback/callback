@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -81,6 +81,22 @@ test('a phone number in groups prints a CV again, and is nothing that was not tr
   // The PDF of their own CV is newer than what they approved, and still has the number in one row.
   writeFileSync(path.join(home, 'output', 'approved-cv.pdf'), '');
   assert.equal(countOutdated(home), before + 1);
+});
+
+test('a detail they save in the moment I begin to print is not put back to the older one', async (t) => {
+  const home = mkdtempSync(path.join(tmpdir(), 'callback-moment-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  await makeDemo(home, { pdfs: false });
+  mkdirSync(path.join(home, 'output'), { recursive: true });
+  writeFileSync(path.join(home, 'output', 'approved-cv.pdf'), '');
+  const main = path.join(home, 'data', 'cv-approved.json');
+  const cv = JSON.parse(readFileSync(main, 'utf8'));
+  const save = (phone) => writeFileSync(main, JSON.stringify({ ...cv, candidate: { ...cv.candidate, phone } }));
+  save('+91 90000 00001');
+  utimesSync(path.join(home, 'output', 'approved-cv.pdf'), 1, 1); // printed long before, or both files can have the same time
+  const numbers = ['+91 90000 00002'];
+  await refreshCvs(() => { if (numbers.length) save(numbers.pop()); }, home);
+  assert.equal(JSON.parse(readFileSync(main, 'utf8')).candidate.phone, '+91 90000 00002');
 });
 
 test('a new CV with a career break, dated like the jobs around it, is not old at once', async (t) => {

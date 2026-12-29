@@ -36,6 +36,10 @@ test('names ten people at most, each once, and says how they know each other', (
   for (let i = 0; i < 9; i += 1) savePerson({ name: `Demo ${'ABCDEFGHI'[i]}`, how: 'We studied together', company: '' }, root);
   assert.throws(() => savePerson({ name: 'One More', how: 'x' }, root), /Ten people/);
   savePerson({ was: 'Demo A', name: 'Ravi Boss', how: 'We work on one team', company: 'Kitebird' }, root);
+  put('data/circle.json', JSON.stringify(loadCircle(root).map((person) => (person.name === 'Demo B' ? { ...person, through: 'Demo C' } : person))));
+  savePerson({ was: 'Demo C', name: 'Demo Cole', how: 'We studied together', company: '' }, root);
+  assert.equal(of('Demo B').through, 'Demo Cole', 'a name put right is the one a note to their friend gives');
+  removePerson('Demo Cole', root);
   for (const letter of 'CDEFGHI') removePerson(`Demo ${letter}`, root);
   assert.deepEqual(circle(root).people.map(({ name, colleague }) => [name, colleague]), [['Noor Ashby', false], ['Ravi Boss', true], ['Demo B', false]], 'one at the present employer is marked');
 });

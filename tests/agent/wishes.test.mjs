@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { placesAbroad, readerPrompt } from '../../agent/read-jobs.mjs';
-import { followPlaces, followRoles, keepKinds, missedTitle, outOfPlace, placesPicked } from '../../agent/wishes.mjs';
+import { followPlaces, followRoles, keepKinds, lookingFor, missedTitle, outOfPlace, placesPicked } from '../../agent/wishes.mjs';
 import { loadYaml } from '../../engine/lib/yaml-document.mjs';
 import { buildTitleFilter } from '../../engine/title-keywords.mjs';
 import { changeNote, readNotes } from '../../web/src/lib/you/notes.mjs';
@@ -121,6 +121,11 @@ test('a place abroad named later is one the posts are read for, and no longer on
   assert.deepEqual(say(lagos, 'Lagos', 'Lagos or Lüneburg'), { ...lagos, city: 'Lagos and Lüneburg' }, 'kept, and no country guessed');
   assert.match(prompt(), /places they picked: Lagos, Lüneburg\./, 'and it still counts as abroad');
   assert.equal(say({ country: 'India', city: 'Bengaluru' }, 'Bengaluru', 'Remote from India, Bangalore or worldwide').city, 'Bengaluru');
+  // Each of these shares its code with islands of its own.
+  const moves = { country: 'Nigeria', city: 'Lagos' };
+  assert.deepEqual(say(moves, home, 'The US or Amsterdam').work_in, ['United States', 'Netherlands']);
+  assert.deepEqual(say(moves, home, 'The US or Amsterdam', 'The Netherlands').work_in, ['Netherlands']);
+  assert.equal(lookingFor(portals, root).country, 'Netherlands', 'so the employers I suggest are there');
 });
 
 test('a job is in a place they do not want only when their words and the place leave no doubt', (t) => {

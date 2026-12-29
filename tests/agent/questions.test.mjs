@@ -14,10 +14,11 @@ const { loadKit, saveKit } = await import('../../agent/kits.mjs');
 const { localToday } = await import('../../engine/lib/local-today.mjs');
 const { idOf, keepAsk } = await import('../../agent/network.mjs');
 const { history, houseRules, profileSections, readProfile } = await import('../../agent/person.mjs');
-const { answerQuestion, choose, dayNamed, linesToAsk, openQuestions, putRight, questionsNow, studyQuestion, takeBack, told, toldOnForm } = await import('../../agent/questions.mjs');
+const { answerQuestion, choose, dayNamed, formsFollow, keepMeeting, linesToAsk, openQuestions, putRight, questionsNow, studyQuestion, takeBack, told, toldOnForm } = await import('../../agent/questions.mjs');
 const { bringBack, setStatus } = await import('../../agent/status.mjs');
 const { permitDay } = await import('../../agent/sponsor.mjs');
-const { startFields } = await import('../../web/src/lib/you/notes.mjs');
+const { setField, startFields } = await import('../../web/src/lib/you/notes.mjs');
+const { toldElsewhere } = await import('../../agent/told.mjs');
 const { listWork } = await import('../../agent/work.mjs');
 const { saveCorrection } = await import('../../agent/corrections.mjs');
 const { lookForLimits, passPatterns, wrongLimit } = await import('../../agent/habits.mjs');
@@ -814,4 +815,66 @@ test('a star is asked for on one day only, from the day after their first applic
   assert.equal(openQuestions({ applications: sent(1), jobs: [], quiet: true }, folder).some(({ kind }) => kind === 'star'), false, 'a day off stays a day off');
   assert.deepEqual([onToday(1), onToday(1), onToday(2, day(1)), onToday(9, day(8))], [true, true, false, false], 'left alone, it stays for that day and does not come back');
   rmSync(folder, { recursive: true, force: true });
+});
+
+test('a short answer from the first meeting changes only where it stands in quotes, and not every line with that word', async () => {
+  const own = mkdtempSync(path.join(root, 'met-'));
+  const lines = (words) => `# Notes\n\n| **Backend Engineer** | Services |\n\n- Remote, open to people living in India: score **5.0**.\n\nSaid by them on 2026-12-01: "${words}"\n`;
+  mkdirSync(path.join(own, 'modes'));
+  for (const name of ['_profile.md', '_brief.md']) writeFileSync(path.join(own, 'modes', name), lines('Remote'));
+  keepMeeting([{ ask: 'Where do you want to work?', words: 'Remote' }], own);
+  const notes = () => ['_profile.md', '_brief.md'].map((name) => readFileSync(path.join(own, 'modes', name), 'utf8'));
+  const id = 'met:where-do-you-want-to-work';
+  await answerQuestion(id, { value: '', words: 'Remote, or two days in Pune' }, own);
+  assert.deepEqual(notes(), Array(2).fill(lines('Remote, or two days in Pune')));
+  await takeBack(id, own);
+  assert.deepEqual(notes(), Array(2).fill(lines('[taken back: Where do you want to work?]')));
+});
+
+test('a form that has not gone out says what the You page says now, and what they wrote to one employer stays', async () => {
+  const own = mkdtempSync(path.join(root, 'follow-'));
+  await makeDemo(own, { pdfs: false });
+  const [n, sent] = ['Quillstack', 'Saltmarsh'].map((name) => loadApplications(own).find(({ company }) => company === name).n);
+  const profile = path.join(own, 'config', 'profile.yml');
+  const before = readFileSync(profile, 'utf8');
+  const pay = readProfile(own).compensation.target_range;
+  const answers = [
+    { question: 'What is your expected salary?', answer: pay, needs_you: false },
+    { question: 'What is your notice period?', answer: '30 days', needs_you: true, from_you: true },
+    { question: 'Notice period (in days)', answer: '30', needs_you: false },
+    { question: 'Desired compensation', answer: pay, needs_you: true, from_you: true },
+    { question: 'Why us?', answer: 'I like maps.', needs_you: false },
+  ];
+  for (const one of [n, sent]) saveKit(one, { answers, cv: { pdf: 'output/x.pdf' } }, own); // with a CV it is ready
+  writeFileSync(profile, setField(setField(before, 'compensation', 'target_range', '₹65 lakh fixed'), 'cover_letter', 'notice_period_days', 90));
+  formsFollow(before, own);
+  assert.deepEqual(loadKit(n, own).answers.map(({ answer }) => answer), ['₹65 lakh fixed', '90 days', '90', pay, 'I like maps.']);
+  assert.deepEqual(loadKit(sent, own).answers, answers, 'what was sent stays as it was sent');
+  toldOnForm({ question: 'What is your notice period?', company: 'Lumen Labs', answer: '60 days' }, own);
+  assert.deepEqual(loadKit(n, own).answers.slice(1, 3).map(({ answer }) => answer), ['60 days', '60'], 'also when they said it on another form');
+});
+
+test('a notice or a link they changed further up on the You page takes the place of what they told me before', async () => {
+  const own = mkdtempSync(path.join(root, 'force-'));
+  mkdirSync(path.join(own, 'config'));
+  const profile = path.join(own, 'config', 'profile.yml');
+  writeFileSync(profile, 'candidate:\n  full_name: Asha Rao\n');
+  const change = (section, name, value) => writeFileSync(profile, setField(readFileSync(profile, 'utf8'), section, name, value));
+  toldOnForm({ question: 'What is your notice period?', company: 'Lumen Labs', answer: '30 days' }, own);
+  mkdirSync(path.join(own, 'data'), { recursive: true });
+  const listed = () => told(own).answers.map(({ answer }) => answer.say);
+  assert.deepEqual([listed(), toldElsewhere(own)], [['30 days'], ''], 'the profile says it to whoever writes');
+  change('cover_letter', 'notice_period_days', 90);
+  assert.deepEqual([listed(), toldElsewhere(own)], [[], '']);
+  change('cover_letter', 'notice_period_days', 30);
+  assert.deepEqual(listed(), ['30 days']);
+
+  const state = path.join(own, 'data', 'questions.json');
+  writeFileSync(state, JSON.stringify({ linkedin: { q: { id: 'linkedin', kind: 'linkedin', what: 'Your link?', choices: [], done: '', to: {} }, answer: { value: 'linkedin.com/in/asha', say: 'linkedin.com/in/asha', at: '2026-12-01' }, undo: { set: 'linkedin.com/in/asha' } } }));
+  change('candidate', 'linkedin', 'linkedin.com/in/asha');
+  assert.deepEqual(listed(), ['linkedin.com/in/asha']);
+  change('candidate', 'linkedin', 'linkedin.com/in/asha-rao');
+  assert.deepEqual(listed(), []);
+  await takeBack('linkedin', own);
+  assert.equal(readProfile(own).candidate.linkedin, 'linkedin.com/in/asha-rao', 'and taking the old one back does not lose the new one');
 });

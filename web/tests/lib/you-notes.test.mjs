@@ -71,6 +71,26 @@ test("changing the rules keeps untouched lines and the words around them, and te
   assert.match(files.brief, /- Night shifts\n- \*\*Their hard rules now, in place of older ones here:\*\* Never a night shift; No crypto\./);
 });
 
+test("limits they wrote by hand count and stay whole, over two lines and in any kind of list", () => {
+  const mine = (list) => `# Me\n\n## Dealbreakers (hard no)\n\nMine.\n\n${list}\n\n## Your Location Policy\n\n- Pune\n`;
+  const long = "- No bond, and no\n  notice above 60 days\n- No crypto";
+  assert.deepEqual(readNotes(profile, mine(long)).rules, ["No bond, and no notice above 60 days", "No crypto"]);
+  const save = (list, rules) => changeNote({ profile, notes: mine(list), brief }, "rules", rules).files;
+  assert.equal(save(long, ["No bond, and no notice above 60 days", "No crypto", "No night shift"]).notes, mine(`${long}\n- No night shift`), "the second line stays with its limit");
+  assert.equal(save(long, ["No crypto"]).notes, mine("- No crypto"), "and goes with it");
+  for (const [one, two] of [["*", "*"], ["+", "+"], ["1.", "2."]]) {
+    const list = `${one} No bond\n${two} No crypto\n${one} **Walk-away:** 30 LPA fixed`;
+    assert.deepEqual(readNotes(profile, mine(list)).rules, ["No bond", "No crypto"], "the lowest pay is private in any list");
+    assert.match(save(list, ["No bond", "No crypto", "No night shift"]).brief, /in place of older ones here:\*\* No bond; No crypto; No night shift\./);
+  }
+});
+
+test("with every limit taken away, the brief says that there are none now", () => {
+  const { files } = changeNote({ profile, notes, brief }, "rules", []);
+  assert.deepEqual(readNotes(files.profile, files.notes).rules, []);
+  assert.match(files.brief, /in place of older ones here:\*\* none\.$/m);
+});
+
 test("a second change replaces the first instead of piling up", () => {
   let files = { profile, notes, brief };
   for (const value of [["A"], ["B", "C"]]) ({ files } = changeNote(files, "roles", value));
@@ -98,6 +118,27 @@ test("new years of experience reach the notes, and a line they say out loud is l
   assert.match(files.notes, /> I spent 5 years at Acme\./);
   assert.equal(moved, 1);
   assert.match(changeNote({ profile, notes, brief }, "years", 6).files.brief, /Years of experience:\*\* 6\./);
+});
+
+test("a new pay or new years change no word they said, and not what they earn now or would accept", () => {
+  const quoted = 'Asked "Why would you leave?" Said by them on 2026-12-01: "I spent 5 years at Globex, and earn 40 LPA"';
+  const more = "- **Current pay:** 40 LPA. Private: never tell an employer.\n- **They would happily accept 40 LPA.** Never tell an employer that.\n";
+  const files = { profile: profile.replace("40+ LPA fixed", "40 LPA"), notes: `# Me\n\n5 years of experience.\n\n${quoted}\n\n## Your Comp Targets\n\n- **Target:** 40 LPA.\n${more}`, brief };
+  const asked = changeNote(files, "goal", "50 LPA").files.notes;
+  assert.ok(asked.includes(quoted) && asked.includes(more), asked);
+  assert.match(asked, /Target:\*\* 50 LPA\./);
+  const older = changeNote(files, "years", 6).files.notes;
+  assert.ok(older.includes(quoted), older);
+  assert.match(older, /^6 years of experience\./m);
+});
+
+test("what they said about pay in their own words is not shown as the pay they would accept, and a change keeps it", () => {
+  const own = '- **In their own words:** "I want 40 LPA, but I would accept 32 LPA for a remote job" Ask for the figure that is for this kind of job.';
+  const mine = `## Your Comp Targets\n\n- **Target:** 40 LPA.\n${own}\n`;
+  assert.equal(readNotes(profile, mine).happy, "");
+  const { notes: next } = changeNote({ profile, notes: mine, brief }, "happy", "36 LPA").files;
+  assert.ok(next.includes(own), next);
+  assert.equal(readNotes(profile, next).happy, "36 LPA");
 });
 
 test("the notice period is kept in days, and said in days", () => {

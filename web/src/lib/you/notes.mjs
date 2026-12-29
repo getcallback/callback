@@ -13,9 +13,10 @@ const RULES = "Dealbreakers (hard no)";
 const ROLES = "Your Target Roles";
 const PLACES = "Your Location Policy";
 const PAY = "Your Comp Targets";
-const HAPPY = /^- .*?\baccept:?\**\s+(.+?)\.?(?:\*\*|\.\s|$)/i;
+const HAPPY = /^- [^"]*?\baccept:?\**\s+(.+?)\.?(?:\*\*|\.\s|$)/i;
 // The lowest pay has its own private line on the page, so it is not shown again among the rules.
-const FLOOR_RULE = /^- \**walk-?away/i;
+const POINT = /^(?:[-*+]|\d+[.)]) +/;
+const FLOOR_RULE = new RegExp(`${POINT.source}\\**walk-?away`, "i");
 
 const FIELDS = {
   roles: ["target_roles", "primary"],
@@ -158,7 +159,13 @@ function sectionAt(lines, heading) {
 }
 
 const plain = (words) => words.replace(/\*\*|`/g, "").trim();
-const rule = (line) => plain(line.slice(2)).replace(/\s*data\/blacklist\.md holds the names\./, "");
+const rule = (point) => plain(point.replace(POINT, "").replace(/\s*\n\s*(?:[-*+] +)?/g, " ")).replace(/\s*data\/blacklist\.md holds the names\./, "");
+/** The points of a list, however they wrote it, each with the lines below that belong to it. */
+const pointsOf = (lines, at) => lines.slice(at?.start ?? 0, at?.end ?? 0).reduce((points, line, i, all) => {
+  if (POINT.test(line)) points.push(line);
+  else if (points.length && /^\s+\S/.test(line) && all[i - 1].trim()) points.push(`${points.pop()}\n${line}`);
+  return points;
+}, /** @type {string[]} */ ([]));
 const bulletsOf = (lines, at) => (at ? lines.slice(at.start, at.end).filter((line) => line.startsWith("- ")) : []);
 
 /** @param {string} profileText @param {string} notes the text of modes/_profile.md */
@@ -171,7 +178,7 @@ export function readNotes(profileText, notes) {
     roles: (at("roles") ?? []).map(String), places: String(at("places") ?? ""), goal: String(at("goal") ?? ""), floor: String(at("floor") ?? ""),
     happy: happy ? plain(happy) : "", strengths: (at("strengths") ?? []).map(String), years: at("years") ?? null, doctorate: doc.candidate?.doctoral_years ?? null, pages: Number(at("pages")) >= 2 ? 2 : 1, notice: doc.cover_letter?.start_from ? String(doc.cover_letter.start_from) : [null, undefined, ""].includes(at("notice")) ? "" : at("notice") === 0 ? (doc.location?.needs_visa_in?.length ? "No notice to serve" : "Now") : `${at("notice")} days after you sign`,
     ...Object.fromEntries(DETAILS.map((key) => [key, String(at(key) ?? "")])),
-    rules: bulletsOf(lines, sectionAt(lines, RULES)).filter((line) => !FLOOR_RULE.test(line)).map(rule),
+    rules: pointsOf(lines, sectionAt(lines, RULES)).filter((line) => !FLOOR_RULE.test(line)).map(rule),
   };
 }
 
@@ -196,10 +203,12 @@ function setRules(notes, rules) {
   const lines = notes.split("\n");
   const at = sectionAt(lines, RULES);
   if (!at) return `${notes.trimEnd()}\n\n## ${RULES}\n\n${rules.map((words) => `- ${words}`).join("\n")}\n`;
-  const written = new Map(bulletsOf(lines, at).map((line) => [rule(line), line]));
-  const first = lines.findIndex((line, i) => i > at.start && i < at.end && line.startsWith("- "));
-  const kept = lines.slice(at.start, at.end).filter((line) => !line.startsWith("- "));
-  const block = [...rules.map((words) => written.get(words) ?? `- ${words}`), ...bulletsOf(lines, at).filter((line) => FLOOR_RULE.test(line))];
+  const points = pointsOf(lines, at);
+  const written = new Map(points.map((point) => [rule(point), point]));
+  const first = lines.findIndex((line, i) => i > at.start && i < at.end && POINT.test(line));
+  const theirs = points.flatMap((point) => point.split("\n"));
+  const kept = lines.slice(at.start, at.end).filter((line) => line !== theirs[0] || !theirs.shift());
+  const block = [...rules.map((words) => written.get(words) ?? `- ${words}`), ...points.filter((point) => FLOOR_RULE.test(point))];
   const before = first < 0 ? kept.length : first - at.start;
   while (kept.length > before && !kept.at(-1).trim()) kept.pop();
   return [...lines.slice(0, at.start), ...kept.slice(0, before), ...(first < 0 ? [""] : []), ...block, ...kept.slice(before), "", ...lines.slice(at.end)].join("\n");
@@ -207,6 +216,10 @@ function setRules(notes, rules) {
 
 // A figure can be both the goal and the lowest: each change stays on the lines about its own.
 const LOWEST = /walk-?\s?away|never (?:go )?below|at least|minimum|floor|lowest/i;
+/** What they earn, or would accept, can be the same figure as the goal. */
+const OTHER_PAY = /\b(?:current|present|last|previous) (?:ctc|pay|salary|package|compensation)\b/i;
+/** A change of a line that leaves the words in quotes alone: they said those on a day, and they stay as they were said. @param {string} line @param {(part: string) => string} edit */
+const besideQuotes = (line, edit) => line.split(/("[^"]*")/).map((part, i) => (i % 2 ? part : edit(part))).join("");
 
 /** Where the notes repeat a pay figure, say the new one. A bare number may mean something else, so it is left, and `old` says that one was. */
 function movePay(text, from, to, isAbout) {
@@ -220,8 +233,10 @@ function movePay(text, from, to, isAbout) {
   let old = false;
   const lines = text.split("\n").map((line) => {
     if (!isAbout(line)) return line;
-    let next = was.bare ? line : line.replaceAll(from, to);
-    if (next === line) next = moneyIn(line).filter(same).reduceRight((all, one) => all.slice(0, one.at) + now.said + all.slice(one.at + one.said.length), line);
+    const next = besideQuotes(line, (part) => {
+      const whole = was.bare ? part : part.replaceAll(from, to);
+      return whole !== part ? whole : moneyIn(part).filter(same).reduceRight((all, one) => all.slice(0, one.at) + now.said + all.slice(one.at + one.said.length), part);
+    });
     if (next !== line) moved += 1;
     old ||= bare.test(next.replaceAll(to, "").replaceAll(now.said, ""));
     return next;
@@ -266,10 +281,10 @@ export function changeNote(files, key, value) {
   if (key === "happy") notes = setLine(notes, PAY, HAPPY, `- **They would happily accept ${value}.** Never tell an employer that.`);
   if (key === "rules") {
     notes = setRules(notes, /** @type {string[]} */ (value));
-    if (brief) brief = setLine(brief, "Hard DQ Criteria", NEVER, `${NEVER} ${/** @type {string[]} */ (value).map((words) => words.replace(/\.$/, "")).join("; ")}.`);
+    if (brief) brief = setLine(brief, "Hard DQ Criteria", NEVER, `${NEVER} ${/** @type {string[]} */ (value).map((words) => words.replace(/\.$/, "")).join("; ") || "none"}.`);
   }
   if (key === "goal" || key === "floor") {
-    const isAbout = (line) => LOWEST.test(line) === (key === "floor");
+    const isAbout = (line) => (key === "floor" ? LOWEST.test(line) : ![LOWEST, OTHER_PAY, HAPPY].some((other) => other.test(line)));
     const inNotes = movePay(notes, before[key], String(value), isAbout);
     const inBrief = movePay(brief, before[key], String(value), isAbout);
     ({ text: notes } = inNotes);
@@ -282,9 +297,10 @@ export function changeNote(files, key, value) {
   if (key === "years" && before.years !== value) {
     const said = new RegExp(`(?<![\\d.])${String(before.years).replaceAll(".", "\\.")}(?=\\+? years\\b)`, "g");
     const move = (text) => text.split("\n").map((line) => {
-      if (before.years === null || line.search(said) < 0 || line.startsWith(">")) return line; // ">" is a script they say out loud, perhaps about one job only
-      moved += 1;
-      return line.replace(said, String(value));
+      if (before.years === null || line.startsWith(">")) return line; // ">" is a script they say out loud, perhaps about one job only
+      const next = besideQuotes(line, (part) => part.replace(said, String(value)));
+      if (next !== line) moved += 1;
+      return next;
     }).join("\n");
     [notes, brief] = [move(notes), move(brief)];
     if (!moved) both(ROLES, "Target Archetypes", YEARS, `${YEARS} ${value}.`);

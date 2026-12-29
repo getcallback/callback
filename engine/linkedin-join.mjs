@@ -89,7 +89,8 @@ function joinDottedLegalForms(tokens) {
 export function companyTokens(name) {
   const raw = String(name || '');
   const parens = [...raw.matchAll(/\(([^)]*)\)/g)].map(m => m[1].trim()).filter(Boolean);
-  const base = raw.replace(/\([^)]*\)/g, ' ');
+  // "Private" alone can be part of a name.
+  const base = raw.replace(/\([^)]*\)/g, ' ').replace(/\bprivate\s+(?=(?:limited|ltd)\b)/i, 'pvt ');
   const all = joinDottedLegalForms(base
     .split(/[^\p{L}\p{M}\p{N}]+/u)
     .filter(Boolean)

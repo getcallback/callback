@@ -27,6 +27,12 @@ test("a place added on the You page goes to the profile too, and taking the chan
   await save({ value: "Hamburg or Lagos", back: searched.was });
   assert.deepEqual([location(), loadYaml(readFileSync(portals, "utf8"))], [{ ...was, taken_out: [] }, list]);
   assert.match(readFileSync(profile, "utf8"), /^# mine\n[^]*# where I live/);
+
+  // They edit the file of the search by hand while the page is open, and leave a mistake in it.
+  writeFileSync(portals, "location_filter: [\n my own: : words\n");
+  const kept = readFileSync(profile, "utf8");
+  assert.match((await save({ value: "Lagos or London" })).error, /I cannot read them any more/);
+  assert.equal(readFileSync(profile, "utf8"), kept, "nothing is changed halfway");
 });
 
 test("the country in the profile follows where they live, and stays when the place does not name one", async (t) => {

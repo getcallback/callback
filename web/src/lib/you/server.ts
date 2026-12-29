@@ -2,7 +2,7 @@ import "server-only";
 import fs from "node:fs";
 import path from "node:path";
 import { readDesk } from "@/app/api/companies/load";
-import { agent, engine, readJobs, work } from "@/lib/agent/server";
+import { agent, engine, questions, readJobs, work } from "@/lib/agent/server";
 import type { CompanyRecord } from "@/components/companies/company-row";
 import type { AgentJob, Person } from "@/lib/agent/types";
 import { callbackRoot } from "@/lib/callback";
@@ -124,13 +124,17 @@ export function readUser(): Notes | null {
 /** What they are paid in, for a figure they type without a currency. */
 export const payCurrency = () => ((loadYaml(readOwn(getProfilePath(callbackRoot())) ?? "") ?? {}) as { compensation?: { currency?: string } }).compensation?.currency || null;
 
-export function saveNote(key: NoteKey, value: string | number | string[]) {
+/** What I put on a form from their profile says what the profile says now, until that form goes out. `before`: the text of the profile before the change. */
+const formsFollow = async (before: string) => (await questions()).formsFollow(before, callbackRoot());
+
+export async function saveNote(key: NoteKey, value: string | number | string[]) {
   const profileFile = getProfilePath(callbackRoot());
   const before = { profile: readOwn(profileFile) ?? "", notes: readOwn(inRoot(FILES.notes)) ?? "", brief: readOwn(inRoot(FILES.brief)) ?? "" };
   const { files } = changeNote(before, key, value);
   if (files.profile !== before.profile) saveOwn(profileFile, files.profile);
   if (files.notes !== before.notes) saveOwn(inRoot(FILES.notes), files.notes);
   if (files.brief !== before.brief) saveOwn(inRoot(FILES.brief), files.brief);
+  if (files.profile !== before.profile) await formsFollow(before.profile);
   return { notes: readUser()! };
 }
 
@@ -164,17 +168,19 @@ export async function editHistory(edit: (cv: string) => string | null, keep = fa
 /** Their country follows the place they live in now, when that names one. When it does not, the country stays, and they see which one I have. */
 async function saveCountry(place: string): Promise<{ is: string; moved: boolean } | null> {
   const { countryNamed, movedTo, sameCountry } = await sponsor();
-  const profile = (loadYaml(profileText()) ?? {}) as { location?: Location };
+  const before = profileText();
+  const profile = (loadYaml(before) ?? {}) as { location?: Location };
   const [named, had] = [countryNamed(place), String(profile.location?.country ?? "").trim()];
   if (!named) return { is: had, moved: false };
   if (sameCountry(named, had)) return null;
-  saveOwn(getProfilePath(callbackRoot()), movedTo(profile, named).reduce((text, [section, name, value]) => setField(text, section, name, value), profileText()));
+  saveOwn(getProfilePath(callbackRoot()), movedTo(profile, named).reduce((text, [section, name, value]) => setField(text, section, name, value), before));
+  await formsFollow(before);
   return { is: named, moved: true };
 }
 
 /** Change how employers reach the user, everywhere it is written. `cvs` is how many of theirs are being printed again. `country`: what the place they live in did to their country, when it is not the one it was for sure. */
 export async function saveDetail(key: DetailKey, value: string) {
-  const saved = saveNote(key, value);
+  const saved = await saveNote(key, value);
   const country = key === "location" ? await saveCountry(value) : null;
   const { inHistory, onCv } = await contact();
   const [history, approved] = [readOwn(inRoot("cv.md")), readOwn(inRoot("data/cv-approved.json"))];
@@ -231,7 +237,9 @@ export async function saveVisa(country: string, right: string) {
 /** The last day of their permit where they live, or "" when it has none. */
 export const savePermitEnd = (day: string) => savePlace({ permit_ends: day });
 async function savePlace(changed: Location) {
-  saveOwn(getProfilePath(callbackRoot()), Object.entries(changed).reduce((text, [name, value]) => setField(text, "location", name, value), profileText()));
+  const before = profileText();
+  saveOwn(getProfilePath(callbackRoot()), Object.entries(changed).reduce((text, [name, value]) => setField(text, "location", name, value), before));
+  await formsFollow(before);
   await printAgain();
   return readVisas();
 }
@@ -292,7 +300,7 @@ export async function savePortals(change: { titles?: string[]; places?: string[]
     // A feed I read by default is not in their file until they switch it off.
     const flip = (list: "tracked_companies" | "job_boards", name: string, on: boolean) => {
       const feed = list === "job_boards" && everyPlace(doc).job_boards?.find((board) => board.name === name);
-      return switchEntry(source, list, name, on) ?? (feed ? addBoard(source, { ...feed, enabled: on }) : null);
+      return switchEntry(source, list, name, on) ?? (feed ? addBoard(source, { name, enabled: on }) : null);
     };
     return "list" in change ? flip(change.list, change.name, change.on) : changeSearch(source, change);
   });

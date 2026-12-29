@@ -369,6 +369,9 @@ test("what they told me once answers the same question on a form, in the way tha
   // The same before the form is open, and only where nobody answered yet.
   const open = (question, over) => ({ question, answer: "", needs_you: true, options: ["Yes", "No"], ...over });
   assert.deepEqual(answeredBefore([open("Can you work from our office two days a week?"), open("Will you require sponsorship?", { answer: "Yes", from_you: true }), open("Have you applied to us before?")], { kit: job, profile: told }).map((a) => [a.answer, a.needs_you]), [["Yes", false], ["Yes", true], ["", true]]);
+  // Every notice they give is kept under You, so the one there is newer than the one on their last form.
+  const [now, theirs] = answeredBefore([open("What is your notice period?", { answer: "30 days", from_last: true, options: [] }), open("What is your notice period?", { answer: "30 days", from_you: true, options: [] })], { kit: job, profile: told });
+  assert.deepEqual([now.answer, now.from_last, theirs.answer], ["60 days", undefined, "30 days"]);
 });
 
 test("once the form was read, an open question it does not ask is no longer theirs", () => {

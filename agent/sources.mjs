@@ -61,7 +61,8 @@ export function dueSources(today, reads = {}, country = '', list = loadSources()
 export function scanList(portals, due) {
   const all = loadSources();
   const ours = new Set(all.sources.map(({ name }) => name));
-  const theirs = portals.job_boards ?? [];
+  // One of ours that they only switched off or on has just its name in their file, so where it looks still follows them.
+  const theirs = (portals.job_boards ?? []).flatMap((board) => (board.provider || !ours.has(board.name) ? [board] : due.filter(({ name }) => name === board.name).map(({ read }) => ({ ...read, ...board }))));
   // Two of our feeds can share a connector, so switching one off leaves the other.
   const listed = ({ name, read }) => theirs.some((board) => board.name === name || (board.provider === read.provider && !ours.has(board.name)));
   const added = due.filter((feed) => !listed(feed)).map(({ name, read }) => ({ name, ...read, enabled: true }));

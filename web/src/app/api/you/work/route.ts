@@ -62,7 +62,7 @@ export async function POST(req: Request) {
       case "right": {
         // What they do best in the new words they saw, and the CVs written again without the old ones.
         const best = new Map((Array.isArray(body.best) ? body.best : []).map(({ line, now } = {}) => [words(line), words(now).trim()]));
-        if (best.size) saveNote("strengths", [...new Set((readUser()?.strengths ?? []).map((line) => best.get(line) ?? line))].filter(Boolean));
+        if (best.size) await saveNote("strengths", [...new Set((readUser()?.strengths ?? []).map((line) => best.get(line) ?? line))].filter(Boolean));
         const { markThese, writeMarked } = await moreOnCvs();
         markThese((Array.isArray(body.lines) ? body.lines : []).map(({ n, line, now } = {}) => ({ n: words(n), line: words(line), now: words(now) || null })), root);
         writeMarked(root, all(body.numbers));

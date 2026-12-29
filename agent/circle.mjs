@@ -39,7 +39,7 @@ export function savePerson({ was = '', name, how, company }, root = getCallbackR
     if (people.some((person) => person !== before && isThem(said.name)(person))) throw new Error(`${said.name} is on your list already. If this is somebody else, add their last name.`);
     if (!said.how && !before?.through) throw new Error('Tell me how you know each other. The note starts from that.');
     if (!before && people.filter(({ through }) => !through).length >= AT_MOST) throw new Error('Ten people are enough at a time. Take somebody off the list to add another.');
-    return before ? people.map((person) => (person === before ? { ...person, ...said } : person)) : [...people, { ...said, through: null, at: localToday(), draft: null }];
+    return before ? people.map((person) => (person === before ? { ...person, ...said } : person.through === before.name ? { ...person, through: said.name } : person)) : [...people, { ...said, through: null, at: localToday(), draft: null }];
   });
 }
 

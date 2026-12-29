@@ -147,6 +147,9 @@ test('a place it is not in is not read as the place', () => {
   assert.deepEqual(after('Not in Pune, remote').slice(2), ['remote', 5]);
   assert.deepEqual(after("It isn't remote"), ["It isn't remote", null, 'unstated', 2]);
   assert.deepEqual(['Not far from Pune', 'No. 5, Mill Road, Pune', 'Washington, D.C.', 'Not remote. Pune.'].map((line) => after(line)[1]), ['Not far from Pune', 'No. 5, Mill Road, Pune', 'Washington, D.C.', 'Pune']);
+  for (const line of ['Work from home', 'It is WFH', 'Not in Pune, permanent work from home']) assert.deepEqual(after(line).slice(2), ['remote', 5], line);
+  assert.deepEqual(after('WFH is not allowed, Pune'), ['Pune', 'Pune', 'unstated', 2]);
+  assert.equal(after('Pune, 3 days in the office and 2 days work from home')[2], 'hybrid');
 });
 
 test('a job under the wrong name gets the right one when they know it', () => {

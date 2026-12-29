@@ -183,6 +183,15 @@ test('the figure to say is never more than one and a half times what the post pa
   person();
 });
 
+test('what they earn now and their least stay private in the words they write themselves', () => {
+  person();
+  const secret = (line) => { writeFileSync(path.join(root, 'modes', '_profile.md'), `## Your Comp Targets\n\n${line}\n\n## Your Location Policy\n\n- At least 80 lakh to move\n`); return privatePay(root); };
+  for (const line of ['I earn 28 LPA now', 'I am paid ₹28,00,000 a year', 'My CTC: 28 LPA', 'My salary today is 28 lakh', 'I am at 28 LPA', 'Walk away under 28 LPA', 'Not below 28 LPA', 'Minimum 28 LPA', 'Lowest: 28 LPA', 'At least 28 LPA fixed', 'I would go down to 28 LPA', 'Now at 28 LPA, want 55', '28 LPA now, looking for 55', 'Want 55, now at 28 LPA', 'Earning 28 lakh, hoping for 60 lakh']) assert.deepEqual(secret(`- ${line}`), [4_200_000, 2_800_000], line);
+  for (const line of ['At least ₹55 lakh fixed', 'I ask for 70 lakh in Hyderabad', 'At least 5 years in one place', 'In hand should be 3 lakh', 'I need 60 lakh now, not later', 'I now have 5 years of experience', 'Now 3 days in the office']) assert.deepEqual(secret(`- ${line}`), [4_200_000], `${line}: no secret`);
+  for (const line of ['In hand 1.6 lakh a month', '1.6 lakh a month in hand']) assert.ok(secret(`- ${line}`).includes(160_000), line);
+  person();
+});
+
 test('their lowest pay stays private however either side writes it', () => {
   for (const [minimum, currency, written] of [['€24.000', 'EUR', '€24,000'], ['€24.000', 'EUR', '24 000 €'], ['€24,000', 'EUR', '24k euros'], ['€2.000 a month', 'EUR', '€28,000 a year'], ["CHF 120'000", 'CHF', 'CHF 120’000'], ['₹42 lakh', 'INR', '₹3.5 lakh a month'], ['42', 'INR', '42 LPA'], ['₹42 lakh', 'INR', 'forty two lakh']]) {
     person(`target_range: ""\n  minimum: "${minimum}"\n  currency: ${currency}`);

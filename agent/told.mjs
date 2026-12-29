@@ -20,9 +20,13 @@ const LONG = 900;
 export function toldElsewhere(root = getCallbackRoot(), { practice = false, stories: kept = true } = {}) {
   const files = history(root);
   const known = flat(inFiles(root));
-  const asked = Object.values(readJson(path.join(root, 'data', 'questions.json')) ?? {}).filter(({ q, answer }) => answer && ABOUT_THEM.test(q?.kind) && !(q.kind === 'line' && answer.value === 'no'))
+  // Their notice is in the profile, which says it to whoever needs it. They may have changed it since they answered.
+  const { notice_period_days: days, start_from: from } = readProfile(root).cover_letter ?? {};
+  const noticeKnown = Boolean(from) || /\d/.test(String(days ?? ''));
+  const elsewhere = (same) => noticeKnown && same === 'notice period';
+  const asked = Object.values(readJson(path.join(root, 'data', 'questions.json')) ?? {}).filter(({ q, answer }) => answer && ABOUT_THEM.test(q?.kind) && !(q.kind === 'line' && answer.value === 'no') && !elsewhere(q.to?.same))
     .map(({ q, answer }) => ({ ask: [q.what, q.quote].filter(Boolean).join(' '), said: answer.words || answer.say }));
-  const forms = new Map(allKits(root).flatMap((kit) => kit.answers ?? []).filter((a) => a.from_you && a.answer && sameQuestion(a.question) && !sensitiveCategory(a.question)).map((a) => [sameQuestion(a.question), { ask: a.question, said: a.answer }]));
+  const forms = new Map(allKits(root).flatMap((kit) => kit.answers ?? []).filter((a) => a.from_you && a.answer && sameQuestion(a.question) && !elsewhere(sameQuestion(a.question)) && !sensitiveCategory(a.question)).map((a) => [sameQuestion(a.question), { ask: a.question, said: a.answer }]));
   // One they told in an interview, in a practice or about their work, and then kept, is work they did. The ones the engine wrote from a job's report are not their words.
   const stories = !kept ? [] : loadStories(root).filter(({ source }) => /^(?:Practice:|Interview (?:at|practice)|Your work\b)/.test(source)).map((story) => ({ ask: `A story they told and kept: ${story.title}`, said: ['situation', 'task', 'action', 'result'].map((part) => story[part]).filter((part) => part && !/^yours to add/i.test(part)).join(' ') })).map(({ ask, said }) => ({ ask, said: sure(said, files) })).filter(({ said }) => said);
   const practised = !practice ? [] : listSessions(root).flatMap((session) => session.turns ?? []).filter((turn) => turn.answer && !turn.code).slice(0, PRACTISED).map((turn) => ({ ask: `In an interview practice: ${turn.question}`, said: turn.answer.slice(0, LONG) }));

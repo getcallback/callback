@@ -82,6 +82,8 @@ function payIn(line, job, root) {
 }
 /** Where they say it is not: "not remote", "Pune, not Bengaluru", "remote is not possible". */
 const NOT_THERE = /(?:\b(?:remote|it)\s+(?:is\s+)?)?\b(?:not?(?!\.|\s+(?:more|far)\b)|never|isn['’]t)\b.*?(?=[,.;]|\bbut\b|\bit\b|$)/gi;
+/** "Work from home" is how many say remote. With a number of days beside it, it is only a part of the week. */
+const asRemote = (line) => (/\bdays?\b/i.test(line) ? line : line.replace(/\b(?:wfh|work(?:ing)?[ -]from[ -]home)\b/gi, 'Remote'));
 const PUT_RIGHT = {
   not_them: (job, { line }) => (line ? { ...job, company: line } : job),
   pay(job, { line }, root) {
@@ -91,7 +93,7 @@ const PUT_RIGHT = {
   // shortcut: a place they never named scores 2, whatever their notes say about moving, until the post is read again.
   place(job, { line }, root) {
     if (!line) return against(job, 'check', 'You told me the place is wrong. Ask where the work is');
-    const said = line.replace(NOT_THERE, '');
+    const said = asRemote(line).replace(NOT_THERE, '');
     const days = Number(said.match(/\b([1-5])\s*days?\b/i)?.[1]) || null;
     const city = cityName(said.replace(/\b[1-5]\s*days?\b(?:\s*(?:a|per)\s*week)?(?:\s*(?:in|at|from)\s+(?:the\s+)?office)?|\bhybrid\b/gi, '').replace(/(?<=\p{L}{2})[.\s]+$|[\s,(]+$|^[\s,.(]*(?:it(?:['’]s|\s+is)\b[\s,]*|but\s+)?(?:(?:in|at)\b\s*)?/giu, '')) ?? (/remote/i.test(job.city ?? '') ? null : job.city);
     const place = days ? [city, `${days} ${days === 1 ? 'day' : 'days'} in the office`].filter(Boolean).join(', ') : city ?? line; // "Hybrid", for a remote job, names no city

@@ -34,6 +34,8 @@ test('generic filler may differ, distinctive tokens may not', () => {
 test('a dotted legal form is the same filler as the plain one', () => {
   // The single letters of "L.L.C." must not count as distinctive.
   assert.equal(tier('Acme', 'Acme L.L.C.'), 'strong');
+  assert.equal(tier('Acme', 'Acme Private Limited'), 'strong', 'as "Pvt. Ltd." is written in India');
+  assert.equal(tier('Acme', 'Acme Private Bank'), 'weak', '"private" alone is a word of the name');
   assert.equal(tier('Telefonica', 'Telefonica S.A.'), 'strong');
   assert.equal(tier('Siemens', 'Siemens A.G.'), 'strong');
   assert.equal(tier('Booking.com', 'Booking.com B.V.'), 'strong');

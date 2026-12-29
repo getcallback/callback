@@ -113,6 +113,26 @@ function listItems(lines, at, end, indent) {
 }
 
 /**
+ * The last line of the value that starts on the line of its key: a folded or quoted text, or a list in brackets, can go on below it.
+ * @param {string[]} lines
+ * @param {number} at
+ * @param {number} end
+ * @param {string} indent the key's own indent
+ */
+function lastOfValue(lines, at, end, indent) {
+  const value = lines[at].slice(lines[at].indexOf(":") + 1).trim();
+  let last = at;
+  if (value === "" || value.startsWith("#")) return last; // a mapping, or nothing yet
+  for (let i = at + 1; i < end; i++) {
+    if (lines[i].trim() === "") continue;
+    // A # line belongs to a block text, and is a comment behind any other value.
+    if (indentOf(lines[i]).length <= indent.length || (!/^[|>]/.test(value) && isBlankOrComment(lines[i]))) break;
+    last = i;
+  }
+  return last;
+}
+
+/**
  * @param {string[]} lines
  * @param {string} section
  * @param {Record<string, ProfileValue>} values
@@ -154,11 +174,15 @@ function setSection(lines, section, values) {
           end += next.length - (last - at + 1);
           continue;
         }
-        lines[at] = `${indent}${key}: [${items.join(", ")}]${comment}`;
+        const more = lastOfValue(lines, at, end, indent) - at;
+        lines.splice(at, more + 1, `${indent}${key}: [${items.join(", ")}]${comment}`);
+        end -= more;
         continue;
       }
     } else if (at !== -1) {
-      lines[at] = `${indent}${key}: ${scalar(value)}${trailingComment(lines[at].slice(indent.length + key.length + 1))}`;
+      const more = lastOfValue(lines, at, end, indent) - at;
+      lines.splice(at, more + 1, `${indent}${key}: ${scalar(value)}${trailingComment(lines[at].slice(indent.length + key.length + 1))}`);
+      end -= more;
       continue;
     } else {
       block = [`${indent}${key}: ${scalar(value)}`];
@@ -176,7 +200,7 @@ function setSection(lines, section, values) {
  * Set `section.key` values in profile.yml text, keeping every other line.
  *
  * The edited text must parse to exactly `expected`, what the route's own merge gave. When it does not, or the file has a
- * shape this edit does not place (a flow `section: { … }`, a block scalar, an anchor), this returns null and the caller
+ * shape this edit does not place (a flow `section: { … }`, an anchor), this returns null and the caller
  * writes `yaml.dump(expected)` instead.
  *
  * @param {string} source the profile text the route parsed

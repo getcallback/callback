@@ -5,7 +5,7 @@ import { loadYaml } from "../../../engine/lib/yaml-document.mjs";
 import { buildPortals, normalizeAnswers } from "../../../engine/onboard-write.mjs";
 import { buildTitleFilter } from "../../../engine/title-keywords.mjs";
 import { homeCurrency, readPay, sayMoney } from "../../src/lib/money.mjs";
-import { answersFor, companiesIn, contactFrom, isEmail, localTitles, notesFor, readForm, spacedPhone, tidyLink, TRACKS } from "../../src/lib/you/start.mjs";
+import { answersFor, companiesIn, contactFrom, isEmail, isLinkedIn, localTitles, notesFor, readForm, spacedPhone, tidyLink, TRACKS } from "../../src/lib/you/start.mjs";
 import { changeNote, readNotes } from "../../src/lib/you/notes.mjs";
 
 const form = { name: "Asha Example", email: "asha@example.com", country: "India", cities: ["Pune", "Pune"], remote: true, tracks: ["ai", "backend"], years: "4", goal: "40 LPA", floor: "30 LPA", rules: ["No regular night shifts"] };
@@ -17,11 +17,18 @@ test("reads contact lines from the top of a CV", () => {
   assert.equal(found.phone, "");
 });
 
+test("the box for LinkedIn takes a link to LinkedIn only, because a form asks for that one", () => {
+  assert.deepEqual(["linkedin.com/in/asha", "https://in.linkedin.com/in/asha", "https://www.linkedin.com/in/asha"].map(isLinkedIn), [true, true, true]);
+  assert.deepEqual(["https://github.com/asha", "https://asha.example", "linkedin.com", "notlinkedin.com/in/asha"].map(isLinkedIn), [false, false, false, false]);
+});
+
 test("a pasted profile link loses what the share button added, and a name alone becomes the link", () => {
   assert.equal(tidyLink("https://www.linkedin.com/in/asha-example/?utm_source=share&utm_medium=member_desktop"), "https://www.linkedin.com/in/asha-example");
   assert.equal(tidyLink("https://github.com/asha?tab=repositories"), "https://github.com/asha");
   assert.deepEqual([tidyLink("@asha", "github"), tidyLink("asha-example", "linkedin"), tidyLink("asha", "portfolio")], ["github.com/asha", "linkedin.com/in/asha-example", "asha"]);
   assert.equal(tidyLink("https://asha.example/?page=2", "portfolio"), "https://asha.example/?page=2");
+  assert.deepEqual([tidyLink("https://github.com/asha/search,", "github"), tidyLink("asha.example;", "portfolio"), tidyLink("Remote.", "places")], ["https://github.com/asha/search", "asha.example", "Remote."], "a comma copied along from a list is no part of a link");
+  assert.equal(tidyLink("asha-example,", "linkedin"), "linkedin.com/in/asha-example", "nor of a name");
   assert.equal(contactFrom("**LinkedIn:** [Asha](https://linkedin.com/in/asha/?trk=x)\n**GitHub:** asha\n").linkedin, "[Asha](https://linkedin.com/in/asha)");
   assert.equal(contactFrom("**GitHub:** asha\n").github, "github.com/asha");
   assert.equal(contactFrom("# CV\n").github, "");
