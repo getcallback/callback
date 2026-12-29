@@ -644,8 +644,8 @@ export async function fillSession(
         if (pick >= 0) {
           await options.nth(pick).click();
         } else {
-          // No exact or single whole-word option: close the menu and leave the field to the person.
-          await s.page.keyboard.press("Escape").catch(() => {});
+          // No exact or single whole-word option: leave the field to the person. Not with Escape, which also closes the box a form can stand in.
+          await loc.blur().catch(() => {});
           gaveUp = true;
         }
       } else if (meta.type === "select") {

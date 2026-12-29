@@ -96,3 +96,9 @@ chrome("a list whose suggestions come late, and that is no react-select, gets th
   const { inForm, issues, steps } = await fill(t, `<form>${NAME}${LIST(["Lisbon, Lisbon District, Portugal", "Lisbon, Ohio, United States"])}</form>`, { "Full name": "Tara Quill", "Where are you": "Lisbon, Portugal" });
   assert.deepEqual([inForm.place, issues, steps.every((step) => step.ok)], ["Lisbon, Lisbon District, Portugal", [], true]);
 });
+
+chrome("a list without the answer is left, and the box that the form stands in stays open", async (t) => {
+  const { inForm, said } = await fill(t, `<div id="box"><form>${NAME}${LIST(["Porto, Portugal"])}<label>Phone <input name="phone"></label></form></div>
+    <script>document.onkeydown = (e) => { if (e.key === "Escape") document.querySelector("#box").hidden = true; };</script>`, { "Full name": "Tara Quill", "Where are you": "Lisbon", Phone: "+351 900 000 000" });
+  assert.deepEqual([inForm, said], [{ name: "Tara Quill", place: "", phone: "+351 900 000 000" }, { "fill-unverified": ["Where are you based?"] }]);
+});
