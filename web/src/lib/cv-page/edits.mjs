@@ -327,6 +327,9 @@ export function cutAcross(cv, parts) {
   return { cv: next, path: first.path, offset: first.start };
 }
 
+/** Where the caret goes: to this line, or to the closest one above when a place or a date with nothing in it is not drawn any more. @param {string[]} before the lines as they stood @param {string[]} after as they stand now @param {string} path @returns {string | undefined} */
+export const lineNear = (before, after, path) => (after.includes(path) ? path : before.slice(0, Math.max(0, before.indexOf(path))).findLast((one) => after.includes(one)));
+
 /** Every line that can be edited, in page order. @param {Cv} cv @returns {{ path: string, text: string }[]} */
 export function linesOf(cv) {
   const lines = [];

@@ -6,7 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { cleanDesign, readable, styleOf, tighter } from "../../src/lib/cv-page/design.mjs";
-import { addAfter, addBullet, addTo, afterSave, byFacts, cutAcross, factsIn, format, has, hide, joinWithPrevious, lineSaying, moveItem, moveTogether, moveWords, onlyListed, pastedLines, putIn, putLines, removeItem, removeTogether, runsAt, setRuns, splitBullet, strangerOn, textAt, together, withEdits, withLookOf, withoutFigure } from "../../src/lib/cv-page/edits.mjs";
+import { addAfter, addBullet, addTo, afterSave, byFacts, cutAcross, factsIn, format, has, hide, joinWithPrevious, lineSaying, moveItem, moveTogether, moveWords, onlyListed, pastedLines, putIn, putLines, removeItem, removeTogether, runsAt, setRuns, splitBullet, strangerOn, textAt, together, withEdits, withLookOf, withoutFigure, lineNear } from "../../src/lib/cv-page/edits.mjs";
 import { historyOf, inBold, namedIn, offPage, putBack, putOnPage, standing } from "../../src/lib/cv-page/left-out.mjs";
 import { orderOf, paperHtml, paperText, runsOf, toHtml, toMarkdown } from "../../src/lib/cv-page/paper.mjs";
 import { between, elsewhere, shownUrl, siteText } from "../../src/lib/cv-page/one-row.mjs";
@@ -292,6 +292,14 @@ test("what they pick can end in a section of their own", () => {
   const all = (path) => ({ path, start: 0, end: textAt(page, path).length });
   const { cv } = cutAcross(page, ["skills.1.items", "more.0.name", "more.0.lines.0", "more.0.lines.1"].map(all));
   assert.deepEqual([cv.more, cv.skills.length], [[], 2]);
+});
+
+test("the caret stays in a line when the one it was in is not drawn any more", () => {
+  const page = { ...CV, experience: [{ ...CV.experience[0], location: "Halle" }] };
+  const linesAt = (cv) => [...paperHtml(cv).matchAll(/ data-path="([^"]+)"/g)].map(([, path]) => path);
+  const { cv, path } = cutAcross(page, [{ path: "experience.0.location", start: 0, end: 5 }, { path: "experience.0.dates", start: 0, end: 4 }]);
+  assert.deepEqual([path, linesAt(cv).includes(path), lineNear(linesAt(page), linesAt(cv), path)], ["experience.0.location", false, "experience.0.company"]);
+  assert.equal(lineNear(linesAt(page), linesAt(cv), "experience.0.role"), "experience.0.role");
 });
 
 test("a section of their own that they write over from its name on stays, with a line to write in", () => {

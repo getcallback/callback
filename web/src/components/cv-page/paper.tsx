@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { say } from "@/lib/keep-focus";
 import { VARIABLES, styleOf, tighter } from "@/lib/cv-page/design.mjs";
-import { addAfter, addBullet, addTo, cutAcross, format, getAt, has, isBullet, joinWithPrevious, linkable, moveItem, moveTogether, moveWords, nthOf, pastedLines, placeOf, putIn, putLines, removeItem, removeTogether, runsAt, setRuns, splitBullet, textAt, together } from "@/lib/cv-page/edits.mjs";
+import { addAfter, addBullet, addTo, cutAcross, format, getAt, has, isBullet, joinWithPrevious, lineNear, linkable, moveItem, moveTogether, moveWords, nthOf, pastedLines, placeOf, putIn, putLines, removeItem, removeTogether, runsAt, setRuns, splitBullet, textAt, together } from "@/lib/cv-page/edits.mjs";
 import { offPage, putBack, type Off } from "@/lib/cv-page/left-out.mjs";
 import { SHEETS, cut, lineHtml, onPage, orderOf, paperHtml, plain, runsOf, toHtml, usualName } from "@/lib/cv-page/paper.mjs";
 import { between, onOneRow, paint, shortPlace, spread } from "@/lib/cv-page/one-row.mjs";
@@ -312,9 +312,13 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
 
   /** Show a new CV and put the caret in one of its lines. */
   const commit = (next: Cv, path?: string, start = 0, end = start, typedIn: string | null = null) => {
+    const paths = () => lines().map((line) => line.dataset.path!);
+    const before = paths();
     draw(next);
     const el = path ? lineAt(path) ?? itemAt(path)?.querySelector<HTMLElement>("[data-path]") ?? itemAt(path) : null;
-    if (el?.dataset.path) select(el, Math.min(start, length(el)), Math.min(end, length(el)));
+    const near = path && !el ? lineNear(before, paths(), path) : undefined;
+    if (near) select(lineAt(near)!, length(lineAt(near)!));
+    else if (el?.dataset.path) select(el, Math.min(start, length(el)), Math.min(end, length(el)));
     else el?.focus();
     onChange(next, typedIn);
   };
