@@ -3,7 +3,8 @@ import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSyn
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { awardsForRoom, buildCv, changesWork, countedThere, cvPayload, cvSchema, draftFiles, factFixes, headlineProblem, isMade, joined, largerType, longHeadline, lookOf, mixed, notProven, overTwoLines, publishCv, roomFor, roomForMore, saidTwice, sameNeeds, sameOpening, toldAfter, unheldTitles, unproven, unprovenVerbs, whyNoCv, withAwards, withoutLines, withoutLong, withTold, workLeft, writeCv, yearsOfTools } from '../../agent/cv.mjs';
+import { awardsForRoom, buildCv, changesWork, countedThere, cvPayload, cvSchema, draftFiles, factFixes, headlineProblem, isMade, joined, largerType, longHeadline, lookOf, mixed, notProven, overTwoLines, publishCv, roomFor, roomForMore, saidTwice, sameNeeds, sameOpening, toldAfter, unheldTitles, withLinks, unproven, unprovenVerbs, whyNoCv, withAwards, withoutLines, withoutLong, withTold, workLeft, writeCv, yearsOfTools } from '../../agent/cv.mjs';
+import { unknownName } from '../../agent/grounding.mjs';
 import { firstCv, sectionOrder, withDates } from '../../agent/grow.mjs';
 import { approvedCv, pagesFor, pagesOf } from '../../agent/person.mjs';
 import { datedJob, goesOn, jobsOf, pageText } from '../../agent/cv-text.mjs';
@@ -50,6 +51,15 @@ test('a career break keeps its row and is no job: the writer cannot fill it, and
 test('a line copied from their history goes on the page in full words, and a name stays as it is', () => {
   const { experience: [job], projects } = cvPayload(approved, { ...written, experience: [{ job: 'Senior Engineer, Lumen Labs', bullets: ["Built a search that doesn't guess"] }], projects: [{ name: "What's Next", badge: '', description: "A planner that isn't noisy" }] });
   assert.deepEqual([job.bullets, projects], [['Built a search that does not guess'], [{ name: "What's Next", badge: '', description: 'A planner that is not noisy' }]]);
+});
+
+test('the name of a line of work that their history shows is no new claim', () => {
+  const given = { ...approved, projects: [], awards: [], certifications: [] };
+  const lines = 'Built the payout service for 40 banks. Rewrote the claims import for two insurers. Took turns on the pager.';
+  const check = (facts) => { const { wrong, fresh } = unproven(cvPayload(given, { headline: 'Senior Engineer', experience: [], projects: [], skills: [{ category: 'Fields', items: 'Fintech | Insurance | On-call' }], awards: [], certifications: [] }), given, facts); return [wrong, fresh]; };
+  assert.deepEqual(check(`# Work\n- ${lines.replaceAll('. ', '\n- ')}`), [null, []]);
+  assert.deepEqual(check('# Work\n- Built the seating plan of a theatre')[1], ['Fintech', 'Insurance', 'On-call'], 'without a line that shows it, it is theirs to check');
+  assert.deepEqual([unknownName(['Fields: Fintech, Insurance'], lines), Boolean(unknownName(['Fields: Fintech, Insurance'], 'Built a seating plan'))], [null, true]);
 });
 
 test('a CV cannot claim a rank, an employer, a tool, a project or a clearance their history lacks', () => {
@@ -193,11 +203,11 @@ test('a finished CV replaces its draft in the index, under its report number', a
   writeFileSync(path.join(root, 'data', 'pdf-index.tsv'), '# header\n\toutput/.draft-x/cv.pdf\toutput/.draft-x/cv.html\ta4\t2026-01-01\tcv\n');
   const files = (dir, name) => Object.fromEntries(['json', 'html', 'pdf'].map((kind) => [kind, path.join(root, 'output', dir, `${name}.${kind}`)]));
   const draft = files('.draft-x', 'cv');
-  for (const file of Object.values(draft)) writeFileSync(file, 'x');
+  for (const file of Object.values(draft)) writeFileSync(file, '{ "page_format": "letter" }');
   await publishCv(draft, files('', '012-lumen-cv-a-2026-01-01'), { root });
   const rows = readFileSync(path.join(root, 'data', 'pdf-index.tsv'), 'utf8').trim().split('\n');
   assert.equal(rows.length, 2);
-  assert.match(rows[1], /^012\toutput\/012-lumen-cv-a-2026-01-01\.pdf\t/);
+  assert.match(rows[1], /^012\toutput\/012-lumen-cv-a-2026-01-01\.pdf\t.*\tletter\t/, 'with the paper that the CV is on');
 });
 
 test('the next page for a job is held to the same needs, and a line that is still there still proves its own', () => {
@@ -207,6 +217,12 @@ test('the next page for a job is held to the same needs, and a line that is stil
   assert.deepEqual(sameNeeds(now, before, page).map(({ need, line }) => [need, Boolean(line)]), [['Search', true], ['4+ years', true], ['Go', false], ['SQL', true]]);
   assert.equal(sameNeeds(now, [], page), now, 'the first page sets them');
   assert.deepEqual(cvSchema(approved, ['Go']).properties.asks.items.properties.need.enum, ['Go']);
+});
+
+test('a link that the contact details had no room for is named, and no longer once it fits', () => {
+  const before = withLinks([{ what: 'The internship', why: 'No room' }], ['github/tara']);
+  assert.deepEqual(before.map(({ what, link }) => [what, Boolean(link)]), [['github/tara', true], ['The internship', false]]);
+  assert.deepEqual(withLinks(before, []).map(({ what }) => what), ['The internship']);
 });
 
 test('a title on any line of the page has to stand in their history, and a short form of it is fine', () => {
@@ -267,6 +283,9 @@ test('a line of one employer under another one is refused, in its own words or i
   for (const line of ['Built the refunds service in Go and PostgreSQL, which handles **1.2M requests a day**', 'Built the refunds service in Go, handling 1.2 million requests a day']) assert.match(wrong('Tarn Freight', line), /stands under Tarn Freight, and their history has it at Zorvex Pay/);
   assert.match(wrong('Zorvex Pay', 'Wrote the route planner in Python and Django for 300 drivers'), /has it at Tarn Freight/);
   for (const line of ['Built the refunds service in Go and PostgreSQL', 'Built a service in Go']) assert.doesNotMatch(wrong('Zorvex Pay', line), /stands under/, line);
+  const made = { name: 'Star Log', description: 'A web app in React where 40 schools keep their telescope photos' };
+  const moved = unproven({ ...theirs, projects: [], awards: [], certifications: [], experience: [{ ...jobs[0], bullets: ['Built a web app in React where 40 schools keep telescope photos'] }] }, { ...theirs, projects: [made] }, `${facts}\n\n## Projects\n\n- **${made.name}**: ${made.description}`).wrong ?? '';
+  assert.match(moved, /stands under Zorvex Pay, and their history has it as their project Star Log\. Put it under that project/);
   assert.doesNotMatch(wrong('Zorvex Pay', 'Wrote the route planner in Python and Django', '\n\n- At Zorvex I also wrote the route planner in Python again'), /stands under/, 'what they told me can be of any job');
 });
 
@@ -409,6 +428,9 @@ test('a CV without an email takes the one they told me, and says what is missing
   const [short, sized] = [() => readFileSync(files.html, 'utf8').includes('--font-size: 10pt;'), { ...cv, candidate: { ...cv.candidate, email: 'tara@example.com' } }];
   const roomy = await buildCv(sized, files);
   assert.deepEqual([short(), roomy.polish.includes(`${roomy.fill}% `)], [true, true], JSON.stringify(roomy));
+  assert.deepEqual(roomy.links_out, []);
+  // \u0379 has no letter, so no font on any computer has it.
+  assert.match((await buildCv({ ...sized, candidate: { ...sized.candidate, name: 'Tara \u0379' } }, files)).needs, /^This computer has no font for these letters on your CV: \u0379\. .* in Latin letters/);
   // One word on a second row does not stop it: that is mended by saying the line another way.
   const word = await buildCv({ ...sized, experience: [{ ...cv.experience[0], bullets: ['Built the search that 200 people use every day to find a claim, and built the search that 200 people use every day to find', ...lines] }] }, files);
   assert.deepEqual([short(), / ends on a line holding only a word or two/.test(word.polish)], [true, true], JSON.stringify(word));
@@ -730,4 +752,11 @@ test('years in a headline stand only beside tools they used at work for that lon
 test('dates for a job without any leave the other job with that title at that company as it is', () => {
   const cv = '## Experience\n\n### Kite -- Pune\n\n**Engineer**\n2018 - 2019\n\n- A\n\n### Kite -- Berlin\n\n**Engineer**\n\n- B\n';
   assert.equal(datedJob(cv, { company: 'Kite', role: 'Engineer' }, '2021 - 2022'), cv.replace('**Engineer**\n\n- B', '**Engineer**\n2021 - 2022\n\n- B'));
+});
+
+test('a job inside a remark is out of use, and no CV brings it back', () => {
+  const cv = '# CV -- Tara Quill\n\n## Work Experience\n\n### Kite -- Pune\n\n**Engineer**\n2021 - Now\n\n- Built maps\n\n<!--\n### Old Mill -- Pune\n\n**Clerk**\n2019 - 2020\n\n- Filed papers\n\n## Awards\n\n- Best clerk (2020)\n-->\n\n## Skills\n\n- Python\n';
+  assert.deepEqual(jobsOf(cv).map(({ company, bullets }) => [company, bullets]), [['Kite', ['Built maps']]]);
+  assert.deepEqual(firstCv(cv).awards, []);
+  assert.equal(firstCv(cv).skills.length, 1);
 });

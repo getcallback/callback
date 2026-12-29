@@ -31,7 +31,7 @@ const LISTS = {
   'data/contacts.tsv': [(line) => line.trim().startsWith('#') || parseContacts(line).contacts.length, 'Start it with the name, a tab and the company.'],
   'data/follow-ups.md': [(line) => !/\||^\s*[-*]\s*(?:\d+[-/.]\d|(?:next|cleared|moved)\b.*\d)/i.test(line) || parseNextOverrides(line).size || parseClearedDirectives(line).size || parseRedirects(line).size || parseDate(parseFollowups(line)[0]?.date), 'A row has its number, the number of the application, the day as 2026-01-31 and the company, with a "|" at both ends. The day of the next one is written "- next #42 2026-01-31".'],
   'data/assessments.tsv': [(line) => !parseAssessments(line).malformed.length, 'It has the day, the company, the report number, who sent the test and what it is about, with a tab between them. A ninth cell says take-home or skills-test.'],
-  'data/blacklist.md': [(line, at, lines) => at < lines.findIndex(rule) || line.startsWith('#') || parseBlacklist(line).size, 'Write it as "| Company |".'],
+  'data/blacklist.md': [(line, at, lines) => at < lines.findIndex(rule) || /^(?:#|<!--)/.test(line) || parseBlacklist(line).size, 'Write it as "| Company |".'],
 };
 const linesLeftOut = (root) => Object.entries(LISTS).flatMap(([file, [fine, how]]) => readText(path.join(root, file)).split(/\r?\n/).flatMap((line, at, lines) => (
   /^[\s|:-]*$/.test(line) || rule(lines[at + 1]) || fine(line, at, lines) ? [] : [{ file, key: line, say: `Line ${at + 1} is not written like the others: "${cut(line.trim().replace(/\s+/g, ' '))}". ${how}` }])));

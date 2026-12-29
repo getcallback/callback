@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { loadYaml } from "../../src/lib/core/yaml-document.mjs";
 import { changeNote, hasLeft, namedNotice, noSuchDay, noticeDays, readNotes, startFields, startWhen, yearsOf } from "../../src/lib/you/notes.mjs";
 
 const profile = `# About me
@@ -239,4 +240,20 @@ test("days, weeks and months are read in the language they are written in", () =
   assert.equal(noSuchDay("31. Februar"), "There is no 31 February. Write the day again, or only the month.");
   assert.deepEqual(startFields("3 Monate zum Quartalsende"), { notice_period_days: 90, start_from: "3 Monate zum Quartalsende" });
   assert.equal(startWhen("after Julio returns"), "after Julio returns");
+});
+
+test("an address stands in the profile alone, keeps its zero, and leaves with the city", () => {
+  const home = `${profile}location:\n  country: "Germany"\n  city: "Dresden" # keep\n`.replace("candidate:\n", 'candidate:\n  location: "Dresden, Germany"\n');
+  let files = { profile: home, notes, brief };
+  for (const [key, value] of [["street", "Beispielstraße 5a"], ["postcode", "01067"], ["state", "Sachsen"]]) ({ files } = changeNote(files, key, value));
+  assert.deepEqual([files.notes, files.brief], [notes, brief], "nothing that the agent reads has it");
+  assert.match(files.profile, /city: "Dresden" # keep/);
+  assert.deepEqual(loadYaml(files.profile).location, { country: "Germany", city: "Dresden", street: "Beispielstraße 5a", postcode: "01067", state: "Sachsen" });
+  const said = ({ street, postcode, state }) => [street, postcode, state];
+  assert.deepEqual(said(readNotes(files.profile, notes)), ["Beispielstraße 5a", "01067", "Sachsen"]);
+  assert.deepEqual(said(readNotes(changeNote(files, "location", "Dresden, Deutschland").files.profile, notes)), ["Beispielstraße 5a", "01067", "Sachsen"], "the same city in other words");
+  assert.deepEqual(said(readNotes(changeNote(files, "location", "Berlin, Germany").files.profile, notes)), ["", "", ""]);
+  assert.deepEqual(said(readNotes(changeNote(files, "state", "").files.profile, notes)), ["Beispielstraße 5a", "01067", ""]);
+  const from = (was, now) => said(readNotes(changeNote({ ...files, profile: files.profile.replace("Dresden, Germany", was) }, "location", now).files.profile, notes))[0];
+  assert.deepEqual([from("Bangalore, India", "Bengaluru, Karnataka"), from("Springfield, IL", "Springfield, Missouri"), from("Austin", "Austin, TX")], ["Beispielstraße 5a", "", "Beispielstraße 5a"], "another name for the city is no move, and another state is");
 });

@@ -88,7 +88,7 @@ export const ToldMe = ({ learned, answers, unanswered }: Told) => (
     {unanswered.length > 0 && (
       <div>
         <h3 className="text-sm font-semibold">Not answered, so I continued without it</h3>
-        <ul className="rows">{unanswered.map((q) => <Row key={q.id} question={q} title={q.what} detail={q.otherwise} />)}</ul>
+        <ul className="rows">{unanswered.map((q) => <Row key={q.id} question={q} title={q.kind === "unsaid" ? q.quote! : q.what} detail={q.otherwise} />)}</ul>
       </div>
     )}
   </div>

@@ -613,6 +613,15 @@ const FRENCH_AUTO = [
   // No answer within some days means no.
   /\bsans (?:reponse|retour|nouvelles) de (?:notre|ma) part\b[^.!?;]*\bconsider(?:ez|er) que votre candidature\b/,
 ];
+// The same in German, Dutch, Spanish, Portuguese, Italian, Japanese and Korean.
+const OTHER_RECEIPT = new RegExp([
+  String.raw`\b(?:eingang|erhalt) (?:ihrer|deiner) bewerbung\b|\b(?:ihre|deine) bewerbung (?:(?:ist|wurde) )?(?:bei uns )?(?:gut |erfolgreich )?(?:eingegangen|erhalten|übermittelt)|\bbewerbung(?:sunterlagen)? (?:dankend |gerade |erfolgreich )?erhalten\b|\beingangsbestätigung\b`,
+  String.raw`\b(?:je|jouw|uw) sollicitatie (?:is )?(?:in goede orde |goed )?ontvangen\b|\bontvangst van (?:je|jouw|uw) sollicitatie\b`,
+  String.raw`\bhemos recibido (?:tu|su) (?:solicitud|candidatura|postulaci[oó]n)|\brecebemos (?:a )?(?:sua|tua) (?:candidatura|inscrição)|\babbiamo ricevuto la (?:tua|sua) candidatura`,
+  String.raw`応募(?:書類)?(?:を|が|は)?(?:確かに|正常に)?(?:受け?付け?|受領|拝受|完了)|지원(?:서|이|하신 내용)?[^.!?]{0,12}(?:접수|제출|완료)`,
+].join('|'), 'iu');
+// Beside one of these it may be a no or an invitation. No other word list here reads these languages, so then nothing is said.
+const MORE_THAN_A_RECEIPT = /leider|bedauer|absage|nicht weiter|ander\w* (?:kandidat|bewerber|candidat)|einlad|kennenlern|gespräch|termin|aufgabe|\btest|helaas|niet verder|gesprek|afspraak|uitnodig|opdracht|lament|infelizmente|purtroppo|spiacent|otr[oa]s candidat|outr[oa]s candidat|altri candidat|entrevista|colloquio|prueba|prova|oferta|proposta|残念|見送|不採用|添いかね|面接|面談|日程|テスト|課題|内定|아쉽|안타깝|불합격|모시지|면접|일정|과제|테스트|합격/iu;
 const FRENCH_ACTION = [
   /\btest technique\b/,
   /\bcas pratique\b/,
@@ -933,7 +942,7 @@ export function classifyReply(cand) {
 
   // A French receipt that goes on to invite is an invitation, and one that asks for something is an action.
   const isAuto = (signal !== 'interview_invite' && check(autoKeywords))
-    || (!frenchInvitation && signal !== 'interview_invite' && !isAction && checkFrench(FRENCH_AUTO));
+    || (!frenchInvitation && signal !== 'interview_invite' && !isAction && (checkFrench(FRENCH_AUTO) || (!MORE_THAN_A_RECEIPT.test(text) && check([text.match(OTHER_RECEIPT)?.[0]].filter(Boolean)))));
   if (isAuto && !invite.invite) {
     return {
       type: 'Auto-confirmation',

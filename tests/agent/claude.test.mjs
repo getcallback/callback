@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -300,6 +300,10 @@ test('Homebrew and WinGet update the copy they installed, and any other copy upd
   assert.equal(byHand(copy('c', 'WinGet', 'Packages', 'Anthropic.ClaudeCode')).update, 'winget upgrade Anthropic.ClaudeCode');
   const own = copy('d', 'versions', '2.1.219');
   assert.deepEqual([updateClaude(own), byHand(own).update, byHand(null).update], [[own, ['update']], `${own} update`, null]);
+  const theirs = path.join(base, "O'Brien");
+  mkdirSync(theirs);
+  writeFileSync(path.join(theirs, 'claude'), '#!/bin/sh\necho "$CLAUDE_CONFIG_DIR: $*"\n', { mode: 0o755 });
+  assert.equal(spawnSync('sh', ['-c', byHand(path.join(theirs, 'claude'), theirs).signIn], { encoding: 'utf8' }).stdout, `${theirs}: auth login\n`, 'the line to paste is whole in any folder');
 });
 
 test('a copy from apt, dnf or apk is updated by an administrator, and one from npm or in the home folder is not', () => {

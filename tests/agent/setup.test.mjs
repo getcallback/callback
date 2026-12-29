@@ -9,12 +9,17 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { nodeFloor } from '../../engine/lib/node-floor.mjs';
-import { browserLine, browserParts, taken, whatToDo, withPort } from '../../setup.mjs';
+import { browserLine, browserParts, online, taken, whatToDo, withPort } from '../../setup.mjs';
 import { hasChrome } from '../../engine/lib/computer.mjs';
+import { launchdPlist } from '../../agent/morning.mjs';
 import { addWork, listWork, pauseWork } from '../../agent/work.mjs';
 import { argsIn } from '../../web/src/lib/web-service.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+/** A folder with all that a shell, a plist and a script can trip over. */
+const ZOE = "Zoë's old Mac";
+/** A path between single quotes in a script for sh. */
+const inSh = (file) => file.replaceAll("'", "'\\''");
 
 test('a failed step names the one thing to do', () => {
   assert.match(whatToDo('npm error code ENOSPC', 'again', 'log'), /disk is full/);
@@ -22,6 +27,9 @@ test('a failed step names the one thing to do', () => {
   assert.match(whatToDo('npm error code ENOTFOUND', 'again', 'log'), /internet connection/);
   assert.match(whatToDo('npm error code EHOSTUNREACH', 'again', 'log'), /internet connection/);
   assert.match(whatToDo('npm error code EACCES\nnpm error FetchError: request to https://registry.npmjs.org/yaml failed, reason: connect EACCES 192.0.2.1:443', 'again', 'log'), /firewall/, 'no file is closed to them, the way out is');
+  assert.match(whatToDo('npm error 407 Proxy Authentication Required', 'again', 'log'), /asks for a name and a password/);
+  assert.match(online('again', { HTTPS_PROXY: 'http://tara:secret@proxy.example.com:8080' }, false), /through the proxy http:\/\/proxy\.example\.com:8080\. When that answers again, run: again\nIf you need no proxy here, run: HTTPS_PROXY= again$/);
+  assert.match(online('again', { HTTPS_PROXY: 'http://proxy.example.com:8080' }, true), /run: \$env:NO_PROXY = '\*'; again$/);
   const unknown = whatToDo('Type error: nope', 'again', 'the log');
   assert.match(unknown, /again/);
   assert.match(unknown, /the log/);
@@ -197,8 +205,8 @@ test('a new Mac, where /usr/bin/git only opens a dialog of Apple, is asked for t
 });
 
 test('the pasted line updates the Callback folder it stands in and takes a short path, and the file in that folder repairs it', (t) => {
-  const base = mkdtempSync(path.join(tmpdir(), 'callback-install-'));
-  t.after(() => rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  const base = path.join(mkdtempSync(path.join(tmpdir(), 'callback-install-')), ZOE);
+  t.after(() => rmSync(path.dirname(base), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const [windows, app, home, bin] = [process.platform === 'win32', ...['somewhere', 'home', 'bin'].map((name) => path.join(base, name))];
   const script = windows ? 'install.ps1' : 'install.sh';
   const own = path.join(app, '.callback', 'node', 'bin');
@@ -224,13 +232,13 @@ test('the pasted line updates the Callback folder it stands in and takes a short
 
 const UNIX = { timeout: 110_000, skip: process.platform === 'win32' };
 
-/** The public repository (`from`), somebody's copy that worked (`app`), and one newer version. The copy is cut off at a change that reached main after the newest release, as older installers left it. npm has no internet, and nothing here can reach a real installer. */
-function published(t, address) {
-  const base = mkdtempSync(path.join(tmpdir(), 'callback-update-'));
+/** The public repository (`from`), somebody's copy that worked (`app`), and one newer version. The copy is cut off at a change that reached main after the newest release, as older installers left it. npm has no internet, and nothing here can reach a real installer. `place`: a folder that it is all in. */
+function published(t, address, place = '') {
+  const base = path.join(mkdtempSync(path.join(tmpdir(), 'callback-update-')), place);
   const ends = [];
-  t.after(() => { for (const end of ends) end(); rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
+  t.after(() => { for (const end of ends) end(); rmSync(place ? path.dirname(base) : base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
   const [from, app, home, bin, mine] = ['from', 'app', 'home', 'bin', 'mine'].map((name) => path.join(base, name));
-  for (const dir of [home, bin, mine]) mkdirSync(dir);
+  for (const dir of [home, bin, mine]) mkdirSync(dir, { recursive: true });
   const standIn = (name, does) => writeFileSync(path.join(bin, name), `#!/bin/sh\n${does}\n`, { mode: 0o755 });
   for (const [name, does] of [['claude', '[ "$1" = --version ]'], ['launchctl', 'exit 1'], ['curl', 'exit 1']]) standIn(name, does);
   // The copy knows only the public address, and git on this computer finds the folder behind it.
@@ -320,6 +328,9 @@ test('an update that loses the connection, or is cut off, leaves the version tha
   cutOff({});
   assert.notEqual(setup().status, 0, 'still no internet');
   same();
+
+  rmSync(path.join(app, 'web', '.next'), { recursive: true });
+  assert.match(setup('--update').stdout, /Callback is not installed yet\.\n$/, 'it never worked, so nothing works as it did before');
 });
 
 test('a full disk, which cannot take the log either, leaves the version that worked', UNIX, (t) => {
@@ -728,8 +739,8 @@ test('what a person added to a folder that moved goes along, and nothing of thei
 // These run a whole install, with an app of a few lines in place of the real one. What opens a page is a stand-in too, and they are skipped where the real one is beside Node, because setup looks there first.
 const NOTHING_OPENS = { ...UNIX, skip: UNIX.skip || (['open', 'xdg-open', 'claude'].some((name) => existsSync(path.join(path.dirname(process.execPath), name))) && 'a program that would really open something is beside Node') };
 /** A copy that can be installed without the internet. Its server is ended with the test. */
-function whole(t) {
-  const it = published(t, OFFICIAL);
+function whole(t, place) {
+  const it = published(t, OFFICIAL, place);
   const put = (name, text) => { mkdirSync(path.dirname(path.join(it.app, name)), { recursive: true }); writeFileSync(path.join(it.app, name), text); };
   const nothing = (name, more = {}) => {
     put(`${name}package.json`, JSON.stringify({ name: 'callback', version: '1.0.0', type: 'module', ...more }));
@@ -741,7 +752,7 @@ function whole(t) {
   put('web/server.mjs', "import { createServer } from 'node:http';\nimport { FOLDER_HEADER, markOf } from './src/lib/whose.mjs';\ncreateServer((_, answer) => { answer.setHeader(FOLDER_HEADER, markOf('..')); answer.end(`mine, for ${process.env.CALLBACK_ROOT}`); }).listen(process.env.PORT, '127.0.0.1');");
   put('agent/morning.mjs', "export const renew = async () => console.log('The morning search was checked');"); // the real one needs parts that are not here
   const opened = path.join(it.app, '..', 'opened');
-  for (const name of ['open', 'xdg-open']) it.standIn(name, `echo "$*" >> '${opened}'`);
+  for (const name of ['open', 'xdg-open']) it.standIn(name, `echo "$*" >> '${inSh(opened)}'`);
   const pid = path.join(it.app, '.callback', 'web.pid');
   it.atEnd(() => { try { process.kill(-Number(readFileSync(pid, 'utf8')), 'SIGKILL'); } catch { /* it had ended */ } });
   return {
@@ -885,9 +896,9 @@ const ON_A_MAC = { ...NOTHING_OPENS, skip: NOTHING_OPENS.skip || (process.platfo
 function launchd({ app, env, put, standIn, atEnd }) {
   const [loaded, pid] = ['loaded', 'loaded.pid'].map((name) => path.join(app, '..', name));
   put('../launchd.mjs', `import { spawn } from 'node:child_process'; import { readFileSync, writeFileSync } from 'node:fs'; import { argsIn } from './app/web/src/lib/web-service.mjs';
-const child = spawn(process.execPath, argsIn(readFileSync('${loaded}', 'utf8')), { detached: true, stdio: 'ignore', env: { HOME: process.env.HOME, PATH: process.env.PATH } }); child.on('error', () => {}).unref(); writeFileSync('${pid}', String(child.pid));`);
-  const end = `[ -e '${pid}' ] && kill -9 -$(cat '${pid}') 2> /dev/null; rm -f '${pid}' '${loaded}'`;
-  standIn('launchctl', `case $1 in\nprint) cat '${loaded}' 2> /dev/null || exit 113 ;;\nbootout) ${end} ;;\nbootstrap) cp "$3" '${loaded}'; '${process.execPath}' '${path.join(app, '..', 'launchd.mjs')}' ;;\nkickstart) [ -e '${loaded}' ] || exit 113 ;;\nesac`);
+const child = spawn(process.execPath, argsIn(readFileSync(process.argv[2], 'utf8')), { detached: true, stdio: 'ignore', env: { HOME: process.env.HOME, PATH: process.env.PATH } }); child.on('error', () => {}).unref(); writeFileSync(process.argv[3], String(child.pid));`);
+  const end = `[ -e '${inSh(pid)}' ] && kill -9 -$(cat '${inSh(pid)}') 2> /dev/null; rm -f '${inSh(pid)}' '${inSh(loaded)}'`;
+  standIn('launchctl', `case $1 in\nprint) cat '${inSh(loaded)}' 2> /dev/null || exit 113 ;;\nbootout) ${end} ;;\nbootstrap) cp "$3" '${inSh(loaded)}'; '${process.execPath}' '${inSh(path.join(app, '..', 'launchd.mjs'))}' '${inSh(loaded)}' '${inSh(pid)}' ;;\nkickstart) [ -e '${inSh(loaded)}' ] || exit 113 ;;\nesac`);
   atEnd(() => spawnSync(path.join(app, '..', 'bin', 'launchctl'), ['bootout'], { env }));
   return loaded;
 }
@@ -916,6 +927,13 @@ test('what starts at login keeps the proxy of the terminal it was installed from
   it.env.HTTPS_PROXY = '';
   assert.equal(it.install().status, 0);
   assert.equal(proxy(), undefined);
+  it.env.HTTPS_PROXY = 'http://127.0.0.1:9';
+  assert.equal(it.run(process.execPath, 'web/scripts/web-service.mjs', 'install').status, 0);
+  delete it.env.HTTPS_PROXY;
+  it.env.NO_PROXY = '*'; // PowerShell has no empty variables
+  assert.equal(it.install().status, 0);
+  assert.doesNotMatch(readFileSync(loaded, 'utf8'), /_PROXY=/);
+  delete it.env.NO_PROXY;
   it.env.HTTPS_PROXY = 'http://tara:secret@127.0.0.1:9';
   assert.match(it.install().stdout, /Your proxy has a password in its address/);
   assert.equal(proxy(), undefined);
@@ -933,6 +951,52 @@ test('an update that is not kept leaves what starts at login as the version befo
   it.put('.callback/setup.json', JSON.stringify({ before: it.worked, worked: ['/jobs'] }));
   assert.match(it.install('--updated').stderr, /This version cannot show \/jobs/);
   assert.deepEqual(argsIn(readFileSync(loaded, 'utf8')).filter((word) => !word.startsWith('PORT=')), had);
+});
+
+test('going back to a version that cannot start keeps the proxy at login, although that version knows of none', ON_A_MAC, (t) => {
+  const it = whole(t);
+  const loaded = launchd(it);
+  it.env.HTTPS_PROXY = 'http://127.0.0.1:9';
+  assert.equal(it.run(process.execPath, 'web/scripts/web-service.mjs', 'install').status, 0);
+  delete it.env.HTTPS_PROXY;
+  const had = argsIn(readFileSync(loaded, 'utf8'));
+  const real = readFileSync(path.join(it.app, 'setup.mjs'), 'utf8');
+  const commit = (setup) => { it.put('setup.mjs', setup); it.git('add', '-A'); it.git('commit', '-qm', 'one'); return it.git('rev-parse', 'HEAD'); };
+  // Its setup writes its own line for the login, and then goes wrong.
+  const previous = commit("import { spawnSync } from 'node:child_process';\ndelete process.env.HTTPS_PROXY;\nspawnSync(process.execPath, ['web/scripts/web-service.mjs', 'install']);\nprocess.exit(1);\n");
+  commit(real);
+  it.put('.callback/setup.json', JSON.stringify({ previous }));
+  assert.match(it.setup('--back').stdout, /works as it did before|as it was before/);
+  assert.deepEqual(argsIn(readFileSync(loaded, 'utf8')), had);
+});
+
+test('in a home with a space, an accent and an apostrophe it installs, starts at login, repairs and goes again', ON_A_MAC, async (t) => {
+  const it = whole(t, ZOE);
+  const [loaded, app] = [launchd(it), realpathSync(it.app)];
+  cpSync(path.join(ROOT, 'desktop'), path.join(app, 'desktop'), { recursive: true });
+  assert.equal(it.run(process.execPath, 'web/scripts/web-service.mjs', 'install').status, 0);
+  const { status, stderr, port } = it.install();
+  assert.equal(status, 0, stderr);
+  const plist = JSON.parse(execFileSync('plutil', ['-convert', 'json', '-o', '-', loaded], { encoding: 'utf8' }));
+  assert.deepEqual([plist.ProgramArguments[1], plist.WorkingDirectory, plist.StandardOutPath], [path.join(app, 'web', 'scripts', 'web-service.mjs'), path.join(app, 'web'), path.join(it.env.CALLBACK_ROOT, 'data', 'web-service.log')]);
+  assert.equal(await page(port), `mine, for ${it.env.CALLBACK_ROOT}`);
+  const [, line] = it.run(process.execPath, '-e', "import('./desktop/open.mjs').then(({ stoppedPage }) => console.log(stoppedPage()))").stdout.match(/<code>(.*)<\/code>/);
+  assert.match(it.run('sh', '-c', `cd / && ${line} --help`).stdout, /^Usage: node setup\.mjs/, 'the line that repairs it, as the window shows it');
+  const [atLogin, daily] = ['web', 'morning'].map((name) => path.join(it.env.HOME, 'Library', 'LaunchAgents', `app.callback.${name}.plist`));
+  writeFileSync(daily, launchdPlist({ node: process.execPath, script: path.join(app, 'agent', 'morning.mjs'), workDir: app, log: path.join(app, 'morning.log') }));
+  writeFileSync(loaded, readFileSync(loaded, 'utf8').replaceAll('ë', '\\303\\253')); // as a computer without a language says it
+  assert.match(it.setup('--uninstall').stdout, /Callback is uninstalled/);
+  assert.deepEqual([loaded, atLogin, daily, path.join(app, 'web', '.next')].filter(existsSync), []);
+  assert.equal(await fetch(`http://127.0.0.1:${port}`).catch(() => null), null);
+});
+
+test('a folder typed in other capitals is the same copy', { ...ON_A_MAC, skip: ON_A_MAC.skip || (!existsSync(ROOT.toUpperCase()) && 'this disk tells capitals apart') }, (t) => {
+  const it = whole(t);
+  launchd(it);
+  assert.equal(it.run(process.execPath, 'web/scripts/web-service.mjs', 'install').status, 0);
+  const removes = (script) => it.run(process.execPath, script, '--uninstall', '--dry-run').stdout;
+  assert.match(removes('setup.mjs'), /Starting Callback when you log in/);
+  assert.equal(removes(path.join(it.app, '..', 'APP', 'setup.mjs')), removes('setup.mjs'));
 });
 
 test('an update keeps the folder that the service had, and takes the place of one whose folder is gone', ON_A_MAC, async (t) => {

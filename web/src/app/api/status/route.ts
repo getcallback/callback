@@ -101,9 +101,19 @@ const ENDED = /^(Rejected|Discarded)$/;
 async function forgetWhy(row: string) {
   try {
     const { agent } = await import("@/lib/agent/server");
-    (await agent<{ forgetWhy(row: string, root: string): void }>("outcome")).forgetWhy(row, callbackRoot());
+    await (await agent<{ forgetWhy(row: string, root: string): Promise<void> }>("outcome")).forgetWhy(row, callbackRoot());
   } catch (error) {
     console.error("/api/status: the reason of an earlier ending is still kept", error);
+  }
+}
+
+/** A no that I read and that still waits for their yes goes with what they say here. The status is saved by then, so a failure here is only told. */
+async function settleNo(row: string, rejected: boolean) {
+  try {
+    const { agent } = await import("@/lib/agent/server");
+    (await agent<{ settleNo(row: string, rejected: boolean, root: string): void }>("reply")).settleNo(row, rejected, callbackRoot());
+  } catch (error) {
+    console.error("/api/status: the message with the no still waits", error);
   }
 }
 
@@ -198,6 +208,7 @@ async function writeStatus(n: unknown, canon: string | null, expect: string | nu
   if (canon && canon !== "Evaluated") await seenBySending(row);
   const [was, now] = [parsed.oldStatus, parsed.newStatus].map((state) => ENDED.test(canonicalizeStatus(String(state)) ?? ""));
   if (was !== now && now === Boolean(canon)) await forgetWhy(row);
+  if (canon === "Rejected" || (!canon && was !== now)) await settleNo(row, canon === "Rejected");
   // `parsed` stays out of the answer: on a failed follow-up seed it carries an absolute path.
   const signing = [canon, expect].some((state) => state && canonicalizeStatus(state) === "Hired");
   return Response.json({

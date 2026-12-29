@@ -550,6 +550,12 @@ test('a year the CV gives with two digits may stand in full in my copy, and no o
   assert.deepEqual([lost('**Policy move** (Jan 2022 - Feb 2023; Team size: 6)'), lost('**Policy move** (Team size: 6)')], [0, 1], 'and a line is not lost when only its years are written out');
 });
 
+test('a time that my copy gives in its own form is not lost', () => {
+  const lost = (line, mine) => leftOff(line, `# CV -- Asha Example\n\n**Tester**\n${mine}`).filter((note) => note.startsWith('My copy leaves this out')).length;
+  for (const line of ["Jul'23 - till date", 'Duration: July 2023 till now', 'Since July 2023', 'Juli 2023 – bis heute', "juillet 2023 - aujourd'hui", 'julio de 2023 - actualidad']) assert.equal(lost(line, 'Jul 2023 - Present'), 0, line);
+  assert.deepEqual([lost("Jul'22 - till date", 'Jul 2023 - Present'), lost("Jan'22 - till date", 'Nov 2022 - Present'), lost("Jul'23 - till date", '')], [1, 1, 1], 'and one that it does not have is asked about');
+});
+
 test('a job with only its length has that as its dates, and one with no time at all is asked about', () => {
   const cv = (time) => `# CV -- Asha Example\n\n## Work Experience\n\n### Paper Kite Web\n\n**Internship**\n${time}\n\n- Made React pages`;
   for (const time of ['2 months', 'about six months', '1 year 3 months', 'Jun 2025 - Aug 2025']) assert.equal(firstCv(cv(time)).experience[0].dates, time);

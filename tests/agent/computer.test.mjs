@@ -27,7 +27,7 @@ test('folders are added to PATH whatever its name is written like, and it stays 
 
 test('a path in a line to paste reaches the program whole, whatever the folder is called', { skip: WIN && 'it has no sh' }, () => {
   const home = '/people/tara';
-  for (const name of ['callback', 'Noël', 'राज', "O'Brien", 'a b', 'jobs&more', 'jobs(2)', 'a;b']) {
+  for (const name of ['callback', 'Noël', 'राज', "O'Brien", 'a b', 'jobs&more', 'jobs(2)', 'a;b', "Zoë's old Mac"]) {
     const line = `printf %s ${short(`${home}/${name}/install.sh`, home)}`;
     assert.equal(spawnSync('sh', ['-c', line], { encoding: 'utf8', env: { ...process.env, HOME: home } }).stdout, `${home}/${name}/install.sh`, name);
   }

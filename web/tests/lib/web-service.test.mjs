@@ -165,7 +165,7 @@ test("definitionPath is the LaunchAgents plist, or the systemd user unit", () =>
 });
 
 test("what a definition runs is read back as it was given, whatever is in its names", () => {
-  const args = runArgs("/home/tara/100% $mine & <co>/web/scripts/web-service.mjs", carriedEnv({ CALLBACK_ROOT: "/data/a b\\c", PORT: "3100" }));
+  const args = runArgs("/home/tara/100% $mine & <co>/web/scripts/web-service.mjs", carriedEnv({ CALLBACK_ROOT: "/data/a b\\c", CALLBACK_BACKUP_DIR: "/data/Zoë's old Mac", PORT: "3100" }));
   const [node, workDir] = ["/opt/n/bin/node", "/w"];
   assert.deepEqual(argsIn(renderLaunchdPlist({ label: "l", node, args, workDir, logPath: "/l" })), args);
   assert.deepEqual(argsIn(renderSystemdUnit({ node, args, workDir })), args);

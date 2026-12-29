@@ -1,0 +1,25 @@
+<!doctype html>
+<!-- My own copy of how a SmartRecruiters form is built, from what I know of it and not from a real page: each box is a part of its own inside parts of its own (shadow DOM), and its name stands on the part around it. The company is made up. -->
+<meta charset="utf-8"><title>Data Engineer - Northwind</title>
+<main><h1>Data Engineer</h1><oc-oneclick-form></oc-oneclick-form></main>
+<script>
+  let n = 0;
+  const part = (tag, draw) => customElements.define(tag, class extends HTMLElement { connectedCallback() { if (!this.shadowRoot) { this.attachShadow({ mode: "open" }).innerHTML = draw(this); this.ready?.(); } } });
+  const box = (type) => (el) => { const id = `spl-form-element_${++n}`; return `<label for="${id}"><span>${el.getAttribute("label")}</span>${el.hasAttribute("required") ? '<span aria-hidden="true">*</span>' : ""}</label><div><input id="${id}" type="${type}" ${el.hasAttribute("required") ? "required" : ""}></div>`; };
+  part("spl-input", box("text"));
+  part("spl-phone-field", (el) => `<div><button type="button" aria-label="Country code"><span>+91</span></button><spl-tel label="Phone number"></spl-tel></div>`);
+  part("spl-tel", box("tel"));
+  part("spl-dropzone", () => `<div class="c-drop"><span>Choose a file</span> or drop it here<input type="file" style="display:none" accept=".pdf,.docx"></div>`);
+  part("spl-checkbox", () => { const id = `spl-form-element_${++n}`; return `<input id="${id}" type="checkbox" required><label for="${id}"><slot></slot></label>`; });
+  part("spl-textarea", (el) => { const id = `spl-form-element_${++n}`; return `<label for="${id}">${el.getAttribute("label")}</label><textarea id="${id}"></textarea>`; });
+  part("spl-autocomplete", () => `<label for="city">City</label><input id="city" role="combobox" aria-autocomplete="list" aria-controls="list" autocomplete="off"><ul id="list" role="listbox"></ul>`);
+  customElements.get("spl-autocomplete").prototype.ready = function () {
+    const [input, list] = [this.shadowRoot.querySelector("input"), this.shadowRoot.querySelector("ul")];
+    input.oninput = () => setTimeout(() => { list.innerHTML = input.value.length > 2 ? ["Pune, Maharashtra, India", "Punta Arenas, Chile"].filter((one) => one.toLowerCase().includes(input.value.toLowerCase())).map((one) => `<li role="option">${one}</li>`).join("") : ""; }, 300);
+    list.onmousedown = (e) => { e.preventDefault(); input.value = e.target.textContent; list.innerHTML = ""; };
+  };
+  part("oc-personal-information", () => `<h2>Personal information</h2><spl-input id="first-name-input" label="First name" required></spl-input><spl-input id="last-name-input" label="Last name" required></spl-input><spl-input id="email-input" label="Email" required></spl-input><spl-input id="confirm-email-input" label="Confirm your email" required></spl-input><spl-autocomplete></spl-autocomplete><spl-phone-field></spl-phone-field>`);
+  part("oc-resume-upload", () => `<h2>Resume</h2><spl-dropzone></spl-dropzone>`);
+  part("oc-hiring-manager-message", () => `<h2>Message to the hiring team</h2><spl-textarea label="Let the company know about your interest in working there"></spl-textarea>`);
+  part("oc-oneclick-form", () => `<form action="/submitted" method="post"><oc-personal-information></oc-personal-information><oc-resume-upload></oc-resume-upload><oc-hiring-manager-message></oc-hiring-manager-message><spl-checkbox>I have read the privacy notice and I agree.</spl-checkbox><button type="submit">Next</button></form>`);
+</script>

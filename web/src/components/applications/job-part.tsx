@@ -1,6 +1,7 @@
 import { siteName } from "@/components/companies/company-row";
 import Link from "next/link";
 import { Prose } from "@/components/ui/prose";
+import { papersLine } from "@/lib/their-language.mjs";
 import { ended } from "@/lib/typeset.mjs";
 import { placeName } from "@/lib/you/start.mjs";
 import type { Application, Evaluation, Kit, Person } from "@/lib/agent/types";
@@ -13,12 +14,12 @@ export function real({ checked, legitimacy: { tier, doubt } }: Pick<Evaluation, 
   return looked + (doubt?.what ?? (tier === "High Confidence" ? "I found no sign that the post is fake." : tier === "Suspicious" ? "What I found suggests it may not be real." : "Nothing I found outside the post shows that this employer and this job are real. Look them up before you apply."));
 }
 /** Whether they may do the job where it is, and what the public list says about the employer. Said only when it is a question. */
-function permission({ where, work_auth: auth, visa_record: record }: Evaluation) {
+function permission({ where, work_auth: auth, visa_record: record }: Evaluation, applied: boolean) {
   if (!where || !auth || auth === "not_needed") return null;
   const place = where.countries.map(placeName).join(" or ") || "that country";
   const said = auth === "sponsors" ? `It is in ${place}, and the post offers help with a visa: ${ended(`“${where.permission_quote}”`)}`
     : auth === "no_sponsorship" ? `It is in ${place}, and the post limits who can have it: ${ended(`“${where.permission_quote}”`)} Skip it unless that sentence leaves you in.`
-    : `It is in ${place}, and the post does not say if they sponsor a visa.${record ? "" : " Ask before you spend time on it."}`;
+    : `It is in ${place}, and the post does not say if they sponsor a visa.${record || applied ? "" : " Ask before you spend time on it."}`;
   return record ? `${said} ${record}` : said;
 }
 
@@ -45,6 +46,8 @@ export function JobPart({ application, kit, people, post, study, pay }: { applic
       </div>
     );
   }
+  const language = papersLine(post, kit?.letter);
+  const may = permission(evaluation, !/^(ready|looked)$/.test(application.stage));
   const pages = [...new Set(Object.values(kit?.research ?? {}).flatMap((facts) => (Array.isArray(facts) ? facts.map((fact) => fact.source) : [])).filter((href) => URL.canParse(href)))];
   return (
     <div className="@container max-w-reading space-y-10">
@@ -65,7 +68,8 @@ export function JobPart({ application, kit, people, post, study, pay }: { applic
         </ul>
         {!kit?.cv && /^(ready|looked)$/.test(application.stage) && evaluation.needs.some(({ match }) => match === "none") && <p className="mt-3 text-sm text-quiet">Have you done any of what your CV does not show? <Link href="/you/work#add" className="link">Tell me about it</Link></p>}
       </div>
-      {permission(evaluation) && <div><h3 className="font-semibold">Can you work there?</h3><p className="mt-3">{permission(evaluation)}</p></div>}
+      {may && <div><h3 className="font-semibold">Can you work there?</h3><p className="mt-3">{may}</p></div>}
+      {language && <div><h3 className="font-semibold">Language</h3><p className="mt-3">{language}</p></div>}
       <div>
         <h3 className="font-semibold">Pay</h3>
         <p className="mt-3">{evaluation.pay.stated ? `The post says ${evaluation.pay.stated.replace(/\.$/, "")}.` : "The post gives no pay."} {evaluation.pay.market}</p>

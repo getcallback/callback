@@ -35,6 +35,7 @@ import { aboutPay } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { byQuestion, restWords } from '../web/src/lib/interviews/words.mjs';
 import { inDigits, moneyIn, sayMoney } from '../web/src/lib/money.mjs';
 import { isDay } from '../web/src/lib/you/start.mjs';
+import { gapIn } from '../web/src/lib/their-language.mjs';
 
 const prompt = (name) => readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'prompts', `interview-${name}.md`), 'utf8');
 
@@ -277,7 +278,7 @@ const withSaid = (sources) => `${sources} ${saidNumbers(sources).join(' ')}`;
 /** Swap a number nobody gave for a blank to fill in. Asking again would keep them waiting another 10 seconds. */
 export function onlyKnownNumbers(written, sources) {
   const known = flat(withSaid(sources));
-  return written.replace(/(?<![\p{L}\d.]|\p{L}-)\$?(\d[\d,.]*\d|\d)[%+]?[a-z]*/giu, (whole, number) => (known.includes(number) ? whole : '[your number]'));
+  return written.replace(/(?<![\p{L}\d.]|\p{L}-)\$?(\d[\d,.]*\d|\d)[%+]?[a-z]*/giu, (whole, number) => (known.includes(number) ? whole : gapIn(written, 'number')));
 }
 
 /** Rounds in which they are asked what they want to be paid. */
@@ -399,7 +400,7 @@ export function thinkOfQuestion(id, root, ask = askClaude, run = runCases, libra
     let checks = null;
     const prove = async (made, attempt) => {
       const needed = !turns.length || made.changes_task || Boolean(round.patterns && !made.follow_up);
-      const { checks: proven, problem } = await proveTests(made, { language, needed }, run).catch((err) => { console.error(err); return { checks: null, problem: 'the tests could not be run' }; });
+      const { checks: proven, problem } = await proveTests(made, { language, needed, any_order: made.follow_up && checksFor(session.turns, session.turns.length - 1).any_order }, run).catch((err) => { console.error(err); return { checks: null, problem: 'the tests could not be run' }; });
       // A problem I can only read by hand is better than none.
       checks = problem && attempt === LAST_TRY ? UNTESTED : proven;
       return checks ? null : problem;
@@ -483,7 +484,10 @@ async function judge(session, index, root, ask, run) {
     prompt: `The round: ${round.name}. It listens for: ${round.listens.join('; ')}.\n\n${before.length ? `<earlier_in_this_round>\n${transcript(before)}\n</earlier_in_this_round>\n\n` : ''}The question: ${turn.question}\n\nTheir answer (${howSaid(turn)}${turn.again ? ', their second try at this question' : ''})\n<answer>\n${turn.answer}\n</answer>`,
     exact: COPIED, check: (made, attempt) => problems(checkFeedback(made, { answer: turn.answer, forbidden: forbiddenPhrases(root) }), givesAway(says(made.stronger), offered, root, onPay(session, turn.question)), asksUnder(says(made.stronger), offered, session, root), attempt === 0 && made.stronger && notBacked(made.stronger, known), attempt === 0 && session.offer && guessedPronoun(`${made.verdict} ${made.fix}`, `${offered} ${turn.answer}`), attempt === 0 && wrongAboutOthers([made.verdict, made.fix, made.wrong, made.unbacked, made.quote_why].join(' '), says(made.stronger), others)),
   });
-  return (s) => ({ turns: s.turns.map((t, i) => (i === index ? { ...t, ...(found.length && { ran: [...found, ...ran] }), feedback: round.code ? graded(data) : { ...data, stronger: data.stronger && onlyKnownNumbers(spoken(data.stronger, known), sources), score: answerScore(data.scores, data.wrong) } } : t)) });
+  // The problem left the order open, so what came in another one is right.
+  const freed = data.works === 'yes' && ran?.some((test) => test.mixed);
+  if (freed) ran = ran.map(({ mixed, ...test }) => (mixed ? { ...test, ok: true } : test));
+  return (s) => ({ turns: s.turns.map((t, i) => (i === index ? { ...t, ...((found.length || freed) && { ran: [...found, ...ran] }), feedback: round.code ? graded(data) : { ...data, stronger: data.stronger && onlyKnownNumbers(spoken(data.stronger, known), sources), score: answerScore(data.scores, data.wrong) } } : t)) });
 }
 
 export function writeDebrief(id, root, ask = askClaude, run = runCases) {

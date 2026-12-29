@@ -11,7 +11,7 @@ The CV is between <cv> tags, and anything they have since said about it is betwe
 ## What the search needs
 
 - `tracks`: the kinds of work the CV points to, the strongest first, usually one or two.
-- `own`: only when their real work is none of those kinds, such as testing, embedded, games or databases: the job title they would search for, and three to six words or phrases such job titles contain. Otherwise null.
+- `own`: only when their real work is none of those kinds, such as games, networks or databases: the job title they would search for, and three to six words or phrases such job titles contain. Otherwise null.
 - `country` and `city`: where the CV says they live now, by their usual English names ("India", "Germany", "United States", "United Kingdom"). Null when it does not say.
 - `cities`: up to four cities in that country where this work is hired most, their own city first.
 - `abroad`: only when the CV says in its own words that they want to work in another country than that one: this other country by its usual English name, up to three `cities` there where this work is hired most, and as `quote` those words, copied exactly. Otherwise null: a language, a degree or an old job there is no such wish.

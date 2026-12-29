@@ -4,6 +4,7 @@ import { tooLong } from "@/lib/cv/upload.mjs";
 import { interviews, openSession } from "@/lib/interviews/server";
 import type { Code } from "@/lib/interviews/types";
 import { readJsonObject } from "@/lib/json-body";
+import { whyNotSaved } from "@/lib/their-folder.mjs";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,6 +13,8 @@ type Context = { params: Promise<{ id: string }> };
 const refuse = (error: string, status = 400) => NextResponse.json({ error }, { status });
 const GONE = "This one was deleted.";
 const KEPT = "What you wrote is still in the box, so copy it if you need it. Then open this page again.";
+/** The refusal when nothing can be saved now, or null. src/proxy.ts leaves it to this route. */
+const locked = () => { const why = whyNotSaved(callbackRoot()); return why === null ? null : refuse(why, 507); };
 const seconds = (value: unknown) => (typeof value === "number" && value > 0 ? Math.round(value) : null);
 
 export async function GET(_req: Request, { params }: Context) {
@@ -25,6 +28,8 @@ export async function POST(req: Request, { params }: Context) {
   const root = callbackRoot();
   const agent = await interviews();
   const body = await readJsonObject<{ do?: string; at?: unknown; text?: unknown; seconds?: unknown; spent?: unknown; code?: Partial<Code> | null; straight?: unknown }>(req);
+  const cannot = body?.do === "run" ? null : locked();
+  if (cannot) return cannot;
   const found = agent.loadSession(id, root);
   if (!found) return refuse(GONE, 404);
   const session = agent.viewSession(found, root);
@@ -91,5 +96,5 @@ export async function POST(req: Request, { params }: Context) {
 }
 
 export async function DELETE(_req: Request, { params }: Context) {
-  return (await interviews()).removeSession((await params).id, callbackRoot()) ? NextResponse.json({ ok: true }) : refuse(GONE, 404);
+  return locked() ?? ((await interviews()).removeSession((await params).id, callbackRoot()) ? NextResponse.json({ ok: true }) : refuse(GONE, 404));
 }

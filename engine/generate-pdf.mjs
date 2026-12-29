@@ -19,7 +19,7 @@ import { readFile } from 'fs/promises';
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'fs';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { randomUUID } from 'node:crypto';
-import { between, onOneRow, paint, spread } from '../web/src/lib/cv-page/one-row.mjs';
+import { OTHER_DASH, between, onOneRow, paint, spread, withCodes } from '../web/src/lib/cv-page/one-row.mjs';
 import { getCallbackRoot, getProfilePath, hasProfileOverride } from './path-resolver.mjs';
 import { readStyleTokens, injectThemeStyle, readCvSectionOrder, readLockedSections, readCvPageBudget } from './theme-style.mjs';
 import { loadYaml } from './lib/yaml-document.mjs';
@@ -211,11 +211,13 @@ function normalizeTextForATS(html) {
       });
     }
     t = t.replace(/\u2014/g, () => { bump('em-dash', 1); return '-'; });
-    t = t.replace(/\u2013/g, () => { bump('en-dash', 1); return '-'; });
+    t = t.replace(OTHER_DASH, () => { bump('en-dash', 1); return '-'; });
     t = t.replace(/[\u201C\u201D\u201E\u201F]/g, () => { bump('smart-double-quote', 1); return '"'; });
     t = t.replace(/[\u2018\u2019\u201A\u201B]/g, () => { bump('smart-single-quote', 1); return "'"; });
     t = t.replace(/\u2026/g, () => { bump('ellipsis', 1); return '...'; });
     t = t.replace(/[\u200B\u200C\u200D\u2060\uFEFF]/g, () => { bump('zero-width', 1); return ''; });
+    // A phone or a letter from the icon font of an old CV. No other font has it.
+    t = t.replace(/[\uE000-\uF8FF] ?/g, () => { bump('icon', 1); return ''; });
     t = t.replace(/\u00A0/g, () => { bump('nbsp', 1); return ' '; });
     // PDF text extractors often drop arrows.
     t = t.replace(/\s*\u2192\s*/g, () => { bump('right-arrow', 1); return ' to '; });
@@ -231,6 +233,7 @@ function normalizeTextForATS(html) {
     // Fonts in a PDF can lose currency signs. \u00A5 stays: it means both JPY and CNY.
     t = t.replace(/\u20AC/g, () => { bump('euro', 1); return 'EUR '; });
     t = t.replace(/\u00A3/g, () => { bump('pound', 1); return 'GBP '; });
+    t = withCodes(t, () => bump('money-sign', 1));
     // The CV builder leaves **bold** in SUMMARY_TEXT.
     t = t.replace(/\*\*([^*]+?)\*\*/g, (_, inner) => {
       bump('markdown-bold', 1);
@@ -1082,6 +1085,16 @@ export async function findLineProblems(page, format, rows = []) {
   }
 }
 
+/** The letters of a page that would print as an empty box, because no font on this computer has them. Runs inside the page. */
+export function notDrawn() {
+  const paper = Object.assign(document.createElement('canvas'), { width: 80, height: 80 });
+  const pen = paper.getContext('2d');
+  pen.font = `40px ${getComputedStyle(document.body).fontFamily}`;
+  const drawn = (letter) => { pen.clearRect(0, 0, 80, 80); pen.fillText(letter, 10, 60); return paper.toDataURL(); };
+  const box = drawn('\u0378'); // no letter has this number
+  return [...new Set(document.body.innerText.match(/[^\s\x20-\x7E\p{M}\p{Cc}\p{Cf}]/gu))].filter((letter) => drawn(letter) === box);
+}
+
 /** @param {string[]|undefined} problems - From findLineProblems(). */
 function reportLineProblems(problems) {
   for (const problem of problems ?? []) console.warn(`⚠️  Line check: ${problem}`);
@@ -1793,8 +1806,11 @@ async function renderInPage(browser, html, outputPath, opts = {}) {
     const height = await layOutAsPrinted(page, format).catch(() => null);
     if (height !== null) {
       await page.evaluate(paint);
-      await page.evaluate(onOneRow); // the name and the contact details of a letter too
+      const out = await page.evaluate(onOneRow); // the name and the contact details of a letter too
+      if (out?.length) console.log(`🔗 No room for: ${JSON.stringify(out)}`);
     }
+    const strange = await page.evaluate(notDrawn);
+    if (strange?.length) throw new Error(`No font on this computer has these letters: ${strange.join(' ')}`);
     if (height !== null && artifactKind === 'cv') {
       filled = await measurePageFill(page, format);
       await page.evaluate(spread, height);

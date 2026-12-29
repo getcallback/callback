@@ -3,10 +3,10 @@ import { tooLong } from "@/lib/cv/upload.mjs";
 import { readJsonObject } from "@/lib/json-body";
 import { movedOn } from "@/lib/kept-words.mjs";
 import { readPay, sayMoney, tellsOtherPay, tidyPay } from "@/lib/money.mjs";
-import { DETAILS, KEYS, LISTS, noSuchDay, startWhen, yearsOf } from "@/lib/you/notes.mjs";
+import { ADDRESS, DETAILS, KEYS, LISTS, noSuchDay, startWhen, yearsOf } from "@/lib/you/notes.mjs";
 import { tooLoose } from "@/lib/you/search.mjs";
 import { followWish, listBusy, payCurrency, readPerson, readPortals, saveDetail, saveNote, savePicked } from "@/lib/you/server";
-import { isEmail, isLinkedIn, tidyLink } from "@/lib/you/start.mjs";
+import { isEmail, isLinkedIn, tidyLink, yearsShown } from "@/lib/you/start.mjs";
 import type { DetailKey, NoteKey, Notes, SearchWas } from "@/lib/you/types";
 
 export const runtime = "nodejs";
@@ -77,10 +77,10 @@ export async function POST(req: Request) {
   if (search && "error" in search) return NextResponse.json({ error: search.error }, { status: 409 });
   const long = [body?.value].flat().map((value) => tooLong(line(value), LONGEST)).find(Boolean);
   if (long) return no(long);
-  const other = movedOn(body?.from, now[key], body?.value);
+  const years = key === "years" ? yearsOf(line(body?.value)) : null;
+  const other = key === "years" ? movedOn(body?.from, yearsShown(now.years), yearsShown(years)) : movedOn(body?.from, now[key], body?.value);
   if (other) return NextResponse.json(other, { status: 409 });
   if (key === "years") {
-    const years = yearsOf(line(body?.value));
     if (years === null) return no("Give your years of experience as a number.");
     return NextResponse.json(await saveNote(key, years));
   }
@@ -104,6 +104,7 @@ export async function POST(req: Request) {
     return wrong ? no(wrong) : NextResponse.json(await saveDetail(key as DetailKey, value));
   }
   if (!value && key === "current") return NextResponse.json(await saveNote(key, value)); // they would rather not say
+  if ((ADDRESS as readonly string[]).includes(key)) return key === "postcode" && value && !/\d/.test(value) ? no("That postcode does not look right.") : NextResponse.json(await saveNote(key, value));
   if (!value) return no("Write something first.");
   if (key === "places") return saveWish(now, { places: value }, listsIn(body?.back));
   if (key === "goal" || key === "floor" || key === "happy" || key === "current") {

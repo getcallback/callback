@@ -4,8 +4,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { placesAbroad, readerPrompt } from '../../agent/read-jobs.mjs';
-import { followPlaces, followRoles, keepKinds, lookingFor, missedTitle, outOfPlace, placesPicked } from '../../agent/wishes.mjs';
+import { followPlaces, followRoles, keepKinds, lookingFor, missedTitle, noLongerNew, outOfPlace, placesPicked, skipBesideTheirs } from '../../agent/wishes.mjs';
 import { loadYaml } from '../../engine/lib/yaml-document.mjs';
+import { buildPortals, normalizeAnswers } from '../../engine/onboard-write.mjs';
 import { buildTitleFilter } from '../../engine/title-keywords.mjs';
 import { changeNote, readNotes } from '../../web/src/lib/you/notes.mjs';
 import { changeSearch, readSearch } from '../../web/src/lib/you/search.mjs';
@@ -74,6 +75,7 @@ test('what they added to the search by hand stays when the title or the place go
   const mine = changeSearch(PORTALS, { titles: [...positive, 'Backend'], places: [...placesOf(PORTALS), 'Pune'] });
   assert.equal(keeps(save('roles', ['AI Engineer'], mine).text)('Backend Engineer'), true);
   assert.deepEqual(placesOf(followPlaces(mine, 'Remote from India, or Bengaluru or Pune', 'Only Goa', 'India')), ['India', 'Pune', 'Goa']);
+  assert.ok(placesOf(followPlaces(mine, '', 'Remote, or My Tho', 'India')).includes('My Tho'), 'a city that begins like a word of the sentence');
 });
 
 test('the places they name are looked in, and the ones they no longer name are not', () => {
@@ -144,8 +146,14 @@ test('a job is in a place they do not want only when their words and the place l
   const moved = { city: 'Pune', taken_out: ['Bangalore', 'Berlin'] };
   const pune = 'Remote from India, or an office in Pune';
   assert.deepEqual(['Bengaluru', 'Berlin'].map((city) => against(pune, city, moved)), ['Bengaluru', 'Berlin'].map((city) => `It is in ${city}, and you do not want to work there now.`));
-  assert.deepEqual(['Pune', 'Pune or Bengaluru', 'Hyderabad', null].map((city) => against(pune, city, moved)), [null, null, null, null], 'a place they never named is for the marks');
+  assert.deepEqual(['Pune', 'Pune or Bengaluru', 'Hinjewadi', 'Lonavala', null].map((city) => against(pune, city, moved)), [null, null, null, null, null], 'a part of their city is in it, and a town I do not know is for the marks');
+  assert.equal(against(pune, 'Hyderabad', moved), 'It is in Hyderabad, and you asked for Pune.');
+  assert.equal(against(pune, 'Hyderabad', moved, { workplace: 'unstated', office_days: null }), 'It is in Hyderabad, and you asked for Pune.');
+  assert.deepEqual([against(pune, 'Hyderabad', moved, { workplace: 'remote', office_days: null }), against(pune, 'Hyderabad', { ...moved, willing_to_relocate: true }), against('Pune, and open to more', 'Hyderabad', moved), against('', 'Hyderabad', moved)], [null, null, null, null]);
   for (const words of ['Pune, or anywhere in India', 'Pune, or an office in Germany', 'Pune, and open to more']) assert.equal(against(words, 'Berlin', moved), null, words);
+  const near = [['Pretoria', 'Centurion'], ['Mannheim', 'Ludwigshafen'], ['Ludwigshafen', 'Mannheim'], ['Rotterdam', 'Delft'], ['San Francisco', 'Palo Alto'], ['Palo Alto, CA', 'San Francisco, CA'], ['Cologne', 'Bonn'], ['Tokyo', 'Yokohama']];
+  assert.deepEqual(near.filter(([city, there]) => against(`An office in ${city}`, there, { city })), [], 'the next town is no other place');
+  assert.deepEqual([['Pretoria', 'Cape Town'], ['Mannheim', 'Stuttgart'], ['San Francisco', 'Los Angeles, CA']].filter(([city, there]) => !against(`An office in ${city}`, there, { city })), []);
   assert.equal(against('Hybrid is fine', 'Berlin', { ...moved, city: '' }), null);
 });
 
@@ -160,6 +168,89 @@ test('a kind of engineering the CV names is not skipped, and the other kinds and
   const kept = keeps(keepKinds(mine, 'Senior engineer, once a junior and an intern.\n- Moved 40 services from Java, Ruby/Rails to .NET, out of curiosity'));
   assert.deepEqual(['Backend Engineer, Ruby', '.NET Backend Engineer', 'Java Backend Engineer'].map(kept), [true, true, true]);
   assert.deepEqual(['Backend Engineer, iOS', 'PHP Backend Engineer', 'Junior Backend Engineer', 'Backend Engineer Intern'].map(kept), [false, false, false, false]);
-  assert.equal(keepKinds(mine, 'Python and Go'), mine);
-  assert.deepEqual(localTitles(TRACKS).filter((title) => !buildTitleFilter({ negative: loadYaml(first).title_filter.negative })(title)), [], 'the first list leaves out no title I look for in another language');
+  assert.equal(keepKinds(mine, 'Payroll and hiring'), mine);
+  const both = keeps(keepKinds(mine, 'Python and Go'));
+  assert.deepEqual(['Backend Engineer (Java / Python)', 'Backend Engineer, PHP or Go', 'Backend Engineer, JavaScript', 'Java Backend Engineer', 'Backend Engineer, Ruby'].map(both), [true, true, true, false, false], 'beside a language of theirs, another one is no reason to skip it');
+  assert.deepEqual(localTitles(TRACKS.filter(({ id }) => !['embedded', 'leading'].includes(id))).filter((title) => !buildTitleFilter({ negative: loadYaml(first).title_filter.negative })(title)), [], 'the first list leaves out no title I look for in another language');
+});
+
+test('a kind of work that the first list skips is looked for in full once they add it', () => {
+  const first = readFileSync(new URL('../../templates/portals.example.yml', import.meta.url), 'utf8');
+  const shows = keeps(followRoles(changeSearch(first, { titles: ['Backend Engineer'] }, { byHand: false }), ['Backend Engineer'], ['Backend Engineer', 'Embedded Software Engineer', 'Security Engineer'], { country: 'Germany' }));
+  assert.deepEqual(['Firmware Engineer', 'Embedded-Entwicklerin', 'Penetration Tester', 'Android Engineer'].map(shows), [true, true, true, false]);
+});
+
+test('a level that was too high for a first job is not skipped once they have worked', () => {
+  const answers = answersFor(readForm({ name: 'Tara Quill', email: 'tara@example.com', country: 'Ireland', cities: ['Dublin'], tracks: ['data'], years: 0 }).want);
+  const first = buildPortals(readFileSync(new URL('../../templates/portals.example.yml', import.meta.url), 'utf8'), normalizeAnswers({ ...answers, spend_tier: 'standard' }));
+  assert.deepEqual([first, noLongerNew(first, { years: 1 }), noLongerNew(first, { years: 3 })].map((text) => keeps(text)('Senior Data Engineer')), [false, false, true]);
+  const byHand = first.replace('"word:Senior unless Junior | Jr', '"word:Senior unless Jr');
+  assert.equal(keeps(noLongerNew(byHand, { years: 3 }))('Senior Data Engineer'), false, 'a line of their own stays');
+});
+
+test('a title I have no list for is looked for in every order of its words', () => {
+  const search = followRoles('title_filter:\n  positive: ["Backend"]\n  negative: []\n', ['Backend Engineer'], ['Backend Engineer', 'Game Developer'], { country: 'Canada' });
+  assert.deepEqual(['Engineer, Game Systems', 'Game Programmer', 'Engineer, Payments'].map(keeps(search)), [true, true, false]);
+  assert.deepEqual(readSearch(loadYaml(followRoles(search, ['Backend Engineer', 'Game Developer'], ['Backend Engineer']))).titles, ['Backend'], 'and goes with it');
+});
+
+test('an earlier version skipped a title for the language beside theirs: only the lines it wrote are mended, and what they put back stays', () => {
+  const old = '# mine\ntitle_filter:\n  positive:\n    - "PHP"\n    - "Backend"\n  negative:\n    # not these\n    - "Junior"\n    - ".NET"\n    - "Java "\n    - PHP # by hand\n    - "Ruby"  # by hand\n\n  # more\n  other:\n    - "PHP"\njob_boards:\n  - name: X\n    title_filter:\n      negative:\n        - "PHP"\n';
+  const now = skipBesideTheirs(old, 'Python and Go');
+  assert.equal(now, old.replace('"Junior"\n    - ".NET"\n    - "Java "', '"Junior"\n    - ".NET unless Python | word:Go"\n    - "word:Java unless Python | word:Go"'));
+  assert.deepEqual(['Backend Engineer (Java / Python)', 'Java Backend Engineer'].map(keeps(now)), [true, false]);
+  assert.equal(skipBesideTheirs(old.replaceAll('\n', '\r\n'), 'Python and Go'), now.replaceAll('\n', '\r\n'));
+  const back = now.replace('".NET unless Python | word:Go"', '".NET"');
+  assert.equal(skipBesideTheirs(back, 'Python and Go'), back);
+  assert.equal(skipBesideTheirs(old, 'Payroll and hiring'), old);
+});
+
+test('a title that names no kind of work is offered to those it fits, and goes with the last kind of engineering', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'callback-general-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const folder of ['config', 'data']) mkdirSync(path.join(root, folder));
+  writeFileSync(path.join(root, 'cv.md'), '# Asha Rao\n\n- Python services for a made-up bank');
+  const portals = { title_filter: { positive: ['Backend', 'Software Engineer'] }, location_filter: { allow: ['India', 'Bengaluru'] } };
+  const missed = (title, years) => {
+    writeFileSync(path.join(root, 'config', 'profile.yml'), JSON.stringify({ candidate: { years_of_experience: years }, location: { country: 'India', city: 'Bengaluru' } }));
+    writeFileSync(path.join(root, 'data', 'scan-history.tsv'), ['first_seen\ttitle\tcompany\tstatus\tlocation', ...['A', 'B', 'C'].map((company) => ['2026-12-20', title, company, 'skipped_title', 'Bengaluru'].join('\t'))].join('\n'));
+    return missedTitle(portals, root, '2026-12-14')?.name ?? null;
+  };
+  assert.equal(missed('Staff Engineer, Payments', 6), 'Staff Engineer');
+  assert.equal(missed('Staff Engineer, Payments', 0), null, 'not to someone new');
+  assert.equal(missed('Technical Lead - Python', 0), 'Python', 'their CV names it');
+  assert.equal(missed('Technical Lead - Kotlin', 0), null, 'and does not name this one');
+
+  const source = 'title_filter:\n  positive: ["Backend", "Senior Engineer", "MTS"]\n  negative: []\n';
+  const after = (roles) => readSearch(loadYaml(followRoles(source, ['Backend Engineer'], roles))).titles;
+  assert.deepEqual(after(['Data Engineer', 'Platform Engineer']).filter((word) => /Senior|MTS/.test(word)), ['Senior Engineer', 'MTS']);
+  assert.deepEqual(after(['Product Manager']), ['Product Manager']);
+});
+
+test('a language on the CV finds titles only for work that is posted by it', () => {
+  const first = readFileSync(new URL('../../templates/portals.example.yml', import.meta.url), 'utf8');
+  const shows = (track, cv) => {
+    const { want } = readForm({ name: 'Tara Quill', email: 'tara@example.com', country: 'India', cities: ['Pune'], tracks: [track], years: 5 });
+    return keeps(keepKinds(buildPortals(first, normalizeAnswers({ ...answersFor(want), spend_tier: 'standard' })), cv));
+  };
+  const tester = shows('testing', 'Playwright with TypeScript, Rest Assured with Java');
+  assert.deepEqual(['Senior Java Developer', 'Spring Boot Developer', 'TypeScript Engineer'].filter(tester), []);
+  const theirs = ['SDET - Java', 'Automation Testing - Java', 'Senior Java Automation Engineer', 'Senior Staff SQA Engineer', 'Member of Technical Staff 2 - Systems QA', 'MTS-Cloud Test', 'Staff Engineer - Performance Testing'];
+  assert.deepEqual(theirs.filter((title) => !tester(title)), [], 'and a testing job is found by its own words');
+  assert.deepEqual(['Senior Java Developer', 'Data Engineer - Python'].map(shows('data', 'Java, Python, SQL')), [false, true]);
+  for (const track of ['ai', 'data']) assert.deepEqual(['Python Developer', 'Senior Python Engineer', 'Python Backend Engineer', 'Golang Developer', 'Senior Java Developer'].map(shows(track, 'Python, Go, Java')), [true, true, true, false, false], track);
+  assert.deepEqual([shows('backend', 'Java')('Senior Java Developer'), shows('mobile', 'Kotlin, Java')('Kotlin Developer'), shows('embedded', 'C++')('C++ Developer'), shows('data', 'Scala')('Scala Developer')], [true, true, true, true]);
+});
+
+test('somebody who moves to leading engineers is not looked for as an engineer any more, and one who only leads gets no language', () => {
+  const first = readFileSync(new URL('../../templates/portals.example.yml', import.meta.url), 'utf8');
+  const somebody = { name: 'Tara Quill', email: 'tara@example.com', country: 'India', cities: ['Pune'] };
+  const lead = answersFor(readForm({ ...somebody, titles: ['Software Engineering Manager'], years: 12 }).want).portals;
+  const source = buildPortals(first, normalizeAnswers({ ...answersFor(readForm({ ...somebody, tracks: ['backend'], years: 12 }).want), spend_tier: 'standard' }));
+  const { title_filter: filter } = loadYaml(followRoles(source, ['Backend Engineer', 'Software Engineer'], ['Engineering Manager']));
+  const shows = buildTitleFilter(filter);
+  assert.deepEqual(['Engineering Manager, Payments', 'Manager, Software Engineering', 'Senior Software Engineer', 'Senior Engineer', 'Product Manager'].map(shows), [true, true, false, false, false]);
+  assert.ok(!lead.positive.some((word) => /^(?:Backend|Software Engineer|Senior Engineer)$/.test(word)));
+  const only = buildPortals(first, normalizeAnswers({ ...answersFor(readForm({ ...somebody, tracks: ['leading'], years: 12 }).want), spend_tier: 'standard' }));
+  assert.ok(!buildTitleFilter(loadYaml(keepKinds(only, 'Java, Python')).title_filter)('Senior Java Developer'));
 });

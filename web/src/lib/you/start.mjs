@@ -2,41 +2,89 @@
 import { currencyIn, homeCurrency } from "../money.mjs";
 export { inDigits } from "../money.mjs";
 
+/** The names for each kind of work that came after version 1.8, so that somebody who set up before can be asked about them. */
+const SINCE_1_8 = {
+  ai: ["Gen AI", "NLP", "Computer Vision", "AI + Developer", "ML + Developer", "AI + Scientist", "ML + Scientist", "Applied + Scientist", "AI + Architect", "AI + Specialist", "MLE", "Artificial Intelligence", "Deep Learning", "Research Engineer", "Language Model", "Conversational AI", "Prompt Engineer", "Speech + Engineer", "Speech + Scientist", "Perception + Engineer", "Recommend + Engineer", "Recommend + Scientist"],
+  research: ["Research + Scientist", "AI + Scientist", "ML + Scientist", "Machine Learning + Research", "Reinforcement Learning"],
+  forward: ["Solution Engineer", "Solutions Architect", "Customer Engineer", "Implementation Engineer", "Integration Engineer", "Sales Engineer"],
+  backend: ["SWE", "Software + Engineer", "Software + Developer", "Software + Engr", "Software + Engg", "Software + Programmer", "Software Architect", "Programmer Analyst", "Analyst Programmer", "Application + Developer", "Distributed + Engineer", "Server-side", "Server Side", "Server + Developer", "Server Engineer", "Microservice", "API + Developer"],
+  frontend: ["Web + Developer", "Web + Programmer", "UI + Developer", "UI + Engineer", "UX + Developer", "UX + Engineer", "JavaScript + Developer", "JavaScript + Engineer", "Design Systems"],
+  fullstack: ["Software + Engineer", "Software + Developer", "Web + Developer", "Web + Engineer", "Application + Developer", "MERN", "MEVN", "MEAN Stack", "word:Stack + Developer", "word:Stack + Engineer"],
+  mobile: ["App + Developer", "Mobile + Programmer"],
+  platform: ["Platform + Engineer", "DevSecOps", "Cloud + Architect", "Cloud + Developer", "AWS + Engineer", "Azure + Engineer", "GCP + Engineer", "Developer Productivity", "Developer Tools", "Developer Tooling", "Production Engineer", "Kubernetes + Engineer", "Linux + Engineer", "Terraform", "Observability", "CI/CD", "Database Reliability", "Software + Reliability", "word:Build + Engineer", "word:Release + Engineer"],
+  data: ["Data + Analyst", "Data + Scientist", "Data Science", "Data Architect", "Data Warehouse", "Big Data", "Insight + Analyst", "Report + Analyst", "Report + Developer", "MIS + Analyst", "MIS + Executive", "Product Analyst", "Decision Scientist", "Decision Science", "SQL + Developer", "SQL + Analyst", "ETL + Developer", "ETL + Engineer", "Database + Developer", "Database + Engineer", "Tableau", "Looker", "Databricks", "Snowflake"],
+  security: ["Security + Analyst", "Security + Architect", "Information Security", "Cyber + Engineer", "Cyber + Analyst", "SOC + Analyst", "SecOps", "AppSec", "Penetration Test", "Pentest", "Offensive Security", "Threat + Engineer", "Threat + Analyst", "Vulnerability + Engineer", "Vulnerability + Analyst", "Detection + Engineer", "Incident Response", "IAM + Engineer", "Identity + Engineer", "IT Security", "Security + Specialist", "Cyber + Specialist", "Security + Consultant", "Network + Security", "Threat + Hunt", "Threat Intelligence", "SOC + Lead", "Red Team", "Blue Team", "DFIR", "Malware"],
+  testing: ["QA + Engineer", "QA + Analyst", "QA + Tester", "QA + Automation", "QA + Developer", "QA + Lead", "QA + Specialist", "Quality Assurance + Engineer", "Quality Assurance + Analyst", "Quality Assurance + Tester", "Quality Assurance + Specialist", "Quality Engineer", "Software + Quality", "SDET", "word:Test + Engineer", "word:Test + Developer", "word:Test + Analyst", "word:Test + Lead", "Test Automation", "stem:Tester", "Developer in Test", "SQA", "Automation + Testing", "Performance + Testing", "Java Automation", "Python Automation", "Selenium", "Playwright", "Cypress", "Technical Staff + QA", "Technical Staff + Test", "MTS + word:Test"],
+  embedded: ["Embedded + Engineer", "Embedded + Developer", "Embedded + Software", "Embedded Systems", "Embedded Linux", "Firmware", "BSP", "Device Driver", "RTOS", "AUTOSAR", "Microcontroller", "Bare Metal", "IoT + Engineer", "IoT + Developer", "Kernel + Engineer", "Kernel + Developer", "Robotics + Software", "Automotive + Software"],
+  // "Manager + Engineering" would find whoever runs a plant, or hires for a college.
+  leading: ["Engineering Manager", "Development Manager", "Engineering Team Manager", "Software Manager", "SDM", "SRE Manager", "DevOps Manager", ...["Software Engineering", "Software Development", "Backend Engineering", "Frontend Engineering", "Platform Engineering", "Data Engineering", "Infrastructure Engineering", "Site Reliability", "Machine Learning", "Data Science"].map((work) => `Manager + ${work}`), ...["Manager", "Manager I", "Manager II", "Manager III", "Manager 1", "Manager 2", "Manager 3"].map((level) => `${level}, Engineering`), "Manager of Engineering", "Senior Manager - Engineering", "Sr. Manager - Engineering", "Engineering Lead", "Engineering Team Lead", "Tech Lead Manager", "Head of Engineering", "Head of Software", "Director of Engineering", "Director of Software", "Director, Engineering", "VP of Engineering", "VP Engineering", "Vice President of Engineering"],
+};
+
 /**
  * `roles` are what the user wants to be called. `titles` are what the search looks for in a job's
  * title; "+" means both words, in any order.
  */
 export const TRACKS = [
-  { id: "ai", name: "AI and ML", about: "Agents, LLM products, machine learning in production", roles: ["AI Engineer", "Machine Learning Engineer"], titles: ["AI + Engineer", "ML + Engineer", "Machine Learning", "LLM", "GenAI", "Generative AI", "Applied AI", "Agentic", "MLOps"] },
-  { id: "research", name: "Research", about: "Training, evaluation and papers, in code", roles: ["Research Engineer", "Applied Scientist"], titles: ["Research Engineer", "Research Scientist", "Applied Scientist", "AI Research", "Member of Technical Staff", "Deep Learning"] },
-  { id: "forward", name: "Working at customers (forward deployed)", about: "You build it with the customer, at their place", roles: ["Forward Deployed Engineer", "AI Solutions Engineer"], titles: ["Forward Deployed", "Deployed Engineer", "Deployment Engineer", "Solutions Engineer", "AI + Solutions"] },
-  { id: "backend", name: "Backend", about: "Services, APIs and databases", roles: ["Backend Engineer", "Software Engineer"], titles: ["Backend", "Back-end", "Back End", "Software Engineer", "Software Developer", "SDE", "Software Development Engineer", "API Engineer"] },
-  { id: "frontend", name: "Frontend", about: "What people see and touch", roles: ["Frontend Engineer"], titles: ["Frontend", "Front-end", "Front End", "UI Engineer", "Web + Engineer", "React"] },
-  { id: "fullstack", name: "Full-stack", about: "Both, end to end", roles: ["Full-Stack Engineer", "Product Engineer"], titles: ["Full Stack", "Full-Stack", "Fullstack", "Product Engineer", "Founding + Engineer"] },
-  { id: "mobile", name: "Mobile", about: "Apps for Android and iPhone", roles: ["Mobile Engineer", "Android Engineer", "iOS Engineer"], titles: ["Mobile + Engineer", "Mobile + Developer", "Android", "iOS", "React Native", "Flutter"] },
-  { id: "platform", name: "Keeping systems running (platform, SRE)", about: "Cloud, servers and tools for other developers", roles: ["Platform Engineer", "Site Reliability Engineer"], titles: ["Platform Engineer", "Infrastructure", "DevOps", "Site Reliability", "SRE", "Cloud + Engineer", "Developer Experience"] },
-  { id: "data", name: "Data", about: "Pipelines, warehouses and analysis", roles: ["Data Engineer", "Data Scientist", "Data Analyst"], titles: ["Data Engineer", "Data Scientist", "Analytics Engineer", "Data Platform", "Data + Engineer", "Data Analyst", "BI + Analyst", "BI + Developer", "BI + Engineer", "Power BI", "Business Intelligence", "Data Analytics", "Analytics + Analyst"] },
-  { id: "security", name: "Security", about: "Keeping products, clouds and people safe", roles: ["Security Engineer", "Application Security Engineer"], titles: ["Security + Engineer", "Application Security", "Product Security", "Cloud Security", "Penetration Tester", "DevSecOps"] },
+  { id: "ai", name: "AI and ML", about: "Agents, LLM products, machine learning in production", roles: ["AI Engineer", "Machine Learning Engineer"], titles: ["AI + Engineer", "ML + Engineer", "Machine Learning", "LLM", "GenAI", "Generative AI", "Applied AI", "Agentic", "MLOps", ...SINCE_1_8.ai] },
+  { id: "research", name: "Research", about: "Training, evaluation and papers, in code", roles: ["Research Engineer", "Applied Scientist"], titles: ["Research Engineer", "Research Scientist", "Applied Scientist", "AI Research", "Deep Learning", ...SINCE_1_8.research] },
+  { id: "forward", name: "Working at customers (forward deployed)", about: "You build it with the customer, at their place", roles: ["Forward Deployed Engineer", "AI Solutions Engineer"], titles: ["Forward Deployed", "Deployed Engineer", "Deployment Engineer", "Solutions Engineer", "AI + Solutions", ...SINCE_1_8.forward] },
+  { id: "backend", name: "Backend", about: "Services, APIs and databases", roles: ["Backend Engineer", "Software Engineer"], titles: ["Backend", "Back-end", "Back End", "Software Engineer", "Software Developer", "SDE", "Software Development Engineer", "API Engineer", ...SINCE_1_8.backend] },
+  { id: "frontend", name: "Frontend", about: "What people see and touch", roles: ["Frontend Engineer"], titles: ["Frontend", "Front-end", "Front End", "UI Engineer", "Web + Engineer", "React", ...SINCE_1_8.frontend] },
+  { id: "fullstack", name: "Full-stack", about: "Both, end to end", roles: ["Full-Stack Engineer", "Product Engineer"], titles: ["Full Stack", "Full-Stack", "Fullstack", "Product Engineer", ...SINCE_1_8.fullstack] },
+  { id: "mobile", name: "Mobile", about: "Apps for Android and iPhone", roles: ["Mobile Engineer", "Android Engineer", "iOS Engineer"], titles: ["Mobile + Engineer", "Mobile + Developer", "Android", "iOS", "React Native", "Flutter", ...SINCE_1_8.mobile] },
+  { id: "platform", name: "Keeping systems running (platform, SRE)", about: "Cloud, servers and tools for other developers", roles: ["Platform Engineer", "Site Reliability Engineer"], titles: ["Platform Engineer", "Infrastructure", "DevOps", "Site Reliability", "SRE", "Cloud + Engineer", "Developer Experience", ...SINCE_1_8.platform] },
+  { id: "data", name: "Data", about: "Pipelines, warehouses and analysis", roles: ["Data Engineer", "Data Scientist", "Data Analyst"], titles: ["Data Engineer", "Data Scientist", "Analytics Engineer", "Data Platform", "Data + Engineer", "Data Analyst", "BI + Analyst", "BI + Developer", "BI + Engineer", "Power BI", "Business Intelligence", "Data Analytics", "Analytics + Analyst", ...SINCE_1_8.data] },
+  { id: "security", name: "Security", about: "Keeping products, clouds and people safe", roles: ["Security Engineer", "Application Security Engineer"], titles: ["Security + Engineer", "Application Security", "Product Security", "Cloud Security", "Penetration Tester", "DevSecOps", ...SINCE_1_8.security] },
+  { id: "testing", name: "Testing (QA, test automation)", about: "Finding what breaks before anybody else does", roles: ["QA Engineer", "Test Automation Engineer"], titles: SINCE_1_8.testing },
+  { id: "embedded", name: "Embedded and firmware", about: "The software inside devices, cars and machines", roles: ["Embedded Software Engineer", "Firmware Engineer"], titles: SINCE_1_8.embedded },
+  { id: "leading", name: "Leading engineers", about: "A team of engineers: its people, its plans and its systems", roles: ["Engineering Manager", "Software Development Manager"], titles: SINCE_1_8.leading },
 ];
+const LEADING = TRACKS.filter(({ id }) => id === "leading");
 
 /**
  * The same work as it is posted where jobs are not in English, for the titles that the words above do not find. Only titles
  * in common use: a wrong one fills the list with jobs of another kind.
  * Where a title differs for women and men, it is cut to the part they share: "Ingenier" finds "Ingeniera" and "Ingeniero".
- * @type {{ countries: string[], titles: Record<string, string[]> }[]}
+ * `newer`: what came after version 1.8, as in SINCE_1_8. `intern`: for somebody who has had no job yet.
+ * @type {{ countries: string[], titles: Record<string, string[]>, newer: Record<string, string[]> }[]}
  */
 const LOCAL = [
-  { countries: ["Germany", "Austria", "Switzerland"], titles: { ai: ["KI + Entwickler", "KI + Engineer", "KI + Ingenieur"], backend: ["Software + Entwickler", "Software + Ingenieur", "Anwendungsentwickler"], frontend: ["Webentwickler", "Web-Entwickler"], mobile: ["App + Entwickler", "Mobile + Entwickler"], platform: ["Cloud + Entwickler"], data: ["Datenanalyst", "Dateningenieur", "Datenwissenschaftler", "BI + Entwickler"], security: ["Penetrationstester", "IT-Sicherheitsspezialist", "IT-Sicherheitsexpert", "IT-Sicherheitsingenieur"] } },
-  { countries: ["France", "Belgium", "Luxembourg", "Switzerland"], titles: { ai: ["Ingénieur + IA", "Développeu + IA", "Ingénieur + Intelligence Artificielle"], backend: ["Ingénieur + Logiciel", "Développeu + Logiciel", "Études et Développement"], frontend: ["Développeu + Web", "Intégrateur Web", "Intégratrice Web"], mobile: ["Développeu + Mobile"], platform: ["Ingénieur + Cloud"], data: ["Analyste + Données", "Analyste + Data", "Ingénieur + Données", "Ingénieur + Data", "Développeu + BI"], security: ["Ingénieur + Cybersécurité", "Analyste + Cybersécurité", "Ingénieur + Sécurité Informatique"] } },
-  { countries: ["Spain", "Mexico", "Argentina", "Colombia", "Chile", "Peru", "Ecuador", "Uruguay", "Costa Rica"], titles: { ai: ["Ingenier + IA", "Desarrollador + IA", "Ingenier + Inteligencia Artificial"], backend: ["Ingenier + Software", "Desarrollador + Software", "Analista Programador"], frontend: ["Desarrollador + Web", "Programador + Web"], mobile: ["Desarrollador + Móvil", "Desarrollador + Mobile"], platform: ["Ingenier + Cloud"], data: ["Analista + Datos", "Ingenier + Datos", "Científic + Datos", "Inteligencia de Negocios", "Analista + BI", "Desarrollador + BI"], security: ["Ingenier + Ciberseguridad", "Analista + Ciberseguridad", "Especialista + Ciberseguridad", "Analista + Seguridad Informática"] } },
-  { countries: ["Portugal", "Brazil"], titles: { ai: ["Engenheir + IA", "Desenvolvedor + IA", "Engenheir + Inteligência Artificial"], backend: ["Engenheir + Software", "Desenvolvedor + Software", "Desenvolvedor + Sistemas", "Programador + Software"], frontend: ["Desenvolvedor + Web", "Programador + Web"], mobile: ["Desenvolvedor + Mobile"], platform: ["Engenheir + Cloud", "Analista + Cloud"], data: ["Analista + Dados", "Engenheir + Dados", "Cientista de Dados", "Analista + BI", "Desenvolvedor + BI"], security: ["Analista + Cibersegurança", "Engenheir + Cibersegurança", "Analista + Segurança da Informação"] } },
-  { countries: ["Italy"], titles: { ai: ["Sviluppat + AI", "Sviluppat + Intelligenza Artificiale"], backend: ["Sviluppat + Software", "Ingegner + Software", "Analista Programmatore", "Analista Programmatrice"], frontend: ["Sviluppat + Web", "Programmatore + Web", "Programmatrice + Web"], mobile: ["Sviluppat + App", "Sviluppat + Mobile"], platform: ["Sistemista + Cloud"], data: ["Analista + Dati", "Analista + BI", "Sviluppat + BI"], security: ["Specialista + Sicurezza Informatica", "Analista + Sicurezza Informatica"] } },
-  { countries: ["the Netherlands", "Belgium"], titles: { ai: ["AI + Ontwikkelaar"], backend: ["Software + Ontwikkelaar", "Applicatieontwikkelaar"], frontend: ["Webdeveloper", "Webontwikkelaar"], mobile: ["App + Ontwikkelaar"], data: ["Data + Analist", "BI + Analist", "BI + Ontwikkelaar"] } },
-  { countries: ["Poland"], titles: { ai: ["Programist + AI", "Inżynier + AI"], backend: ["Inżynier + Oprogramowania", "Programist + Python"], frontend: ["Programist + Web"], mobile: ["Programist + Mobilnych"], data: ["Analit + Danych", "Inżynier + Danych", "Analizy Danych", "Analit + BI", "Programist + BI"], security: ["Inżynier + Cyberbezpieczeństwa", "Specjalist + Cyberbezpieczeństwa", "Analit + Cyberbezpieczeństwa"] } },
+  { countries: ["Germany", "Austria", "Switzerland", "Luxembourg", "Liechtenstein"], titles: { intern: ["Praktikum + Software", "Praktikum + Entwickl", "Praktikant + Software"], ai: ["KI + Entwickler", "KI + Engineer", "KI + Ingenieur"], first: ["Junior + Entwickler", "Berufseinsteiger + Software", "Absolvent + Informatik", "Trainee + Informatik"], backend: ["Software + Entwickler", "Software + Ingenieur"], frontend: ["Webentwickler", "Web-Entwickler"], mobile: ["App + Entwickler", "Mobile + Entwickler"], platform: ["Cloud + Entwickler"], data: ["Datenanalyst", "Dateningenieur", "Datenwissenschaftler", "BI + Entwickler"], security: ["Penetrationstester", "IT-Sicherheitsspezialist", "IT-Sicherheitsexpert", "IT-Sicherheitsingenieur"] }, newer: { backend: ["Softwareentwicklung", "Anwendungsentwickl", "Programmierer", "Server + Entwickler", "Anwendung + Entwickler"], frontend: ["Web + Entwickler"], platform: ["Plattform + Entwickler", "Plattform + Engineer", "Plattform + Ingenieur", "Infrastruktur + Engineer", "Infrastruktur + Ingenieur", "Cloud + Architekt", "Cloud + Ingenieur"], data: ["ETL + Entwickler", "Datenbank + Entwickler", "Data + Entwickler", "Daten + Analyst", "Daten + Ingenieur"], security: ["Cyber + Spezialist", "Security + Spezialist", "Security + Ingenieur", "Informationssicherheit", "IT-Sicherheit"], testing: ["Softwaretest", "Testautomatisierung", "Testingenieur", "Testmanager", "Testentwickler", "Testanalyst", "Qualitätssicherung + Software"], embedded: ["Embedded + Entwickler", "Embedded + Ingenieur", "Hardwarenah", "Steuergerät + Entwickl", "Eingebettete Systeme"], leading: ["Leiter + Softwareentwicklung", "Leitung + Softwareentwicklung", "Teamleit + Softwareentwicklung", "Teamlead + Softwareentwicklung", "Entwicklungsleit + Software"], intern: ["Werkstudent + Software", "Werkstudent + Entwickl"] } },
+  { countries: ["France", "Belgium", "Luxembourg", "Switzerland", "Canada", "Morocco", "Tunisia", "Algeria", "Senegal", "Côte d’Ivoire", "Cameroon", "Monaco"], titles: { intern: ["word:Stage + Développeu", "word:Stage + Ingénieur", "word:Stage + Data", "Stagiaire + Développeu"], first: ["Junior + Développeu", "Junior + Ingénieur"], ai: ["Ingénieur + IA", "Développeu + IA", "Ingénieur + Intelligence Artificielle"], backend: ["Ingénieur + Logiciel", "Développeu + Logiciel", "Études et Développement"], frontend: ["Développeu + Web", "Intégrateur Web", "Intégratrice Web"], mobile: ["Développeu + Mobile"], platform: ["Ingénieur + Cloud"], data: ["Analyste + Données", "Ingénieur + Données", "Ingénieur + Data", "Développeu + BI"], security: ["Ingénieur + Cybersécurité", "Ingénieur + Sécurité Informatique"] }, newer: { backend: ["Concepteur + Développeu", "Développeu + Application", "Développeu + Serveur"], platform: ["Ingénieur + Plateforme"], data: ["Développeu + ETL", "Développeu + Data", "Développeu + Données", "Décisionnel"], testing: ["Testeu", "Ingénieur + Test", "Ingénieur + QA", "Ingénieur + Qualité Logiciel", "Ingénieur + Validation Logiciel"], embedded: ["Ingénieur + Embarqué", "Développeu + Embarqué", "Logiciel Embarqué", "Systèmes Embarqués", "Informatique Embarquée"], leading: ["Responsable + Développement Logiciel", "Responsable + Développement Informatique", "Responsable + Ingénierie Logicielle", "Responsable + Équipe de Développement", "Manager + Développement Logiciel"], intern: ["Alternance + Développeu", "Alternance + Ingénieur", "Alternance + Data", "Alternant + Développeu", "word:Apprenti + Développeu", "word:Apprentie + Développeu"], mobile: ["Ingénieur + Mobile"], security: ["Consultant + Cybersécurité", "Sécurité SI", "Sécurité des Systèmes"] } },
+  { countries: ["Spain", "Mexico", "Argentina", "Colombia", "Chile", "Peru", "Ecuador", "Uruguay", "Costa Rica", "Panama", "Guatemala", "Dominican Republic", "Bolivia", "Paraguay", "Venezuela", "El Salvador", "Honduras", "Nicaragua"], titles: { intern: ["Prácticas + Desarroll", "Prácticas + Software", "word:Practicante + Desarroll", "word:Becario + Desarroll", "word:Pasante + Desarroll"], first: ["Jr + Desarrollador", "Jr + Programador", "Junior + Desarrollador", "Junior + Programador"], ai: ["Ingenier + IA", "Desarrollador + IA", "Ingenier + Inteligencia Artificial"], backend: ["Ingenier + Software", "Desarrollador + Software", "Analista Programador"], frontend: ["Desarrollador + Web", "Programador + Web"], mobile: ["Desarrollador + Móvil", "Desarrollador + Mobile"], platform: ["Ingenier + Cloud"], data: ["Analista + Datos", "Ingenier + Datos", "Científic + Datos", "Inteligencia de Negocios", "Analista + BI", "Desarrollador + BI"], security: ["Ingenier + Ciberseguridad", "Analista + Ciberseguridad", "Especialista + Ciberseguridad", "Analista + Seguridad Informática"] }, newer: { backend: ["Desarrollador + Aplicaciones", "Desarrollador + Sistemas", "Programador + Software"], platform: ["Infraestructura", "Ingenier + Plataforma", "Arquitect + Cloud"], data: ["Desarrollador + ETL", "Desarrollador + Datos", "Ingenier + Data", "Analista + Data", "Analista + Report", "Ciencia de Datos"], testing: ["Analista + QA", "Analista + Pruebas", "Ingenier + Pruebas", "Ingenier + Calidad de Software", "Automatizador + Pruebas", "Analista + Calidad de Software"], embedded: ["Ingenier + Embebidos", "Desarrollador + Embebido", "Sistemas Embebidos", "Software Embebido", "Programador + Embebido"], leading: ["Gerente + Ingeniería de Software", "Gerente + Desarrollo de Software", "Jefe + Desarrollo de Software", "Jefa + Desarrollo de Software", "Responsable + Desarrollo de Software", "Líder + Equipo de Desarrollo"], intern: ["word:Becaria + Desarroll", "Pasantía + Desarroll", "word:Aprendiz + Desarroll"], mobile: ["Ingenier + Móvil", "Ingenier + Mobile", "Programador + Móvil", "Programador + Apps"], security: ["Ingenier + Seguridad Informática", "Especialista + Seguridad Informática"] } },
+  { countries: ["Portugal", "Brazil", "Angola", "Mozambique"], titles: { intern: ["Estágio + Desenvolv", "Estágio + Software", "Estagiári + Desenvolv"], first: ["Jr + Desenvolvedor", "Jr + Programador", "Júnior + Desenvolvedor", "Júnior + Programador"], ai: ["Engenheir + IA", "Desenvolvedor + IA", "Engenheir + Inteligência Artificial"], backend: ["Engenheir + Software", "Desenvolvedor + Software", "Desenvolvedor + Sistemas", "Programador + Software"], frontend: ["Desenvolvedor + Web", "Programador + Web"], mobile: ["Desenvolvedor + Mobile"], platform: ["Engenheir + Cloud", "Analista + Cloud"], data: ["Analista + Dados", "Engenheir + Dados", "Cientista de Dados", "Analista + BI", "Desenvolvedor + BI"], security: ["Analista + Cibersegurança", "Engenheir + Cibersegurança", "Analista + Segurança da Informação"] }, newer: { backend: ["Desenvolvedor + Aplicações", "Analista + Desenvolvimento"], platform: ["Infraestrutura", "Engenheir + Plataforma", "Arquitet + Cloud"], data: ["Desenvolvedor + ETL", "Desenvolvedor + Dados", "Engenheir + Data", "Analista + Data", "Analista + MIS", "Analista + Relatórios", "Ciência de Dados", "Inteligência de Mercado", "Inteligência de Negócios"], testing: ["Analista + QA", "Analista + Testes", "Engenheir + Testes", "Engenheir + Qualidade de Software", "Analista + Qualidade de Software"], embedded: ["Engenheir + Embarcado", "Desenvolvedor + Embarcado", "Sistemas Embarcados", "Software Embarcado"], leading: ["Gerente + Engenharia de Software", "Gerente + Desenvolvimento de Software", "Gerente + Desenvolvimento de Sistemas", "Coordenador + Desenvolvimento de Software", "Coordenador + Desenvolvimento de Sistemas", "Coordenador + Engenharia de Software"], intern: ["Estagiári + Software", "word:Aprendiz + Desenvolv"], mobile: ["Engenheir + Mobile", "Programador + Mobile"], security: ["Especialista + Cibersegurança", "Especialista + Segurança da Informação"] } },
+  { countries: ["Italy", "Switzerland"], titles: { intern: ["word:Stage + Sviluppat", "Tirocinio + Sviluppat", "Tirocinio + Software"], first: ["Junior + Sviluppat", "Junior + Programmat"], ai: ["Sviluppat + AI", "Sviluppat + Intelligenza Artificiale"], backend: ["Sviluppat + Software", "Ingegner + Software", "Analista Programmatore", "Analista Programmatrice"], frontend: ["Sviluppat + Web", "Programmatore + Web", "Programmatrice + Web"], mobile: ["Sviluppat + App", "Sviluppat + Mobile"], platform: ["Sistemista + Cloud"], data: ["Analista + Dati", "Analista + BI", "Sviluppat + BI"], security: ["Specialista + Sicurezza Informatica", "Analista + Sicurezza Informatica"] }, newer: { backend: ["Sviluppat + Applicazioni"], platform: ["Ingegner + Cloud"], data: ["Sviluppat + ETL", "Sviluppat + Dati", "Ingegner + Dati", "Analista + Data"], testing: ["Collaudat + Software", "Analista + Test", "Ingegner + Test"], embedded: ["Sviluppat + Embedded", "Ingegner + Embedded", "Programmat + Embedded"], leading: ["Responsabile + Sviluppo Software"], intern: ["Stagista + Software", "Stagista + Sviluppat", "Tirocinante + Software"], mobile: ["Ingegner + Mobile"], security: ["Ingegner + Cybersecurity"] } },
+  { countries: ["the Netherlands", "Belgium"], titles: { intern: ["word:Stage + Software", "word:Stage + Ontwikkel"], first: ["Junior + Ontwikkelaar"], ai: ["AI + Ontwikkelaar"], backend: ["Software + Ontwikkelaar", "Applicatieontwikkelaar"], frontend: ["Webdeveloper", "Webontwikkelaar"], mobile: ["App + Ontwikkelaar"], data: ["Data + Analist", "BI + Analist", "BI + Ontwikkelaar"] }, newer: { backend: ["Applicatie + Ontwikkelaar"], frontend: ["Web + Ontwikkelaar"], platform: ["Platform + Ontwikkelaar"], testing: ["Testautomatiser", "Testengineer", "Testspecialist", "Testanalist"], embedded: ["Embedded + Ontwikkelaar"], leading: ["Manager + Softwareontwikkeling", "Hoofd + Softwareontwikkeling", "Teamleider + Softwareontwikkeling", "Teamlead + Softwareontwikkeling"], intern: ["Stagiair + Software", "Stagiair + Ontwikkel", "Afstudeer + Software", "Afstudeer + Ontwikkel"], data: ["ETL + Ontwikkelaar", "Data + Ontwikkelaar"], mobile: ["Mobile + Ontwikkelaar"] } },
+  { countries: ["Poland"], titles: { intern: ["word:Staż + Programist", "Praktyki + Programist", "Stażyst + Programist"], first: ["Junior + Programist", "Młodszy + Programist"], ai: ["Programist + AI", "Inżynier + AI"], backend: ["Inżynier + Oprogramowania", "Programist + Python"], frontend: ["Programist + Web"], mobile: ["Programist + Mobilnych"], data: ["Analit + Danych", "Inżynier + Danych", "Analizy Danych", "Analit + BI", "Programist + BI"], security: ["Inżynier + Cyberbezpieczeństwa", "Specjalist + Cyberbezpieczeństwa", "Analit + Cyberbezpieczeństwa"] }, newer: { platform: ["Inżynier + Chmur", "Inżynier + Infrastruktur"], testing: ["Inżynier + Testów", "Inżynier + QA", "Testów Automatycznych", "Automatyzacji Testów", "Specjalist + Testów"], embedded: ["Programist + Embedded", "Inżynier + Embedded", "Systemów Wbudowanych", "Oprogramowania Wbudowan", "Inżynier + Wbudowan", "Programist + Wbudowan"], leading: ["Kierownik + Oprogramowania", "Kierownik + Programist", "Menedżer + Oprogramowania"], intern: ["Praktykant + Software", "Praktykant + Programist", "word:Staż + Software"], data: ["Programist + ETL", "Programist + Baz Danych"], mobile: ["Inżynier + Mobiln"] } },
+  { countries: ["Sweden"], titles: {}, newer: { intern: ["Exjobb + Software", "Exjobb + Utveckl", "Examensarbete + Software", "Examensarbete + Utveckl"] } },
+  { countries: ["Indonesia"], titles: {}, newer: { intern: ["Magang + Software", "Magang + Developer"] } },
+  { countries: ["Japan"], titles: {}, newer: { intern: ["インターン + エンジニア", "インターン + 開発"] } },
+  { countries: ["South Korea"], titles: {}, newer: { intern: ["인턴 + 개발", "인턴 + 엔지니어"] } },
+  { countries: ["China", "Taiwan", "Hong Kong"], titles: {}, newer: { intern: ["实习 + 软件", "实习 + 开发", "實習 + 軟體", "實習 + 工程師"] } },
+  { countries: ["Vietnam"], titles: {}, newer: { intern: ["Thực tập + Lập trình", "Thực tập + Developer"] } },
+  { countries: ["Turkey"], titles: {}, newer: { intern: ["Stajyer + Yazılım", "word:Staj + Yazılım"] } },
+  { countries: ["Czechia", "Slovakia"], titles: {}, newer: { intern: ["Stáž + Vývojář", "Stážist + Vývojář"] } },
+  { countries: ["Hungary"], titles: {}, newer: { intern: ["Gyakornok + Fejlesztő", "Gyakornok + Szoftver"] } },
+  { countries: ["Romania"], titles: {}, newer: { intern: ["word:Stagiar + Software", "word:Stagiar + Programator"] } },
+  { countries: ["Finland"], titles: {}, newer: { intern: ["Harjoittelija + Ohjelmisto"] } },
+  { countries: ["Denmark"], titles: {}, newer: { intern: ["Studentermedhjælper + Software", "Studentermedhjælper + Udvikler"] } },
+  { countries: ["Norway"], titles: {}, newer: { intern: ["Sommerjobb + Utvikler"] } },
+  { countries: ["South Africa"], titles: {}, newer: { intern: ["Learnership + Software", "Learnership + Developer"] } },
 ];
+/** What an engineer of any kind is called in a title that does not say which: only the post does. A title with a level is for someone with years. */
+const ANY_KIND = ["Member of Technical Staff", "MTS", "Founding + Engineer"];
+const AT_A_LEVEL = ["Senior Engineer", "Sr. Engineer", "Sr Engineer", "Staff Engineer", "Lead Engineer", "Principal Engineer", "Engineer II", "Senior Developer", "Lead Developer", "Tech Lead", "Technical Lead"];
+/** For work that is posted like that: few plain "Senior Engineer" jobs are in data or on phones. @param {{ id: string }[]} tracks @param {{ years: number | null, doctorate?: number | null }} them */
+export const generalTitles = (tracks, them) => (tracks.some(({ id }) => ["ai", "research", "backend", "frontend", "fullstack", "platform"].includes(id)) ? [...ANY_KIND, ...(isNew(them) ? [] : AT_A_LEVEL)] : []);
+/** Someone who does backend and frontend does both in one job too. @template {{ id: string }} T @param {T[]} tracks */
+export const withBoth = (tracks) => [...tracks, ...(["backend", "frontend"].every((id) => tracks.some((track) => track.id === id)) ? TRACKS.filter(({ id }) => id === "fullstack") : [])];
+const localOf = (/** @type {{ id: string }[]} */ tracks, /** @type {string[] | undefined} */ countries, /** @type {("titles" | "newer")[]} */ lists) => LOCAL.filter((local) => !countries || countries.some((country) => local.countries.includes(placeName(country))))
+  // Both ends of the web have no word of their own in these languages: the posts say software or web.
+  .flatMap((local) => lists.flatMap((list) => tracks.flatMap(({ id }) => local[list][id] ?? (id === "fullstack" ? ["backend", "frontend"].flatMap((part) => local[list][part] ?? []) : []))));
 /** The titles of this work in the language of these countries, or in every language. @param {{ id: string }[]} tracks @param {string[]} [countries] */
-export const localTitles = (tracks, countries) => LOCAL.filter((local) => !countries || countries.some((country) => local.countries.includes(placeName(country))))
-  .flatMap(({ titles }) => tracks.flatMap(({ id }) => titles[id] ?? []));
+export const localTitles = (tracks, countries) => localOf(tracks, countries, ["titles", "newer"]);
+/** Of all these titles, those that version 1.8 did not look for. @param {{ id: string }[]} tracks @param {string[]} [countries] */
+export const newerTitles = (tracks, countries) => [...tracks.flatMap(({ id }) => SINCE_1_8[/** @type {keyof typeof SINCE_1_8} */ (id)] ?? []), ...localOf(tracks, countries, ["newer"]), ...(tracks.some(({ id }) => id === "fullstack") ? localOf([{ id: "fullstack" }], countries, ["titles"]) : [])];
 
 const INDIA_RULES = ["No IT services or outsourcing companies", "No bond or training agreement, where leaving early costs money", "No six-day weeks", "No regular night shifts", "No consulting companies"];
 const RULES = ["No consulting or outsourcing companies", "No jobs that need a move to another country", "No regular night or weekend shifts", "No gambling or crypto companies", "No jobs where a PhD is required"];
@@ -53,11 +101,13 @@ export const RIGHTS = [
   { id: "tied", name: "I have one, for one employer only", can: true, needs: true },
   { id: "need", name: "I need one", can: false, needs: true },
 ];
+/** What helps to choose one of them, by the law of the country itself. Read on 29 December 2026: section 18g of the German residence act. @param {string} country */
+export const rightHint = (country) => (/^germany$/i.test(country) ? "With an EU Blue Card you can work for anyone: a new job needs no approval. In the first twelve months of the work you have it for, the immigration office has to know, and it has 30 days to stop the change." : "");
 /** A country as a sentence says it: "the United States". @param {string} country */
 export const placeName = (country) => (/^(united|netherlands|philippines|czech)/i.test(country) ? `the ${country.replace(/^the /i, '')}` : country);
 /**
  * Where a new employer has to file or apply before someone on such a permit can start, by the pages of USCIS, gov.uk, the
- * IND and MOM. In Germany the person applies, and after a year on an EU Blue Card only says so. Anywhere else I do not know.
+ * IND and MOM. Anywhere else I do not know.
  */
 const EMPLOYER_FIRST = /^(?:the )?(?:US|United States|UK|United Kingdom|Netherlands|Singapore)$/;
 /** @param {{ where: string, can?: boolean, needs?: boolean }} row */
@@ -78,9 +128,11 @@ export const isEmail = (said) => /^[^\s@,;:<>/]+@[^\s@,;:<>/]+\.[^\s@.,;:<>/]+$/
 const PROFILES = { linkedin: "linkedin.com/in/", github: "github.com/" };
 /**
  * A LinkedIn or GitHub link without what a share button adds to it. When it is only their name there, the whole link. A link of theirs also loses a comma behind it.
- * @param {string} link @param {string} [kind] which of the two it was asked for as
+ * An email address loses what a page or a letter puts around it.
+ * @param {string} link @param {string} [kind] what it was asked for as
  */
 export const tidyLink = (link, kind = "") => {
+  if (kind === "email") return link.replace(/^.*<([^<>]+)>$/, "$1").replace(/^mailto:/i, "").replace(/[\s,;.]+$/, "");
   const bare = /^(?:linkedin|github|portfolio)$/.test(kind) ? link.replace(/[\s,;.]+$/, "") : link;
   return kind in PROFILES && /^@?[\w-]+$/.test(bare) ? `${PROFILES[/** @type {keyof typeof PROFILES} */ (kind)]}${bare.replace("@", "")}`
     : bare.replace(/((?:linkedin|github)\.com\/[^\s?#)]*?)\/*(?:[?#][^\s)]*)?(?=[\s)]|$)/gi, "$1");
@@ -111,7 +163,25 @@ const said = (/** @type {unknown} */ value) => (Array.isArray(value) ? value.fla
 const days = (/** @type {unknown} */ value) => (typeof value === "number" && value >= 0 && value <= 365 ? Math.round(value) : null);
 
 /** Does this kind of work have the title they named? Each word of an entry starts a word of it. @param {{ titles: string[] }} track @param {string} title */
-const has = ({ titles }, title) => titles.some((entry) => entry.split(" + ").every((part) => ` ${title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ")}`.includes(` ${part.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ")}`)));
+const says = ({ titles }, title) => titles.some((entry) => entry.split(" + ").every((part) => ` ${title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ")}`.includes(` ${part.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ")}`)));
+/** "Machine Learning Engineering Manager" leads engineers, and is no job for somebody who trains models. @param {{ id: string, titles: string[] }} track @param {string} title */
+const has = (track, title) => says(track, title) && (track.id === "leading" || !LEADING.some((lead) => says(lead, title)));
+
+const LEVELS = /\b(?:junior|jr|mid|senior|sr|staff|principal|lead|intermediate|i{1,3}|iv)\b\.?|[-,()/]/gi;
+/**
+ * A title of no kind above, as the search looks for it: "Senior Game Developer" also finds "Developer, Game Systems" and "Game Engineer". "Engineer" alone would find everything, so another word has to be with it.
+ * A title of another trade stays together: "Product + Manager" would find the manager of a production line.
+ * @param {string} title @returns {string[]}
+ */
+export function looser(title) {
+  const words = title.replace(LEVELS, " ").trim().split(/\s+/);
+  const [trade] = words.splice(words.findLastIndex((word) => /^(?:engineer|developer|programmer|administrator|admin|dba)$/i.test(word)), 1);
+  if (/\bdesigner\b/i.test(title)) return [...new Set([title, ...words.filter((word) => !/^(?:designer|researcher|and|&)$/i.test(word)).map((word) => `${word} + Designer`)])]; // "UI/UX Designer" is two names for one job
+  if (/^dba$/i.test(trade)) return [title, "Database + Admin", "Database + Engineer"];
+  const same = /^admin/i.test(trade) ? ["Admin"] : /^(?:engineer|developer|programmer)$/i.test(trade) ? ["Engineer", "Developer", "Programmer"] : [];
+  if (!same.length || !words.length) return [title];
+  return [...same.map((name) => [...words, name].join(" + ")), ...(/^database$/i.test(words.join()) ? ["DBA", "Database + Engineer"] : [])];
+}
 
 /**
  * The form as it is used below, or what is missing from it.
@@ -119,20 +189,26 @@ const has = ({ titles }, title) => titles.some((entry) => entry.split(" + ").eve
  */
 export function readForm(form) {
   const want = {
-    name: text(form.name), email: text(form.email), phone: spacedPhone(text(form.phone)), linkedin: text(form.linkedin), github: text(form.github), portfolio: text(form.portfolio), location: text(form.location),
+    name: text(form.name), email: tidyLink(text(form.email), "email"), phone: spacedPhone(text(form.phone)), linkedin: text(form.linkedin), github: text(form.github), portfolio: text(form.portfolio), location: text(form.location),
     country: text(form.country), /** Which of RIGHTS they gave for each country. */ permits: /** @type {Record<string, string>} */ (form.permits ?? {}), permitEnds: isDay(text(form.permitEnds)) ? text(form.permitEnds) : null, cities: list(form.cities), remote: form.remote === true, /** The countries their remote work would be done from. */ from: form.remote === true ? (list(form.from).length ? list(form.from) : [text(form.country)]) : [], /** The one their pay is asked for in. */ base: text(form.base) || text(form.country),
     tracks: list(form.tracks).flatMap((id) => TRACKS.filter((track) => track.id === id)), years: Number(form.years), /** How many of them were doctoral research. Null without a doctorate. */ doctorate: typeof form.doctorate === "number" ? form.doctorate : null, goal: text(form.goal), payWords: text(form.payWords, 300), floor: text(form.floor), office: days(form.office),
     // Worded like the ones habits.mjs adds, so a job is held to it in the same way.
     rules: [...list(form.rules), ...(form.office ? [`No jobs with ${form.office + 1} or more days in the office`] : [])],
     current: text(form.current), /** Do they have a job now? */ working: form.working === true, notice: days(form.notice), start: text(form.start), leaving: said(form.leaving), more: said(form.more), companies: said(form.companies), place: said(form.place), proof: text(form.proof, 500), corrected: said(form.corrected),
   };
-  // Work outside the eight kinds, in their own words.
-  if (form.own?.role) want.tracks.push({ id: "own", name: text(form.own.role), about: text(form.own.role), roles: [text(form.own.role)], titles: list(form.own.titles).length ? list(form.own.titles) : [text(form.own.role)] });
-  // The titles they named themselves say it better than the ones I have for that kind of work. One of no kind I know is looked for by its own name.
+  // Work outside the kinds above, in their own words.
+  if (form.own?.role) want.tracks.push({ id: "own", name: text(form.own.role), about: text(form.own.role), roles: [text(form.own.role)], titles: [...new Set((list(form.own.titles).length ? list(form.own.titles) : [text(form.own.role)]).flatMap(looser))] });
   const named = list(form.titles);
+  // A title of a kind they did not pick brings that kind. When they picked none, so does another name for it: "SDET". An "Embedded Software Engineer" is no backend engineer.
+  const other = named.filter((title) => !want.tracks.some((track) => has(track, title)));
+  const called = TRACKS.filter(({ roles }) => other.some((title) => roles.some((role) => role.toLowerCase() === title.replace(LEVELS, " ").trim().toLowerCase())));
+  const found = called.length || want.tracks.length ? called : TRACKS.filter((track) => other.some((title) => has(track, title)));
+  const special = found.filter(({ id }) => !["backend", "fullstack"].includes(id));
+  want.tracks.unshift(...(called.length || !special.length ? found : special));
+  // The titles they named themselves say it better than the ones I have for that kind of work. One of no kind I know is looked for by its own name.
   want.tracks = want.tracks.map((track) => { const theirs = named.filter((title) => has(track, title)); return theirs.length ? { ...track, roles: theirs } : track; });
   const others = named.filter((title) => !want.tracks.some((track) => has(track, title)));
-  if (others.length) want.tracks.unshift({ id: "named", name: others.join(", "), about: "In their own words", roles: others, titles: others });
+  if (others.length) want.tracks.unshift({ id: "named", name: others.join(", "), about: "In their own words", roles: others, titles: [...new Set(others.flatMap(looser))] });
   if (!want.tracks.length) return { error: "Pick at least one kind of work." };
   if (!want.name) return { error: "Tell me your name." };
   if (!isEmail(want.email)) return { error: want.email ? "That email address does not look right." : "I need your email address for your CV." };
@@ -165,11 +241,20 @@ export function yearsWords({ years, doctorate = null }) {
 }
 /** How a job for someone new is posted. Their kind of work alone finds almost none of these: "Graduate Engineer Trainee", "SDE 1". */
 const FIRST_JOBS = [
-  ...["Junior", "Graduate", "Trainee", "Fresher", "Entry"].flatMap((level) => ["Software", "Engineer", "Developer"].map((work) => `${level} + ${work}`)),
+  ...["Junior", "Jr", "Graduate", "Trainee", "Fresher", "Entry"].flatMap((level) => ["Software", "Engineer", "Developer"].map((work) => `${level} + ${work}`)),
+  ...["Graduate", "Trainee"].flatMap((level) => ["Data", "Technology", "IT"].map((work) => `${level} + ${work}`)),
   "New Grad", "Associate Software", "Associate Engineer", "Associate Developer", "word:Software Engineer I", "word:Software Engineer 1", "word:SDE I", "word:SDE 1", "word:SDE-1",
 ];
-/** For somebody who has had no job yet. The template leaves internships out for everybody else. */
-const INTERNSHIPS = ["word:Intern", "Internship"].flatMap((level) => ["Software", "Engineer", "Developer"].map((work) => `${level} + ${work}`));
+/** For somebody who has had no job yet. The template leaves these out for everybody else, so each of its words for students is here or in LOCAL. */
+const INTERNSHIPS = ["word:Intern", "Internship", "Working Student", "word:Co-op", "Apprentice"].flatMap((level) => ["Software", "Engineer", "Developer"].map((work) => `${level} + ${work}`));
+/** Up to here a junior job is one of theirs too, and the template leaves "Junior" out for everybody whose titles do not say it. */
+export const isEarly = (/** @type {{ years: number | null }} */ { years }) => years !== null && years < 3;
+export const JUNIOR = FIRST_JOBS.filter((title) => /^(?:Junior|Jr) |^Graduate \+ Software$/.test(title));
+const ABOVE_A_FIRST_JOB = ["word:Senior", "word:Sr", "word:Staff", "word:Principal", "word:Lead", "word:Experienced", "Confirmé", "Head of", "Engineering Manager"].map((word) => `${word} unless Junior | Jr | Graduate | Entry | New Grad | Technical Staff`);
+/** The levels that are surely not theirs yet. At a bank, an assistant or associate vice president is an engineer with some years. A title for two levels, such as "Junior/Senior Developer", still is. @param {{ years: number | null, doctorate?: number | null }} them */
+export const tooHigh = (them) => [...(isNew(them) ? ABOVE_A_FIRST_JOB : []), ...(them.years !== null && them.years < 10 ? ["word:Director unless Associate", "word:VP", "Vice President unless Assistant | Associate"] : [])];
+/** Is a title of a kind they look for in reach for them? A whole department is not, before ten years of work. @param {{ years: number | null }} them */
+export const inReach = ({ years }) => (/** @type {string} */ title) => years === null || years >= 10 || !/^(?:Head|Director|VP|Vice President)\b/.test(title);
 const isFirstJob = (/** @type {Want} */ want) => isNew(want) && !want.working;
 const NO_PAY = "Not decided yet";
 
@@ -185,13 +270,15 @@ export function answersFor(want) {
     // The strongest proof in the introduction they agreed with.
     narrative: { exit_story: want.leaving.map(({ words }) => words).join(" "), superpowers: want.proof ? [want.proof] : [] },
     archetypes: want.tracks.map((track, i) => ({ name: track.roles[0], level: "", fit: i === 0 ? "primary" : "secondary" })),
-    portals: { positive: [...new Set([...want.tracks.flatMap((track) => track.titles), ...localTitles(want.tracks, [want.country, ...Object.keys(want.permits)]), ...(isNew(want) ? FIRST_JOBS : []), ...(isFirstJob(want) ? INTERNSHIPS : [])])], countries: [...new Set([...landsOf(want).filter((name) => name === want.country), ...want.from])], cities: want.cities, remote_regions: want.remote ? ["Worldwide", "Global"] : [] },
+    portals: { positive: [...new Set([...withBoth(want.tracks).flatMap((track) => track.titles), ...generalTitles(want.tracks, want), ...localTitles([...want.tracks, ...(isNew(want) ? [{ id: "first" }] : [])], [want.country, ...Object.keys(want.permits)]), ...(isNew(want) ? FIRST_JOBS : isEarly(want) ? JUNIOR : []), ...(isFirstJob(want) ? [...INTERNSHIPS, ...localTitles([{ id: "intern" }], [want.country, ...Object.keys(want.permits)])] : [])])].filter((title) => roles.includes(title) || inReach(want)(title)), negative: tooHigh(want).filter((word) => !roles.some((role) => ` ${role} `.toLowerCase().includes(` ${word.replace("word:", "").split(" unless ")[0]} `.toLowerCase()))), countries: [...new Set([...landsOf(want).filter((name) => name === want.country), ...want.from])], cities: want.cities, remote_regions: want.remote ? ["Worldwide", "Global"] : [] },
   };
 }
 
 /** What stands under "Your Exit Narrative" until they say it. */
 export const NO_REASON_YET = "Not written yet. Never invent a reason for leaving.";
 export const inTheirWords = (/** @type {Said[]} */ all) => all.map(({ words, on, ask }) => `${ask ? `Asked "${ask}" ` : ""}${on ? `Said by them on ${on}: ` : ""}"${words}"`).join("\n\n");
+/** As they stand on the You page, which is also what a window sends back as what it began from. @param {number | null} years */
+export const yearsShown = (years) => (years === null ? "" : yearsWords({ years }).replace(" of experience", ""));
 const experience = (/** @type {Want} */ want) => (isNew(want) ? "New to the work" : yearsWords(want));
 
 /** modes/_profile.md and modes/_brief.md: what the agent reads before it judges any job. @param {Want} want */
@@ -285,9 +372,11 @@ export function alsoSays(forms) {
   return [say.length > 0 && `Your ${say.length === 1 ? `application to ${names(say)} says ${what}` : `applications to ${names(say)} say so`} now too.`, wait.length > 0 && `Your ${wait.length === 1 ? "application" : "applications"} to ${names(wait)} ${wait.length === 1 ? "needs" : "need"} a new answer from you.`].filter(Boolean).join(" ");
 }
 
-/** The companies in lines they typed. "Acme, Globex and Initech" are three, or none of them would be avoided. "Acme, Inc." and "Stone and Reed" are one. @param {string[]} lines @param {string[]} [kept] the names on the list already, which stay whole */
+/** The companies in lines they typed. "Acme, Globex and Initech" are three, or none of them would be avoided. "Acme, Inc.", "Stone and Reed", "Stone, Reed and Partners" and whatever stands in quotes are one. @param {string[]} lines @param {string[]} [kept] the names on the list already, which stay whole */
 export const companiesIn = (lines, kept = []) => [...new Set(lines.flatMap((line) => {
-  if (kept.includes(line.trim())) return [line];
+  const quoted = /^\s*["“”'](.+)["“”']\s*$/.exec(line)?.[1];
+  if (quoted) return [quoted];
+  if (kept.includes(line.trim()) || /\s(?:and|&)\s+(?:partners|associates|sons|brothers|co\.?|company)\s*$/i.test(line)) return [line];
   const names = line.split(/[,;](?!\s*(?:inc|incorporated|corp|corporation|co|company|llc|llp|lp|ltd|limited|pvt|private|pte|pty|plc|gmbh|ag|s\.?a|b\.?v|n\.?v)\b)/i);
   return names.length > 1 ? [...names.slice(0, -1), ...names[names.length - 1].split(/\s+and\s+/i)] : names;
 }).map((name) => name.trim()).filter(Boolean))];

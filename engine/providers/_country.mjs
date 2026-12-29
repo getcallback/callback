@@ -115,6 +115,7 @@ const COUNTRY_ALIASES = [
   ['ES', 'espana'], ['ES', 'esp'],
   // The everyday English name, where CLDR has a long or a local one ("Türkiye", "Hong Kong SAR China").
   ['TR', 'turkey'], ['CZ', 'czech republic'], ['CI', 'ivory coast'], ['AE', 'uae'], ['HK', 'hong kong'], ['MO', 'macau'], ['MO', 'macao'], ['PS', 'palestine'], ['MM', 'myanmar'], ['MM', 'burma'], ['VN', 'viet nam'], ['SZ', 'swaziland'], ['CD', 'democratic republic of the congo'], ['CD', 'dr congo'], ['CD', 'drc'], ['CG', 'republic of the congo'], ['CG', 'congo republic'],
+  ['CV', 'cabo verde'], ['TL', 'east timor'], ['KR', 'korea'], ['KR', 'republic of korea'], ['RU', 'russian federation'], ['SK', 'slovak republic'], ['IE', 'republic of ireland'], ['GB', 'northern ireland'], ['GB', 'britain'], ['BA', 'bosnia'], ['MK', 'macedonia'], ['TT', 'trinidad'], ['CN', "people's republic of china"],
   // The country in the language of the board, without accents. Words that are also everyday words or US places are left out.
   ...Object.entries({
     DE: 'deutschland|deutschlandweit|bundesweit|allemagne|alemania|germania|duitsland|tyskland|niemcy|alemanha',
@@ -155,7 +156,7 @@ const REMOTE_LOCAL = 'remoto|trabajo remoto|trabalho remoto|home ?office|telearb
 // Partly remote is hybrid work ("télétravail partiel", "teilweise Homeoffice"), so it counts as an office.
 const OFFICE_LOCAL = 'hybride|hibrido|ibrido|hybrydowa|hybrydowo|hybridarbete|teilweise home ?office|teletravail partiel|teletrabajo parcial|teletrabalho parcial|lavoro parziale da remoto|thuiswerk deels|delvis distansarbete|vor ort|presencial|sur site|sur place|presentiel|in sede|in presenza|op locatie|pa plats|stacjonarnie';
 // "Home based - Worldwide" is how some Greenhouse boards (Canonical) name a remote job. "Office based" stays an office.
-const REMOTE_WORDS = `remote(?:[ -]first)?|wfh|telecommut(?:e|ing)|work from (?:home|anywhere)|home[ -]?based|distributed|${REMOTE_LOCAL}`;
+const REMOTE_WORDS = `remote(?:[ -]first)?|wfh|telecommut(?:e|ing)|work(?:ing)? from (?:home|anywhere)|home[ -]?(?:based|working)|distributed|virtual|${REMOTE_LOCAL}`;
 const OFFICE_WORDS = `hybrid|on[ -]?site|in[ -]?office|office[ -]?based|${OFFICE_LOCAL}`;
 const REMOTE = new RegExp(String.raw`\b(?:${REMOTE_WORDS})\b`);
 // The words of a work mode can read as a country code: "på distans" folds to "pa distans", and PA is Panama.
@@ -164,7 +165,21 @@ const stripWorkMode = (text) => text.replace(WORK_MODE_PHRASE, ' ').replace(/\s+
 const NOT_REMOTE = new RegExp(String.raw`\b(?:non|not|no|nao|sem|nicht|kein|keine|ohne|sin|sans|senza|niet|geen|zonder|inte|utan|nie|bez)[^a-z]*(?:remote|${REMOTE_LOCAL})\b`);
 const OFFICE = new RegExp(String.raw`\b(?:${OFFICE_WORDS})\b`);
 
-const countries = (text) => new Set([...COUNTRY_NAMES, ...COUNTRY_ALIASES].filter(c => c.match.test(text)).map(c => c.code));
+// A text is held only against the names whose first word it has: there are some 900 of them, and a scan asks for every label.
+const FIRST_WORD = /[\p{L}\p{N}]+/gu;
+const finder = (entries) => {
+  const byWord = Map.groupBy(entries, ({ name }) => name.match(FIRST_WORD)[0]);
+  return (text) => {
+    const found = [...new Set(text.match(FIRST_WORD))].flatMap((first) => byWord.get(first) ?? []).filter((entry) => entry.match.test(text));
+    // What stands only inside a longer name does not count: "Northern Ireland" is not Ireland, and "Papua New Guinea" not Guinea.
+    return found.length < 2 ? found : found.filter(({ name, match }) => {
+      const longer = found.filter((other) => other.name !== name && other.name.includes(name));
+      return !longer.length || match.test(longer.reduce((rest, other) => rest.replace(new RegExp(other.match, 'gu'), ' '), text));
+    });
+  };
+};
+const countriesIn = finder([...COUNTRY_NAMES, ...COUNTRY_ALIASES]);
+const countries = (text) => new Set(countriesIn(text).map(c => c.code));
 const isoCountryCode = (token) => {
   const name = fold(countryNameFromIso(token));
   return COUNTRY_NAMES.find(country => country.name === name)?.code || '';
@@ -205,14 +220,14 @@ export function canonicalCountryName(value) {
  * @param {unknown} value
  */
 export function countryCodeOf(value) {
-  return CODE_BY_NAME.get(countryValue(fold(value))) ?? '';
+  return CODE_BY_NAME.get(countryValue(fold(value).replace(/^the /, ''))) ?? '';
 }
 
 // "Remote" says nothing about where, so location text is read against the home countries of the person's lists: "Remote (Hong
 // Kong)" does not pass a US list. Cities that are also US places (London, Paris, Dublin) are in AMBIGUOUS_CITIES and
 // count only without a US mark in the same text.
 const PLACE_ALIASES = [
-  ['TW', 'taiwan'], ['KR', 'korea'], ['RU', 'russia'], ['VN', 'vietnam'], ['GB', 'scotland'], ['GB', 'wales'],
+  ['TW', 'taiwan'], ['RU', 'russia'], ['VN', 'vietnam'], ['GB', 'scotland'], ['GB', 'wales'],
   ['CA', 'toronto'], ['CA', 'vancouver'], ['CA', 'montreal'], ['CA', 'ottawa'], ['CA', 'calgary'], ['IN', 'bangalore'], ['IN', 'bengaluru'], ['IN', 'hyderabad'], ['IN', 'mumbai'], ['IN', 'pune'], ['IN', 'delhi'], ['IN', 'gurgaon'], ['IN', 'gurugram'], ['IN', 'chennai'], ['IN', 'noida'], ['IN', 'kolkata'],
   ['JP', 'tokyo'], ['AU', 'sydney'], ['AU', 'melbourne'], ['NL', 'amsterdam'], ['ES', 'madrid'], ['PL', 'warsaw'], ['PL', 'krakow'], ['PH', 'manila'], ['CN', 'shanghai'], ['CN', 'beijing'], ['CN', 'shenzhen'], ['KR', 'seoul'], ['IL', 'tel aviv'], ['MX', 'mexico city'], ['BR', 'sao paulo'], ['AR', 'buenos aires'],
   ['AE', 'dubai'], ['CH', 'zurich'], ['DE', 'munich'], ['SE', 'stockholm'], ['PT', 'lisbon'], ['CZ', 'prague'], ['HU', 'budapest'], ['RO', 'bucharest'], ['MY', 'kuala lumpur'], ['ID', 'jakarta'], ['TH', 'bangkok'],
@@ -220,8 +235,8 @@ const PLACE_ALIASES = [
 // Cities in the language of the board.
 PLACE_ALIASES.push(
   ...Object.entries({
-    DE: 'munchen|muenchen|koln|koeln|nurnberg|nuernberg|hannover|frankfurt|dusseldorf|duesseldorf|leipzig|karlsruhe|mannheim|dortmund|essen|bonn|darmstadt|aachen|freiburg|augsburg|regensburg|erlangen|walldorf|wolfsburg|bielefeld|wiesbaden|mainz|bochum|duisburg',
-    IN: 'ahmedabad|jaipur|kochi|cochin|coimbatore|indore|thiruvananthapuram|trivandrum|chandigarh|mohali|bhubaneswar|nagpur|mysuru|mysore|mangaluru|mangalore|vadodara|visakhapatnam|vizag|faridabad|ghaziabad|lucknow|thane|secunderabad|goa|blr|koramangala|indiranagar|electronic city|gachibowli|hitec city|powai',
+    DE: 'munchen|muenchen|koln|koeln|nurnberg|nuernberg|hannover|frankfurt|dusseldorf|duesseldorf|leipzig|karlsruhe|mannheim|dortmund|essen|bonn|darmstadt|aachen|freiburg|augsburg|regensburg|erlangen|walldorf|wolfsburg|bielefeld|wiesbaden|mainz|bochum|duisburg|munster|heilbronn|ingolstadt|saarbrucken|saarbruecken|paderborn|kassel|braunschweig|osnabruck|osnabrueck|oldenburg|rostock|chemnitz|erfurt|wurzburg|wuerzburg|wuppertal|kaiserslautern|konstanz|tubingen|tuebingen|gottingen|goettingen|magdeburg|lubeck|luebeck|koblenz|passau|ludwigshafen|garching|gelsenkirchen|monchengladbach|moenchengladbach|krefeld|oberhausen|hagen|hamm|leverkusen|solingen|herne|neuss|furth|fuerth|offenbach|pforzheim|reutlingen|trier|hildesheim|gutersloh|guetersloh|ludwigsburg|esslingen|boblingen|sindelfingen|friedrichshafen|cottbus|zwickau|schwerin|bremerhaven|salzgitter|hanau|giessen|gießen|marburg|eschborn|ismaning|ottobrunn|herzogenaurach|flensburg|weimar|bayreuth|bamberg',
+    IN: 'ahmedabad|jaipur|kochi|cochin|coimbatore|indore|thiruvananthapuram|trivandrum|chandigarh|mohali|bhubaneswar|nagpur|mysuru|mysore|mangaluru|mangalore|vadodara|visakhapatnam|vizag|faridabad|ghaziabad|lucknow|thane|secunderabad|goa|blr|koramangala|indiranagar|electronic city|gachibowli|hitec city|powai|calcutta|bombay|madras|kozhikode|calicut|surat|bhopal|patna|ranchi|raipur|guwahati|kanpur|varanasi|nashik|aurangabad|madurai|tiruchirappalli|vijayawada|hubli|dehradun|udaipur|jodhpur|amritsar|ludhiana|gandhinagar|panaji|puducherry|pondicherry|jamshedpur|rajkot|greater noida|whitefield|hsr layout|marathahalli|bellandur|panchkula',
     AT: 'wien|salzburg|graz|innsbruck',
     CH: 'genf|geneve|zurigo',
     CZ: 'praha|prag|praga',
@@ -230,26 +245,40 @@ PLACE_ALIASES.push(
     IT: 'milano|mailand|torino|firenze|napoli|bologna',
     DK: 'kobenhavn|kopenhagen',
     BE: 'brussel|bruxelles|brussels|brussel|antwerpen|anvers',
-    SE: 'goteborg|gothenburg',
-    NL: 'den haag|utrecht|eindhoven',
-    ES: 'sevilla',
+    SE: 'goteborg|gothenburg|malmo|uppsala|linkoping',
+    NL: 'den haag|utrecht|eindhoven|rotterdam|delft|leiden|groningen|nijmegen|tilburg|haarlem|hilversum|amersfoort|arnhem|maastricht|enschede',
+    ES: 'sevilla|barcelona|malaga|bilbao|zaragoza',
+    FR: 'lyon|marseille|toulouse|nantes|bordeaux|lille|rennes|grenoble|montpellier|strasbourg|sophia antipolis|la defense',
+    GB: 'edinburgh|leeds|sheffield|nottingham|leicester|cardiff|milton keynes|liverpool',
+    IE: 'galway|limerick',
+    NO: 'oslo|trondheim',
+    FI: 'helsinki|espoo|tampere|oulu',
+    EE: 'tallinn', LV: 'riga', LT: 'vilnius|kaunas', SK: 'bratislava', SI: 'ljubljana', HR: 'zagreb', RS: 'belgrade|beograd', BG: 'sofia', UA: 'kyiv|kiev|lviv', GE: 'tbilisi', TR: 'istanbul|ankara|izmir',
+    CA: 'edmonton|winnipeg|mississauga|kitchener|saskatoon', AU: 'brisbane|adelaide|canberra', NZ: 'auckland|wellington|christchurch',
+    JP: 'osaka|kyoto|yokohama|fukuoka|nagoya|sapporo|東京|大阪|京都|横浜|福岡|名古屋', CN: 'hangzhou|guangzhou|chengdu|北京|上海|深圳|杭州|广州', VN: 'ho chi minh|hanoi|da nang|my tho', ID: 'bandung', PH: 'cebu|makati|taguig|quezon city',
+    IL: 'haifa|herzliya|jerusalem', AE: 'abu dhabi', SA: 'riyadh|jeddah', QA: 'doha', PK: 'karachi|lahore|islamabad|rawalpindi', BD: 'dhaka', LK: 'colombo', NP: 'kathmandu', NG: 'lagos|abuja', KE: 'nairobi', GH: 'accra', ZA: 'cape town|johannesburg|pretoria',
+    BR: 'rio de janeiro|belo horizonte|curitiba|florianopolis|campinas|recife|porto alegre', MX: 'guadalajara|monterrey|queretaro', CO: 'bogota|medellin',
   }).flatMap(([code, names]) => names.split('|').map((name) => [code, name])),
 );
-const AMBIGUOUS_CITIES = [['GB', 'london'], ['FR', 'paris'], ['IE', 'dublin'], ['DE', 'berlin'], ['DE', 'hamburg'], ['DE', 'stuttgart'], ['DE', 'dresden'], ['DE', 'bremen'], ['DE', 'heidelberg'], ['DE', 'potsdam'], ['DE', 'kiel'], ['DE', 'ulm'], ['DE', 'jena'], ['GB', 'manchester'], ['GB', 'birmingham'], ['GB', 'cambridge'], ['AU', 'perth'], ['AU CA', 'victoria'], ['AT', 'vienna'], ['IT', 'rome'], ['RU', 'moscow'], ['PE', 'lima'], ['EG', 'cairo'], ['GR', 'athens']]
+const AMBIGUOUS_CITIES = [['GB', 'london'], ['FR', 'paris'], ['IE', 'dublin'], ['DE', 'berlin'], ['DE', 'hamburg'], ['DE', 'stuttgart'], ['DE', 'dresden'], ['DE', 'bremen'], ['DE', 'heidelberg'], ['DE', 'potsdam'], ['DE', 'kiel'], ['DE', 'ulm'], ['DE', 'jena'], ['DE', 'halle'], ['DE', 'siegen'], ['GB', 'bristol'], ['GB', 'oxford'], ['GB', 'glasgow'], ['GB', 'reading'], ['GB', 'brighton'], ['GB', 'belfast'], ['GB', 'newcastle'], ['GB', 'york'], ['IE', 'cork'], ['ES', 'valencia'], ['CA', 'waterloo'], ['CA', 'halifax'], ['PT', 'porto'], ['CH', 'lausanne'], ['CH', 'basel'], ['CH', 'bern'], ['CH', 'lugano'], ['AT', 'linz'], ['PL', 'lodz'], ['GB', 'manchester'], ['GB', 'birmingham'], ['GB', 'cambridge'], ['AU', 'perth'], ['AU CA', 'victoria'], ['AT', 'vienna'], ['IT', 'rome'], ['RU', 'moscow'], ['PE', 'lima'], ['EG', 'cairo'], ['GR', 'athens']]
   .map(([codes, name]) => ({ name, codes: codes.split(' '), match: word(name) }));
 // Some boards give only the state. It is no city: "Bengaluru, Karnataka" is one place, not two.
 const STATES_ALONE = Object.entries({
   IN: 'karnataka|maharashtra|telangana|tamil nadu|kerala|haryana|gujarat|uttar pradesh|andhra pradesh|west bengal',
   DE: 'bayern|bavaria|baden-wurttemberg|nordrhein-westfalen|hessen',
+  CA: 'quebec|british columbia|alberta|manitoba|saskatchewan|nova scotia', AU: 'nsw|new south wales|queensland|western australia|south australia|tasmania', // no New Brunswick, a town in New Jersey, and no Victoria
+  ES: 'cataluna|catalunya|catalonia|andalucia', FR: 'ile-de-france|ile de france', IT: 'lombardia|lombardy', NL: 'noord-holland|zuid-holland', MX: 'jalisco|nuevo leon',
 }).flatMap(([code, names]) => names.split('|').map((name) => [code, name]));
-const PLACES = [...COUNTRY_NAMES, ...COUNTRY_ALIASES].map(c => ({ codes: [c.code], match: c.match }))
-  .concat([...PLACE_ALIASES, ...STATES_ALONE].map(([code, name]) => ({ codes: [code], match: word(name) })));
+const placesIn = finder([...COUNTRY_NAMES, ...COUNTRY_ALIASES].map(c => ({ codes: [c.code], name: c.name, match: c.match }))
+  .concat([...PLACE_ALIASES, ...STATES_ALONE].map(([code, name]) => ({ codes: [code], name, match: word(name) }))));
+const ambiguousIn = finder(AMBIGUOUS_CITIES);
 // The known cities of a country in every spelling: "Muenchen" and "Munchen" are Munich too.
-const citySpellings = (code) => [...new Set(PLACE_ALIASES.filter(([c]) => c === code)
+const citySpellings = (code, also = []) => [...new Set([...PLACE_ALIASES, ...also].filter(([c]) => c === code)
   .flatMap(([, name]) => locationNameVariants(name)).map(name => escape(fold(name))))].join('|');
 // The known cities of each country with its own code right behind: "Pune, IN". In "Pune or Indianapolis, IN" the IN belongs to Indianapolis.
 const CITY_BEFORE_OWN_CODE = new Map([...new Set(PLACE_ALIASES.map(([code]) => code))].map((code) => {
-  const cities = citySpellings(code);
+  // "Berlin, DE" is in Germany too: no state shares a code with the country of a city that shares its name.
+  const cities = citySpellings(code, AMBIGUOUS_CITIES.map(({ codes: [first, more], name }) => [more ? '' : first, name]));
   const own = `(?:\\s*,\\s*|\\s+)${code.toLowerCase()}(?![\\p{L}\\p{N}])`;
   return [code, new RegExp(`(?<![\\p{L}\\p{N}])(${cities})(?:${own})+`, 'gu')];
 }));
@@ -285,13 +314,18 @@ const CITIES_OF_COUNTRY = new Map([...new Set(PLACE_ALIASES.map(([code]) => code
   const cities = citySpellings(code);
   return [code, new RegExp(`(?<![\\p{L}\\p{N}])(?:${cities})(?![\\p{L}\\p{N}])`, 'u')];
 }));
+const REGION_NAMES = {
+  CA: 'ontario|quebec|british columbia|alberta|manitoba|saskatchewan|nova scotia|new brunswick',
+  DE: 'baden-wurttemberg|bayern|bavaria|berlin|brandenburg|bremen|hamburg|hessen|hesse|niedersachsen|lower saxony|nordrhein-westfalen|north rhine-westphalia|rheinland-pfalz|rhineland-palatinate|saarland|sachsen|saxony|sachsen-anhalt|saxony-anhalt|schleswig-holstein|thuringen|thuringia|mecklenburg-vorpommern',
+  IN: 'karnataka|maharashtra|telangana|tamil nadu|kerala|haryana|gujarat|uttar pradesh|andhra pradesh|west bengal|delhi|rajasthan|madhya pradesh|punjab|odisha|goa|bihar|jharkhand|assam|uttarakhand',
+};
 // Region codes before a country code that is also a US state ("Toronto, ON, CA"), without those that US places use too:
 // "Remote - NY, DC, CA" is in the US.
 const SLOT_REGIONS = new Map(Object.entries({
   CA: 'ab bc mb nb nl ns nt nu on pe qc sk yt',
   DE: 'bw by be bb hb hh he mv ni nw rp sl sn st sh th',
   IN: 'an ap br cg ch dl dn gj hp hr jh jk ka kl ld mh ml mz od pb py rj sk tg ts tr up uk wb',
-}).map(([country, regions]) => [country, new Set(regions.split(' '))]));
+}).map(([country, regions]) => [country, new Set([...regions.split(' '), ...REGION_NAMES[country].replaceAll('-', ' ').split('|')])]));
 // A postcode alone: digits, or the Canadian ("M5V 2T6") or British ("SW1A 1AA") shape.
 const POSTCODE_PART = /^\s*(?:\d[\d -]{2,9}|[a-z]\d[a-z] ?\d[a-z]\d|[a-z]{1,2}\d[a-z\d]? ?\d[a-z]{2})\s*$/i;
 // Is IN, CA, DE or IL at the end of a place really the country? Yes after a region of that country or a known city of it.
@@ -367,11 +401,19 @@ const REGION_BEFORE_COUNTRY = /,\s*(\p{L}{2})(?:\s+\d[\d-]{3,8})?(\s*,\s*(\p{L}(
 // Regions of other countries that are also US state codes (ISO 3166-2, and India's older CT, OR and UT). Any other pair is
 // two places and keeps its state: "Boston, MA, Germany".
 const REGIONS_LIKE_US_STATES = new Map(Object.entries({
+  AE: 'az',
   AU: 'wa',
   BR: 'al ma ms mt pa sc',
+  CH: 'ar ne',
+  CN: 'hi nm sc sd',
+  CO: 'dc',
+  ES: 'ar ct ga md nc ri',
   IE: 'co ky mn mo',
   IN: 'ar ct ga la mn or tn ut',
   IT: 'al ar ca co ct me mi mn mo ms mt or pa ri tn va vt',
+  NG: 'ak de la ri',
+  NL: 'fl nh ut',
+  ZA: 'nc',
 }).map(([country, regions]) => [country, new Set(regions.split(' '))]));
 // By name, alias and three-letter code, so that a lookup does not go through every country.
 const REGIONS_BY_COUNTRY_NAME = new Map([
@@ -396,13 +438,55 @@ export function withoutForeignRegionCode(location, mark = '') {
 function withoutForeignRegionCities(text) {
   return withoutForeignRegionCode(text, '\0').split(/(?=[,;·|/])/).filter(piece => !piece.includes('\0')).join('');
 }
+// A US town has the same name as this Italian city and the same letters behind it.
+const TWICE = /^milan$/;
+/** The same for a known city without its country, which only that region follows: "Chennai, TN" is not in Tennessee and "Perth, WA" not in Washington. @param {string} location - any case */
+export const withoutOwnRegion = (location) => location.replace(/(\p{L}[\p{L}\p{M} .'-]*),\s*(\p{L}{2})(?![\p{L}\p{N}])/gu, (all, name, region) => {
+  const city = knownCity(name.trim());
+  return city && (city.alone || city.code === 'AU') && !TWICE.test(fold(name)) && REGIONS_LIKE_US_STATES.get(city.code)?.has(region.toLowerCase()) ? name : all;
+});
+// Other towns whose name begins with a city people pick: "Lagos de Moreno" is in Mexico, "São Paulo de Olivença" a small town far away, and "Hyderabad, Sindh" in Pakistan.
+const LONGER_NAME = /(?<![\p{L}\p{N}])(?:(?:lagos|sao paulo|santiago|porto|valencia|guadalajara) (?:de|del|do|da) (?!chile)\p{L}+|porto (?:velho|seguro)|hyderabad, sindh|lagos, (?:faro|algarve))/gu;
+/** @param {string} location */
+export const withoutLongerNames = (location) => { const text = fold(location); const rest = text.replace(LONGER_NAME, ' '); return rest === text ? location : rest; };
+// Whole names that hold the name of another city.
+const FULL_NAMES = [['CL', 'santiago de chile'], ['DO', 'santiago de los caballeros'], ['BR', 'porto alegre'], ['US', 'new york'], ['ZA', 'east london, eastern cape']];
+/**
+ * Whether the text means a longer name that this city is only a part of: "Santiago de Compostela" for Santiago. "Santiago de Cali" is Cali, and "Santiago de Compostela" itself.
+ * @param {string} location @param {string} city @param {Set<string>} countries where the city can be
+ */
+export function isLongerName(location, city, countries) {
+  const [text, name] = [fold(location), fold(city)];
+  const held = FULL_NAMES.find(([, full]) => full !== name && ` ${full} `.includes(` ${name} `) && text.includes(full));
+  if (held) return !countries.has(held[0]) && !text.replace(held[1], ' ').includes(name);
+  return (text.match(LONGER_NAME) ?? []).some((long) => long.length > name.length && long.startsWith(name));
+}
 // These regions never include the US or Canada.
 const REGION_LABEL = /(?<![\p{L}\p{N}])(?:emea|apac|europe|latam)(?![\p{L}\p{N}])/u;
 const NORTH_AMERICA = new Set(['US', 'CA']);
 // A region in the person's list is wider than any list of home countries.
 const REGION_KEYWORD = /^(?:eu|european union|europe|emea|apac|asia|africa|latam|(?:north|south|latin) america|worldwide|global|international)$/;
-// "New Mexico", "New Jersey", "Georgia", "New South Wales" and "New England" contain the name of another place.
-const US_STATE_NAMES_WITH_COUNTRY_WORD = /(?<![\p{L}\p{N}])(?:new mexico|new jersey|new south wales|new england|georgia)(?![\p{L}\p{N}])/gu;
+// "New Mexico", "New Jersey", "Georgia" and "New England" contain the name of another place.
+const US_STATE_NAMES_WITH_COUNTRY_WORD = /(?<![\p{L}\p{N}])(?:new mexico|new jersey|new england|georgia)(?![\p{L}\p{N}])/gu;
+// Places elsewhere whose name holds the name of a country, for somebody in that country.
+const HOLDS_THEIR_COUNTRY = new Map(Object.entries({
+  MX: '(?:new mexico|nuevo m[eé]xico)', JE: '(?:new jersey|jersey (?:city|shore|village))', IE: 'northern ireland', GB: 'new england', SD: 'south sudan', GN: '(?:papua new guinea|equatorial guinea|guinea[- ]bissau)',
+  GE: '(?:georgia,? \\(?(?:usa?|united states)|(?<!(?:tbilisi|batumi|kutaisi|rustavi|remote|hybrid)[^;|/]*)(?<=, )georgia)', // nearly every other town in a Georgia is in the US
+}).map(([code, names]) => [code, new RegExp(`(?<![\\p{L}\\p{N}])${names}(?![\\p{L}\\p{N}])`, 'gu')]));
+/**
+ * The text without what only looks like this country: "Albuquerque, New Mexico" for Mexico, "Lebanon, PA 17042" for Lebanon and "Panama City, Florida" for Panama.
+ * @param {string} text in lower case
+ * @param {string} code the country
+ */
+export function withoutNamesakesOf(text, code) {
+  const rest = HOLDS_THEIR_COUNTRY.has(code) ? text.replace(HOLDS_THEIR_COUNTRY.get(code), ' ') : text;
+  // "Mexico, DE" and "Mexico, CA" are more often two countries than a town.
+  return code === 'US' || !rest.includes(',') ? rest : rest.split(/([;|/·])/).map((place) => {
+    const region = /^[^,-]+,\s*(\p{L}[\p{L} ]+?)(?:\s+\d{5}(?:-\d{4})?)?(?:,\s*(?:usa?|united states))?\s*$/u.exec(place)?.[1];
+    const inUs = region && !['ca', 'de', code.toLowerCase()].includes(region) && (usStateName(region) || (USPS_STATE_CODES.has(region) && !REGIONS_LIKE_US_STATES.get(code)?.has(region)));
+    return inUs ? ' ' : place;
+  }).join('');
+}
 const GEORGIA = /(?<![\p{L}\p{N}])georgia(?![\p{L}\p{N}])/u;
 const US_MARKER = /(?<![\p{L}\p{N}])(?:united states(?: of america)?|usa|u\.s\.a?\.?|us)(?![\p{L}\p{N}])/u;
 
@@ -503,10 +587,11 @@ export function namesHome(location, home, namesUsState) {
   if (!home.size) return false;
   const text = fold(location).replace(/\bnew york\b/g, ' '); // "London, New York" is two cities
   if (/\b(?:non|not|no|except|excluding|excl|outside)\b/.test(text)) return false;
-  if ([...countries(text.replace(US_STATE_NAMES_WITH_COUNTRY_WORD, ' '))].some(code => home.has(code))) return true;
+  if ([...home].some(code => countries(withoutNamesakesOf(text, code).replace(US_STATE_NAMES_WITH_COUNTRY_WORD, ' ')).has(code))) return true;
   const places = text.split(/[;|/·]|\s(?:or|and|&)\s/).filter(withoutWorkModeWords);
   return places.some(place => {
-    if (!home.has('CA') && /\bontario\b|,\s*on\b/.test(place)) return false;
+    if (!home.has('CA') && /\bontario\b|,\s*(?:on|ns)\b/.test(place)) return false;
+    if (home.has('CA') && /\bontario\b(?!,\s*ca)/.test(place)) return true; // "Ontario, CA" is a town in California
     const named = placesNamed(place, home, namesUsState);
     // Beside other places, a lone "CA" is more often California than Canada.
     return named.length > 0 && named.every(codes => codes.some(code => home.has(code)) && !(places.length > 1 && codes.includes('US')));
@@ -525,7 +610,9 @@ export function isPlaceIn(location, country) {
   const namesUsState = (segment) => segment.split(',').some(part => usStateName(part.trim()));
   const told = location.split(/[;|/·]|\sor\s/i).filter(withoutWorkModeWords).map(place => {
     const named = [...placeCountryCodes(place).map(code => [code]), ...placesNamed(place, country, namesUsState), ...(/\bontario\b|,\s*on\s*(?:,|$)/i.test(place) ? [['CA']] : [])];
-    const sure = named.filter(codes => codes.length === 1 && !sharedCities.has(codes));
+    const all = named.filter(codes => codes.length === 1 && !sharedCities.has(codes));
+    // "Mannheim, PA": right behind one city, a US state says which Mannheim.
+    const sure = /^[^,]+,\s*[a-z]{2}\s*$/i.test(place) && all.some(([code]) => code === 'US') ? [['US']] : all;
     return sure.length ? sure.every(([code]) => country.has(code)) : null;
   });
   return told.includes(false) ? false : told.length > 0 && !told.includes(null) ? true : null;
@@ -538,16 +625,66 @@ const MIDDLE_EAST = 'AE BH CY EG IL IQ IR JO KW LB OM PS QA SA SY TR YE';
 const ASIA = 'AF AM AZ BD BN BT CN GE HK ID IN JP KG KH KP KR KZ LA LK MM MN MO MV MY NP PH PK SG TH TJ TL TM TW UZ VN';
 const SOUTH_AMERICA = 'AR BO BR CL CO EC GY PE PY SR UY VE';
 const LATIN_AMERICA = `${SOUTH_AMERICA} CR CU DO GT HN MX NI PA PR SV`;
-/** The countries in each region that a remote job is open to, in the words job posts use. */
-const REGION_COUNTRIES = new Map(Object.entries({
-  eu: EU, 'european union': EU, europe: EUROPE, emea: `${EUROPE} ${AFRICA} ${MIDDLE_EAST}`,
-  africa: AFRICA, 'middle east': MIDDLE_EAST, mena: `${MIDDLE_EAST} DZ LY MA TN`,
-  asia: ASIA, apac: `${ASIA} AU NZ FJ PG`, 'asia pacific': `${ASIA} AU NZ FJ PG`,
-  'south america': SOUTH_AMERICA, latam: LATIN_AMERICA, 'latin america': LATIN_AMERICA,
-  'north america': 'US CA MX', americas: `US CA ${LATIN_AMERICA}`, 'the americas': `US CA ${LATIN_AMERICA}`,
-  dach: 'DE AT CH', nordics: 'DK FI IS NO SE',
-  ist: 'IN LK IE IL', cet: EU, // a clock their day has to fit: India, Ireland and Israel each call theirs IST
-}).map(([region, codes]) => [region, new Set(codes.split(' '))]));
+const GULF = 'AE BH KW OM QA SA';
+const NORTH_AFRICA = 'DZ EG LY MA SD TN';
+const SOUTH_EAST_ASIA = 'BN ID KH LA MM MY PH SG TH TL VN';
+const NORDICS = 'DK FI IS NO SE';
+const EASTERN_EUROPE = 'AL BA BG BY CZ EE HR HU LT LV MD ME MK PL RO RS SI SK UA XK';
+/** The countries in each region that a remote job is open to, in the words job posts use and in their languages, without accents. */
+const REGION_COUNTRIES = new Map([
+  ['eu|ue|european union|union europeenne|union europea|uniao europeia|unione europea|europaische union|europaischen union|europese unie|unia europejska', EU],
+  ['europe|europa|europaweit|europie|western europe|southern europe|northern europe|central europe|mitteleuropa|westeuropa', EUROPE], ['eea|ewr|eee|european economic area', `${EU} IS LI NO`],
+  ['emea', `${EUROPE} ${AFRICA} ${MIDDLE_EAST}`], ['dach', 'DE AT CH'], ['benelux', 'BE NL LU'], ['nordics|nordic|scandinavia', NORDICS], ['baltics|baltic|baltic states', 'EE LV LT'],
+  ['cee|eastern europe|osteuropa', EASTERN_EUROPE], ['balkans', 'AL BA BG GR HR ME MK RO RS SI XK'], ['iberia', 'ES PT'], ['uki|uk&i', 'GB IE'], ['cis', 'AM AZ BY KG KZ MD RU TJ TM UZ'],
+  ['africa|afrique', AFRICA], ['north africa', NORTH_AFRICA], ['sub saharan africa|subsaharan africa', AFRICA], ['east africa', 'BI DJ ER ET KE RW SO SS TZ UG'],
+  ['west africa', 'BF BJ CI CV GH GM GN GW LR ML MR NE NG SL SN TG'], ['southern africa', 'AO BW LS MG MU MW MZ NA SZ ZA ZM ZW'],
+  ['middle east', MIDDLE_EAST], ['mena', `${MIDDLE_EAST} ${NORTH_AFRICA}`], ['mea', `${MIDDLE_EAST} ${AFRICA}`], ['gcc|gulf|arabian gulf|gulf cooperation council', GULF], ['levant', 'IL JO LB PS SY'],
+  ['asia', ASIA], ['apac|asia pacific|asia pac|apj|japac|jpac', `${ASIA} AU NZ FJ PG`], ['anz|australasia', 'AU NZ'], ['oceania', 'AU NZ FJ PG'],
+  ['sea|southeast asia|south east asia|asean', SOUTH_EAST_ASIA], ['south asia|indian subcontinent', 'AF BD BT IN LK MV NP PK'], ['east asia', 'CN HK JP KR MN MO TW'], ['greater china', 'CN HK MO TW'], ['central asia', 'KG KZ TJ TM UZ'],
+  ['south america|sudamerica|suramerica|america del sur|america do sul|amerique du sud', SOUTH_AMERICA], ['central america|centroamerica|america central', 'BZ CR GT HN NI PA SV'],
+  ['latam|lac|latin america|latinoamerica|america latina|amerique latine|iberoamerica', LATIN_AMERICA], ['caribbean', 'BB BS CU DO HT JM PR TT'],
+  ['north america|noram|norteamerica|america del norte|america do norte|amerique du nord', 'US CA MX'], ['americas|ameriques|amer', `US CA ${LATIN_AMERICA}`],
+  ['ist', 'IN LK IE IL'], ['cet|cest', EU], // a clock their day has to fit: India, Ireland and Israel each call theirs IST
+  ['et|pt|est|cst|mst|pst|edt|cdt|mdt|pdt|eastern|central|mountain|pacific|eastern time|central time|mountain time|pacific time|east coast|west coast', 'US CA'],
+  ['us|usa|united states|lower 48 states|lower 48', 'US'],
+].flatMap(([names, codes]) => names.split('|').map((name) => [name, new Set(codes.split(' '))])));
+
+// "UTC-5 to UTC+2" or "GMT+5:30": the range of clocks a remote job is open to. One clock alone is meant with an hour on each side.
+const UTC_CLOCK = /\b(?:utc|gmt)\s*(?:([+-])\s*(\d{1,2})(?::?([0-5]\d))?)?(?![\d:])/g;
+const clocksOf = (country) => CLOCKS.get(country) ?? CLOCKS.set(country, (new Intl.Locale('und', { region: country }).getTimeZones?.() ?? []).map((timeZone) => {
+  const [, sign, hours, minutes = '0'] = /GMT(?:([+-])(\d{2}):(\d{2}))?/.exec(new Intl.DateTimeFormat('en', { timeZone, timeZoneName: 'longOffset' }).format()) ?? [];
+  return hours ? Number(`${sign}${Number(hours) + Number(minutes) / 60}`) : 0;
+})).get(country);
+const CLOCKS = new Map(); // one country has up to 29 zones, and the same label comes thousands of times
+/** What a post calls a clock, as hours from UTC. IST is left out, because three countries call theirs so, and the clocks of whole regions are in REGION_COUNTRIES. */
+const NAMED_CLOCKS = { wat: 1, cat: 2, sast: 2, eat: 3, wet: 0, bst: 1, cet: 1, cest: 2, eet: 2, eest: 3, msk: 3, gst: 4, pkt: 5, wib: 7, ict: 7, sgt: 8, hkt: 8, pht: 8, awst: 8, jst: 9, kst: 9, aest: 10, aedt: 11, nzst: 12, brt: -3, art: -3, est: -5, edt: -4, et: -5, cst: -6, cdt: -5, ct: -6, mst: -7, mdt: -6, mt: -7, pst: -8, pdt: -7, pt: -8 };
+const CLOCK_NAME = new RegExp(`(?<![\\p{L}\\p{N}])(${Object.keys(NAMED_CLOCKS).join('|')})(?![\\p{L}\\p{N}])`, 'gu');
+const utc = (hours) => `utc${hours < 0 ? '-' : '+'}${Math.abs(hours)}`;
+/** "WAT ± 3 hours" as "utc-2 to utc+4", and "WAT" as "utc+1". */
+const inUtc = (text) => text
+  .replace(CLOCK_NAME, (name) => (REGION_COUNTRIES.has(name) && !/±|\+\/?-/.test(text) ? name : utc(NAMED_CLOCKS[name])))
+  .replace(/\b(?:utc|gmt)\s*(?:([+-])\s*(\d{1,2}))?\s*(?:\+\/-|\+-|±)\s*(\d{1,2})\s*(?:h|hrs?|hours?)?(?![\p{L}\p{N}])/gu, (_, sign = '+', hours = '0', around) => { const at = Number(`${sign}${hours}`); return `${utc(at - Number(around))} to ${utc(at + Number(around))}`; });
+/** The label without its UTC clocks, or null when the day at home is outside them. */
+function withoutClocks(text, home) {
+  const clocks = [...text.matchAll(UTC_CLOCK)].map(([, sign = '+', hours = '0', minutes = '0']) => Number(`${sign}${Number(hours) + Number(minutes) / 60}`));
+  if (!clocks.length) return text;
+  const [from, to] = clocks.length > 1 ? [Math.min(...clocks), Math.max(...clocks)] : [clocks[0] - 1, clocks[0] + 1];
+  return [...home].some((country) => clocksOf(country).some((clock) => clock >= from && clock <= to)) ? text.replace(UTC_CLOCK, ' remote ').replace(/\bto\b/g, ' ') : null;
+}
+
+// "Central and Eastern Europe" is two regions.
+const COMPASS_PAIR = /(?<!middle )\b((?:north|south|central|east|west)(?:ern)?) (?:and|&) ((?:north|south|central|east|west)(?:ern)?) (america|europe|africa|asia)\b/g;
+// What stands around a region and names no place: "any EU country", "GCC countries only", "remoto en toda América Latina, pago en USD".
+const NOT_A_REGION = new RegExp([
+  String.raw`[()[\],;:|/·\u2013\u2014-]+|\s(?:or|and|&|y|e|et|und|o|ou|oder)\s|100%`,
+  String.raw`(?<![\p{L}\p{N}])(?:within|across|from|the|in|en|em|dans|innerhalb|der|partout|toutes?|toda|todo|all of|all|any) (?=\p{L}{2})|(?<![\p{L}\p{N}])l'(?=\p{L})`,
+  String.raw`(?<![\p{L}\p{N}])(?:only|fully|full|total|totalmente|completo|nationwide|landesweit|landelijk|(?:a )?nivel nacional|(?:(?:todo )?(?:o|el|tutto il) )?(?:territorio nacional|pais|paese)|caly kraj|globally|international|flexible|overlap|friendly|preferred|region|countries|member states?|based|residents?|candidates?|contractors?|contract|freelance|b2b|(?:any|all) time ?zones?|anywhere(?: in the world)?|time ?zones?|(?:working |business )?hours|(?:paid|payment|salary|pago|pagado|pagamento|paye) (?:in|en|em) \p{L}+|usd|eur|gbp)(?![\p{L}\p{N}])`,
+].join('|'), 'u');
+
+// "フルリモート（国内在住）" is "remote (japan)". A script without spaces has no words that the lists above could find.
+const inEnglish = (label) => String(label ?? '').normalize('NFKC')
+  .replace(/(?:完全|全面|フル)?(?:リモート|在宅)(?:ワーク|勤務)?(?:可能?|OK|相談可)?/giu, ' remote ').replace(/(?:日本)?国内(?:在住|限定|のみ|どこでも)*|日本(?:在住|全国)+/gu, ' japan ')
+  .replace(/(?:전면 ?|완전 ?)?(?:재택|원격)(?: ?근무)?/gu, ' remote ').replace(/(?:远程|遠端|遠距|居家)(?:办公|辦公|工作)?/gu, ' remote ');
 
 /**
  * Whether a label says no more than "remote", or names only regions and the home country is in one of them:
@@ -556,23 +693,25 @@ const REGION_COUNTRIES = new Map(Object.entries({
  * @param {Set<string>} home ISO codes from homeCountryCodes
  */
 export function isRemoteAtHome(label, home) {
-  const text = fold(label);
+  // What stands behind a clock I do not know, as in "IST +/- 2 hours", goes: it is a little more than that clock.
+  const text = withoutClocks(inUtc(fold(inEnglish(label))).replace(/(?:\+\/-|\+-|±)\s*\d+\s*(?:h|hrs?|hours?)?(?![\p{L}\p{N}])/gu, ' '), home);
   if (!text || OFFICE.test(text) || NOT_REMOTE.test(text)) return false;
-  const parts = stripWorkMode(text).replace(/asia-pacific/g, 'asia pacific').split(/[()[\],;:|/·&\u2013\u2014-]+|\s(?:or|and)\s|\b(?:only|fully|flexible|(?:within|across|from|the) |in (?=eu\b|[a-z]{3})|anywhere(?: in the world)?|(?:time ?zones?|(?:working |business )?hours))\b|100%/).map(part => part.trim()).filter(Boolean);
+  const parts = stripWorkMode(text.replace(COMPASS_PAIR, '$1 $3, $2 $3').replace(/\b(?:any|every) (.{2,30}?) country\b/g, '$1')).replace(/\b(asia|south|sub|central|north|east|west)-(?=[a-z])/g, '$1 ').split(NOT_A_REGION).map(part => part.trim()).filter(Boolean);
   if (!parts.length) return REMOTE.test(text) || /\banywhere\b/.test(text);
-  return parts.every(part => REGION_COUNTRIES.has(part)) && parts.some(part => [...home].some(code => REGION_COUNTRIES.get(part).has(code)));
+  // "Europe or UK": a country beside the region that holds home changes nothing.
+  return parts.every(part => REGION_COUNTRIES.has(part) || countryCodeOf(part)) && parts.some(part => [...home].some(code => REGION_COUNTRIES.get(part)?.has(code)) || (REMOTE.test(text) && home.has(countryCodeOf(part))));
 }
 
 /** Each place the text names, as the ISO codes it can stand for. Empty without a home country, because there is nothing to compare. */
 function placesNamed(location, home, namesUsState) {
   if (!home.size) return [];
-  const text = fold(location);
+  const text = withoutLongerNames(fold(location));
   if (!text) return [];
   const named = trailingCountryCodes(location).map(code => [code]);
   // A US marker in one `;` segment must not hide a city named in another.
   for (const segment of text.split(';')) {
     // "Georgia" is the country or the state: foreign to a German home, home to a US one.
-    if (GEORGIA.test(segment)) named.push(['GE', 'US']);
+    if (GEORGIA.test(segment)) named.push(home.has('GE') && !GEORGIA.test(withoutNamesakesOf(segment, 'GE')) ? ['US'] : ['GE', 'US']);
     const part = segment.replace(US_STATE_NAMES_WITH_COUNTRY_WORD, ' ');
     const ownRegions = withoutForeignRegionCode(part);
     // "Toronto, ON, CA" ends in its country, so its CA is Canada, its region is no US state, and "London, ON, CA" is not in England.
@@ -608,20 +747,20 @@ function placesNamed(location, home, namesUsState) {
     const stateRegions = withoutForeignRegionCode(stateText);
     // After a foreign region, "aus" in lower case is a country code too.
     if (ownRegions !== part) named.push(...trailingCountryCodes(part.toUpperCase()).map(code => [code]));
-    named.push(...PLACES.filter(p => p.match.test(part)).map(p => p.codes));
+    named.push(...placesIn(part).map(p => p.codes));
     // "Remote (FR)": a lone ISO code next to the work mode names that country.
     // "Remote (CA)" is California or Canada, so a USPS code also counts as the US.
     const lone = stripWorkMode(part).replace(/[()[\],:|/\u2013\u2014-]+/g, ' ').trim();
     const loneCode = /^[a-z]{2}$/.test(lone) && isAssignedCountryCode(lone.toUpperCase()) ? isoCountryCode(lone) : '';
     if (loneCode) named.push(USPS_STATE_CODES.has(lone) ? [loneCode, 'US'] : [loneCode]);
     // "Bremen, DE" stays Germany for a German home; elsewhere ", DE" is Delaware.
-    const usStateCode = [...USPS_STATE_CODES].some(code => !home.has(isoCountryCode(code))
+    const usStateCode = /,\s*[a-z]{2}(?![\p{L}\p{N}])/u.test(stateRegions) && [...USPS_STATE_CODES].some(code => !home.has(isoCountryCode(code))
       && new RegExp(`,\\s*${code}(?![\\p{L}\\p{N}])`, 'u').test(withoutCityCountryCode(stateRegions, code)));
     const usState = typeof namesUsState === 'function' ? namesUsState(segment) : namesUsState;
     if (usState || usStateCode || US_MARKER.test(part)) named.push(['US']);
     else {
       const cities = withoutForeignRegionCities(cityPieces.join(''));
-      named.push(...AMBIGUOUS_CITIES.filter(p => p.match.test(cities)).map(p => p.codes));
+      named.push(...ambiguousIn(cities).map(p => p.codes));
     }
   }
   if (REGION_LABEL.test(text) && [...home].every(code => NORTH_AMERICA.has(code))) named.push([]);

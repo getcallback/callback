@@ -1,6 +1,7 @@
 /** An answer I suggest they give. They may say it word for word to someone who checks, so each sentence comes with the words it rests on, copied from what they gave me, and code holds it to them. */
 import { problems, saysMore, saysTheyDid, standsIn } from './grounding.mjs';
 import { list, shape } from './schema.mjs';
+import { gapIn } from '../web/src/lib/their-language.mjs';
 
 const text = { type: 'string' };
 
@@ -14,7 +15,6 @@ export const suggested = (most) => shape({
 
 /** The field that holds copied words, for `exact` in askClaude. */
 export const COPIED = ['from'];
-const GAP = '[I could not find this part in your history: say what is true]';
 // "His reason was [the risk he saw]." says nothing until they fill it in.
 const ONLY_A_GAP = /^(?:\S+\s+){1,8}(?:was|were|is|are) \[[^\]]+\]\W*$/;
 
@@ -47,4 +47,7 @@ export function notBacked(answer, known) {
 }
 
 /** The answer as they would say it. A sentence that still says more than they gave me is left for them. */
-export const spoken = (answer, known) => answer.sentences.map((sentence) => (wrongWith(sentence, answer, known) ? GAP : sentence.says.trim())).filter((says, i, all) => says && says !== all[i - 1]).join(' ');
+export function spoken(answer, known) {
+  const gap = gapIn(answer.sentences.map(({ says }) => says).join(' '), 'fact');
+  return answer.sentences.map((sentence) => (wrongWith(sentence, answer, known) ? gap : sentence.says.trim())).filter((says, i, all) => says && says !== all[i - 1]).join(' ');
+}

@@ -14,38 +14,41 @@ import { sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs'
 import { tooLong } from '../web/src/lib/cv/upload.mjs';
 import { changeHistory, unreadable } from '../web/src/lib/you/history.mjs';
 import { changeNote, noSuchDay, readNotes, setField, setLine, startFields, startWhen } from '../web/src/lib/you/notes.mjs';
-import { changeSearch, readSearch } from '../web/src/lib/you/search.mjs';
+import { changeSearch, readSearch, shown as asTitle } from '../web/src/lib/you/search.mjs';
 import { inTheirWords, isDay, longDate, NO_REASON_YET, RIGHTS, tidyLink } from '../web/src/lib/you/start.mjs';
 import { newestFirst } from '../engine/cv-experience-order.mjs';
 import { extractSkills } from '../engine/skill-extract.mjs';
 import { knownSkillsText } from '../engine/upskill.mjs';
 import { FIRST, loadApplications, openOffers, writesFirst } from './applications.mjs';
+import { searchSettings } from './boards.mjs';
 import { leaveNote, shortName, waitingFriends } from './circle.mjs';
 import { avoidCompany, loadCompanies, loadNameBook, stopAvoiding } from './companies.mjs';
 import { clock } from '../web/src/lib/applications.mjs';
 import { lastDay } from '../web/src/lib/interviews/words.mjs';
 import { addEmployers, moreEmployers } from './employers.mjs';
-import { datedJob, endedIn, goesOn, isDates, jobsOf } from './cv-text.mjs';
+import { datedJob, endedIn, goesOn, isDates, jobsOf, plain } from './cv-text.mjs';
 import { afterEdit, countGaps, hasFigure, thinLines, TOPICS, withDates } from './grow.mjs';
 import { reasonsToPass } from './corrections.mjs';
 import { flat, historyLines, sharedWords } from './grounding.mjs';
 import { habitsFound, limitsFound, passPatterns, plain as plainRule, teach, waysOf } from './habits.mjs';
-import { asOneStep, allKits, isUnsaved, loadKit, readJson, readText, sameQuestion, saveKit, scamFrom, seeKit, takes, writeWhole } from './kits.mjs';
+import { asOneStep, allKits, isUnsaved, LINKEDIN, loadKit, readJson, readText, sameQuestion, saveKit, scamFrom, seeKit, takes, writeWhole } from './kits.mjs';
 import { lastChanges } from './jobs.mjs';
 import { markThese, stillOld, writeMarked } from './more-on-cvs.mjs';
 import { reasonsFor, stageReached } from './outcome.mjs';
 import { install, lastLook, schedule, uninstall } from './morning.mjs';
 import { backToSent, firstName, oneOf, personKey, placesAsked, waitingAsks } from './network.mjs';
 import { approvedCv, history, houseRules, isBreak, noNotice, ownVoice, readProfile, theirPay, voice, withMore } from './person.mjs';
-import { markScam, setInterview } from './reply.mjs';
+import { markScam, moveTest, setInterview } from './reply.mjs';
+import { dropTest } from './test-task.mjs';
 import { WORTH_APPLYING } from './score.mjs';
-import { jobNow, notOnCv, saveSettle, settling, signedFor } from './settle.mjs';
-import { afterAJob, answerVisa, permitToAsk, visaFor } from './sponsor.mjs';
+import { unsaid } from './unsaid.mjs';
+import { fromStudies, jobNow, lastMonth, leavesAnyway, notOnCv, saveSettle, settling, signedFor } from './settle.mjs';
+import { afterAJob, answerVisa, endsSooner, permitAtHome, permitToAsk, visaFor } from './sponsor.mjs';
 import { setStatus } from './status.mjs';
 import { silentStretch } from './stuck.mjs';
-import { calledOff, daysFrom, dayWords, invitations, plus } from './timeline.mjs';
+import { calledOff, daysFrom, dayWords, invitations, plus, workingDayAfter } from './timeline.mjs';
 import { says } from './untrue.mjs';
-import { lookingFor, missedTitle } from './wishes.mjs';
+import { lookingFor, missedTitle, newNames, skippedOver } from './wishes.mjs';
 import { everythingTold, knownOf, theirWords } from './told.mjs';
 import { addWork, isWork, listWork } from './work.mjs';
 
@@ -73,7 +76,7 @@ export const RESTS_AFTER = 7;
 const restsAfter = (id) => (id === 'star' ? 1 : RESTS_AFTER);
 /** What only makes the next CV better is asked this seldom, all of it together, or it turns into a quiz. */
 const BETTER_EVERY = 7;
-const BETTER = /^(skill|result|ten|voice)$/;
+const BETTER = /^(skill|result|ten|voice|unsaid)$/;
 /** Two scores this near say the same thing, so which goes first is a matter of taste. */
 const CLOSE = 0.3;
 /** With fewer good jobs than this, a limit of theirs may be costing them more than they know. */
@@ -157,6 +160,16 @@ const NOTICE = 'notice period'; // as sameQuestion() calls it
 /** Offers they signed while they still have a job to leave. */
 const leaving = (applications, root) => applications.filter((a) => /^hired$/i.test(a.status)).map(({ n, company }) => ({ n, ...settling(n, company, root) })).filter((s) => s.now);
 
+/** They resigned for a job that is off now. When they can start, and what the CV says, goes by whether they still leave. */
+const leavingAnyway = (applications, root) => applications.map((a) => ({ n: a.n, company: a.company, s: leavesAnyway(a, root) })).filter(({ s }) => s).slice(0, 1).flatMap(({ n, company, s: { now, last_day: last, resigned_on: resigned, agreed } }) => {
+  const q = { now: true, by: null, company, href: `/applications/${n}` };
+  if (last < localToday()) return [{ ...q, id: `settle:${n}-ended`, to: { n, key: 'ended', day: last, job: now, notice: 0 }, what: `Your CV says that you still work at ${now.company}. When was your last day there?`, why: agreed ? `You told me that it would be ${dayWords(last)}.` : `You resigned on ${dayWords(resigned)}, and by your notice it was ${dayWords(last)}.`,
+    choices: [yes(dayWords(last)), no('I still work there')], words: { label: 'Another day', type: 'date' }, otherwise: 'Your next CV says that you still work there.', done: { no: 'I leave it as it is.', other: 'Your CV says it now, and on forms you have no notice to serve.' } }];
+  return [{ ...q, id: `settle:${n}-leaving`, to: { n, key: 'leaving', day: last }, what: `Are you still leaving ${now.company}?`, why: `You resigned on ${dayWords(resigned)} for the job at ${company}, and that one is off. ${agreed ? 'Your last day is' : 'By your notice your last day is'} ${dayWords(last)}.`,
+    choices: [yes('Yes, on that day'), { value: 'stay', say: 'No, I can stay' }], words: { label: 'Yes, on another day', type: 'date' }, otherwise: 'Forms still say your whole notice.',
+    done: { stay: 'Your notice counts as it did before you resigned.', other: 'Forms and letters say now from which day you can start. In the last two weeks I remind you of the papers to take with you.' } }];
+});
+
 /** The search has started again, and the CV that every other one starts from does not have the job they signed for here. */
 const lookingAgain = (applications, root) => applications.filter((a) => /^hired$/i.test(a.status) && loadKit(a.n, root)?.settle?.looking).flatMap(({ n, company }) => {
   const since = notOnCv({ n, company }, root);
@@ -170,11 +183,9 @@ const lookingAgain = (applications, root) => applications.filter((a) => /^hired$
 /** 0 days is an answer too. */
 const noticeKnown = (root) => /\d/.test(String(readProfile(root).cover_letter?.notice_period_days ?? ''));
 
-const PRIVATE = /^(demographic|legal|consent|salary)$/;
+const PRIVATE = /^(address|demographic|legal|consent|salary)$/;
 /** Asks for a story, which takes thought and room. It waits on the application's own page. */
 const STORY = /\b(?:tell us|describe|walk (?:us|me)|explain|share (?:an?|your)|an example|(?:hard|proud|bigg|great)est|how did you|why (?:do|are|did) you)\b/i;
-/** The box for the link that the question `linkedin` asks for, once for every form. */
-const LINKEDIN = /^(?:your )?linked ?in(?: profile)?(?: url| link)?$/;
 /** Something only they can answer, and safe to give again. Who they are, what they earn and what they agree to stay on the form. */
 const isFact = (q) => q.needs_you && sameQuestion(q.question) !== null && !PRIVATE.test(sensitiveCategory(q.question)) && !/\bnationality\b/i.test(q.question) && !(STORY.test(q.question) && !q.options?.length);
 function factQuestion({ same, question, options, company }) {
@@ -206,24 +217,35 @@ function fromProfile(answer, old, currency) {
 
 /** What I put on a form from their profile, such as the pay to ask for, follows the profile until that form goes out. What they wrote to one employer stays. Only their notice is one fact for all, and the last they said of it holds. `before`: the text of the profile before the change. Gives the forms that say something else now, for whoever made the change. */
 export function formsFollow(before, root = getCallbackRoot(), said = null) {
-  const [was, now] = [loadYaml(before) ?? {}, readProfile(root)];
+  const [file, text] = [path.join(root, 'data', 'profile-on-forms.yml'), readText(getProfilePath(root))];
+  if (!text) return []; // a profile that is not there says nothing about what a form should say
+  // What the forms followed last. Somebody can also change the file itself, and then `before` has it already.
+  const seen = readText(file);
+  const [was, now] = [loadYaml(seen || before) ?? {}, readProfile(root)];
   const changed = [];
+  if (seen === text) return changed;
   for (const { n, company, stage } of loadApplications(root)) {
     const kit = stage === 'ready' && loadKit(n, root);
     if (!kit?.answers) continue;
-    const from = (profile, q) => answeredBefore([{ ...q, answer: '', needs_you: true, from_you: undefined, from_last: undefined }], { kit, profile })[0];
-    const follow = (q) => {
+    // Beside the others: "Address" is the street alone where the form asks for the postcode too.
+    const from = (profile, all) => answeredBefore(all.map((q) => ({ ...q, answer: '', needs_you: true, from_you: undefined, from_last: undefined })), { kit, profile });
+    const followed = (all) => { const [old, next] = [from(was, all), from(now, all)]; return all.map((q, at) => follow(q, old[at], next[at])); };
+    const follow = (q, old, next) => {
       const notice = sameQuestion(q.question) === NOTICE;
       if (!q.answer || q.answer === said || (q.from_you && !notice)) return q;
-      const [old, next] = [from(was, q), from(now, q)];
       return old.answer === next.answer || (!notice && !fromProfile(q.answer, old.answer, was.compensation?.currency)) ? q : next;
     };
-    const other = kit.answers.find((q) => follow(q) !== q);
+    const other = followed(kit.answers).find((q, at) => q !== kit.answers[at]);
     if (!other) continue;
-    saveKit(n, ({ answers = [] }) => ({ answers: answers.map(follow) }), root);
-    changed.push({ company, says: follow(other).answer });
+    saveKit(n, ({ answers = [] }) => ({ answers: followed(answers) }), root);
+    changed.push({ company, says: other.answer });
   }
+  writeWhole(file, text);
   return changed;
+}
+/** The same after they changed the file of their profile by hand, which no page sees. The forms stay as they are when it cannot be read or saved, and whoever needs the profile says so. */
+export function followByHand(root = getCallbackRoot()) {
+  try { formsFollow(readText(getProfilePath(root)), root); } catch (err) { console.error('The forms do not follow the profile:', err.message); }
 }
 
 /** Change what is kept about a line on every CV that says it. */
@@ -293,11 +315,30 @@ const resultQuestion = (line, open) => ({
   otherwise: 'The line stays as it is.', done: { yes: 'I use it in your next CVs and letters, and when we practise.', none: 'That is fine. I never make one up, and I will not ask about this line again.' }, to: { line },
 });
 
+/** One line of a job that does not say what they did. An answer changes that line, and nothing is on it before they press. */
+const lineQuestion = ({ line, was, sign, ways }) => ({
+  id: `unsaid:${slug(line)}`, kind: 'unsaid', by: null, company: '', href: '/you', quote: line, what: 'What did you do here?', why: 'The line on your CV does not say it.',
+  choices: [...ways.map(({ value, say, line: now }) => ({ value, say, makes: plain(now.slice(sign.length)) })), { value: 'leave', say: 'Leave it as it is' }], words: { label: 'Say it in your own words', type: 'text', start: was.slice(sign.length) },
+  otherwise: 'The line stays as it is.', done: { leave: 'It stays as it is.', other: 'Your CV says it now.' }, to: { was, sign, ways: Object.fromEntries(ways.map(({ value, line: now }) => [value, now])) },
+});
+/** The questions about these lines, the newest job first. @param {string} cv @param {string} [told] */
+export const linesUnsaid = (cv, told) => unsaid(cv, told).map(lineQuestion);
+/** The line as their answer has it, or null when it stays. */
+export const lineSaid = ({ to: { sign, ways } }, { value }) => (value === 'leave' ? null : ways[value] ?? `${sign}${value}`);
+/** All of them are one question, with an answer for each. */
+export const asOne = (lines) => ({
+  id: 'unsaid', kind: 'unsaid', by: null, company: '', href: '/you', what: lines.length === 1 ? 'This line does not say what you did.' : `These ${lines.length} lines do not say what you did.`,
+  why: 'Employers look for that first. I never write that you built something unless you say so.', choices: [], words: null, otherwise: lines.length === 1 ? 'It stays as it is.' : 'They stay as they are.', lines,
+});
+
 /**
  * What each kind of question is: where it comes from, what an answer does, and how to take it back.
  * `from` gives plain questions: `what` I ask, `why`, the `choices` (`best`: the one I would pick, never on a fact), `otherwise` (what I do without an answer) and
  * `to`, which is what the answer needs to know. `now`: it holds up something that is ready. `by`: the day it is too late.
  */
+const MORE_TIME = /\b(?:deadline|exten(?:d|sion)\w*|(?:more|extra|additional) (?:time|days?|weeks?)|longer|until|due|take your time|no (?:rush|hurry))\b/i;
+/** What the tracker says next to one they closed here. */
+const LET_GO = 'Let go after a doubt';
 const KINDS = {
   /** What a form asks and only they know. Asked once for every form that asks it. */
   fact: {
@@ -468,7 +509,7 @@ const KINDS = {
       }];
     }),
     async keep({ n, job, company, ready, sent, scam }, { value }, root) {
-      if (value === 'skip') await setStatus(root, '--report', n, sent ? 'Discarded' : 'SKIP', '--note', 'Let go after a doubt');
+      if (value === 'skip') await setStatus(root, '--report', n, sent ? 'Discarded' : 'SKIP', '--note', LET_GO);
       else if (scam) markScam(n, scam, value === 'posed' ? { posed: true } : { scam: false }, root);
       else {
         if (!ready) addWork({ kind: 'prepare', subject: job, label: `${company}: application`, input: {} }, root); // first, as it may be busy
@@ -477,7 +518,7 @@ const KINDS = {
       return { value };
     },
     async back({ n, scam }, { value }, root) {
-      if (value === 'skip') await setStatus(root, '--report', n, '--undo');
+      if (value === 'skip') await setStatus(root, '--report', n, '--undo', '--drop-note', LET_GO);
       else if (scam) markScam(n, scam, { scam: true, posed: undefined }, root);
       else saveKit(n, { decided: undefined }, root);
     },
@@ -497,6 +538,29 @@ const KINDS = {
       return { interview_on, interview, met };
     },
     back: ({ n }, before, root) => saveKit(n, before, root),
+  },
+  /** They wrote again about a test that is still open, and the message sounds like more time. A new day for a test they know is easy to miss in it. */
+  longer: {
+    weight: 99,
+    from: ({ applications, root }) => applications.filter((a) => a.test && !a.wrote && !a.scam).flatMap((a) => {
+      const { test, replies = [] } = loadKit(a.n, root) ?? {};
+      const since = replies.slice(0, Math.max(0, replies.findIndex((reply) => reply.kept && reply.test))).find((reply) => reply.kept && !reply.scam && !reply.test && MORE_TIME.test(`${reply.meaning} ${reply.quote}`));
+      return test && since && !(test.moved >= since.at) ? [{
+        id: `longer:${a.n}-${slug(since.at)}`, now: true, by: null, company: a.company, href: `/applications/${a.n}`, what: `Did ${a.company} give you more time for the test?`, why: `They wrote “${since.quote.replace(/[\s.]+$/, '')}”. ${test.on ? `I have it as due on ${dayWords(test.on)}.` : 'I have no day for it.'}`,
+        choices: [no('No, nothing changes')], words: { label: 'Yes, until this day', type: 'date' }, otherwise: test.on ? 'I go by the day I have.' : 'I cannot tell you when it is due.', done: { no: 'I go by what I had.', other: 'I go by that day from now on.' }, to: { n: a.n },
+      }] : [];
+    }),
+    async keep({ n }, { value }, root) {
+      if (!isDay(value)) return {};
+      const { test } = loadKit(n, root);
+      await moveTest(n, { date: value }, root);
+      return { test };
+    },
+    back({ n }, { test }, root) {
+      if (!test) return;
+      dropTest(n, root);
+      saveKit(n, { test }, root);
+    },
   },
   /** Someone they wrote to, some days ago. What came back is in their own messages, which I never read. */
   asked: {
@@ -565,12 +629,27 @@ const KINDS = {
     from({ root }) {
       const [profile, cv] = [readProfile(root), approvedCv(root)];
       const home = permitToAsk(profile.location);
-      const ended = home && (noNotice(profile) || (cv && !jobNow(cv))) ? afterAJob(home) : null;
-      return home ? [{
+      const month = fromStudies(cv) ? null : lastMonth(cv);
+      const over = !fromStudies(cv) && (noNotice(profile) || (cv && !jobNow(cv)));
+      const sooner = endsSooner(profile.location, month);
+      const at = permitAtHome(profile.location);
+      // Half a year later it has long been told, or it is too late for this to help.
+      const tell = at && over && (!month || daysFrom(`${month}-01`, localToday()) < 184) ? afterAJob(at)?.tell : null;
+      const told = tell ? [{
+        id: `permit-told:${slug(at.name)}-${month}`, by: null, company: '', href: tell.href, link: tell.link, what: tell.what, why: `${tell.why} An immigration lawyer can check it for you.`,
+        choices: [{ value: 'yes', say: 'Yes, it knows' }, { value: 'skip', say: 'Skip this' }], otherwise: 'I ask again here.', done: { yes: 'Good. I will not ask again.', skip: 'I will not ask again.' }, to: {},
+      }] : [];
+      if (sooner) return [{
+        id: `permit:${slug(sooner.name)}-${month}`, by: null, company: '', href: sooner.href, link: sooner.link, what: `What is your last day in ${sooner.where}, now that your job has ended?`,
+        why: `You gave me ${longDate(sooner.on)} before. ${sooner.why} An immigration lawyer can check it for you.`, choices: [...(sooner.on >= localToday() ? [no(`Still ${longDate(sooner.on)}`)] : []), { value: 'skip', say: 'Skip this' }], words: { label: 'It is this day', type: 'date' },
+        otherwise: `I go by ${longDate(sooner.on)}.`, done: { no: 'I go by that day.', skip: 'I will not ask again. You can change the day under You.', other: 'Today says what has to happen by then.' }, to: {},
+      }];
+      const ended = home && over ? afterAJob(home) : null;
+      return [...told, ...(home ? [{
         id: `permit:${slug(home.name)}`, by: null, company: '', href: ended?.href ?? '/you#visa', link: ended?.link, what: home.can ? `Does your work permit in ${home.where} end on a set day?` : `Do you have a permit in ${home.where} now that ends on a set day?`,
         why: ended ? `${ended.why} An immigration lawyer can check it for you.` : 'If it does, I can tell you in time what has to happen before that day.', choices: [no(), { value: 'skip', say: 'Skip this' }], words: { label: 'Yes, on this day', type: 'date' },
         otherwise: 'I cannot remind you of that day.', done: { no: 'I will not ask again.', skip: 'I will not ask again. You can add the day under You.', other: 'From half a year before it, Today says what has to happen by then.' }, to: {},
-      }] : [];
+      }] : [])];
     },
     keep(_, { value }, root) {
       if (!isDay(value)) return {};
@@ -583,7 +662,7 @@ const KINDS = {
   /** The days of moving from one job to the next that no paper of theirs says. */
   settle: {
     weight: 75,
-    from: ({ applications, root }) => [...lookingAgain(applications, root), ...leaving(applications, root).flatMap(({ n, company, now, stage, start_on: start, notice_days: notice, resign_by: by, last_day: last, resigned_on: resigned, wait }) => {
+    from: ({ applications, root }) => [...lookingAgain(applications, root), ...leavingAnyway(applications, root), ...leaving(applications, root).flatMap(({ n, company, now, stage, start_on: start, notice_days: notice, resign_by: by, last_day: last, resigned_on: resigned, wait }) => {
       const ask = (key, more) => [{ id: `settle:${n}-${key}`, now: true, by: null, company, href: `/applications/${n}`, to: { n, key, day: last }, ...more }];
       const date = (label) => ({ label, type: 'date' });
       // Both jobs are on the CV by now, and the old one has no end there yet.
@@ -601,11 +680,20 @@ const KINDS = {
     keep({ n, key, day, job, notice }, { value }, root) {
       const set = value === 'no' ? null : value === 'today' ? localToday() : value === 'yes' ? day : value;
       if (key === 'ended') return set ? endJob(root, job, set, notice) : {};
+      if (key === 'leaving') {
+        const { resigned_on = null, last_day = null } = loadKit(n, root).settle;
+        saveSettle(n, value === 'stay' ? { resigned_on: null } : { last_day: set }, root);
+        return { settle: { resigned_on, last_day }, ...(value !== 'stay' && keepNotice(root, NOTICE, `From ${longDate(workingDayAfter(set))}`)) };
+      }
       const was = loadKit(n, root)?.settle?.[key] ?? null;
       if (set) saveSettle(n, { [key]: set }, root);
       return { set, was };
     },
-    async back({ n, key, job }, { set, was, dates, before }, root) {
+    async back({ n, key, job }, { set, was, dates, before, settle }, root) {
+      if (settle) {
+        saveSettle(n, settle, root);
+        if (before) setProfile(root, 'cover_letter', before);
+      }
       if (key === 'ended' && dates) {
         await setDates(root, job, job.dates, dates);
         setProfile(root, 'cover_letter', before);
@@ -656,7 +744,8 @@ const KINDS = {
     weight: 70,
     from({ applications, root }) {
       const signed = signedFor(applications, root);
-      const open = signed ? applications.filter((a) => /^(responded|assessment|interview|offer)$/i.test(a.status) && !a.keeps && !loadKit(a.n, root)?.out_since) : [];
+      // Until they have saved what the new company wrote, nobody hears a no.
+      const open = signed && !signed.wrote ? applications.filter((a) => /^(responded|assessment|interview|offer)$/i.test(a.status) && !a.keeps && !loadKit(a.n, root)?.out_since) : [];
       return open.length ? [{
         id: `others:${signed.n}`, now: true, by: null, company: signed.company, href: '/applications', what: `Shall I write to ${few(open.map((a) => a.company), 3)} that you ${signed.keeps ? 'are staying where you are' : 'took another job'}?`,
         why: `They still expect you, and after a kind note you can write to them again one day. ${signed.keeps ? `Wait until what you agreed with ${signed.company} is in writing.` : 'If a signature, a background check or a visa is still open, wait for that first.'}`, choices: [yes('Yes, write it for me to send', { best: true }), no('No, I will tell them')],
@@ -790,6 +879,17 @@ const KINDS = {
       if (fact) writeWhole(digest(root), dropLine(readText(digest(root)), fact));
     },
   },
+  /** Before `result`: what came of a line is worth asking once it says what they did. */
+  unsaid: {
+    weight: 62,
+    from: ({ root }) => linesUnsaid(readText(path.join(root, 'cv.md')), everythingTold(root)),
+    async keep(to, answer, root) {
+      const line = lineSaid({ to }, answer);
+      if (line && !await changeLine(root, to.was, line)) throw new Error('That line is not in your history any more. Open Your work to see what it says now.');
+      return { line };
+    },
+    back: ({ was }, { line }, root) => line && changeLine(root, line, was),
+  },
   /** What the post asks for or a reader doubts, and only they can settle. I never ask: they say it beside the gap, through `tellOnCv`. */
   proof: {
     weight: 0,
@@ -901,6 +1001,31 @@ const KINDS = {
       if (said) setRules(root, (rules) => [...rules, rule]);
     },
   },
+  /** Someone who set up with an earlier version has only the names it knew. Once, and all of them at a time. */
+  names: {
+    weight: 39,
+    from({ root }) {
+      if (justMet(root) || metDaysAgo(root)?.names) return [];
+      const portals = searchSettings(root);
+      const { words, such } = newNames(portals, root);
+      return words.length && such.length ? [{
+        id: 'names', by: null, company: '', href: '/settings#where', what: `I know more names for your kind of work now, such as ${and.format(such.map((name) => `“${name}”`))}. Shall I look for those too?`,
+        why: `Employers post the same work under many names. Your search has ${readSearch(portals).titles.length} of them, and I would add ${words.length}.`,
+        choices: [yes('Look for those too', { best: true }), no('Keep looking as now')], otherwise: 'I keep looking as I do now.',
+        done: { yes: 'I look for them from the next search on. A job still has to score 4.0.', no: 'Nothing changes. You can add titles in Settings.' }, to: { words },
+      }] : [];
+    },
+    async keep({ words }, { value }, root) {
+      const portals = searchSettings(root);
+      const added = value === 'yes' ? newNames(portals, root).words.filter((name) => words.includes(name)) : []; // without one they added themselves since I asked
+      const unskipped = skippedOver(portals, added);
+      if (added.length) await changeTitles(root, (titles) => [...titles, ...added], { byHand: false, block: (skipped) => skipped.filter((word) => !unskipped.includes(word)) });
+      return { added, unskipped };
+    },
+    async back(_, { added, unskipped }, root) {
+      if (added.length) await changeTitles(root, (titles) => titles.filter((title) => !added.map(asTitle).includes(title)), { byHand: false, block: (skipped) => [...skipped, ...unskipped] });
+    },
+  },
   /** Days without one good new job. Looking wider is theirs to decide, and a job still has to score as high. */
   wider: {
     weight: 36,
@@ -912,9 +1037,9 @@ const KINDS = {
       const began = readJson(path.join(root, 'data', 'first-meeting.json'))?.done ?? jobs.map((job) => job.foundAt).sort()[0];
       if (!look || daysFrom(dayOf(look.at), day) > 2 || !began || dayOf(began) > quietFrom || good.some((job) => dayOf(job.foundAt) > quietFrom)) return [];
       if (ready.length || jobs.some((job) => job.view === 'best' && !job.tracked) || applications.some((a) => /^(interview|offer)$/.test(a.stage))) return [];
-      const portals = loadYaml(readText(path.join(root, 'portals.yml'))) ?? {};
+      const portals = searchSettings(root);
       const want = { ...lookingFor(portals, root), limit: MORE };
-      const [more, title] = [moreEmployers(want, portals, root), missedTitle(portals, root, plus(day, -LATELY))];
+      const [more, title] = [moreEmployers(want, portals, root), skippedTitle(portals, root)];
       const known = [title && `In the last two weeks I skipped ${title.posts} posts in your places for “${title.name}”, because your search does not have it.`, more && `I also know ${more} more companies that hire where you would work.`].filter(Boolean);
       return known.length ? [{
         id: 'wider', by: null, company: '', href: '/settings#where', what: 'Shall I search for more?', why: `I have found no new job with 4.0 or more for ${word(QUIET)} days. ${known.join(' ')}`,
@@ -1033,7 +1158,7 @@ const KINDS = {
       const kit = loadKit(a.n, root);
       const no = theirNo(kit);
       const met = a.met || a.interview_on <= localToday(no ? new Date(no.at) : new Date()); // a no can come before the day they would have met
-      return met && !kit?.outcome && !no?.ended?.reason && !(no && daysFrom(localToday(new Date(no.at)), localToday()) < LET_IT_BE);
+      return met && !kit?.offer && !kit?.outcome && !no?.ended?.reason && !(no && daysFrom(localToday(new Date(no.at)), localToday()) < LET_IT_BE);
     }).map((a) => ({
       id: `ended:${a.n}`, by: null, company: a.company, href: `/applications/${a.n}`, link: 'It was something else', what: `Do you know why ${a.company} said no?`, why: 'You met them. If we can practise it, we will.',
       choices: ["They did not say", 'How a round went', 'A skill I lack', 'Someone else fitted better'].filter((reason) => reasonsFor('Rejected').includes(reason)).map((value) => ({ value, say: value })),
@@ -1066,9 +1191,14 @@ function newStart(silent, root) {
     say: 'Start with a result', done: 'Every CV I write from now on starts your newest job with its strongest result.', to: { change: 'start' },
   };
 }
+/** The title my search passed over most often lately. One they said no to together with others is not offered again alone. */
+function skippedTitle(portals, root) {
+  const { q, answer } = load(root).names ?? {};
+  return missedTitle(portals, root, plus(localToday(), -LATELY), answer?.value === 'no' ? q.to.words : []);
+}
 /** Posts my search passes over. Once I have asked whether to look wider, they have had their say on it. */
 function otherTitle(_, root) {
-  const title = load(root).wider ? null : missedTitle(loadYaml(readText(path.join(root, 'portals.yml'))) ?? {}, root, plus(localToday(), -LATELY));
+  const title = load(root).wider ? null : skippedTitle(searchSettings(root), root);
   return title && {
     what: `Shall I also look for “${title.name}”?`, why: `In the last two weeks I skipped ${title.posts} posts in your places with that title, because your search does not have it.`,
     say: `Look for “${title.name}” too`, done: 'I look for it from the next search on. A job still has to score 4.0.', to: { change: 'title', title: title.word },
@@ -1085,7 +1215,10 @@ function someoneFirst(silent, root) {
 }
 
 /** Change the titles my search looks for, as Settings does. */
-const changeTitles = async (root, edit) => (await import('./watching.mjs')).changeList(root, (text) => changeSearch(text, { titles: edit(readSearch(loadYaml(text)).titles) }));
+const changeTitles = async (root, edit, { block, ...how } = {}) => (await import('./watching.mjs')).changeList(root, (text) => {
+  const doc = loadYaml(text);
+  return changeSearch(text, { titles: edit(readSearch(doc).titles), ...(block && { block: block(doc.title_filter?.negative ?? []) }) }, how);
+});
 
 /** The button gives a form "None", and only here does it say why. */
 const noticeSaid = (said) => (said === 'None' ? 'I have already left' : said);
@@ -1177,11 +1310,15 @@ export function choose(open, state, day) {
   const fresh = waiting.filter((q) => !state[q.id]);
   const order = (a, b) => soon(b) - soon(a) || b.now - a.now || b.weight - a.weight;
   const newToday = Object.values(state).some((entry) => entry.shown === day && !entry.now);
-  // The talk itself is no reason to wait a week before I offer to finish it.
-  const betterLately = (q) => Object.values(state).some((entry) => BETTER.test(entry.q?.kind) && daysFrom(entry.shown, day) < BETTER_EVERY && !(q.kind === 'ten' && entry.turn));
+  // The talk itself is no reason to wait a week before I offer to finish it. And a line that does not say what they did makes every CV weak, so it waits for no other kind.
+  const betterLately = (q) => Object.values(state).some((entry) => BETTER.test(entry.q?.kind) && daysFrom(entry.shown, day) < BETTER_EVERY && !(q.kind === 'ten' && entry.turn) && (q.kind !== 'unsaid' || entry.q.kind === 'unsaid'));
   const doubt = Object.values(state).some((entry) => entry.q?.kind === 'doubt' && entry.shown === day) ? null : fresh.find((q) => q.kind === 'doubt' && q.now);
   const urgent = (q) => soon(q) || (q.kind === 'doubt' ? q === doubt : q.now);
-  return [...asked, ...fresh.filter(urgent), ...(newToday ? [] : fresh.filter((q) => !urgent(q) && !(q.kind === 'doubt' && q.now) && !(BETTER.test(q.kind) && betterLately(q))).sort(order).slice(0, 1))].sort(order).slice(0, MOST);
+  const [next] = newToday ? [] : fresh.filter((q) => !urgent(q) && !(q.kind === 'doubt' && q.now) && !(BETTER.test(q.kind) && betterLately(q))).sort(order);
+  const all = [...asked, ...fresh.filter(urgent), ...(next ? [next] : [])].sort(order);
+  const lines = [...asked, ...(next?.kind === 'unsaid' ? fresh : [])].filter(({ kind }) => kind === 'unsaid');
+  const at = all.findIndex(({ kind }) => kind === 'unsaid');
+  return all.flatMap((q, i) => (q.kind !== 'unsaid' ? [q] : i === at ? [asOne(lines)] : [])).slice(0, MOST);
 }
 
 /** What the screen needs: everything but where the answer goes. */
@@ -1196,8 +1333,8 @@ export function questionsNow(input, root = getCallbackRoot(), day = localToday()
   return whileShowing(root, (state) => {
     for (const [id, entry] of Object.entries(state)) if (!entry.answer) entry.gone = !open.some((q) => q.id === id);
     const waiting = choose(open, state, day).map((q) => {
-      state[q.id] = { ...state[q.id], q, now: q.now, shown: state[q.id]?.shown ?? day };
-      return plainQuestion(q);
+      for (const one of q.lines ?? [q]) state[one.id] = { ...state[one.id], q: one, now: one.now, shown: state[one.id]?.shown ?? day };
+      return { ...plainQuestion(q), ...(q.lines && { lines: q.lines.map(plainQuestion) }) };
     });
     return { waiting, resting: Object.values(state).filter((entry) => rested(entry, day)).map((entry) => ({ ...shown(entry), shown: entry.shown })) };
   });
@@ -1227,11 +1364,8 @@ const straight = (text) => String(text).replace(/[‘’]/g, "'").replace(/[“�
 
 const notTooLong = (words) => { const long = tooLong(words); if (long) throw new Error(long); };
 
-/** Keep an answer, and put it to use. Giving another one first takes the old one back. */
-export async function answerQuestion(id, { value, words = '' }, root = getCallbackRoot()) {
-  const entry = load(root)[id];
-  if (!entry) throw new Error('That question is no longer open.');
-  const { q } = entry;
+/** What they pressed or wrote, as it is kept. */
+export function answerTo(q, { value, words = '' }) {
   notTooLong(words);
   const said = KINDS[q.kind].hear?.(String(words)) ?? String(words).replace(/\s+/g, ' ').trim();
   const choice = q.choices.find((other) => straight(other.value) === straight(value));
@@ -1239,10 +1373,18 @@ export async function answerQuestion(id, { value, words = '' }, root = getCallba
   if (typed && q.words.type === 'date' && !isDay(said)) throw new Error('Give the day.');
   if (typed && q.to.same === NOTICE && noSuchDay(said)) throw new Error(noSuchDay(said));
   if (!typed && (!choice || (choice.words && !said))) throw new Error(q.words || choice?.words ? 'Write something first.' : 'Pick one of the answers.');
-  const answer = { value: typed ? said : choice.value, say: !typed ? choice.say : q.words.type === 'date' ? dayWords(said) : said, words: choice?.words ? said : '', at: new Date().toISOString() };
-  const use = async (given) => {
-    const undo = await KINDS[q.kind].keep(q.to, given, root);
-    change(root, (state) => { state[id] = { ...state[id], q, answer: given, undo: undo ?? {} }; });
+  return { value: typed ? said : choice.value, say: !typed ? choice.say : q.words.type === 'date' ? dayWords(said) : said, words: choice?.words ? said : '', at: new Date().toISOString() };
+}
+
+/** Keep an answer, and put it to use. Giving another one first takes the old one back. */
+export async function answerQuestion(id, given, root = getCallbackRoot()) {
+  const entry = load(root)[id];
+  if (!entry) throw new Error('That question is no longer open.');
+  const { q } = entry;
+  const answer = answerTo(q, given);
+  const use = async (now) => {
+    const undo = await KINDS[q.kind].keep(q.to, now, root);
+    change(root, (state) => { state[id] = { ...state[id], q, answer: now, undo: undo ?? {} }; });
   };
   await takeBack(id, root);
   try {
@@ -1266,7 +1408,7 @@ export async function takeBack(id, root = getCallbackRoot()) {
 /** Changed where it stands: on the job it is about, in its own place under You, or in Settings. */
 const ON_THE_JOB = /^(doubt|when|asked|friend|ended|which|settle|sooner|others|visa|permit|morning|ten)$/;
 /** Is what they said yes to still in force? They can also change a limit or a way of writing by hand. */
-const holds = ({ kind, to }, root) => (kind === 'habit' ? voice(root).includes(to.rule) : to.company ? readText(path.join(root, 'data', 'blacklist.md')).includes(to.company) : readNotes(readText(getProfilePath(root)), readText(YOU_FILES.notes(root))).rules.includes(to.rule));
+const holds = ({ kind, to }, root) => (kind === 'habit' ? voice(root).includes(to.rule) : to.company ? readText(path.join(root, 'data', 'blacklist.md')).split('\n').some((line) => line.startsWith('|') && line.includes(to.company)) : readNotes(readText(getProfilePath(root)), readText(YOU_FILES.notes(root))).rules.includes(to.rule));
 
 /** Their notice and their link stand further up on that page too. Once changed there, what they told me before holds no more. */
 function inForce({ q, answer }, root) {
@@ -1278,7 +1420,7 @@ function inForce({ q, answer }, root) {
 }
 
 /** With what they wrote in the box, so that they can change a word of it without writing all of it again. */
-const shown = ({ q, answer }) => ({ ...plainQuestion(q), ...(q.words && answer?.value === answer?.say && answer && { words: { ...q.words, value: answer.value } }), answer: answer && { ...answer, done: typeof q.done === 'string' ? q.done : q.done[answer.value] ?? q.done.other ?? '' } });
+export const shown = ({ q, answer }) => ({ ...plainQuestion(q), ...(q.words && answer?.value === answer?.say && answer && { words: { ...q.words, value: answer.value } }), answer: answer && { ...answer, done: typeof q.done === 'string' ? q.done : q.done[answer.value] ?? q.done.other ?? '' } });
 
 /** What they told me and what I learned from what they do, newest first, and what I stopped asking. */
 export function told(root = getCallbackRoot(), day = localToday()) {
@@ -1311,6 +1453,11 @@ export const keepMeeting = (said, root = getCallbackRoot(), day = localToday()) 
     };
     state[q.id] ??= { shown: day, q, answer: { value: words, say: words, words: '', at }, undo: { said: words } };
   }
+});
+
+/** The lines that did not say what they did, which I showed them when we met. I asked, so Today does not ask again: one without an answer waits under You. @param {{ q: object, answer: object | null, undo: object | null }[]} lines */
+export const keepLines = (lines, root = getCallbackRoot(), day = localToday()) => change(root, (state) => {
+  for (const { q, answer, undo } of lines) state[q.id] ??= { shown: answer ? day : plus(day, -RESTS_AFTER), q, answer, undo };
 });
 
 /** The lines I proposed and they took the tick from. Each is a no like any other, to change or take back under You. @param {string[]} lines as I proposed them */

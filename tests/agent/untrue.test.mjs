@@ -13,7 +13,7 @@ const { loadKit, saveKit } = await import('../../agent/kits.mjs');
 const { history, profileSections } = await import('../../agent/person.mjs');
 const { answerQuestion, leaveOut, linesToAsk, openQuestions, questionsNow, takeBack, told } = await import('../../agent/questions.mjs');
 const { today } = await import('../../agent/today.mjs');
-const { deniedClaim, deniedWords, markAgain, says, untrueLines, untrueOn, withoutThem } = await import('../../agent/untrue.mjs');
+const { deniedClaim, deniedWords, markAgain, sameButForm, says, untrueLines, untrueOn, withoutThem } = await import('../../agent/untrue.mjs');
 const { lineHolding } = await import('../../web/src/lib/cv-page/edits.mjs');
 const { doWork } = await import('../../agent/tasks.mjs');
 const { listWork } = await import('../../agent/work.mjs');
@@ -143,6 +143,11 @@ test('a claim that is one sentence of its line is asked about beside that line, 
   assert.deepEqual(await asked(), [whole]);
   await answerQuestion(linesToAsk(await find(n), root)[0].id, { value: 'yes' }, root);
   assert.deepEqual(loadKit(n, root).cv.new_wording, []);
+});
+
+test('the same words in another form make nothing untrue', () => {
+  for (const [a, b] of [['08/2020 - March 2022', '08/2020 – 03/2022'], ['Dez. 2019', '12/2019'], ['2018 to 2019', '2018-2019'], ['mars 2021 - déc. 2022', '03.2021 - 12.2022'], ['2022-03', 'Mar 2022'], ['Kotlin -  java', 'Kotlin – Java']]) assert.ok(sameButForm(a, b), `${a} is ${b}`);
+  for (const [a, b] of [['03/2022', '04/2022'], ['01/03/2022', '03/2022'], ['January 2020 - now', '01/2020 - 2022'], ['Led a team of 3', 'Led a team of 4']]) assert.ok(!sameButForm(a, b), `${a} is not ${b}`);
 });
 
 test('a longer sentence is another claim', () => {

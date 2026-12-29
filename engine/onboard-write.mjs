@@ -281,7 +281,7 @@ export function buildPortals(template, a) {
 
   // A word the template excludes must not reject a title the person wants, by the rules of the scan.
   const conflicting = new Set(shippedNegatives.filter((negative) => {
-    const matches = compileKeyword(negative);
+    const matches = compileKeyword(negative.split(' unless ')[0]);
     return p.positive.some((positive) => matches(foldTitle(positive)));
   }));
   const [negStart, negEnd] = blockAfter(lines, '  negative:', null);

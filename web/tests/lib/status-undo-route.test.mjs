@@ -98,3 +98,16 @@ test("a status write still needs a status", async () => {
   const { status } = await post({ n: "7" });
   assert.equal(status, 400);
 });
+
+test("a no that I read and that waited is theirs once they set Rejected by hand, and waits again after an undo", async () => {
+  seed("Applied", null);
+  writeFileSync(tracker, readFileSync(tracker, "utf8").replace("❌ | | |", "❌ | [007](../reports/007-fixture.md) | |"));
+  const kit = join(dataRoot, "data", "applications", "007.json");
+  mkdirSync(dirname(kit), { recursive: true });
+  writeFileSync(kit, JSON.stringify({ n: "7", company: "Fixture Alpha", title: "Engineer", replies: [{ at: "2026-02-10T10:00:00Z", kind: "rejection", text: "We chose somebody else.", quote: "somebody else" }] }));
+  const kept = () => Boolean(JSON.parse(readFileSync(kit, "utf8")).replies[0].kept);
+  assert.equal((await post({ n: "7", status: "Rejected" })).status, 200);
+  assert.equal(kept(), true);
+  assert.equal((await post({ n: "7", undo: true })).status, 200);
+  assert.equal(kept(), false);
+});

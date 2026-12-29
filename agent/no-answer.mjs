@@ -1,14 +1,13 @@
 /** An application that nobody answered for a month moves to "No answer" by itself, and comes back when they write. */
 import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
-import { applicationsNow, FIRST, loadApplications } from './applications.mjs';
+import { applicationsNow, FIRST, loadApplications, QUIET_DAYS } from './applications.mjs';
 import { inParallel } from './claude.mjs';
 import { loadNameBook } from './companies.mjs';
 import { loadKit, NO_ANSWER, saveKit } from './kits.mjs';
 import { wroteThere } from './network.mjs';
 import { STAGES } from './outcome.mjs';
 import { setStatus } from './status.mjs';
-import { QUIET_DAYS } from './stuck.mjs';
 import { daysFrom } from './timeline.mjs';
 
 /** A note that went out gets this many days for an answer, however long ago they applied. */

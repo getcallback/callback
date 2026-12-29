@@ -23,6 +23,7 @@ type MeetingModule = {
   settle(options: { without: boolean }, root: string): Promise<Saved>;
   stopped(saved: Saved): string[];
   writeCv(markdown: string, root: string): Promise<Saved>;
+  sayLine(said: { id: string; value: string | null; words: string }, root: string): Promise<Saved>;
   dateJob(job: { company: string; role: string; was: string }, dates: string, root: string): Promise<void>;
 };
 export const meeting = () => agent<MeetingModule>("first-meeting");
@@ -36,7 +37,7 @@ export async function readMeeting(): Promise<View> {
   if (!("questions" in view)) return view;
   return {
     ...view, told: view.file === TOLD, look: viewLook(root), nothing: view.first?.id === null, first: view.first?.id ? await firstJob(view.first.id, view.first) : null,
-    intro: view.intro && { text: typeset(view.intro.text), proof: typeset(view.intro.proof), unsure: typeset(view.intro.unsure) },
+    intro: view.intro && { text: typeset(view.intro.text), proof: typeset(view.intro.proof), unsure: typeset(view.intro.unsure), again: view.intro.again },
     // An option's value and what they typed stay as they are: they are sent back and compared.
     questions: view.questions.map((q) => ({ ...q, name: typeset(q.name), ask: typeset(q.ask), why: typeset(q.why), words: typeset(q.words), options: q.options.map((o) => ({ ...o, name: typeset(o.name) })) })),
   };

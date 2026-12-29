@@ -25,9 +25,10 @@ import { flagValue, hasFlag, validateFlags } from '../engine/lib/cli-flags.mjs';
 import { checkLivenessViaApi, resolveAtsApi } from '../engine/liveness-api.mjs';
 import { classifyLiveness, isClosureEvidence } from '../engine/liveness-core.mjs';
 import { isMainModule } from '../engine/lib/is-main-module.mjs';
-import { loadYaml } from '../engine/lib/yaml-document.mjs';
+import { buildLocationFilter } from '../engine/scan.mjs';
+import { extractSkills } from '../engine/skill-extract.mjs';
 import { DEFAULT_USER_AGENT } from '../engine/user-agent.mjs';
-import { ownersOf } from './boards.mjs';
+import { ownersOf, searchSettings } from './boards.mjs';
 import { askClaude, claudeIsAway, inParallel } from './claude.mjs';
 import { boardReader, employerFinder } from './confirm.mjs';
 import { passedBecause, whatHappened } from './corrections.mjs';
@@ -39,8 +40,9 @@ import { readText } from './kits.mjs';
 import { secondLook } from './left-out.mjs';
 import { marketRules } from './market.mjs';
 import { findOwners } from './owners.mjs';
-import { isDay, isNew, yearsWords } from '../web/src/lib/you/start.mjs';
-import { codesOf, experienceOf, hidePrivatePay, profileSections, readProfile, underMinimum, wherePerson } from './person.mjs';
+import { contactFrom, isDay, isNew, yearsWords } from '../web/src/lib/you/start.mjs';
+import { paysByDay } from '../web/src/lib/money.mjs';
+import { codesOf, experienceOf, hidePrivatePay, history, profileSections, readProfile, underMinimum, wherePerson } from './person.mjs';
 import { knownOf } from './told.mjs';
 import { isOnline } from './online.mjs';
 import { closedToRobots, KEEP_OUT, refusesSoftware } from './refused.mjs';
@@ -301,16 +303,30 @@ export function oneEach(jobs) {
 /** One title that Claude will not look at is no reason to read none of them. */
 const ifRefused = (instead) => (err) => { if (err.refused) return instead; throw err; };
 
-/** The openings worth reading, best first. `avoid`: what they ruled out, so that none of it takes a place. `before`: what happened with jobs they applied to. When Claude refuses the list for one odd title, the first ones on it. */
-export async function choose(jobs, { work, place, avoid = '', before = '', working = true, ...them }, { ask = askClaude, limit = A_LOOK } = {}) {
+/** Whether a job is as near as it can be: from home when they want that, or in a city they named. When they live in one of those, only that one, because for any other they would move. */
+function nearThem({ cities = [], place = '', cv = '' }) {
+  const [home] = contactFrom(cv).location.split(',');
+  const atHome = buildLocationFilter({ allow: [home] });
+  const lives = home ? cities.filter((city) => atHome(city)) : [];
+  const near = [...(lives.length ? lives : cities), ...(/(?<!\b(?:no|not|never) )\bremote\b/i.test(place) ? ['Remote', 'Worldwide', 'Anywhere'] : [])];
+  const isThere = buildLocationFilter({ allow: near });
+  return (job) => Boolean(near.length && job.place) && isThere(job.place);
+}
+
+/** The openings worth reading, best first, and of those the ones near them before any other. `cv`: their history, for the tools in it and where they live. `avoid`: what they ruled out, so that none of it takes a place. `before`: what happened with jobs they applied to. When Claude refuses the list for one odd title, the first ones on it. */
+export async function choose(all, { work, place, cities, cv = '', avoid = '', before = '', working = true, ...them }, { ask = askClaude, limit = A_LOOK } = {}) {
+  const isNear = nearThem({ cities, place, cv });
+  const nearFirst = (list) => [...list.filter(isNear), ...list.filter((job) => !isNear(job))];
+  const jobs = nearFirst(all);
+  const tools = [...extractSkills(cv)].slice(0, 25).join(', ');
   const { best } = await ask({
     task: 'first_pick', system: readFileSync(path.join(HERE, 'prompts', 'first-pick.md'), 'utf8'),
     schema: { type: 'object', additionalProperties: false, required: ['best'], properties: { best: { type: 'array', maxItems: limit, items: { type: 'integer' } } } },
     // The list can have thousands of lines, so it comes first and the question last.
-    prompt: `<openings>\n${jobs.map((job, i) => `${i + 1}. ${job.title} | ${job.company || 'company not given'} | ${job.place || 'place not given'} | ${job.posted ? `${Math.max(0, Math.floor((Date.now() - Date.parse(job.posted)) / 864e5))} days ago` : 'no date'}`).join('\n')}\n</openings>\n\nThey want: ${work}\nWhere: ${place}\nExperience: ${isNew(them) ? `a new graduate${working ? '' : ' without a job yet, so internships count too, after the jobs that stay'}` : yearsWords(them)}${avoid ? `\n\n<they_said_no_to>\n${avoid}\n</they_said_no_to>` : ''}${before ? `\n\n<what_happened_before>\n${before}\n</what_happened_before>` : ''}\n\nReturn up to ${limit} numbers, best first.`,
+    prompt: `<openings>\n${jobs.map((job, i) => `${i + 1}. ${job.title} | ${job.company || 'company not given'} | ${job.place || 'place not given'} | ${job.posted ? `${Math.max(0, Math.floor((Date.now() - Date.parse(job.posted)) / 864e5))} days ago` : 'no date'}`).join('\n')}\n</openings>\n\nThey want: ${work}${tools && `\nTools on their CV: ${tools}`}\nWhere: ${place}\nExperience: ${isNew(them) ? `a new graduate${working ? '' : ' without a job yet, so internships count too, after the jobs that stay'}` : yearsWords(them)}${avoid ? `\n\n<they_said_no_to>\n${avoid}\n</they_said_no_to>` : ''}${before ? `\n\n<what_happened_before>\n${before}\n</what_happened_before>` : ''}\n\nReturn up to ${limit} numbers, best first.`,
     check: ({ best: made }) => (made.some((n) => n < 1 || n > jobs.length) ? `use only the numbers 1 to ${jobs.length}.` : new Set(made).size < made.length ? 'a number is there twice.' : null),
   }).catch(ifRefused({ best: jobs.slice(0, limit).map((_, i) => i + 1) }));
-  return best.map((n) => jobs[n - 1]);
+  return nearFirst(best.map((n) => jobs[n - 1]));
 }
 
 /** The posts that something they said since I read them can change, found with one question. Without an answer it can be any of them. @param {{ id: string }[]} jobs @param {string[]} said */
@@ -333,7 +349,7 @@ export async function bestToRead({ tracked = [], waiting }, limit, options) {
   const { target_roles: roles, compensation } = readProfile();
   const newest = oneEach(waiting).sort((a, b) => String(b.posted ?? '').localeCompare(String(a.posted ?? ''))).slice(0, TITLES_IN_ALL);
   const avoid = [profileSections(['Dealbreakers (hard no)']).trim(), passedBecause()].filter(Boolean).join('\n\n');
-  return [...own, ...await choose(newest, { work: (roles?.primary ?? []).join(', '), place: compensation?.location_flexibility ?? wherePerson().country, avoid, before: whatHappened(), ...experienceOf() }, { ...options, limit: limit - own.length })];
+  return [...own, ...await choose(newest, { work: (roles?.primary ?? []).join(', '), place: compensation?.location_flexibility ?? wherePerson().country, cities: wherePerson().cities, cv: history(), avoid, before: whatHappened(), ...experienceOf() }, { ...options, limit: limit - own.length })];
 }
 
 /** The titles that are not for them, by job. */
@@ -363,7 +379,7 @@ function repostCounts(root) {
     throw err;
   }
   // An agency lists the jobs of many employers under its own name, so one title there is many jobs.
-  const { tracked_companies: companies, job_boards: boards } = loadYaml(readText(path.join(root, 'portals.yml'))) ?? {};
+  const { tracked_companies: companies, job_boards: boards } = searchSettings(root);
   const agencies = new Set([...(companies ?? []), ...(boards ?? [])].filter((entry) => entry?.aggregator === true).map(({ name }) => companyKey({ company: name })));
   for (const { appearances } of detectReposts(parseScanHistory(history).filter((row) => !agencies.has(companyKey(row))))) {
     for (const { url } of appearances) counts.set(jobId(url), appearances.length);
@@ -378,7 +394,8 @@ export async function readPost(job, text, { country = wherePerson().country, sys
     task: 'read_job', system: `${system}\n${engineer(notes)}`, schema: READ_SCHEMA, check: (data) => checkRead(data, clean, notes, job),
     prompt: `Company: ${job.company || 'not given'}\nTitle: ${job.title || 'not given'}\nPlace on the listing: ${job.place || 'not given'}\nPosted: ${job.posted ?? 'not given'}\n\n<post>\n${clean}\n</post>`,
   });
-  read.pay_below_floor = underMinimum(read.pay);
+  if (read.pay && paysByDay(`${job.title}\n${clean}`)) read.pays_by_day = true;
+  read.pay_below_floor = underMinimum(read.pay, undefined, undefined, read.pays_by_day);
   if (read.legal_name && inventedQuote([read.legal_name], clean)) read.legal_name = null; // the name on the listing, or one it knew: not worth a second reading
   if (read.closes_on && !isDay(read.closes_on)) read.closes_on = null;
   if (read.open_to_them === 'no' && !read.dealbreakers.length) read.dealbreakers.push({ what: `It is not open to people ${country ? `in ${country}` : 'where you live'}`, quote: null });

@@ -64,12 +64,19 @@ export const whyUnsaved = (err) => (!isUnsaved(err) ? null : /^E(NOSPC|DQUOT)$/.
 /** Some pages show the words of an error as they are. Its code and its path stay with it, for the log. */
 const toldPlainly = (err) => { err.message = whyUnsaved(err) ?? err.message; return err; };
 
+/** Make the folder that a file goes into, and never their whole folder: when that one is gone, they deleted or moved it, or its disk is not connected. */
+function makeRoomFor(file) {
+  const root = getCallbackRoot();
+  if (file.startsWith(root + path.sep) && !existsSync(root)) throw new Error(`I cannot find the folder ${root}.`);
+  mkdirSync(path.dirname(file), { recursive: true });
+}
+
 /** Write a file of ours whole or not at all. The app and the worker can both be saving. @param {string | Buffer} content */
 export function writeWhole(named, content) {
   const file = existsSync(named) ? realpathSync(named) : named; // they can keep a file elsewhere and have a link to it here
   const temp = `${file}.${randomUUID()}.tmp`;
   try {
-    mkdirSync(path.dirname(file), { recursive: true });
+    makeRoomFor(file);
     // On the disk before it takes the name, or a computer that goes off could keep the name and lose the words.
     writeFileSync(temp, content, { mode: statSync(file, { throwIfNoEntry: false })?.mode, flush: true });
     renameSyncWithRetry(temp, file);
@@ -85,7 +92,7 @@ export function asOneStep(file, step) {
   const started = Date.now();
   let lock;
   try {
-    mkdirSync(path.dirname(file), { recursive: true });
+    makeRoomFor(file);
     accessSync(path.dirname(file), constants.W_OK); // or it would wait for a lock that nobody may make
     // The other one is done within a few thousandths of a second, so this waits in place.
     while (!(lock = tryAcquireDirLockSync(lockDir, { staleMs: 2_000 }))) {
@@ -127,6 +134,8 @@ const EACH_TIME = /\b(hear|heard|learn|learned|find|found)\b.*\b(about|us|this|j
 const ABOUT_THEM = /^\W*(?:have|has|do|does|did|are|were|is|was|can|could|will|would|who)\b.*\b(?:here|ours?|(?<!\btell )us|this (?:company|employer|firm|organi[sz]ation|role|position|job|team|office))\b/i;
 /** The same question on another form. Every form asks for the notice period in its own words. */
 export const sameQuestion = (question) => (EACH_TIME.test(question) ? null : asksNotice(question) ? 'notice period' : ABOUT_THEM.test(question.replace(/\bUS\b/g, 'USA')) ? null : question.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim());
+/** The box for the link that the question `linkedin` asks for, once for every form. */
+export const LINKEDIN = /^(?:your )?linked ?in(?: profile)?(?: url| link)?$/;
 export const takes = (item, answer) => !item.options?.length || item.options.includes(answer);
 export const allKits = (root) => {
   const folder = path.dirname(fileOf(1, root));

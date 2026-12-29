@@ -110,6 +110,8 @@ function compileAndGroup(keyword, compileTerm) {
 function normalizeKeywords(arr, compile) {
   return (Array.isArray(arr) ? arr : [])
     .filter(k => typeof k === 'string')
+    // "Java " ends with its space, so it is not "JavaScript". The first portals.yml has it so.
+    .map(k => (/^[^\s:]+\s$/.test(k) ? `${WORD_PREFIX}${k}` : k))
     .map(k => foldTitle(k).trim())
     .filter(k => k.length > 0)
     .map(compile);

@@ -2,6 +2,7 @@
 import { getAt, linesOf, overlap, removeItem, setAt, sizeOf, tidy } from "./edits.mjs";
 import { changeHistory, readHistory } from "../you/history.mjs";
 import { plain } from "./paper.mjs";
+import { otherWays } from "./periods.mjs";
 
 /** @typedef {import("./types").Cv} Cv @typedef {{ path: string, start: string, was: string, now: string }} Right `start` is what stands before the words in the file: the sign of a list, and the name of a project. */
 
@@ -65,6 +66,11 @@ export const CAN_GO = ["location", "description", "year"];
  * @param {string} history @param {Record<string, string>} was all its facts, as they were @param {Record<string, string>} now the ones that changed @returns {string | null}
  */
 export function factPutRight(history, was, now) {
+  const dated = "dates" in was ? "dates" : "year";
+  return putRight(history, was, now) ?? otherWays(history, was[dated] ?? "").reduce((/** @type {string | null} */ right, way) => right ?? putRight(history, { ...was, [dated]: way }, now), null);
+}
+/** @param {string} history @param {Record<string, string>} was @param {Record<string, string>} now @returns {string | null} */
+function putRight(history, was, now) {
   /** The words as the file may write them: any dash, any space, with or without bold. */
   const written = (/** @type {string} */ words) => new RegExp(`(?<![\\p{L}\\p{N}])${plain(words).trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s*-+\s*/g, "\\s*(?:-+|[–—])\\s*").replace(/ +/g, "\\s+")}(?![\\p{L}\\p{N}])`, "iu");
   const headOf = (/** @type {string} */ text) => { const [first, ...rest] = text.split("\n"); const point = rest.findIndex((line) => /^\s*[-*+•]\s/.test(line)); return [first, ...(point < 0 ? rest : rest.slice(0, point))].join("\n"); };

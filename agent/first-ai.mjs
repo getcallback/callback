@@ -13,7 +13,7 @@ import { homeCurrency, inDigits, moneyOf, readPay } from '../web/src/lib/money.m
 import { namedNotice, noSuchDay, startInFull, startWhen } from '../web/src/lib/you/notes.mjs';
 import { isDay, RIGHTS, TOLD, TRACKS, yearsWords } from '../web/src/lib/you/start.mjs';
 import { askClaude } from './claude.mjs';
-import { change, factsOf, KINDS, guessesFor, loadMeeting, payGuess, questionsOf, startLooking } from './first-meeting.mjs';
+import { askedEnough, change, factsOf, KINDS, guessesFor, loadMeeting, payGuess, questionsOf, startLooking } from './first-meeting.mjs';
 import { flat, inventedNumber, inventedQuote, nameIn, plainDigits, plainPauses, problems } from './grounding.mjs';
 import { firstCv, fullYears, importCv, leftOff, notToldYet } from './grow.mjs';
 import { codesOf, yearsWorked } from './person.mjs';
@@ -30,7 +30,7 @@ const OWN = orNull(shape({ role: text, titles: list(6) }));
 
 const DAY = shape({ on: { type: 'string', description: 'YYYY-MM-DD' }, quote: text });
 const PERMIT = { ...orNull(shape({
-  right: { enum: RIGHTS.map(({ id }) => id), description: 'free: a citizen or a permanent resident of `country`. open: a permit for any employer. tied: a permit that goes with the employer, such as an EU Blue Card, an H-1B or a Skilled Worker visa. need: they need one' },
+  right: { enum: RIGHTS.map(({ id }) => id), description: 'free: a citizen or a permanent resident of `country`. open: a permit for any employer. tied: a permit that goes with the employer, such as an H-1B or a Skilled Worker visa. An EU Blue Card is `open` in Germany and `tied` elsewhere. need: they need one' },
   quote: { type: 'string', description: 'The words of the CV that say so, copied exactly and kept short, such as "EU Blue Card"' },
   ends: { ...orNull(DAY), description: 'The last day of that permit or of their stay, only when the CV or <their_words> names the day, with those words in `quote`. Never worked out from a month, a year or a length of time: then null' },
 })), description: 'What the CV says about their right to work in `country`. Null when it says nothing: studies and jobs there prove nothing' };
@@ -145,7 +145,7 @@ export async function copy(root, ask = askClaude) {
   if (before && !theirs) return; // they put it in by hand meanwhile, and a new copy would undo that
   // A cv.md in our own layout is a copy already.
   const made = theirs ? await importCv(before?.markdown ?? source, ask, theirs) : /^# CV -- \S/.test(source) && firstCv(source) ? { markdown: source, check: [] } : await importCv(source, ask);
-  const cv = { ...made, fixed: fixes.length, check: [...made.check, ...leftOff(theirs && before ? made.markdown : source, made.markdown, made.check)] };
+  const cv = { ...made, fixed: fixes.length, check: [...(askedEnough(fixes) ? [] : made.check), ...leftOff(theirs && before ? made.markdown : source, made.markdown, made.check)] };
   // The first application is written from a job or a project, so without one I would only get stuck later.
   if (!firstCv(cv.markdown)) throw Object.assign(new Error('I need one job, project or piece of coursework to write your CV from. Tell me one, and what you used for it.'), { more: true });
   if (file === TOLD && !before && !theirs) cv.check.push(...notToldYet(cv.markdown)); // once, and never again when they leave it out

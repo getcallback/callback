@@ -14,7 +14,7 @@
  */
 
 import { loadSources, refusedEntry } from '../agent/refused.mjs';
-import { countryKeywordCodes, countryName, countrySlot, homeCountryCodes, isCountryKeyword, isRemoteAtHome, knownCity, namesHome, namesPlaceOutsideHome, placeCountryCodes, withUsStateComma, withoutCityCountryCode, withoutForeignRegionCode } from './providers/_country.mjs';
+import { countryCodeOf, countryKeywordCodes, countryName, countrySlot, homeCountryCodes, isCountryKeyword, isLongerName, isPlaceIn, isRemoteAtHome, knownCity, namesHome, namesPlaceOutsideHome, placeCountryCodes, withUsStateComma, withoutCityCountryCode, withoutForeignRegionCode, withoutLongerNames, withoutNamesakesOf, withoutOwnRegion } from './providers/_country.mjs';
 import {
   closeSync,
   existsSync,
@@ -60,7 +60,8 @@ import { KNOWN_ATS_VENDORS, atsVendorOf } from './ats-vendor.mjs';
 import { fromTheirFiles, ignoredSettings, notASite, retiredSettings, warnIgnoredSettings } from './lib/scan-settings.mjs';
 import { OBSERVATIONAL_SCAN_HISTORY_STATUSES, SCAN_HISTORY_COLUMNS, forEachScanHistoryLine, parseScanHistoryLine, parsedScanHistory, scanHistoryCell, scanHistoryRawCell } from './lib/scan-history-columns.mjs';
 import { closesAtIso } from './lib/posting-close.mjs';
-import { normalizeLocation, USPS_STATES } from './lib/location-normalize.mjs';
+import { normalizeLocation, onlyInStates, USPS_STATES, usStatesOf } from './lib/location-normalize.mjs';
+import { US_METRO_SPEC } from './lib/us-metros.mjs';
 import { escapeFormulaCell } from './lib/tsv-formula-escape.mjs';
 import { sectionKind } from './lib/pipeline-sections.mjs';
 import { canonicalJobKey, stripTrackingParams, LANGUAGE_PARAMS, promoteKnownFragmentIdentity, canonicalizeKnownPostingUrl, googleCareersJobId, isAggregatorUrl } from './url-key.mjs';
@@ -82,7 +83,7 @@ const parseYaml = loadYaml;
 
 import { resolveTrackerPath } from './path-resolver.mjs';
 import { applyEntryResponseCap } from './lib/entry-response-cap.mjs';
-import { locationNameVariants, localizedTitleSignalsRemote, placeName } from './providers/_location-names.mjs';
+import { aroundCity, locationNameVariants, localizedTitleSignalsRemote, placeName } from './providers/_location-names.mjs';
 import { applyEntryTimeout } from './lib/entry-timeout.mjs';
 import { boardTruncation } from './lib/board-truncation.mjs';
 import { LOCAL_JD_REF, entryLocalRef, entryPosting, entryUrl, pipelineEntries } from './lib/pipeline-md.mjs';
@@ -269,10 +270,28 @@ function compileExactLocation(value) {
   return matcher;
 }
 
-function compileLocationKeywordList(value, { stateNameSkipsDc = false } = {}) {
+// "London, ON", "Berlin, CT" and "Leeds, Alabama" are not the city they picked. One place with a region only: "London, New York" is two cities.
+const REGIONS_ABROAD = ['ontario', ...USPS_STATES.map(([name]) => name).filter((name) => !/^(?:new york|washington|georgia)$/.test(name))];
+const CITY_AND_REGION = new RegExp(`^[^,;|/·]+,\\s*(?!ny\\b)([a-z]{2}|${REGIONS_ABROAD.join('|')})(?:,\\s*(?:usa?|united states|canada|ca))?$`);
+// Cities of the same name that a post gives with their country. By name, because "Bengaluru, Singapore" is two places.
+const NAMESAKES = new Map(Object.entries({ hyderabad: 'PK', bengaluru: 'PK', lagos: 'PT MX', valencia: 'VE', barcelona: 'VE', guadalajara: 'ES', perth: 'GB', newcastle: 'AU ZA', london: 'ZA', melbourne: 'GB', wellington: 'ZA', cambridge: 'NZ', santiago: 'CL DO PA CU', 'mérida': 'ES MX VE', merida: 'ES MX VE', birmingham: 'US', manchester: 'US', vancouver: 'US', warsaw: 'US' }).map(([city, codes]) => [city, codes.split(' ')]));
+const inNamesake = (label, { codes, name }) => {
+  const lower = label.replace(/(,\s*[a-z]{2})\s+\d{5}(?:-\d{4})?(?!\d)/g, '$1'); // "Dublin, CA 94568"
+  if (isLongerName(lower, name, codes)) return true;
+  if (/^[^;|/·]+,[^;|/·]+$/.test(lower) && NAMESAKES.get(name)?.some((code) => !codes.has(code) && code === countryCodeOf(lower.split(',').at(-1).trim()))) return true;
+  const region = CITY_AND_REGION.exec(lower)?.[1];
+  if (!region) return false;
+  const itsOwn = [...codes].some((country) => withoutForeignRegionCode(`${lower}, ${countryName(country)}`) !== `${lower}, ${countryName(country)}`); // the WA of "Perth, WA"
+  return (!codes.has('CA') && /^(?:on|ns|ontario)$/.test(region)) || (!itsOwn && isPlaceIn(lower, codes) === false);
+};
+
+const withoutAccents = (text) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC');
+
+function compileLocationKeywordList(value, { letsIn = false } = {}) {
   // Two uppercase letters are an ISO country code and keep their case: in lower case "IN" would match "in" in
   // "Anywhere in the World". The URL hint is in lower case, so a code never matches it.
   const raw = value == null ? [] : (Array.isArray(value) ? value : [value]);
+  const homes = letsIn ? homeCountryCodes(normalizeKeywordList(raw).filter((k) => !WORLDWIDE_KEYWORD.test(k))) : new Set();
   return raw
     .filter(k => typeof k === 'string' && k.trim())
     .map((entry) => {
@@ -280,17 +299,29 @@ function compileLocationKeywordList(value, { stateNameSkipsDc = false } = {}) {
       const exact = EXACT_LOCATION_PREFIX.exec(trimmed);
       if (exact) return compileExactLocation(exact[1]);
       if (DC_ENTRY_RE.test(trimmed)) return (lower) => DC_LOCATION_RE.test(lower);
-      if (stateNameSkipsDc && trimmed.toLowerCase() === 'washington') {
+      if (letsIn && trimmed.toLowerCase() === 'washington') {
         const state = compileLocationKeyword('washington');
         // `display` is passed only when `lower` is the URL hint.
         return (lower, _original, display) => state(withoutDcCity(hintWithoutDcCity(lower, display)));
       }
       if (!/^[A-Z]{2}$/.test(trimmed)) {
         // "Germany" also names "Deutschland", "remote" also names "Homeoffice": one matcher for each spelling.
-        const names = locationNameVariants(trimmed.toLowerCase());
+        const written = locationNameVariants(trimmed.toLowerCase());
+        const names = [...new Set([...written, ...written.map(withoutAccents)])]; // "Merida, Yucatan"
         const matchers = names.map(compileLocationKeyword);
-        // The countries the entry names, for a place that ends in a code ("Ottawa, ON, CAN").
-        return Object.assign((...args) => matchers.some(m => m(...args)), { countries: countryKeywordCodes(names) });
+        // Their own country too: somebody in Canada who picks London can mean "London, ON".
+        const known = letsIn ? knownCity(trimmed) : null;
+        // A city on no list of mine is in a country of theirs: "Panama City, FL" is not, for somebody in Panama.
+        const city = known ? { codes: new Set([known.code, ...homes]), name: known.name }
+          : homes.size && !homes.has('US') && !names.some((name) => GENERIC_REMOTE_ALLOW.has(name)) ? { codes: homes, name: trimmed.toLowerCase() } : null;
+        const around = letsIn ? aroundCity(trimmed).map(compileLocationKeyword) : [];
+        // "名古屋市港区" is a ward of Nagoya: the wards of Tokyo stand without a 市. "Minato-ku, Nagoya" and "Century City, Los Angeles" name another city themselves.
+        const itsOwn = new Set([trimmed, ...(letsIn ? aroundCity(trimmed) : [])].map(knownCity));
+        const beside = (text) => /市\p{Script=Han}+区/u.test(text) || text.split(',').slice(1).map((part) => part.trim()).some((part) => (knownCity(part) && !itsOwn.has(knownCity(part))) || (!homes.has('US') && US_CITY_LABELS.has(part)));
+        const isIn = (text) => !beside(text) && (!city || isPlaceIn(text, city.codes) !== false);
+        const countries = countryKeywordCodes(names);
+        const [country] = letsIn ? countries : [];
+        return Object.assign((lower, ...more) => (matchers.some(m => m(country ? withoutNamesakesOf(lower, country) : lower, ...more)) && !(city && inNamesake(lower, city))) || (around.some(m => m(lower)) && isIn(lower)), { countries });
       }
       const re = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${trimmed}(?![\\p{L}\\p{M}\\p{N}])`, 'u');
       return (lower, original) => typeof original === 'string' && re.test(original);
@@ -306,7 +337,7 @@ function compileUsStateAbbrev(abbr) {
   const re = new RegExp(`(?:,\\s*${escaped}(?![\\p{L}\\p{M}\\p{N}])|(?:^|[^\\p{L}\\p{M}\\p{N}])${escaped}[^\\p{L}\\p{M}\\p{N}]*$)`, 'u');
   // "Pune, IN" is in India, and the WA of "Perth, WA, Australia" is not Washington.
   return (lower) => lower.includes(abbr)
-    && placesWithoutCountryCode(withoutCityCountryCode(lower, abbr)).some((place) => re.test(withoutForeignRegionCode(place)));
+    && placesWithoutCountryCode(withoutCityCountryCode(lower, abbr)).some((place) => re.test(withoutOwnRegion(withoutForeignRegionCode(place))));
 }
 
 // A place that ends in the code of another country has no US state: "Bengaluru, Karnataka, IN" is not Indiana.
@@ -387,15 +418,32 @@ const WORLDWIDE_LOCATION_LABELS = new Set([
 const BARE_US_LABELS = new Set(['united states', 'united states of america', 'usa', 'us', 'u.s.', 'u.s', 'u.s.a.', 'u.s.a']);
 
 // "Remote - US", "Remote (US)", "US; Remote": the same label, which says itself that the job is remote.
-const REMOTE_LABEL_WORDS = /(?<![\p{L}\p{N}])(?:(?:fully|100%)[\s-]+)?(?:remote(?:ly|[ -]first(?=,))?|wfh|telecommut(?:e|ing))(?![\p{L}\p{N}])/gu;
+const REMOTE_LABEL_WORDS = /(?<![\p{L}\p{N}])(?:(?:fully|100%)[\s-]+)?(?:remote(?:ly|[ -]first(?=,))?|wfh|telecommut(?:e|ing)|virtual(?:ly)?)(?![\p{L}\p{N}])/gu;
 const withoutRemoteWords = (lower) => lower.replace(REMOTE_LABEL_WORDS, ' ').replace(/\b(?:only|in|within|the|based)\b/g, ' ').replace(/[()[\],;:|/·–—-]+/g, ' ').replace(/\s+/g, ' ').trim();
 const isRemoteUsLabel = (lower) => lower.search(REMOTE_LABEL_WORDS) >= 0 && BARE_US_LABELS.has(withoutRemoteWords(lower));
 
 // Cities that boards write without a state, as the whole label. A city of the same name elsewhere is much smaller, or is written with its country.
-const US_CITY_LABELS = new Set(['san francisco', 'san francisco bay area', 'sf bay area', 'bay area', 'los angeles', 'seattle', 'chicago', 'boston', 'austin', 'denver', 'atlanta', 'miami', 'dallas', 'houston', 'philadelphia', 'san diego', 'palo alto', 'mountain view', 'menlo park', 'nyc', 'new york city', 'washington dc']);
+const US_CITY_LABELS = new Set([
+  ...US_METRO_SPEC.trim().split('\n').flatMap((metro) => metro.split('|').map((city) => city.split(',')[0].toLowerCase().replace(/\bst\./, 'st'))).filter((city) => !knownCity(city)),
+  ...('sf|san francisco bay area|sf bay area|bay area|silicon valley|menlo park|nyc|new york city|brooklyn|manhattan|washington dc|foster city|burlingame|emeryville|culver city|el segundo|fresno|hoboken|pittsburgh|research triangle park|memphis|knoxville|chattanooga|louisville|lexington|richmond|charlottesville|herndon|huntsville|boulder|colorado springs|tucson|albuquerque|reno|boise|honolulu|anchorage|madison|green bay|ann arbor|fort wayne|columbus|cleveland|toledo|cincinnati|saint louis|omaha|lincoln|wichita|tulsa|oklahoma city|baton rouge|jacksonville|tallahassee|gainesville|savannah|el paso|frisco|dallas-fort worth|dfw|rochester|syracuse|ithaca|new haven|worcester').split('|'),
+]);
+// "NYC (Hybrid)", "Austin HQ": how they work there, or what the office is.
+const withoutOfficeWords = (lower) => withoutRemoteWords(lower.replace(/(?<![\p{L}\p{N}])(?:hybrid|on-?site|in-?office|in-?person|offices?|hq|headquarters|(?:greater|metro|area)(?= )|(?<= )(?:metro|area))(?![\p{L}\p{N}])/gu, ' ').replace(/\b(st|d|c)\./g, '$1'));
+const inUsCity = (lower) => lower.split(/[;|/·]|\s(?:or|and|&)\s/).some((place) => US_CITY_LABELS.has(withoutOfficeWords(place)) || US_CITY_LABELS.has(withoutRemoteWords(place)));
+// "Remote (US - Continental)", "Anywhere in the US", "Remote, US & Canada". Not "Non-US", nor a shift that somebody elsewhere works: "Bengaluru (US hours)".
+// In capitals only: "us" is a word.
+const NAMES_US = /(?<![\p{L}\p{N}])(?:USA?|U\.S\.(?:A\.?)?)(?![\p{L}\p{N}])(?!\s*(?:client|shift|(?:business |working )?hours|time))/u;
+const NOT_THERE = /\b(?:non|not|no|except|excluding|excl|outside)\b/i;
 
-// "Los Angeles, USA": a place in the country, and not only "Remote, USA".
-const CITY_IN_US = /^(?!.*\bremote)[\p{L}\p{M}.' ]+,\s*(?:usa|us|u\.s\.a?\.?)$/u;
+// "Los Angeles, USA" and "US-WA-Seattle": a place in the country, and not only "Remote, USA".
+const CITY_IN_US = /^(?!.*\bremote)(?:[\p{L}\p{M}.' ]+,\s*(?:usa|us|u\.s\.a?\.?)$|usa? ?- ?[a-z]{2} ?- ?\p{L})/u;
+
+// "Osasco - SP", "Cotia/SP", "SP - Vila Olímpia": how boards in Brazil write a place, without the country. Behind a comma only the states that are no one else's: "Boston, MA".
+const BRAZIL_STATE = /(?:\s[-–]\s?|\/)(?:A[CLMP]|BA|CE|DF|ES|GO|M[AGST]|P[ABEIR]|R[JNORS]|S[CEP]|TO)\s*(?=$|[(/;|]|-\s)|^(?:SP|RJ|MG)\s[-–]\s|,\s*(?:SP|RJ|MG|RS|DF|GO|CE|RN)\s*(?=$|[(/;|]|-\s)/;
+// The same for a town on no list of mine in Canada or Australia: "Guelph, ON", "Geelong, VIC". Tijuana has a BC of its own.
+const OWN_REGION = Object.entries({ BR: BRAZIL_STATE, CA: /^(?!.*\b(?:Tijuana|Mexicali|Ensenada)\b).*,\s*(?:ON|QC|BC|AB|MB|SK|NS|NB|NL|PE|PEI)\s*(?=$|[(/;|,]|-\s)/, AU: /,?\s(?:NSW|VIC|QLD|TAS|ACT)(?:\s\d{4})?\s*(?=$|[(/;|,]|-\s)/ });
+// No other country has a region with one of these codes, so "London, ON" is there for certain.
+const IN_CANADA = /^[^,;|/]+,\s*(?:ON|QC|AB|MB|NS|NB)$/;
 
 // How they work or how many places there are, and not one place: as good as no location.
 const NO_PLACE_LABEL = /^(?:hybrid|on[- ]?site|in[- ]?office|flexible|n\/a|(?:multiple|various|several|\d+\+?) (?:locations|cities|offices))$/;
@@ -403,6 +451,7 @@ const NO_PLACE_LABEL = /^(?:hybrid|on[- ]?site|in[- ]?office|flexible|n\/a|(?:mu
 const WORLDWIDE_KEYWORD = /^(?:worldwide|global)$/;
 const GENERIC_REMOTE_ALLOW = new Set(['remote', 'remote work', 'work from home', 'anywhere', 'distributed', ...locationNameVariants('remote')]);
 const US_STATE_NAMES = new Set(USPS_STATES.map(([name]) => name).filter(name => !US_STATE_NAMES_ALSO_COUNTRIES.has(name)));
+const ENDS_IN_STATE_CODE = new RegExp(`,\\s*(?:${USPS_STATES.map(([, code]) => code).join('|')})[^\\p{L}\\p{N}]*$`, 'iu');
 const US_STATE_NAME_MATCHERS = [...US_STATE_NAMES].map(compileLocationKeyword);
 
 // Does a keyword name the metro of one of the posting's US places? One that also names the state of the metro does not
@@ -424,10 +473,10 @@ function matchesMetro(original, matchers) {
 export function buildLocationFilter(locationFilter) {
   if (!locationFilter) return () => true;
   const alwaysAllowKeywords = normalizeKeywordList(locationFilter.always_allow).map(foldLocationWhitespace);
-  const alwaysAllow = compileLocationKeywordList(locationFilter.always_allow, { stateNameSkipsDc: true });
+  const alwaysAllow = compileLocationKeywordList(locationFilter.always_allow, { letsIn: true });
   // "Dublin, OH" does not say "United States", so a US entry brings the states along, or `block: [Dublin]` would reject it.
-  const usExpansion = alwaysAllowKeywords.some(k => US_COUNTRY_ALWAYS_ALLOW.has(k));
-  if (usExpansion) {
+  const usAlways = alwaysAllowKeywords.some(k => US_COUNTRY_ALWAYS_ALLOW.has(k));
+  if (usAlways) {
     alwaysAllow.push(...US_STATE_ALWAYS_ALLOW_MATCHERS);
   }
   // Workday calls a remote job "Work from Home, United States", so `remote` in `allow` admits that label too.
@@ -436,16 +485,19 @@ export function buildLocationFilter(locationFilter) {
     ? [...[locationFilter.allow].flat(), 'Work from Home']
     : locationFilter.allow;
   const allowKeywords = normalizeKeywordList(allowList).map(foldLocationWhitespace);
-  const allow = compileLocationKeywordList(allowList, { stateNameSkipsDc: true });
+  const allow = compileLocationKeywordList(allowList, { letsIn: true });
   // A worldwide job counts only when the lists hold nothing but countries: a list with a city in it is not widened.
   const countryOnlyAllow = allowKeywords.length > 0
     && [...alwaysAllowKeywords, ...allowKeywords].every(isCountryKeyword);
-  // An empty `allow` passes everything that is not blocked. A matcher in it would reject every other place.
-  if (usExpansion && allow.length > 0) {
-    allow.push(...US_STATE_ALLOW_MATCHERS);
-  }
   // "Remote" says nothing about where. When the lists name a home country, it cannot admit a place elsewhere ("Remote (Hong Kong)" for a US list).
   const genericRemoteAllow = new Set(allow.filter((_, i) => GENERIC_REMOTE_ALLOW.has(allowKeywords[i])));
+  // "Anywhere in the United States" for someone abroad: the US stands in `allow`, so the states come after their own `block`.
+  // Not beside a plain "remote", which with a country means remote work there.
+  const usExpansion = usAlways || (!genericRemoteAllow.size && allowKeywords.some(k => US_COUNTRY_ALWAYS_ALLOW.has(k)));
+  // An empty `allow` passes everything that is not blocked. A matcher in it would reject every other place.
+  if (usExpansion && allow.length > 0) {
+    allow.push(...US_STATE_ALLOW_MATCHERS, ...(usAlways ? [] : US_STATE_ALWAYS_ALLOW_MATCHERS));
+  }
   // `exact:United States` names the home country too. Not for usExpansion above: the states would admit the "City, ST" that `exact:` keeps out.
   // Both spellings: the country list knows "u.s." and not "u.s", but "united states" and not "united states.".
   const homeKeywords = [...alwaysAllowKeywords, ...allowKeywords].flatMap((k) => {
@@ -459,11 +511,17 @@ export function buildLocationFilter(locationFilter) {
   const placeKeywords = homeKeywords.filter((k) => !WORLDWIDE_KEYWORD.test(k));
   const home = homeCountryCodes(placeKeywords, US_STATE_NAMES);
   const usHome = home.has('US');
+  const theirCities = usHome ? homeKeywords.filter((k) => usStatesOf(k).length) : [];
+  const theirStates = theirCities.flatMap(usStatesOf);
   const remoteHome = placeKeywords.length < homeKeywords.length ? home : new Set();
-  // A country in `always_allow` lets in all of it, so its other names and its known cities count too.
+  // A country in the lists lets in all of it, so its other names and its known cities count too: "Germany" is "Anywhere in Germany".
   // Not for the US: its state codes are also countries, and its rules are above.
-  const wholeCountry = homeCountryCodes(alwaysAllowKeywords.filter(isCountryKeyword));
+  const [wholeCountry, alsoCountry] = [alwaysAllowKeywords, allowKeywords].map((keywords) => homeCountryCodes(keywords.filter(isCountryKeyword)));
   wholeCountry.delete('US');
+  alsoCountry.delete('US');
+  // In `allow` a place that ends in a US state code is only their country when the code was read as it above: "Sunnyvale, CA" is not in Canada.
+  const inOwnRegion = (place) => OWN_REGION.some(([code, region]) => home.has(code) && region.test(place)) && ((home.has('CA') && IN_CANADA.test(place)) || !namesPlaceOutsideHome(place, home));
+  const inCountry = (written) => { const place = withoutOwnRegion(written); return inOwnRegion(written) || namesHome(place, wholeCountry, namesUsState) || (!ENDS_IN_STATE_CODE.test(place) && namesHome(place, alsoCountry, namesUsState)); };
   const namesUsState = (segment) => US_STATE_NAME_MATCHERS.some(m => m(segment));
   const outsideHome = (original, hint) => namesPlaceOutsideHome(hint ? `${original}; ${withUsStateComma(hint)}` : original, homeCountries, namesUsState);
   const block = compileLocationKeywordList(locationFilter.block);
@@ -482,9 +540,11 @@ export function buildLocationFilter(locationFilter) {
     if (lower === '' && hint === '') return !strict;
     const matches = (m) => (lower !== '' && m(lower, original)) || (hint !== '' && m(hint, undefined, lower))
       || countryCodes.some(code => m.countries?.has(code));
-    // A city can be a whole word in a place elsewhere: "Porto" admits "Porto Alegre, Brazil" although Brazil is in `block`.
+    // A city can be a whole word in a place elsewhere: "Victoria" admits "Victoria, Entre Ríos, Argentina" although Argentina is in `block`.
     // The person puts countries in `block_hard`, which are never a wrong rejection.
     if (blockHard.length > 0 && blockHard.some(matches)) return false;
+    const only = theirStates.length && !theirCities.some((city) => lower.includes(city)) ? onlyInStates(original) : [];
+    if (only.length && !only.some((state) => theirStates.includes(state))) return false;
     // Before `block`, so that a posting in several places survives one blocked city. Either field will do.
     if (alwaysAllow.length > 0 && alwaysAllow.some(matches)) return true;
     if (block.length > 0 && block.some(matches)) return false;
@@ -497,13 +557,18 @@ export function buildLocationFilter(locationFilter) {
     const mayBeRemote = ['', 'remote'].includes(offerWorkMode(offer));
     if (usHome && BARE_US_LABELS.has(lower) && (remoteHome.size ? mayBeRemote : offerWorkMode(offer) === 'remote')) return true;
     if (usHome && isRemoteUsLabel(lower) && mayBeRemote) return true;
-    if (usExpansion && (US_CITY_LABELS.has(withoutRemoteWords(lower)) || CITY_IN_US.test(lower))) return true;
-    if (namesHome(original, wholeCountry, namesUsState)) return true;
+    if (usExpansion && (inUsCity(lower) || CITY_IN_US.test(lower))) return true;
+    if (usExpansion && remoteHome.size && mayBeRemote && NAMES_US.test(original) && !NOT_THERE.test(lower)) return true;
+    if (inCountry(original) || inCountry(withUsStateComma(hint))) return true;
     if (remoteHome.size && mayBeRemote && isRemoteAtHome(original, remoteHome) && !namesPlaceOutsideHome(withUsStateComma(hint), remoteHome, namesUsState)) return true;
     if (!strict && countryOnlyAllow && WORLDWIDE_LOCATION_LABELS.has(lower)) return true;
-    // Last, after `block`: a remote title never rescues a blocked place or one outside the home countries.
+    // "Data Scientist (EMEA remote)" with an address in London is for all of EMEA.
+    if (remoteHome.size && mayBeRemote && (offerWorkMode(offer) === 'remote' || titleSignalsRemote(title))
+      && String(title ?? '').toLowerCase().split(/[()[\]|,;]|\s[-–—]\s/).some((part) => isRemoteAtHome(withoutRemoteWords(part), remoteHome))) return true;
+    // Last, after `block`: a remote title never rescues a blocked place or one outside the home countries, unless it names home: "Engineer (Remote, India)" in "Singapore".
     if (outsideHome(original, hint)) return false;
-    return locationFilter.remote_title_fallback !== false && titleSignalsRemote(title);
+    if (locationFilter.remote_title_fallback === false || !titleSignalsRemote(title)) return false;
+    return !home.size || !namesPlaceOutsideHome(`${original}; ${withUsStateComma(hint)}`, home, namesUsState) || namesHome(title, home, namesUsState);
   };
 }
 
@@ -1679,6 +1744,13 @@ function normalizeBlacklistDomain(domain) {
   return hostname.replace(/\.$/, '').replace(/^(?:\*?\.|www\.(?=.+\.))/, '');
 }
 
+/** The name in the address of a site: "infosys.com" and "https://www.infosys.com/careers" are Infosys. '' when it is no address, or one of a job board. */
+function nameInSite(company) {
+  const [site] = normalizeBlacklistDomain(company).split(/\/$/);
+  // "x.ai" is not the company X.
+  return /^(?:[a-z\d-]+\.)*?(?:([a-z\d-]+)\.(?:(?:co|com)\.[a-z]{2}|com|net|org|in|de|eu|us|uk|fr|nl|es|it|ch|at|se|pl|jp|cn)|([a-z\d-]{3,})\.(?:io|ai|co|dev|app|tech))$/.exec(site)?.slice(1).find(Boolean) ?? '';
+}
+
 /** What stands in the blacklist with the scope `domain` and is no address of a site. @param {ReturnType<typeof parseBlacklist>} blacklist */
 export const notSites = (blacklist) => [...blacklist].filter(([key]) => /^domain:(?![a-z\d.-]+\.[a-z\d-]+$)/.test(key)).map(([, { company }]) => company);
 
@@ -1709,6 +1781,9 @@ export function parseBlacklist(text) {
       scope: scope === 'domain' ? 'domain' : 'company',
       reason: cells[4] || '',
     });
+    // Typed as an address, it is the company by that name too. "Booking.com" keeps its own key above.
+    const named = scope === 'domain' ? '' : normalizeCompany(nameInSite(company));
+    if (named && !entries.has(named)) entries.set(named, entries.get(key));
   }
   return entries;
 }

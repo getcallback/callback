@@ -35,7 +35,7 @@ import { roleFuzzyMatch } from './role-matcher.mjs';
 import { localToday } from './lib/local-today.mjs';
 import {
   resolveTrackerPath, writeFileAtomic, loadCanonicalStates, readStatus, unclearRow, resolveCanonicalState, stripStatusDecoration, statusTextAfterDate, statusDateInCell,
-  prependNote, hasNoteEntry, normalizeCompany, cell, CLI_EXIT, makeCliFailWith, makeCliFailUsage, acquireTrackerLockForCli,
+  prependNote, hasNoteEntry, withoutNoteEntry, normalizeCompany, cell, CLI_EXIT, makeCliFailWith, makeCliFailUsage, acquireTrackerLockForCli,
   companiesMatchIgnoringCorporateForm,
 } from './tracker-utils.mjs';
 import { getCallbackRoot, resolveTrackerPathForWrite } from './path-resolver.mjs';
@@ -64,6 +64,8 @@ const USAGE = `Usage: node engine/set-status.mjs <tracker#|company> <state> [--n
   --report N         Select the row whose Report cell links report #N
   --note "..."       Append to the Notes cell ("; "-separated, idempotent)
   --note=VALUE       Pass a literal note, including text beginning with --
+  --drop-note "..."  Take that entry out of the Notes cell again. Also with --undo,
+                     for a note that came with the change
   --role "..."       Disambiguate when several rows share the company (fuzzy match)
   --on YYYY-MM-DD    Real event date for the status-log entry (defaults to today —
                      pass it when the transition happened earlier than it is recorded)
@@ -127,8 +129,8 @@ function renderStatesSection() {
 
 const rawArgs = process.argv.slice(2);
 const positional = [];
-const flags = { note: null, role: null, on: null, row: null, report: null, source: null, force: false, undo: false, detachJdArchive: false, json: false, expectRow: null, expectStatus: null };
-const VALUE_FLAGS = { '--note': 'note', '--role': 'role', '--on': 'on', '--row': 'row', '--report': 'report', '--source': 'source', '--expect-row': 'expectRow', '--expect-status': 'expectStatus' };
+const flags = { note: null, dropNote: null, role: null, on: null, row: null, report: null, source: null, force: false, undo: false, detachJdArchive: false, json: false, expectRow: null, expectStatus: null };
+const VALUE_FLAGS = { '--note': 'note', '--drop-note': 'dropNote', '--role': 'role', '--on': 'on', '--row': 'row', '--report': 'report', '--source': 'source', '--expect-row': 'expectRow', '--expect-status': 'expectStatus' };
 
 /**
  * Whether the person asks for help. "--help" as the value of a flag does not count. It runs before the arguments
@@ -566,6 +568,12 @@ try {
       replaceCellValue(colmap.notes, existing && existing !== '—' && existing !== '-' ? `${existing}; ${note}` : note);
       noteChanged = true;
     }
+  }
+
+  const without = flags.dropNote && colmap.notes != null ? cell(flags.dropNote) : null;
+  if (without && hasNoteEntry(parts[colmap.notes], without)) {
+    replaceCellValue(colmap.notes, withoutNoteEntry(parts[colmap.notes], without));
+    noteChanged = true;
   }
 
   authoredNotes = dropLeadingNote(colmap.notes == null ? '' : parts[colmap.notes], movedStatus);

@@ -147,9 +147,7 @@ test("a value that goes on over more lines is replaced whole, and the comments a
 
 test("shapes the line edit does not place return null, so the route falls back to yaml.dump", () => {
   for (const [shape, source, patch] of [
-    ["flow section", "candidate: { full_name: A }\n", { candidate: { full_name: "B" } }],
-    ["scalar section", "follow_ups: off\n", { follow_ups: { enabled: true } }],
-    ["mapping value", "candidate:\n  location:\n    city: A\n", { candidate: { location: "B" } }],
+    ["an anchor that another section points at", "candidate:\n  city: &home Pune\nlocation:\n  city: *home\n", { candidate: { city: "Goa" } }],
     ["document end marker", "candidate:\n  full_name: A\n...\n", { follow_ups: { enabled: true } }],
   ]) {
     const expected = merged(source, patch);
@@ -158,8 +156,19 @@ test("shapes the line edit does not place return null, so the route falls back t
   }
 });
 
+test("a section in a shape the line edit does not place is written anew, and every other line stays", () => {
+  const rest = "# mine\nlocation: # where\n  city: Pune # home\n\n# pay\n";
+  for (const [shape, section, next] of [
+    ["flow section", "candidate: { full_name: A } # me\n", "# me\ncandidate:\n  full_name: B\n"],
+    ["flow section on more lines", "candidate: {\n  full_name: A, # first\n  email: a@b.example\n  }\n", "# first\ncandidate:\n  full_name: B\n  email: a@b.example\n"],
+    ["anchor on the section", "candidate: &me\n  full_name: A # first\n", "# first\ncandidate:\n  full_name: B\n"],
+    ["mapping value", "candidate:\n  full_name:\n    first: A\n", "candidate:\n  full_name: B\n"],
+    ["scalar section", "candidate: off\n", "candidate:\n  full_name: B\n"],
+  ]) assert.equal(edit(`${rest}${section}\nlanguage: { ui: en }\n`, { candidate: { full_name: "B" } }), `${rest}${next}\nlanguage: { ui: en }\n`, shape);
+});
+
 test("a result that does not parse to the expected document is never returned", () => {
   const source = "candidate:\n  full_name: A\n";
-  assert.equal(patchProfileText(source, { candidate: { full_name: "B" } }, { candidate: { full_name: "C" } }), null);
+  assert.equal(patchProfileText(source, { candidate: { full_name: "B" } }, { candidate: { full_name: "B" }, location: { city: "Pune" } }), null);
 });
 

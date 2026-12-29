@@ -51,3 +51,25 @@ test("a claim that is new is asked about line by line, and a yes is taken for wo
   const other = (await saveCv("1", version, cv)).problems.find(({ title }) => /450/.test(title));
   assert.deepEqual([other.title, other.vouch, /Change it there first/.test(other.why)], ["“450 teams” is new to me.", undefined, true], "a yes that would leave both figures in their history is not offered");
 });
+
+test("a CV that I printed again with newer details of theirs is the one they opened, and one with other words is not", async (t) => {
+  const root = path.join(mkdtempSync(path.join(tmpdir(), "callback-again-")), "files");
+  t.after(() => rmSync(path.dirname(root), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  await makeDemo(root, { pdfs: false });
+  process.env.CALLBACK_ROOT = root;
+  const { saveKit } = await import("../../../agent/kits.mjs");
+  const [main, mine] = [["data", "cv-approved.json"], ["output", "001.json"]].map((at) => path.join(root, ...at));
+  mkdirSync(path.join(root, "output"), { recursive: true });
+  copyFileSync(main, mine);
+  writeFileSync(path.join(root, "output", "001.html"), "");
+  saveKit("1", { cv: { json: "output/001.json", html: "output/001.html", pdf: "output/001.pdf" } }, root);
+  const { openCv, saveCv } = await import("../../src/lib/cv-page/server.ts");
+  const { cv, version } = await openCv("1");
+  cv.experience[0].bullets.push("Taught 47 engineers to read a report");
+  const change = (file, how) => { const page = JSON.parse(readFileSync(file, "utf8")); how(page); writeFileSync(file, JSON.stringify(page)); };
+  for (const file of [main, mine]) change(file, (page) => { page.candidate.phone = "+91 90000 11111"; page.experience[0].dates = "Jan 2021 - Present"; });
+  const saved = await saveCv("1", version, cv);
+  assert.deepEqual([saved.stale, saved.problems?.map(({ vouch }) => vouch)], [undefined, ["Taught 47 engineers to read a report"]]);
+  change(mine, (page) => { page.experience[0].bullets[0] = "Leads the search team"; });
+  assert.equal((await saveCv("1", version, cv)).stale, true);
+});

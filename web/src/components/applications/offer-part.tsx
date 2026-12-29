@@ -12,12 +12,13 @@ import { Note } from "@/components/ui/note";
 import { sends } from "@/components/ui/press";
 import type { Application, Kit, MoreTime, Person, Reason, Work } from "@/lib/agent/types";
 import { cn } from "@/lib/cn";
-import { addressFor, offerTurn, offerWait, unnamed, YES_REPLY } from "@/lib/applications.mjs";
+import { addressFor, offerTurn, offerWait, toWhom, unnamed, YES_REPLY } from "@/lib/applications.mjs";
 import { MAX_CV_SOURCE_CHARS, TOO_LONG } from "@/lib/cv/upload.mjs";
 import { isNear, longDay } from "@/lib/interviews/words.mjs";
 import { asChanged, isNewVersion, money, moneyName, partsOf } from "@/lib/money.mjs";
 import { mailLink } from "@/lib/mail-link.mjs";
-import { againstNow, askAboutShares, askTime, dayOff, leftOut, monthly, sayNo, sayYes, sharesCount, weekAfter } from "@/lib/offers.mjs";
+import { againstNow, askAboutShares, askTime, dayOff, leftOut, monthly, notSalary, sayNo, sayYes, sharesCount, weekAfter, onThePhone } from "@/lib/offers.mjs";
+import { asMessage, languageOf, saysIn } from "@/lib/their-language.mjs";
 import { useCommand } from "@/lib/use-command";
 import { useDraft } from "@/lib/use-draft";
 import { whenBack } from "@/lib/when-back.mjs";
@@ -36,7 +37,7 @@ const MORE_TIME = "Asking for more time";
 const and = new Intl.ListFormat("en", { type: "conjunction" });
 
 /** The offer: pasted or dropped, then what it comes to, what to settle and what to write back. The rest folds away. `named`: the pay they told this company. `backing`: work of theirs that supports asking for more. `short`: how far it is under their lowest and under the post. `time`: the day to ask for instead of theirs. `reason`: the other offer they could give as one. `beside`: I have read another offer too. `main`: nothing else on the page is more pressing. `onStatus`: they signed it, or said no. */
-export function OfferPart({ application, kit, work, pay: mine, named, backing, short, time, reason, reasoning, beside, people, saving, onStatus, main = true }: { application: Application; kit: Kit | null; /** Reading it. */ work?: Work; pay: PayNotes | null; named: string | null; backing: string[]; short: string | null; time: MoreTime | null; reason: Reason | null; /** Writing the reply with it. */ reasoning?: Work; beside: boolean; people: Person[]; saving: boolean; onStatus: (next: string) => Promise<boolean>; main?: boolean }) {
+export function OfferPart({ application, kit, work, pay: mine, named, backing, short, time, reason, reasoning, beside, people, me, saving, onStatus, main = true }: { application: Application; kit: Kit | null; /** Reading it. */ work?: Work; pay: PayNotes | null; named: string | null; backing: string[]; short: string | null; time: MoreTime | null; reason: Reason | null; /** Writing the reply with it. */ reasoning?: Work; beside: boolean; people: Person[]; /** Their own name. */ me?: string; saving: boolean; onStatus: (next: string) => Promise<boolean>; main?: boolean }) {
   const { n, company, keeps } = application;
   const router = useRouter();
   const offer = kit?.offer;
@@ -46,8 +47,8 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
   const pasted = kit?.replies?.find((reply) => reply.kind === "offer" && !reply.call && reply.at > (offer?.at ?? "") && isNewVersion(reply.text, offer?.text))?.text;
   const [text, setText] = useDraft(`offer-${n}`, work?.status, offer ? "" : pasted);
   // What they said on the phone, from the notes of those calls, is what the paper is held against.
-  const onThePhone = kit?.replies?.filter(({ call, kept, scam }) => call && kept && !scam).flatMap(({ facts = [] }) => facts.map(({ says }) => says)).join("\n") ?? "";
-  const [promised, setPromised] = useDraft(`promised-${n}`, work?.status, onThePhone);
+  const noted = onThePhone(kit);
+  const [promised, setPromised] = useDraft(`promised-${n}`, work?.status, noted);
   const [opening, setOpening] = useState(false);
   const file = useRef<HTMLInputElement>(null);
   const take = async (given?: File | null) => {
@@ -99,7 +100,7 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
       <form onSubmit={sends(read)} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void take(e.dataTransfer.files[0]); }}>
         <Band title={offer ? "Their new version." : `${company} ${keeps ? "wants to keep you" : "made you an offer"}.`} why={`${offer || keeps ? "" : "Congratulations. "}Before you answer, paste the letter or drop the file. I tell you what it pays each month, what is missing and by when they want an answer.${offer ? "" : " If they only told you, thank them, agree to nothing yet, and ask for it in writing with the day they want your answer."}`}>
           <Field label="The offer" hint={`${offer && partsOf(text).length > 1 ? "Their message names only what changes, so the offer before it stands under it. " : ""}It is saved on this computer. Only Claude gets the text, to read it.`}><Textarea mic={false} value={text} readOnly={opening} onChange={(e) => { setText(e.target.value); setProblem(null); }} className="field-sizing-content max-h-64 min-h-24" /></Field>
-          <details open={onThePhone !== ""}><summary className="text-sm font-medium">Did they promise you anything else?</summary><Field label="What they promised" hint="On a call or by email: pay, bonus, office days, start date." className="mt-2"><Textarea value={promised} onChange={(e) => setPromised(e.target.value)} className="field-sizing-content min-h-24" /></Field></details>
+          <details open={noted !== ""}><summary className="text-sm font-medium">Did they promise you anything else?</summary><Field label="What they promised" hint="On a call or by email: pay, bonus, office days, start date." className="mt-2"><Textarea value={promised} onChange={(e) => setPromised(e.target.value)} className="field-sizing-content min-h-24" /></Field></details>
           {(problem ?? (work?.status === "failed" ? work.error : null)) && <Note kind="problem" title={problem ?? work?.error ?? ""} />}
           <div className="flex flex-wrap items-center gap-2">
             <Button type="submit" variant={main ? "primary" : "secondary"} disabled={opening}>{opening ? "Opening the file" : "Read it for me"}</Button>
@@ -147,7 +148,10 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
   // Where they work already there is no first day.
   const ties = { ...figures, answer_by: answer, ...(keeps && { start_on: null }) };
   const others = time?.others.length ? `${time.others.length > 3 ? `${time.others.length} other companies` : and.format(time.others)} ${time.others.length === 1 ? "has" : "have"} not decided yet.` : time?.offers.length ? `You also have an offer from ${and.format(time.offers)}.` : null;
-  const message = { to: addressFor({}, kit.replies, people), subject: `Your offer for ${application.title}`, saving };
+  const theirs = languageOf(offer.text);
+  const offers = kit.replies?.filter(({ kind }) => kind === "offer");
+  const mail = (text: string) => asMessage(text, { to: toWhom({ company, replies: offers?.length ? offers : kit.replies }, "more_time")?.name, me }, theirs);
+  const message = { to: addressFor({}, offers, people) ?? addressFor({}, kit.replies, people), subject: saysIn(theirs)?.offer(application.title) ?? `Your offer for ${application.title}`, saving };
   const answers: [Answer, string][] = [...(agreed ? [] : [["yes", "Say yes"] as [Answer, string]]), ["no", "Say no"], ...(canWait ? [["time", "Ask for more time"] as [Answer, string]] : [])];
   const signed = <Button variant={agreed && main && !open ? "primary" : "secondary"} disabled={saving} onClick={() => onStatus("Hired")}>{keeps ? "I am staying" : "We have both signed"}</Button>;
   const reply = offer.lever?.reply ?? offer.reply;
@@ -179,25 +183,25 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
       <Band title={turn.title} why={turn.why}>
         <div>
           {month ? <><p className="text-2xl font-semibold tabular-nums">About {monthly(month)}</p><p className="text-quiet">a month in your bank.{total && ` They call it ${money(total.amount, currency)} a year.`}</p></>
-            : sure ? <><p className="text-2xl font-semibold tabular-nums">{money(sure, currency)}</p><p className="text-quiet">a year that you can count on.{unsure > 0 && ` Another ${money(unsure, currency)} comes only if they pay all of the variable part.`} {leftOut(figures)}</p></>
+            : sure ? <><p className="text-2xl font-semibold tabular-nums">{money(sure, currency)}</p><p className="text-quiet">a year that you can count on. {notSalary(figures)}{unsure > 0 && ` Another ${money(unsure, currency)} comes only if they pay all of the variable part.`} {leftOut(figures)}</p></>
             : <p className="font-medium">I could not find what it pays in the offer.</p>}
           {short && <p className="mt-2 font-medium text-careful">{short}</p>}
           {beside && <p className="mt-2 text-sm"><Link href="/applications/offers" className="link">See it beside your other offers</Link></p>}
         </div>
-        {agreed && signed}
-        <div role="group" aria-label="Your answer" className={cn("grid gap-2", answers.length > 1 && (answers.length === 2 ? "@sentence:grid-cols-2" : "@sentence:grid-cols-3"))}>
+        <div role="group" aria-label="Your answer" className={agreed ? "flex flex-wrap gap-2" : cn("grid gap-2", answers.length === 2 ? "@sentence:grid-cols-2" : "@sentence:grid-cols-3")}>
+          {agreed && signed}
           {answers.map(([id, name]) => <Button key={id} variant="secondary" aria-expanded={open === id} onClick={() => press(open === id ? null : id)} className="aria-expanded:bg-wash aria-expanded:text-link">{name}</Button>)}
         </div>
         {open === "yes" && !agreed && (
-          <Ready {...message} text={sayYes({ ...application, offer: application.offer })} what="how to say yes" main={main} onSent={() => log(YES_REPLY)} after={signed}>
+          <Ready {...message} text={mail(sayYes({ ...application, offer: application.offer }, theirs))} what="how to say yes" main={main} onSent={() => log(YES_REPLY)} after={signed}>
             {settle.length > 0 && <p className="text-pretty font-medium text-careful">This says yes to the offer as they wrote it. Settle the points below first, or it says yes without them.</p>}
-            <p className="text-pretty text-quiet">{keeps ? "If you said yes in a talk, wait until you have it in writing before you turn anything else down." : "Wait until both of you have signed before you resign or turn anything else down."}</p>
+            <p className="text-pretty text-quiet">{keeps ? "If you said yes in a talk, wait until you have it in writing before you turn anything else down." : "Until both of you have signed, keep any job you have and turn nothing else down."}</p>
           </Ready>
         )}
-        {open === "no" && <Ready {...message} text={sayNo(keeps)} what="how to say no" main={main} onSent={decline}><p className="text-quiet">When you say that you sent it, I close this application.</p></Ready>}
+        {open === "no" && <Ready {...message} text={mail(sayNo(keeps, theirs))} what="how to say no" main={main} onSent={decline}><p className="text-quiet">When you say that you sent it, I close this application.</p></Ready>}
         {open === "time" && (timeNote ? <Send key={timeNote.at} application={application} replies={kit.replies} message={timeNote} people={people} main={main} />
           : canWait && (
-            <Ready {...message} text={askTime(until, keeps)} what="how to ask for more time" main={main} onSent={() => log(MORE_TIME)}>
+            <Ready {...message} text={mail(askTime(until, keeps, theirs))} what="how to ask for more time" main={main} onSent={() => log(MORE_TIME)}>
               {others && <p className="text-pretty text-quiet">{others} The note does not say so.</p>}
               <Field label="Ask for until" className="max-w-field"><Input type="date" required min={today()} value={until} onChange={(e) => { if (e.target.value) setDay(e.target.value); }} /></Field>
             </Ready>

@@ -1569,6 +1569,8 @@ function countMatches(clean, { zhOwned = hanOwnedByZh(clean) } = {}) {
   const allMatches = [...clean.matchAll(COUNT_CLAIM_RE)];
   return allMatches.filter((match) => {
     if (zhOwned && match[3] !== undefined) return false;
+    // "since January 2026. Students mark": the year ends its sentence and counts nobody.
+    if (/[.,]$/.test(match[1] ?? '') && YEAR_LIKE.test(match[1].replace(/[,.]/g, ''))) return false;
     if (match[3] !== undefined && YEAR_LIKE.test(match[3].replace(/[,.]/g, ''))) {
       const classifier = match[0].slice(match[3].length, match[0].length - match[4].length);
       if (/[年月日期度]|FY/i.test(classifier)) return false;

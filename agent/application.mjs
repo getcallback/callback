@@ -9,7 +9,7 @@ import { untrue } from './claims.mjs';
 import { askClaude } from './claude.mjs';
 import { sameCompany, whoHires } from './companies.mjs';
 import { formQuestions } from './form.mjs';
-import { bannedPhrase, employerLinks, flat, isBlank, leakedPay, plainPauses, problems, repeatedRun, within } from './grounding.mjs';
+import { bannedPhrase, employerLinks, flat, foreignLines, historyLines, isBlank, leakedPay, plainPauses, problems, repeatedRun, tooWordy, within } from './grounding.mjs';
 import { pageText } from './cv-text.mjs';
 import { allKits, cvOf, openAnswers, sameQuestion, saveKit } from './kits.mjs';
 import { asksFigure } from '../web/src/lib/apply/told-once.mjs';
@@ -17,16 +17,17 @@ import { choiceWithoutProof, claimsWithoutProof } from './letter.mjs';
 import { marketRules } from './market.mjs';
 import { firstName } from './network.mjs';
 import { paidIn } from './pay-range.mjs';
-import { forbiddenPhrases, neverSay, privatePay, readProfile, theirPay, underMinimum, voice } from './person.mjs';
+import { forbiddenPhrases, neverSay, noticeWords, privatePay, readProfile, theirPay, underMinimum, voice } from './person.mjs';
 import { tellable } from './research.mjs';
 import { shape } from './schema.mjs';
 import { letterWithPermit, permitTold, permitWords } from './sponsor.mjs';
 import { aboutThem, theirWords, wishes } from './told.mjs';
 import { AI_IS_THEIRS, isAboutAiHere, isAiDirectedField } from '../web/src/lib/apply/ai-directed-field.mjs';
 import { rightToWork } from '../web/src/lib/apply/match-answers.mjs';
-import { aboutPay, asksPresentPay, sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
+import { aboutPay, asksAddress, asksPresentPay, sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { whoReads } from '../web/src/lib/apply/where-to-write.mjs';
 import { readPay } from '../web/src/lib/money.mjs';
+import { languageName, languageOf, papersIn } from '../web/src/lib/their-language.mjs';
 import { deniedWords } from './untrue.mjs';
 
 const PROMPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'prompts', 'application.md');
@@ -34,12 +35,19 @@ const TELLS = ['I am excited', 'passionate', 'thrilled', 'leverage', 'delve', 'p
 const LETTER_WORDS = 240;
 /** The greeting and the sign-off, which `letterHtml` puts around a letter. In any words, a short first line that ends in a comma is one, and so is one above their name. */
 const GREETS = /^\s*(?:(?:dear|hi|hello|to whom)\b[^\n]{0,60}?(?:[,:!]|\n)|[^\n.?,]{2,50}[,!][ \t]*\n)/i;
-const SIGNS = /\n\s*(?:(?:(?:kind(?:est)?|best|warm(?:est)?) (?:regards|wishes)|regards|best|sincerely|yours (?:sincerely|faithfully|truly)|thank you|thanks|cheers)\b,?|[^\n.?!:;]{2,40},(?=\s*\n))\s*(?:\n[^\n]{0,60}){0,3}\s*$/i;
+const SIGNS = /\n\s*(?:(?:(?:kind(?:est)?|best|warm(?:est)?) (?:regards|wishes)|regards|best|sincerely|yours (?:sincerely|faithfully|truly)|thank you|thanks|cheers|mit freundlichen gr\p{L}+|(?:viele|beste|herzliche|freundliche) gr\p{L}+)(?!\p{L}),?|[^\n.?!:;]{2,40},(?=\s*\n))\s*(?:\n[^\n]{0,60}){0,3}\s*$/iu;
 /** "[Hiring Manager]" is left to fill in, and "rows[i]" is not. */
 const GAP = /(?<![\p{L}\p{N}_)\]])\[\p{L}[^\]\n]*\]/u;
+/** Whether most of a text is in another language than English. */
+const isAbroad = (text) => { const parts = historyLines(text); return foreignLines(parts).length > parts.length / 2; };
 /** What is wrong with a letter as a letter. `before`: the one a change started from, where a greeting of theirs stays. */
-const notALetter = (letter, before) => {
+const notALetter = (letter, before, post, wish) => {
   if (isBlank(letter)) return 'the letter is empty. Write it.';
+  const asked = papersIn(post).letter;
+  if (!/\b(?:language|translat\w*|in (?:English|German|French|Dutch|Spanish|Italian|Portuguese|Polish|Swedish|Danish|Norwegian|Finnish))\b/i.test(wish)) {
+    if (asked && !before && languageOf(letter) !== asked) return `the post asks for the letter in ${languageName(asked)}. Write it in ${languageName(asked)}.`;
+    if (!asked && isAbroad(letter) && !isBlank(post) && !isAbroad(post) && !isAbroad(before)) return 'the letter is in another language than the post. Write it in the language of the post.';
+  }
   const around = [GREETS, SIGNS].map((part) => letter.match(part)?.[0].trim()).find((part) => part && !before.includes(part));
   return around && `the letter has "${around}". The greeting and the sign-off are added for you, so leave them out.`;
 };
@@ -47,6 +55,9 @@ const notALetter = (letter, before) => {
 const ANSWERS = { type: 'array', items: shape({ question: { type: 'string' }, answer: { type: 'string' }, needs_you: { type: 'boolean' } }) };
 const APPLICATION_SCHEMA = shape({ letter: { type: 'string' }, answers: ANSWERS });
 const LEFT_OUT = { type: 'array', maxItems: 5, items: { type: 'string', description: 'A few words, such as "the team of 25"' }, description: 'What they asked you to say that nothing about them shows is true, so it is not in the letter or the answers. Empty when you used everything' };
+/** That they can start now, among what was left out as not shown. With no notice to serve and no permit to wait for, their own notes show it. */
+const START_NOW = /\b(?:start|begin|join|available)\b.*\b(?:at once|now|immediate(?:ly)?|(?:right|straight) away|any ?time|today)\b|\bsofort/i;
+const leftOutStart = ({ left_out: gone = [] }) => gone.some((what) => START_NOW.test(what)) && /can start at once\.$/.test(noticeWords()) && 'you left out that they can start at once, and their notes say it: "They have no notice to serve and can start at once." Say it in the letter, and take it out of `left_out`.';
 const REWRITE_SCHEMA = shape({ ...APPLICATION_SCHEMA.properties, left_out: LEFT_OUT });
 
 /** A writer cannot count letters, and its texts come out longer than it thinks. So a limit is also given in words, at seven letters each. `mine`: the questions I answer myself. */
@@ -69,7 +80,6 @@ export function checkApplication(data, { questions, sources, own = sources, comp
   if (data.answers.length !== questions.length) return `there are ${questions.length} questions and you answered ${data.answers.length}. Answer each once, in order.`;
   const written = [data.letter, ...data.answers.map((a) => a.answer)].join('\n\n');
   const inMyWords = [data.letter, ...data.answers.filter((_, i) => !questions[i].options.length).map((a) => a.answer)].join('\n'); // a choice is in the words of the form
-  const words = data.letter.split(/\s+/).length;
   const gap = inMyWords.match(GAP)?.[0];
   const daysKnown = GIVES_DAYS.test(`${own}\n${theirs}`);
   const open = openAnswers(data).map((a) => a.answer).join('\n');
@@ -85,7 +95,7 @@ export function checkApplication(data, { questions, sources, own = sources, comp
       ];
     }),
     gap && !theirs.includes(gap) && !/\bbrackets?\b/i.test(theirs) && `it leaves "${gap}" to fill in, and nobody fills that in. In the letter, say it without that. In an answer, set \`needs_you\` and leave the answer empty.`,
-    words > LETTER_WORDS && `the letter is ${words} words. Cut it to 220 or fewer.`,
+    tooWordy(data.letter, LETTER_WORDS, 'letter'),
     needsSponsor && permitTold(data.letter) && !permitTold(theirs) && `the letter speaks of a work permit or a sponsor: "${permitTold(data.letter)}". When to tell them is the engineer's to decide, so leave it out.`,
     bannedPhrase(inMyWords, [...forbidden, ...TELLS]),
     untrue(written, { own, said: `${own}\n${theirs}`, figures: `${own} ${theirs} ${listed(questions)}`, given: sources, links: `${own} ${theirs} ${employerLinks(sources, company)}`, typed: theirs, secret: secretPay, company, to: title }),
@@ -147,6 +157,7 @@ const payNote = (evaluation) => {
 function mine({ question, options, under }, { evaluation, company, said = '' }) {
   const field = { label: question, options, under };
   if (isAboutAiHere(field) || isAiDirectedField(field)) return { answer: '', needs_you: true, note: AI_IS_THEIRS };
+  if (asksAddress(question)) return { answer: '', needs_you: true }; // from their profile, or from them
   const note = payNote(evaluation);
   // What they earn now is theirs to give, and whatever this job pays has nothing to do with it.
   const now = asksPresentPay(question);
@@ -217,7 +228,7 @@ export function questionsFor(usual, asked = [], post = '') {
 
 /** @param {{ job: object, post: string, evaluation: object, research: object, page?: string, wish?: string | null }} input `page`: the words of the CV that goes with it. */
 export async function writeApplication({ job, post, evaluation, research, page = '', wish = null, now: live = null, ask = askClaude }) {
-  const now = live && { ...live, answers: live.answers?.filter((a) => !asksPresentPay(a.question)) };
+  const now = live && { ...live, answers: live.answers?.filter((a) => !asksPresentPay(a.question) && !asksAddress(a.question)) };
   const { real, no_letter: noLetter, questions: usual } = await formQuestions(job.url);
   const questions = real ? usual : questionsFor(usual, evaluation.to_answer, post);
   const about = aboutThem();
@@ -227,12 +238,12 @@ export async function writeApplication({ job, post, evaluation, research, page =
   const own = questions.map((question) => mine(question, { evaluation, company: job.company, said }));
   const permit = () => permitWords(evaluation.where, readProfile().location);
   const given = `<post>\n${post}\n</post>\n\n${forWriter(evaluation, research)}${withPage(page)}${toWriters(job.company, getCallbackRoot(), { n: job.n ? String(Number(job.n)) : null, ids: job.ids ?? [job.id ?? job.job_id] })}`;
-  const task = `${now ? `<application_now>\n${JSON.stringify(now)}\n</application_now>\n\n` : ''}Write the application for ${job.title} at ${whoHires(job.company)}, ${job.place}.\n\n<questions>\n${listed(questions, own)}\n</questions>${noLetter ? '\n\nThis form has no place for a letter, so the employer reads only the answers.' : ''}${wish ? `\n\nThe engineer asked for this change: ${wish}${now ? '\nStart from <application_now>, which holds their own edits. Change only what they asked for.' : ''}` : ''}`;
+  const task = `${now ? `<application_now>\n${JSON.stringify(now)}\n</application_now>\n\n` : ''}Write the application for ${job.title} at ${whoHires(job.company)}, ${job.place}.\n\n<questions>\n${listed(questions, own)}\n</questions>${noLetter ? '\n\nThis form has no place for a letter, so the employer reads only the answers.' : ''}${!noLetter && papersIn(post).letter ? `\n\nThe post asks for the letter in ${languageName(papersIn(post).letter)}.` : ''}${wish ? `\n\nThe engineer asked for this change: ${wish}${now ? '\nStart from <application_now>, which holds their own edits. Change only what they asked for.' : ''}` : ''}`;
   const checks = checkEach(own, { questions, sources: `${facts} ${wishes()} ${given} ${task}`, own: facts, company: job.company, title: job.title, forbidden: forbiddenPhrases(), secretPay: privatePay(), ...(now ? {} : { used }), theirs: said, needsSponsor: Boolean(permit().note) && !permitTold((evaluation.to_answer ?? []).join('\n')) }, 3);
   const written = await ask({
     task: 'write', schema: wish ? REWRITE_SCHEMA : APPLICATION_SCHEMA, prompt: `${given}${now ? '' : used.text}\n\n${task}${underThem(questions)}`, retries: 3,
     system: systemWith(about),
-    check: (data, attempt) => problems(!noLetter && notALetter(data.letter, now?.letter ?? ''), checks(data, attempt)),
+    check: (data, attempt) => problems(!noLetter && notALetter(data.letter, now?.letter ?? '', post, wish ?? ''), attempt < 3 && leftOutStart(data), checks(data, attempt)),
   });
   const known = { kit: { ...job, research, evaluation }, post, said: wish ?? '' };
   const letter = plainPauses(written.letter);

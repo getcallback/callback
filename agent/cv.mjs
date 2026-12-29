@@ -5,7 +5,6 @@ import { fileURLToPath } from 'node:url';
 import { renameSyncWithRetry } from '../engine/lib/rename-retry.mjs';
 import { inDigits } from '../web/src/lib/money.mjs';
 import { newestFirst } from '../engine/cv-experience-order.mjs';
-import { HEADING_LANGUAGES } from '../engine/cv-lexicons.mjs';
 import { applyManifestRow, launchChromium } from '../engine/generate-pdf.mjs';
 import { extractSkills } from '../engine/skill-extract.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
@@ -25,12 +24,13 @@ import { fullWords } from './full-words.mjs';
 import { fuller, otherWays, printed, swapLine, worthMore } from './cv-lines.mjs';
 import { ownSummary, sectionOrder, withDates, yearsOn } from './grow.mjs';
 import { candidateOwnWords, voiceIssues, voiceTellMessage } from '../engine/cv-voice.mjs';
-import { CARRIES, CO_WORK, droppedCredit, flat, foreignName, historyLines, historyParts, inHistory, inOnePart, inventedLink, isTheirTool, leakedPay, ledNobody, namesOnly, newNames, newWording, problems, sameCount, saysMore, sentences, sharedWords, standsIn, unknownName, unlinked, yearsGiven, yearsIn } from './grounding.mjs';
+import { CARRIES, CO_WORK, droppedCredit, flat, foreignName, historyLines, historyParts, inHistory, inOnePart, inventedLink, isTheirTool, isTheirTrade, leakedPay, ledNobody, namesOnly, newNames, newWording, problems, sameCount, saysMore, sentences, sharedWords, standsIn, unknownName, unlinked, yearsGiven, yearsIn } from './grounding.mjs';
 import { pagePicture } from './page-picture.mjs';
 import { approvedCv, hidePrivatePay, houseRules, isBreak, isIntern, mayHaveLeft, neverSay, pagesOf, paperFor, privatePay, profileSections, readProfile } from './person.mjs';
 import { knownOf, theirWords, toldElsewhere } from './told.mjs';
 import { trackOf } from './rounds.mjs';
 import { list, shape } from './schema.mjs';
+import { allLanguages, isAdjective, levelIn, spokenLevel } from './spoken.mjs';
 import { ownPermit, permitWords, placeFor, wantsPermit } from './sponsor.mjs';
 import { deniedClaim, plainLines, untrueOn } from './untrue.mjs';
 
@@ -161,57 +161,6 @@ export function unheldTitles(cv, known, jobs = cv.experience) {
   return [...openingTitles(cv.summary).filter((title) => !isHeld(title)).map((value) => ({ kind: 'title', value, line: sentences(cv.summary)[0] })), ...lines.flatMap((line) => titlesIn(line).filter((title) => !held.some((words) => title.split(' ').every((word) => words.has(word)))).map((value) => ({ kind: 'title', value, line })))];
 }
 
-/** How well somebody speaks a language, from the least to the most. */
-const LEVELS = [
-  /\ba1\b/i,
-  /\ba2\b|(?<!\p{L})(?:basi[cs]|bási|beginner|elementar|learning|grundk|anfänger|notion|débutant|scolai)/iu,
-  /\bb1\b|(?<!\p{L})(?:intermedi|intermédi|conversation|konversation|limited|mittel)/iu,
-  /\bb2\b|(?<!\p{L})(?:(?<!limited )working|professional|professionn|business|upper|good|gut|bon\b)/iu,
-  /\bc1\b|(?<!\p{L})(?:fluen|fluid|flie(?:ß|ss)end|verhandlungss|full prof|proficient|advanced|avan[cçz]|fortgeschr|excellent|strong|expert|very good|sehr gut|coura(?:nt|mm)|vloeiend)/iu,
-  /\bc2\b|\bnear[- ]native/i,
-  /(?<!\p{L}|near[- ])(?:nativ|natif|bilingu|mother|mutterspr|matern|madrelingua|moedertaal|first language)/iu,
-];
-const levelIn = (text) => LEVELS.findLastIndex((level) => level.test(text)) + 1;
-const ALSO_CALLED = { Bangla: 'Bengali', Chinese: 'Mandarin', Persian: 'Farsi', Filipino: 'Tagalog', Odia: 'Oriya', Dutch: 'Flemish' };
-let tongues = null;
-/** Every language, with a pattern for its names: in English, in its own words, and in each language a CV can be in. */
-function allLanguages() {
-  if (tongues) return tongues;
-  const namesIn = (locale) => new Intl.DisplayNames(locale, { type: 'language', fallback: 'none' });
-  const [english, others] = [namesIn('en'), HEADING_LANGUAGES.map(namesIn)];
-  const codes = ['yue', ...Array.from({ length: 676 }, (_, i) => String.fromCharCode(97 + Math.floor(i / 26), 97 + (i % 26)))].filter((code) => english.of(code));
-  tongues = codes.map((code) => {
-    const name = english.of(code);
-    const names = [name, ALSO_CALLED[name], namesIn(code).of(code), ...others.map((other) => other.of(code))].filter(Boolean).map((one) => one.replace(/[\\()]/g, '\\$&'));
-    return { name, named: new RegExp(`(?<!\\p{Script=Latin})(?:${[...new Set(names)].join('|')})(?!\\p{Script=Latin})`, 'iu') };
-  });
-  return tongues;
-}
-const NOUN = /^\s+(?!(?:and|or|as|at|with|to|on|in|is|for|since|every|daily|both|level|language|proficiency|skills?|speak\w*|spoken|written|lessons?|courses?|class\w*)\b)\p{L}/iu;
-/** Whether the English name of a language stands before a thing or people from there: "German customers", and not "German every day" or "German B2". In other languages an adjective has another ending. */
-function isAdjective(text, name) {
-  const at = text.toLowerCase().indexOf(name.toLowerCase());
-  const after = text.slice(at + name.length);
-  return at >= 0 && NOUN.test(after) && !levelIn(after.trim().split(/\s/)[0]);
-}
-/** How well their history says they speak a language: 0 when it gives no level, -1 when it only names people or things from there, null when it never names it. */
-function spokenLevel({ name, named }, history) {
-  const isLanguage = (part) => allLanguages().some((one) => one.named.test(part));
-  const upToOne = (part) => part.slice(0, Math.min(part.length, ...allLanguages().map((one) => part.search(one.named)).filter((at) => at >= 0)));
-  const levels = history.filter((line) => named.test(line)).flatMap(sentences).flatMap((sentence) => sentence.split(/[;|•]/)).flatMap((group) => {
-    const parts = group.split(/\/|[,،、](?![^(]*\))|\s(?:and|und|et|y|e|&)\s/i);
-    return parts.flatMap((part, i) => {
-      const at = part.search(named);
-      if (at < 0 || /\b(?:no|not|never|without|kein\w*|nicht)\b/i.test(part.slice(0, at))) return [];
-      if (isAdjective(part, name)) return [-1];
-      // "German, A2", "English and German, both fluent" and "Fluent in English and German".
-      const next = parts.slice(i + 1).find((other) => levelIn(other) || !isLanguage(other)) ?? '';
-      return [levelIn(part) || (isLanguage(next) ? 0 : levelIn(next)) || levelIn(upToOne(parts.slice(0, i).findLast(levelIn) ?? ''))];
-    });
-  });
-  return levels.length ? Math.max(...levels) : null;
-}
-
 const SAME_WORD = { publication: 'publish', publications: 'publish', talk: 'speak', talks: 'speak', led: 'lead', taught: 'teach', spoke: 'speak', spoken: 'speak', wrote: 'write', built: 'build' };
 const rootOf = (word) => (SAME_WORD[word] ?? word).replace(/iz(?=[aei])/, 'is').replace(/(?:ungen|ung|ing|ed|en|es|s|e|y)$/, '');
 /** With less than four letters left, "Daten" also stays whole, so that "Datenauswertung" finds it. */
@@ -238,7 +187,7 @@ function newSkills(skills, approved, own) {
     const spoken = allLanguages().filter(({ name, named }) => { const [said] = item.match(named) ?? []; return said && (flat(said) !== flat(name) || (/^\p{Lu}/u.test(said) && !isAdjective(item, name))); }).map((one) => spokenLevel(one, history));
     if (spoken.includes(null)) unnamed.push(item);
     else if (spoken.some((level) => levelIn(item) > Math.max(level, 0))) better.push(item);
-    else if (spoken.length ? spoken.includes(-1) : !/[^\p{Script=Latin}\P{L}]/u.test(item) && !hasTrace(item, known)) fresh.push(item);
+    else if (spoken.length ? spoken.includes(-1) : !/[^\p{Script=Latin}\P{L}]/u.test(item) && !hasTrace(item, known) && !isTheirTrade(item, history.join('\n'))) fresh.push(item);
   }
   const quoted = (items) => items.map((item) => `"${item}"`).join(' and ');
   return { fresh, wrong: problems(
@@ -247,17 +196,18 @@ function newSkills(skills, approved, own) {
   ) };
 }
 
-/** A line of one employer under another one. It is wrong for sure only when it is nearly all that line, and nothing they told me comes half as near to it for this employer. */
+/** A line of one employer, or of a project of their own, under another one. It is wrong for sure only when it is nearly all that line, and nothing they told me comes half as near to it for this employer. */
 function underAnother({ experience }, approved, facts) {
   const plain = (line) => flat(unlinked(line).replaceAll('**', '').replace(/^[-*]\s+/, ''));
-  const theirs = approved.experience.flatMap(({ company, context, bullets }) => [context, ...bullets].filter(Boolean).map((line) => ({ company, line: plain(line) })));
+  const theirs = [...approved.experience, ...(approved.projects ?? []).map(({ name, description, bullets = [] }) => ({ company: name, context: description, bullets, own: true }))]
+    .flatMap(({ company, context, bullets, own }) => [context, ...bullets].filter(Boolean).map((line) => ({ company, own, line: plain(line) })));
   // What stands only in their notes can be of any job.
-  const all = [...theirs, ...historyLines(facts).map((line) => ({ company: null, line: plain(line) })).filter(({ line }) => !theirs.some((one) => one.line === line))];
+  const all = [...theirs, ...historyLines(facts).map((line) => ({ company: null, line: plain(line) })).filter(({ line }) => !theirs.some((one) => one.line === line || (one.own && line.includes(one.line))))];
   return experience.flatMap(({ company, bullets }) => bullets.flatMap((bullet) => {
     const near = all.map((one) => ({ ...one, shared: sharedWords(bullet, one.line) }));
     const nearest = (some) => near.filter(some).reduce((best, one) => (one.shared > (best?.shared ?? 0) ? one : best), null);
     const [other, here] = [nearest((one) => one.company && one.company !== company), nearest((one) => !one.company || one.company === company)];
-    return other && other.shared > 2 && other.shared >= 0.75 * sharedWords(bullet, bullet) && 2 * (here?.shared ?? 0) <= other.shared ? [`"${bullet}" stands under ${company}, and their history has it at ${other.company}. Put it under that job, or leave it out.`] : [];
+    return other && other.shared > 2 && other.shared >= 0.75 * sharedWords(bullet, bullet) && 2 * (here?.shared ?? 0) <= other.shared ? [`"${bullet}" stands under ${company}, and their history has it ${other.own ? 'as their project' : 'at'} ${other.company}. Put it under that ${other.own ? 'project' : 'job'}, or leave it out.`] : [];
   })).join(' ') || null;
 }
 
@@ -335,6 +285,7 @@ const complaints = (output) => output.split('\n').map((line) => line.trim()).fil
 /** What no other wording of the page can fix, because only they hold it, in words they can act on. */
 const ONLY_THEY = [
   [/No email address found/, () => 'Your CV has no email address, and employers write to you there. Add it on the You page, then try again.'],
+  [/No font on this computer has these letters: (.+)/, ([, letters]) => `This computer has no font for these letters on your CV: ${letters.slice(0, 60)}. They would print as empty boxes, so I made no PDF. Write those words in Latin letters, then try again.`],
   [/Very little selectable text/, () => 'There is too little on your CV to make a page of it. Add what you worked on, on the You page, then try again.'],
   [/Missing standard section heading\(s\): ([^.]+)\. ATS/, ([, names]) => `Your CV has nothing under ${names.toLowerCase().replaceAll(', ', ' or ')}, and employers' systems look for both. Add them on the You page, then try again.`],
   [/experience\[(\d+)\] is missing dates/, ([, at], { experience }) => `I cannot finish your CV before I know when you were at ${experience[at].company}. Tell me on Today, then try again.`],
@@ -386,7 +337,7 @@ export function withoutLines(written, words, approved) {
 
 const lostJobs = (payload, approved) => (approved.experience.some((job) => !isBreak(job) && job.bullets.length) && payload.experience.every(isBreak) ? 'the page has none of their jobs. Under experience, give the jobs in their history their lines.' : null);
 /** What they read when the summary of their history is not on the page. */
-const noSummary = ({ payload, data }, own) => (!payload.summary && ownSummary(own) && !data.left_out.some(({ what }) => /summary/i.test(what)) ? [{ what: 'Your summary', why: 'The top of the page already says what you do, so I kept the room for your work. Ask for it back, and it goes there.' }] : []);
+const noSummary = ({ payload, data }, own) => (!payload.summary && ownSummary(own) && !data.left_out.some(({ what }) => /summary/i.test(what)) ? [{ what: 'Your summary', why: 'The top of the page already says what you do. Ask for it back, and it goes there.' }] : []);
 
 /** Why no page came of it, and the one thing they can do. `words`: what the last draft was refused for. */
 export const whyNoCv = (wrong, words) => (/allowed maximum is/.test(wrong) ? 'I could not fit your work on the page. Take out an older job or a project on the You page, then try again.'
@@ -670,8 +621,12 @@ export async function buildCv(payload, { json, html, pdf }, most = pagesOf(), vo
   }
   // Room is measured at the usual size: how much more could stand on the page. Lines are counted at the size that is printed.
   const polish = [...said(printed, 'Page fill'), ...said(last, 'Line check')].join(' ');
-  return { polish: polish || null, fill, unsure, rows: JSON.parse(last.output.match(/^📏 Rows: (.+)$/m)?.[1] ?? '[]') };
+  const list = (what) => JSON.parse(last.output.match(new RegExp(`^${what}: (.+)$`, 'm'))?.[1] ?? '[]');
+  return { polish: polish || null, fill, unsure, rows: list('📏 Rows'), links_out: list('🔗 No room for') };
 }
+
+/** What was left out of a page, with the links that its line of contact details has no room for now. `link` says that asking for it does not bring it back. */
+export const withLinks = (leftOut = [], links = []) => [...links.map((what) => ({ what, why: 'Your contact details stand on one line, and it had no room for this link. With a shorter one there, or a shorter email, it comes back.', link: true })), ...leftOut.filter(({ link }) => !link)];
 
 export const theirFiles = (root = getCallbackRoot()) => ['cv.md', 'article-digest.md'].map((file) => path.join(root, file)).filter(existsSync);
 
@@ -691,7 +646,8 @@ export const cvFiles = (number, company, name, root = getCallbackRoot()) => {
 };
 
 /** Move a finished CV over the old one, all three files together, and record it under its report number. */
-export async function publishCv(from, to, { root = getCallbackRoot(), format = 'a4' } = {}) {
+export async function publishCv(from, to, { root = getCallbackRoot() } = {}) {
+  const format = readJson(from.json)?.page_format ?? 'a4';
   mkdirSync(path.dirname(to.pdf), { recursive: true });
   for (const kind of ['json', 'html', 'pdf']) renameSyncWithRetry(from[kind], to[kind]);
   const index = resolvePdfIndexPath(path.join(root, 'data', 'applications.md'));
@@ -930,8 +886,8 @@ export async function writeCv({ number, job, post, evaluation, step = () => {}, 
     }
     if (!stillWanted()) return null;
     const files = cvFiles(number, job.company, approved.candidate.name);
-    await publishCv(draft, files, { format: approved.page_format });
-    return { ...relative(files), fill: built.fill, polish: built.polish, asks: sameNeeds(built.data.asks, asks, built.payload), left_out: [...noSummary(built, own), ...built.data.left_out.filter(({ what }) => !ownPermit(what)).map(({ what, why }) => ({ what, why }))], ...(built.data.not_done?.length && { not_done: built.data.not_done }), new_wording: built.fresh, untrue: untrueOn(built.payload) }; // said while the page was being made
+    await publishCv(draft, files);
+    return { ...relative(files), fill: built.fill, polish: built.polish, asks: sameNeeds(built.data.asks, asks, built.payload), left_out: withLinks([...noSummary(built, own), ...built.data.left_out.filter(({ what }) => !ownPermit(what)).map(({ what, why }) => ({ what, why }))], built.links_out), ...(built.data.not_done?.length && { not_done: built.data.not_done }), new_wording: built.fresh, untrue: untrueOn(built.payload) }; // said while the page was being made
   } finally {
     draft.clear();
   }

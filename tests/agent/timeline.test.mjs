@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { cadence, calledOff, dueWords, nextMessage, standing, whoWaits, workingDayBy } from '../../agent/timeline.mjs';
+import { cadence, calledOff, dueWords, isDayOff, nextMessage, standing, whoWaits, workingDayAfter, workingDayBy } from '../../agent/timeline.mjs';
 
 const ask = (status, over = {}) => nextMessage({ status, today: '2027-01-08', ...over });
 
@@ -11,6 +11,17 @@ test('after applying there are two follow-ups, then it is left alone', () => {
   assert.equal(ask('Applied', { entry: { nextFollowupDate: '2027-01-09', followups: [] } }).purpose, 'follow_up');
   assert.match(ask('Applied', { entry: { nextFollowupDate: '2027-01-15', followups: [{ date: '2027-01-08' }] } }).why, /last one/);
   assert.match(ask('Applied', { entry: { nextFollowupDate: null, followups: [{ date: '2027-01-01' }, { date: '2027-01-08' }] } }).stop, /2 times/);
+});
+
+test('a day on which nobody works is no day for a note: the fixed holidays where the job is, and the US ones by their rule', () => {
+  const off = (day, ...countries) => isDayOff(day, countries);
+  assert.deepEqual([off('2027-01-01'), off('2028-12-25', 'India'), off('2027-01-26', 'India'), off('2027-01-26', 'Germany'), off('2027-01-27', 'India'), off('2027-05-03', 'Germany')], [true, true, true, false, false, false]);
+  assert.equal(off('2028-12-26', 'Germany', 'India'), false, 'somebody there works');
+  // Martin Luther King, Memorial, Labor and Thanksgiving Day. The fourth of July 2026 was a Saturday, and in 2027 it is a Sunday.
+  const us = ['2027-01-18', '2027-05-31', '2027-09-06', '2027-11-25', '2026-07-03', '2027-07-05', '2027-12-31'];
+  assert.deepEqual(us.map((day) => off(day, 'United States')), us.map(() => true));
+  assert.deepEqual(['2027-01-25', '2027-05-24', '2027-11-18', '2027-07-06'].map((day) => off(day, 'United States')), [false, false, false, false]);
+  assert.equal(workingDayAfter('2027-12-31', ['United Kingdom']), '2028-01-03');
 });
 
 test('a note to write again waits for a Monday when its day is on a weekend', () => {

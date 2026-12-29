@@ -12,7 +12,7 @@ const { makeDemo } = await import('../../agent/demo.mjs');
 const { emailText } = await import('../../agent/email.mjs');
 const { applicationsNow, loadApplications } = await import('../../agent/applications.mjs');
 const { loadKit, saveKit } = await import('../../agent/kits.mjs');
-const { answerReply, checkReply, dayClash, dropReply, interviewCalendar, fromWhereTheyWork, keepReply, markScam, momentOf, readReply, undoReply, whoWrote, writtenOn } = await import('../../agent/reply.mjs');
+const { answerReply, asChosen, checkReply, dayClash, dropReply, interviewCalendar, fromWhereTheyWork, keepReply, markScam, momentOf, readReply, undoReply, whoWrote, writtenOn } = await import('../../agent/reply.mjs');
 const { writeMessage } = await import('../../agent/message.mjs');
 const { run } = await import('../../agent/evaluate.mjs');
 const { today } = await import('../../agent/today.mjs');
@@ -71,6 +71,8 @@ test('they offer three times, one press picks one, and it stands in the answer i
   const { n } = loadApplications(root).find((entry) => entry.company === 'Saltmarsh');
   const { replies, messages, interview_on, interview } = loadKit(n, root);
   const answer = { purpose: 'reply', at: '2027-01-02T10:00:00Z', body: 'Hello Imran,\n\n[the time you pick] works for me.\n\nTara' };
+  const german = asChosen({ ...answer, body: 'Guten Tag Imran Holt,\n\nvielen Dank für die Einladung. Der Termin am [the time you pick] passt mir.' }, { picked: 'Friday 8 January at 14:30' });
+  assert.match(german.body, /Der Termin am Freitag, 8\. Januar, um 14:30 Uhr passt mir\./, 'the time they picked is in the language of the answer');
   const fresh = () => saveKit(n, { replies: [{ ...reply, at: '2027-01-02T09:00:00Z' }], messages: [answer, { ...answer, at: '2027-01-01T10:00:00Z' }], interview_on: null, interview: null }, root);
   saveKit(n, { replies: [{ ...reply, at: '2027-01-02T09:00:00Z', interview: { ...reply.interview, times: [{ ...reply.interview.times[0], starts: '2020-01-06T10:00:00.000Z' }, reply.interview.times[1]] } }] }, root);
   assert.deepEqual(loadApplications(root).find((entry) => entry.n === n).times?.map(({ on }) => on), ['2027-01-07'], 'a time that is over is no choice any more');
@@ -93,6 +95,22 @@ test('they offer three times, one press picks one, and it stands in the answer i
   assert.deepEqual(loadKit(n, root).messages.map(({ body }) => /do not work/.test(body)), [false, false], 'it does not land on top of the one that says yes');
   await writes('Hello Imran,\n\n[the time you pick] works for me.\n\nTara', () => keepReply(n, '2027-01-02T09:00:00Z', { date: '2027-01-07', time: '22:00' }, root));
   assert.match(loadKit(n, root).messages[0].body, /Thursday 7 January at 16:30 London time works for me/, 'and the time they pick meanwhile goes in');
+
+  // One time, and they save another: the answer that says yes to the first one goes, also when it is still being written.
+  const moved = { ...reply, at: '2027-01-02T09:00:00Z', interview: { ...reply.interview, times: [], on: '2027-01-06', at: '15:30' } };
+  const one = () => saveKit(n, { replies: [moved], messages: [answer], interview_on: null, interview: null }, root);
+  one();
+  await keepReply(n, moved.at, {}, root);
+  assert.equal(loadKit(n, root).messages.length, 1, 'saved as it is, the answer stands');
+  one();
+  await keepReply(n, moved.at, { date: '2027-01-07', time: '15:30' }, root);
+  assert.equal(loadKit(n, root).messages.length, 0);
+  await back();
+  assert.equal(loadKit(n, root).messages.length, 1, 'Undo brings it back');
+  one();
+  await writes('Hello Imran,\n\nWednesday works for me.\n\nTara', () => keepReply(n, moved.at, { date: '2027-01-07', time: '15:30' }, root));
+  assert.equal(loadKit(n, root).messages.length, 0);
+  removeWork(`plan--${n}`, root);
   saveKit(n, { replies, messages, interview_on, interview }, root);
 });
 
@@ -362,12 +380,15 @@ test('an email file gives its words, its letters and the invite inside it', () =
 test('an offer with its pay in it is read as the offer at once, and only the first one', async () => {
   let kit = loadKit('4', root);
   const paste = (text) => answerReply('4', kit, () => {}, { text }, async () => ({ kind: 'offer', meaning: 'They want to hire you.', quote: 'We want to hire you', interview: null, test: null, hear_by: null, answer_by: '2027-01-08', answer_at: '18:00', asks: [], answer: true, scam: false }));
+  const call = { call: true, at: '2026-12-20T10:00:00.000Z', kept: '2026-12-20T10:01:00.000Z', text: 'band 38 to 42 lakh, unlimited contract', facts: [{ about: 'pay', says: 'The band is 38 to 42 lakh.', quote: 'band 38 to 42 lakh' }, { about: 'job', says: 'The contract is unlimited.', quote: 'unlimited contract' }] };
+  kit = { ...kit, replies: [call, { ...call, kept: null, facts: [{ about: 'job', says: 'Never kept.', quote: 'x' }] }] };
   const reading = () => listWork(root).filter(({ kind }) => kind === 'offer').map(({ subject, input }) => [subject, input.offer]);
   await paste('We want to hire you. The letter follows by 3 January.');
   assert.deepEqual(reading(), [], 'there is nothing in it to read yet');
   const offer = 'We want to hire you. Fixed pay: ₹40,00,000 a year. Answer by 8 January.';
   await paste(offer);
   assert.deepEqual(reading(), [['4', offer]]);
+  assert.equal(listWork(root)[0].input.promised, 'The band is 38 to 42 lakh.\nThe contract is unlimited.', 'what they noted on the phone is held against it');
   assert.equal(loadApplications(root).find(({ n }) => n === '4').answer_by, '2027-01-08');
   assert.equal(loadApplications(root).find(({ n }) => n === '4').answer_at, '18:00');
   removeWork(listWork(root)[0].id, root);

@@ -16,7 +16,7 @@ import { jobId, loadReads, saveRead } from '../../agent/job-reads.mjs';
 import { changedBy } from '../../agent/read-jobs.mjs';
 import { loadJobs } from '../../agent/jobs.mjs';
 import { saveKit } from '../../agent/kits.mjs';
-import { begin, change, dateJob, factsOf, liveAsTold, loadMeeting, lookFor, resumeMeeting, saveAnswer, settle, stopped, viewMeeting, wantOf, writeCv } from '../../agent/first-meeting.mjs';
+import { begin, change, dateJob, factsOf, liveAsTold, loadMeeting, lookFor, resumeMeeting, saveAnswer, sayLine, settle, stopped, viewMeeting, wantOf, writeCv } from '../../agent/first-meeting.mjs';
 import { earnsNow, noticeWords, privatePay, whyLooking, yearsWorked } from '../../agent/person.mjs';
 import { answerQuestion, takeBack, told } from '../../agent/questions.mjs';
 import { permitToAsk } from '../../agent/sponsor.mjs';
@@ -227,6 +227,28 @@ test('a job without dates is asked about before I look, because no CV can be wri
   await assert.rejects(dateJob({ ...job, was: '2021 to now' }, '2020', root), /changed somewhere else/);
   await settle({ start: () => {} }, root);
   assert.match(readFileSync(path.join(root, 'cv.md'), 'utf8'), /\*\*ML Engineer\*\*\n2022 to now\n/);
+});
+
+test('a line that does not say what they did is asked about before the first CV, and only a press changes it', async (t) => {
+  const root = await meeting(t);
+  for (const [id, value] of [['work', 'ai'], ['where', 'remote']]) await saveAnswer({ id, picked: [value] }, root);
+  assert.equal(viewMeeting(root).unsaid, null, 'nobody whose lines have verbs sees anything new');
+  await writeCv(CV.replace('- Cut scrap by 12%\n', '- REST APIs that the presses use to report a fault\n- **Kafka consumers** in Kotlin for the scrap counts\n- Small command line tool in Go to replay events\n- Cut scrap by 12%\n'), root);
+  const { what, lines } = viewMeeting(root).unsaid;
+  assert.deepEqual([what, lines.map(({ quote }) => quote.split(' ').slice(0, 2).join(' '))], ['These 3 lines do not say what you did.', ['REST APIs', 'Kafka consumers', 'Small command']]);
+  await sayLine({ id: lines[0].id, value: 'built' }, root);
+  await sayLine({ id: lines[1].id, value: '', words: 'Wrote the consumers that count scrap' }, root);
+  await sayLine({ id: lines[1].id, value: 'helped' }, root);
+  assert.match(viewMeeting(root).cv.markdown, /- Built REST APIs that the presses use to report a fault\n- Helped build \*\*Kafka consumers\*\* in Kotlin for the scrap counts\n- Small command line/);
+  assert.deepEqual(viewMeeting(root).unsaid.lines.map(({ answer }) => answer?.value ?? null), ['built', 'helped', null]);
+  await sayLine({ id: lines[1].id }, root);
+  assert.match(viewMeeting(root).cv.markdown, /\n- \*\*Kafka consumers\*\* in Kotlin/, 'taken back, it is as it was');
+  await settle({ start: () => {} }, root);
+  assert.match(readFileSync(path.join(root, 'cv.md'), 'utf8'), /- Built REST APIs that the presses/);
+  const under = told(root);
+  assert.deepEqual([under.answers.filter(({ kind }) => kind === 'unsaid').length, under.unanswered.filter(({ kind }) => kind === 'unsaid').length], [1, 2], 'asked once, and the rest waits under You');
+  await takeBack(lines[0].id, root);
+  assert.match(readFileSync(path.join(root, 'cv.md'), 'utf8'), /\n- REST APIs that the presses/);
 });
 
 test('what the first job does not need is left for later', async (t) => {
@@ -598,7 +620,7 @@ test('years of doctoral research are work, they are named, and nobody with a doc
   for (const id of ['where', 'own1', 'pay', 'never']) await saveAnswer({ id, skipped: true }, root);
   await settle({ start: () => {} }, root);
   const read = (file) => readFileSync(path.join(root, file), 'utf8');
-  assert.doesNotMatch(read('portals.yml'), /Fresher|Trainee/);
+  assert.doesNotMatch(loadYaml(read('portals.yml')).title_filter.positive.join(), /Fresher|Trainee/);
   assert.match(read('modes/_profile.md'), /5 years of doctoral research\. .*A junior, trainee or fresher job is below their level/);
   assert.equal(loadYaml(read('config/profile.yml')).candidate.doctoral_years, 5);
   assert.deepEqual([[7, 5], [3, 5], [0, 0], [6, null], [null, null]].map(([years, doctorate]) => yearsWords({ years, doctorate })), ['7 years of experience, 5 of them in doctoral research', '3 years of experience and 5 years of doctoral research', '0 years of experience and a doctorate', '6 years of experience', 'years not given']);
@@ -1093,4 +1115,10 @@ test('after two answers the introduction asks nothing new, so they get past it',
   const asks = (...fixes) => doubtsOf({ intro: { unsure: [{ what: 'How many people use it?' }] }, cv: { check: ['Two dates overlap.'] }, fixes });
   assert.deepEqual(asks({}, { earlier: true }), ['How many people use it?', 'Two dates overlap.'], 'an answer about an older CV does not count');
   assert.deepEqual(asks({}, {}), ['Two dates overlap.'], 'what is wrong in the CV itself is still asked');
+});
+
+test('the third copy of their CV asks no new questions of its own', async (t) => {
+  const checks = async (...fixes) => { const root = await meeting(t, { cv: { markdown: CV, check: [], fixed: fixes.length - 1 }, fixes }); await copy(root, async () => ({ markdown: CV, check: ['Is March 2022 the right month?'] })); return loadMeeting(root).cv.check; };
+  const said = { words: 'It was March 2022' };
+  assert.deepEqual([await checks(said), await checks(said, said)], [['Is March 2022 the right month?'], []]);
 });

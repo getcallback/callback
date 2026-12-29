@@ -11,7 +11,7 @@ import { startApart } from '../engine/lib/computer.mjs';
 import { acquireDirLock, releaseOrWarn } from '../engine/lib/dir-lock.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { contentLines, findField, parseStories, splitStoryBlocks, STORY_FIELDS } from '../engine/lib/story-bank.mjs';
-import { loadApplications, stillAhead } from './applications.mjs';
+import { isBooked, loadApplications, stillAhead, wentQuiet } from './applications.mjs';
 import { pickExercise, RULE, sameQuestion, weakSpots } from './exercise.mjs';
 import { flat, saysNothing } from './grounding.mjs';
 import { loadPost } from './job-reads.mjs';
@@ -184,7 +184,16 @@ function person(root) {
 /** Who they are when there is no job: the kind of work they picked now, picked last time, or look for. */
 function someone(track, root) {
   const me = person(root);
-  return { track: [track, listSessions(root).find((s) => s.kind === 'practice' && !s.job)?.track].find((id) => TRACKS[id]) ?? me.track, level: levelOf('', me.years) };
+  const kind = [track, listSessions(root).find((s) => s.kind === 'practice' && !s.job)?.track].find((id) => TRACKS[id]) ?? me.track;
+  return { track: kind, level: kind === 'leading' ? 'manager' : levelOf('', me.years) };
+}
+
+const MEETS_ON = /\b(?:(?:Microsoft|MS) (Teams)|(?:on|over|via|by|same|a|an|the) (Teams)(?= (?:link|call|meeting|invite|video))|(?:on|over|via) (Teams)\b|(Google Meet|Zoom|Webex|Skype|WhatsApp)\b)/i;
+const APPS = { teams: 'Microsoft Teams', 'google meet': 'Google Meet', zoom: 'Zoom', webex: 'Webex', skype: 'Skype', whatsapp: 'WhatsApp' };
+/** The app they meet in, as the newest invitation that names one says. For a page that has no link to it. */
+export function meetsOn(replies = []) {
+  const said = replies.filter(({ kind, scam }) => kind === 'interview' && !scam).map(({ text }) => text?.match(MEETS_ON)?.slice(1).find(Boolean)).find(Boolean);
+  return said ? APPS[said.toLowerCase()] : null;
 }
 
 /** One application, with everything known about its interviews. `n` is the report number. */
@@ -200,11 +209,11 @@ export function loadTarget(n, root) {
     // The round their own message named, until its day has passed.
     booked: next?.on >= localToday() && next.round !== 'full' ? next.round : null,
     booked_on: next?.on ?? null,
-    // The day they meet, until the talk has begun.
-    day: !hired && entry.interview_on >= localToday() && !entry.signed_with && entry.stage !== 'closed' && !(next?.on === entry.interview_on && Date.parse(next.starts) < Date.now()) ? entry.interview_on : null,
+    // The day they meet, until the talk has begun. Without its hour, until the evening.
+    day: !hired && isBooked(kit) && entry.interview_on >= localToday() && !entry.signed_with && entry.stage !== 'closed' && !(next?.on === entry.interview_on && Date.parse(next.starts) < Date.now()) ? entry.interview_on : null,
     unnamed: next?.on >= localToday() && !next.round,
     // Their own sentences about what happens in it: none when their message does not say, null when I have read no message about it.
-    they_wrote: aboutTalk(kit)?.interview.says ?? null,
+    they_wrote: aboutTalk(kit)?.interview.says ?? null, app: meetsOn(kit?.replies),
     // What they corrected, then what the title says. A plain "Software Engineer" is the work they look for.
     track: kit?.track ?? trackOf(entry.title) ?? track, level: levelOf(entry.title, years), told_rounds: kit?.told_rounds ?? '',
     n: entry.n, job_id: entry.job_id, company: entry.company, title: entry.title, status: entry.status,
@@ -256,7 +265,7 @@ export function exerciseNow(applications, root, day = localToday()) {
   if (applications.some((a) => a.signed_with || stillAhead(a, day) || (a.stage === 'offer' && !/hired/i.test(a.status)))) return null;
   const sessions = listSessions(root).map((s) => ({ ...s, score: sessionScore(s) }));
   // One they have met already can invite them again before one that has not answered yet.
-  const jobs = applications.filter((a) => /^(applied|interview)$/.test(a.stage) && !a.scam).sort((a, b) => Number(b.stage === 'interview') - Number(a.stage === 'interview') || (b.applied ?? '').localeCompare(a.applied ?? ''));
+  const jobs = applications.filter((a) => /^(applied|interview)$/.test(a.stage) && !a.scam && !wentQuiet(a, day)).sort((a, b) => Number(b.stage === 'interview') - Number(a.stage === 'interview') || (b.applied ?? '').localeCompare(a.applied ?? ''));
   let last = null;
   const targetOf = (n) => (last?.n === n ? last : (last = loadTarget(n, root)));
   const found = pickExercise({ sessions, jobs, day, open: (n) => applications.some((a) => a.n === n && a.stage !== 'closed'), roundsOf: (n) => { const { likely } = roundsFor({ target: targetOf(n) }, root); return { likely, held: likely.filter((round) => round.held).map(({ id }) => id) }; } });
@@ -417,8 +426,8 @@ export function startPlan({ n, date, round, hours, notes = '', auto = false }, r
 export function planAhead(n, root) {
   const target = loadTarget(n, root);
   const before = target && loadSession(planId(target.n), root);
-  // They can still be waiting for the call when its hour comes, so what to read stays for the day.
-  if (!target?.day) return before?.date === localToday() ? before : null;
+  // They can still be waiting for the call when its hour comes, so what to read stays until it is over.
+  if (!target?.day) return before?.date === localToday() && isBooked(loadKit(target.n, root)) ? before : null;
   const { day } = target;
   const named = target.booked_on === day ? target.booked : null;
   // A round I guessed gives way to the one the company has named since, and a plan from before they said what happens is written again.

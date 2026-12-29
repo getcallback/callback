@@ -42,7 +42,8 @@ export type Row = { rows: number; last: number };
 export type Way = { text: string; unsure: boolean };
 /** A line I put on the page in new words, and the question about it that they can answer. */
 export type Check = { line: string; id: string };
-export type LeftOut = { what: string; why: string; extra: Extra | null };
+export type LeftOutNote = { what: string; why: string; /** A link that the line of contact details has no room for. Asking for it does not bring it back. */ link?: boolean };
+export type LeftOut = LeftOutNote & { extra: Extra | null };
 export type Problem = { path: string | null; title: string; why: string; /** It can stay once their history says it. */ open?: boolean; /** What the line said before they changed it. */ before?: string; /** Sent back with the next save when they say that it is true. Only for what they changed or typed themselves. */ vouch?: string };
 /** What stays as it was after their own CV is saved: `still`, lines of their history with the old words, `old`, what else says it the old way once their history does not, and how many CVs are written and not sent. */
 export type Stays = { still: { was: string; text: string }[]; old: Old[]; unsent: number };

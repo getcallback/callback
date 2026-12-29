@@ -1,0 +1,24 @@
+<!doctype html>
+<!-- The form in the frame of layout-icims.html: rows of a table, a link that is a list over a hidden one, a date in three lists, and an old upload that sends the CV to a frame of its own. -->
+<meta charset="utf-8"><title>Candidate Profile</title>
+<style>.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}</style>
+<form id="cp_form" action="/submitted" method="post" enctype="multipart/form-data">
+  <h2 class="iCIMS_SubHeader">Resume</h2>
+  <div class="iCIMS_TableRow"><div class="iCIMS_TableCell iCIMS_Label"><label class="iCIMS_LabelText" for="PersonProfileFields.Resume">Resume<span class="Field_Required" title="Required">*</span></label></div><div class="iCIMS_TableCell"><a href="#" role="button">Upload</a><input class="sr" type="file" id="PersonProfileFields.Resume" name="PersonProfileFields.Resume"></div></div>
+  <h2 class="iCIMS_SubHeader">Contact Information</h2>
+  <table class="iCIMS_Table">
+    <tr><td class="iCIMS_Label"><label for="PersonProfileFields.FirstName">First Name</label><span class="Field_Required" title="Required">*</span></td><td><input type="text" id="PersonProfileFields.FirstName" name="PersonProfileFields.FirstName"></td></tr>
+    <tr><td class="iCIMS_Label"><label for="PersonProfileFields.LastName">Last Name</label><span class="Field_Required" title="Required">*</span></td><td><input type="text" id="PersonProfileFields.LastName" name="PersonProfileFields.LastName"></td></tr>
+    <tr><td class="iCIMS_Label"><label for="PersonProfileFields.Email">Email</label><span class="Field_Required" title="Required">*</span></td><td><input type="text" id="PersonProfileFields.Email" name="PersonProfileFields.Email"></td></tr>
+    <tr><td class="iCIMS_Label">Phones</td><td><table><tr><td><label for="phonetype">Type</label></td><td><select id="phonetype" name="-1_PersonProfileFields.PhoneType"><option value="">— Make a Selection —</option><option value="1">Mobile</option><option value="2">Home</option></select></td></tr><tr><td><label for="phonenumber">Number</label></td><td><input type="text" id="phonenumber" name="-1_PersonProfileFields.PhoneNumber"></td></tr></table></td></tr>
+    <tr><td class="iCIMS_Label"><label id="lcountry" for="country_icimsDropdown">Country</label></td><td><select id="country" name="-1_PersonProfileFields.AddressCountry" style="display:none"><option value=""></option><option value="IN">India</option><option value="US">United States</option></select>
+      <div class="dropdown-container"><a href="#" id="country_icimsDropdown" class="dropdown-select" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="country_list" aria-labelledby="lcountry"><span class="dropdown-text">— Make a Selection —</span></a><ul id="country_list" class="dropdown-results" role="listbox" hidden><li role="option" data-v="IN">India</li><li role="option" data-v="US">United States</li></ul></div></td></tr>
+    <tr><td class="iCIMS_Label">Available from</td><td><select name="start_Month" title="Month"><option value="">Month</option><option>01</option><option>02</option></select><select name="start_Date" title="Day"><option value="">Day</option><option>1</option><option>2</option></select><select name="start_Year" title="Year"><option value="">Year</option><option>2027</option></select></td></tr>
+  </table>
+  <input type="submit" value="Submit Profile">
+</form>
+<script>
+  const [open, list, real] = [document.querySelector("#country_icimsDropdown"), document.querySelector("#country_list"), document.querySelector("#country")];
+  open.onclick = (e) => { e.preventDefault(); list.hidden = !list.hidden; };
+  list.onclick = (e) => { real.value = e.target.dataset.v; open.firstChild.textContent = e.target.textContent; list.hidden = true; };
+</script>

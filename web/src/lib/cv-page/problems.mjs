@@ -28,7 +28,16 @@ const NEEDS = [
   ["more", "lines", "Your own section has no line under its name.", "Write one, or take the section off the page."],
 ];
 
-/** What a CV cannot be without, before anything is checked: the first thing they left empty. @param {import("./types").Cv} stored @param {import("./types").Cv} sent @returns {import("./types").Problem | null} */
+const MONTHS = ["jan", "feb", "mar mär", "apr", "may mai", "jun", "jul", "aug", "sep", "oct okt", "nov", "dec dez"];
+/** "2022 - 2020", "Aug 2021 - Mar 2021" and "08/2021 - 03/2021" end before they begin. A month I cannot read counts for nothing. @param {string} [dates] */
+export function runsBackwards(dates = "") {
+  const at = "(?:(\\p{L}{3}|\\d{1,2})(?:\\p{L}*\\.? |[/.]))?((?:19|20)\\d\\d)";
+  const [, month, from, last, to] = plain(String(dates)).match(new RegExp(`(?<!\\d)${at} *(?:[-–—]|to|until|bis) *${at}(?!\\d)`, "iu")) ?? [];
+  const [first, second] = [month, last].map((name = "-") => (/\d/.test(name) ? name - 1 : MONTHS.findIndex((one) => one.includes(name.toLowerCase()))));
+  return Boolean(to) && (to < from || (to === from && second >= 0 && second < first));
+}
+
+/** What a CV cannot be without, before anything is checked: the first thing they left empty, or a date that cannot be. @param {import("./types").Cv} stored @param {import("./types").Cv} sent @returns {import("./types").Problem | null} */
 export function missingOn(stored, sent) {
   const empty = (text) => !plain(String(text ?? "")).trim();
   if (empty(sent.candidate?.name)) return { path: "candidate.name", title: "Your name is not on the page.", why: "Write it at the top." };
@@ -39,6 +48,10 @@ export function missingOn(stored, sent) {
   for (const [kind, fact, title, why] of NEEDS) {
     const at = onPage(sent, kind) || kind === "more" ? [sent[kind] ?? []].flat().findIndex((entry) => none(entry?.[fact]) && Object.entries(entry ?? {}).some(([key, value]) => key !== "id" && !none(value))) : -1;
     if (at >= 0) return { path: `${kind}.${at}.${fact === "lines" ? (sent.more[at].lines?.length ? "lines.0" : "name") : fact}`, title, why };
+  }
+  for (const [kind, fact] of [["experience", "dates"], ["education", "year"]]) {
+    const at = (sent[kind] ?? []).findIndex((entry) => runsBackwards(entry?.[fact]));
+    if (at >= 0) return { path: `${kind}.${at}.${fact}`, title: `“${plain(sent[kind][at][fact])}” ends before it begins.`, why: "Write the first date first, or put the year right." };
   }
   for (const { path, was, now } of factsIn(sent).entries) {
     const gone = Object.keys(now).find((fact) => empty(now[fact]) && !CAN_GO.includes(fact));

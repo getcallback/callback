@@ -11,7 +11,7 @@ import { loadApplications } from './applications.mjs';
 import { beforeThere } from './before.mjs';
 import { askClaude } from './claude.mjs';
 import { companyKey, whoHires } from './companies.mjs';
-import { moneyIn, readPay } from '../web/src/lib/money.mjs';
+import { moneyIn, paysByDay, readPay } from '../web/src/lib/money.mjs';
 import { isDay } from '../web/src/lib/you/start.mjs';
 import { isLength } from './claims.mjs';
 import { jobsOf } from './cv-text.mjs';
@@ -22,7 +22,7 @@ import { currentEmployers, oneOf } from './network.mjs';
 import { paidIn } from './pay-range.mjs';
 import { aboveGoal, hidePrivatePay, houseRules, profileSections, readProfile, theirPay, underMinimum } from './person.mjs';
 import { list, shape } from './schema.mjs';
-import { sameCountry, workRights } from './sponsor.mjs';
+import { workAuth, workRights } from './sponsor.mjs';
 import { titleKey } from './same-job.mjs';
 import { fitScore, LOW_PAY, mostAgainst, WORTH_APPLYING } from './score.mjs';
 import { passedBecause } from './corrections.mjs';
@@ -78,15 +78,6 @@ const EVALUATION_SCHEMA = shape({
 });
 
 const WORK_AUTH = { sponsors: '✅ Sponsors', not_needed: '➖ Not needed', unstated: '⚠️ Unstated', no_sponsorship: '⛔ No sponsorship' };
-
-/** Whether they may already do this job where it is. A country where a new employer would have to sponsor them is not one of those. A job that names no country is done from where they live. */
-export function workAuth({ countries: named = [], permission = null } = {}, { country: home, authorized_in: allowed, needs_visa_in: sponsored = [] } = {}) {
-  const among = (list, name) => (list ?? []).some((mine) => sameCountry(mine, name));
-  const countries = named.length || !among(sponsored, home) ? named : [home];
-  if (!allowed?.length && !countries.some((name) => among(sponsored, name))) return 'unstated';
-  if (!countries.length || countries.some((name) => among(allowed, name) && !among(sponsored, name))) return 'not_needed';
-  return { offered: 'sponsors', refused: 'no_sponsorship' }[permission] ?? 'unstated';
-}
 
 const INPUT = /\bour program\b|\bno (?:pay|salary|market) research\b|\bthe research (?:step|block|section|notes?|supports?|gives?|gave|shows?|showed|finds?|found|has|had|is empty|was empty|does not|did not|returned|says?|I was given)\b|\b(?:what|the \w+) I was given\b/i;
 
@@ -158,13 +149,13 @@ export async function evaluateJob({ job, post, research, openOn = null, sponsor 
       // The letter is written from a proof. Whether one takes too much credit is not certain, so I ask once and then keep it.
       ...data.needs.map(({ need, proof }) => { const why = proof && tooMuchCredit(asThem(proof), theirs); return why && `in the proof for "${need}", ${why}`; }),
       // Research can find pay the post left out. The writer cannot know it is too low, so I say so once.
-      !pay_below_floor && !low(data) && underMinimum(data.pay.stated) && 'the pay you found is below what they would take. Weigh that in `decision`, and say in `verdict` that the pay is too low, without naming a limit of theirs.',
+      !pay_below_floor && !low(data) && underMinimum(data.pay.stated, undefined, undefined, paysByDay(post)) && 'the pay you found is below what they would take. Weigh that in `decision`, and say in `verdict` that the pay is too low, without naming a limit of theirs.',
     ])),
   });
   // One missing proof is no reason to lose the whole study.
   judged.needs = judged.needs.map((need) => (unproven(need) ? { ...need, match: 'partial' } : need));
   judged.needs = judged.needs.filter(inPost);
-  pay_below_floor ||= low(judged) || underMinimum(judged.pay.stated);
+  pay_below_floor ||= low(judged) || underMinimum(judged.pay.stated, undefined, undefined, paysByDay(post));
   // A figure of theirs that is not below it, or in another currency, stays the one to give. A range that starts under it and goes well above counts.
   const { stated, more } = judged.pay;
   judged.pay.more = [more, stated].find((pay) => pay && aboveGoal(pay, undefined, paidIn(judged))) ?? null;

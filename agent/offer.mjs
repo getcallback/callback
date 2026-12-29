@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { statusLogAppliedDates } from '../engine/followup-cadence.mjs';
+import { parseFollowups, statusLogAppliedDates } from '../engine/followup-cadence.mjs';
 import { confirmedResults } from '../engine/negotiation-roi.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
@@ -12,14 +12,15 @@ import { toSettle, untrue } from './claims.mjs';
 import { askClaude } from './claude.mjs';
 import { whoHires } from './companies.mjs';
 import { leaving } from './ctc.mjs';
-import { currencyIn, inDigits, readPay, sayMoney } from '../web/src/lib/money.mjs';
+import { currencyIn, inDigits, moneyIn, readPay, sayMoney } from '../web/src/lib/money.mjs';
+import { asksPresentPay } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { asksFigure } from '../web/src/lib/apply/told-once.mjs';
-import { asksLess, bannedPhrase, employerLinks, inventedPay, inventedQuote, leakedPay, nameIn, plainPauses, problems, within } from './grounding.mjs';
+import { asksLess, bannedPhrase, employerLinks, inventedPay, inventedQuote, leakedPay, nameIn, plainPauses, problems, sentences, within } from './grounding.mjs';
 import { readText } from './kits.mjs';
 import { ruleCountry } from './leaving-rules.mjs';
 import { marketRules } from './market.mjs';
-import { payTalk } from './pay-range.mjs';
-import { approvedCv, hidePrivatePay, privatePay, profileSections, readProfile, theirPay, voice, wherePerson } from './person.mjs';
+import { payTalk, wantsAll } from './pay-range.mjs';
+import { approvedCv, hidePrivatePay, houseRules, privatePay, profileSections, readProfile, theirPay, voice, wherePerson } from './person.mjs';
 import { list, shape } from './schema.mjs';
 import { askAboutFiling } from './sponsor.mjs';
 import { dayWords, daysFrom, plus, workingDayAfter } from './timeline.mjs';
@@ -54,15 +55,16 @@ export async function readOffer({ company, title, offer, stated = null, place = 
   const filing = keeps ? '' : askAboutFiling(location, `${offer}\n${wrote}`);
   const where = [place && `Their post said the job is here: ${place}.`, wherePerson().cities.length && `The engineer looks for work in: ${wherePerson().cities.join(', ')}.`].filter(Boolean).join(' ');
   const own = theirWords(hidePrivatePay(knownOf()));
+  const limits = keeps ? '' : hidePrivatePay([profileSections(['Dealbreakers (hard no)', 'Your Location Policy']), houseRules()].filter(Boolean).join('\n\n'));
   /** Everything the reply may take a number from. */
-  const given = [offer, stated, place, promised, wrote, asks?.words, script, ...proof, notice, free?.last_day, own].join('\n');
+  const given = [offer, stated, place, promised, wrote, asks?.words, script, limits, ...proof, notice, free?.last_day, own].join('\n');
   // Their own figure is only a secret while the offer and the post do not name it.
   const secret = privatePay().filter((n) => !leakedPay(`${offer}\n${stated ?? ''}\n${wrote}`, [n]));
   const known = { own, said: `${own}\n${promised}`, figures: given, links: `${own} ${promised} ${script} ${proof.join(' ')} ${employerLinks(`${offer} ${wrote}`, company)}`, given, secret, company, to: title, asked: true };
   const data = await ask({
     task: 'offer', schema: OFFER_SCHEMA,
     system: `${readFileSync(PROMPT, 'utf8')}\n\n<their_voice>\n${voice()}\n</their_voice>\n\n<negotiation_script>\n${script}\n</negotiation_script>\n\n${marketRules('offer')}`,
-    prompt: `${title} at ${whoHires(company)}. The engineer, who signs the reply, is ${approvedCv()?.candidate?.name ?? 'not named'}.\n\n${wrote && `${within('they_wrote_before', wrote)}\n\n`}<promised>\n${promised || 'Nothing noted.'}\n</promised>\n\n${stated ? `Their post said it pays: ${stated}.\n\n` : ''}${where && `${where}\n\n`}${asks ? `They ask this company for ${asks.words}. That figure stands in place of the one in the script.\n\n` : ''}${proof.length ? `<their_proof>\n${proof.join('\n')}\n</their_proof>\n\n` : ''}${within('offer', offer)}${free ? `\n\nIf they resign today, their last day where they work now is ${free.last_day}. When the offer starts on that day or before it, the reply asks to move the start date. Name both dates in it and do not count the days between them, because code does that beside it. Their notice there is ${notice} days. When the offer gives them so long to answer that a start after serving it is no longer possible, the reply asks for a start at least ${notice} days after the day they sign, and names no day of its own.` : ''}${notice === 0 ? '\n\nThey have no job to leave, so say nothing about resigning or serving a notice there.' : ''}${keeps ? '\n\nThey work at this company now, and it offers this so that they stay. They never applied for it, and there is no first day, no notice and no resignation to speak of.' : ''}${letters?.start_from && !keeps ? `\n\nWhen they can start, in their own words: "${letters.start_from}". When the offer starts before that, the reply asks to move the start date.` : ''}${location?.permit_ends ? `\n\nThe last day of the work permit they have now is ${dayWords(location.permit_ends)} ${location.permit_ends.slice(0, 4)}.${filing ? '' : ' When the offer does not say by which day the company files for the next one, \`questions_for_them\` asks for that day.'}` : ''}${filing && `\n\n${filing}`}`,
+    prompt: `${title} at ${whoHires(company)}. The engineer, who signs the reply, is ${approvedCv()?.candidate?.name ?? 'not named'}.\n\n${wrote && `${within('they_wrote_before', wrote)}\n\n`}<promised>\n${promised || 'Nothing noted.'}\n</promised>\n\n${stated ? `Their post said it pays: ${stated}.\n\n` : ''}${where && `${where}\n\n`}${limits && `<their_limits>\n${limits}\n</their_limits>\n\n`}${asks ? `They ask this company for ${asks.words}. That figure stands in place of the one in the script.\n\n` : ''}${proof.length ? `<their_proof>\n${proof.join('\n')}\n</their_proof>\n\n` : ''}${within('offer', offer)}${free ? `\n\nIf they resign today, their last day where they work now is ${free.last_day}. When the offer starts on that day or before it, the reply asks to move the start date. Name both dates in it and do not count the days between them, because code does that beside it. Their notice there is ${notice} days. When the offer gives them so long to answer that a start after serving it is no longer possible, the reply asks for a start at least ${notice} days after the day they sign, and names no day of its own.` : ''}${notice === 0 ? '\n\nThey have no job to leave, so say nothing about resigning or serving a notice there.' : ''}${keeps ? '\n\nThey work at this company now, and it offers this so that they stay. They never applied for it, and there is no first day, no notice and no resignation to speak of.' : ''}${letters?.start_from && !keeps ? `\n\nWhen they can start, in their own words: "${letters.start_from}". When the offer starts before that, the reply asks to move the start date.` : ''}${location?.permit_ends ? `\n\nThe last day of the work permit they have now is ${dayWords(location.permit_ends)} ${location.permit_ends.slice(0, 4)}.${filing ? '' : ' When the offer does not say by which day the company files for the next one, \`questions_for_them\` asks for that day.'}` : ''}${filing && `\n\n${filing}`}`,
     check: (d) => problems(
       inventedQuote(d.clauses.map((c) => c.quote), offer), leakedPay([...d.settle.map(({ what }) => what), ...d.questions_for_them].join('\n'), secret),
       // Every amount they read is one somebody stated. A sum of mine could be wrong, and the page has the sums that code made.
@@ -137,29 +139,42 @@ export function moreTime({ n, answer_by: by, countries }, applications, today = 
   return { by, until: workingDayAfter(until, countries), others: names(others), offers: names(offers) };
 }
 
-/** How far an offer is under the lowest they would take, and under what the post said, for them alone. Null when it is under neither, or in another currency. Fixed pay is held against the fixed pay, and any other figure against all the offer pays in a year. */
-export function shortfall({ paid, whole, currency }, stated, { minimum, currency: theirs } = readProfile().compensation ?? {}) {
-  const under = (pay) => {
-    const has = pay?.covers === 'fixed' ? paid : whole;
-    return pay?.low && pay.currency === currency && has && has < pay.low ? { by: sayMoney(pay.low - has, currency), what: pay.covers === 'fixed' ? 'The fixed pay' : 'Everything they pay in a year', words: pay.words } : null;
+/**
+ * How far an offer is under the lowest they would take, and under what the post said, for them alone. Null when it is under neither, or in another currency.
+ * Their lowest is held against the same thing as the pay they want: what comes as salary, unless they gave either as a total. A post that does not say what its figure covers may mean everything.
+ */
+export function shortfall({ paid, whole, currency, variable = null, variable_terms: terms = null }, stated, { minimum, target_range: goal, currency: theirs } = readProfile().compensation ?? {}) {
+  const salary = paid && paid + (terms?.promised ? variable ?? 0 : 0);
+  const [FIXED, SALARY, ALL] = [[paid, 'The fixed pay'], [salary, 'What comes as salary'], [whole, 'Everything they pay in a year']];
+  const under = (pay, unclear) => {
+    const [has, what] = { fixed: FIXED, total: ALL }[pay?.covers] ?? unclear;
+    return pay?.low && pay.currency === currency && has && has < pay.low ? { by: sayMoney(pay.low - has, currency), what, words: pay.words } : null;
   };
-  const [least, post] = [under(theirPay(minimum, theirs)), under(readPay(stated))];
+  const [least, post] = [under(theirPay(minimum, theirs), wantsAll(goal) ? ALL : SALARY), under(readPay(stated), ALL)];
   if (least) return `${least.what} is ${least.by} under the lowest you said you would take${post ? `, and under the ${post.words} in their post` : ''}.`;
   return post && `${post.what} is ${post.by} under the least their post named, which was ${post.words}.`;
 }
 
-/** The pay they already named to this company, the last word first: on the phone, in the form, or in the engine's own notes for this row of the tracker. */
+/** A sentence of a message that says what they want to be paid, in the languages I write. */
+const WANTS = /\b(?:expect\w*|desired|looking for|asking for)\b|gehalts(?:vorstellung|wunsch|erwartung)|pr[ée]tentions?|attentes?|expectativa|pretensi[oó]n|pretens(?:ão|ões)|aspiraci[oó]n|aspettativ|pretes[ae]|salaris(?:wens|verwachting|indicatie)/i;
+/** The pay a message of theirs asks for. Not from a sentence with two amounts in it: one of them is the company's, or what they earn now. */
+const wantedIn = (body) => { const one = sentences(body.replaceAll('\n', '\n\n')).findLast((said) => WANTS.test(said) && !asksPresentPay(said) && moneyIn(said).filter(({ bare }) => !bare).length === 1); return one && readPay(one, { own: true })?.words; };
+
+/** The pay they already named to this company, the last word first: in an interview, on the phone, in a message that went out, in the form, or in the engine's own notes for this row of the tracker. */
 function namedPays(kit, row, root) {
   const noted = getStatedObservations(parseObservations(readText(observationsPath(root))), row).at(-1);
   const { question, answer } = kit?.answers?.find((a) => asksFigure(a.question) && /ctc|salary|compensation|\bpay\b/i.test(a.question) && /\d/.test(a.answer)) ?? {};
   // A number box names its currency in the question: "Expected salary (USD)".
   const home = question && currencyIn(question);
   const words = !answer && noted && `${noted.amount} ${noted.currency === 'UNKNOWN' ? '' : noted.currency ?? ''}`.trim();
-  const written = answer ? (home && readPay(answer, { home, own: true })?.words) || answer : words && (readPay(words, { own: true })?.words ?? words);
-  const call = kit?.replies?.find(({ call: phone, kept, scam, told_pay: pay }) => phone && kept && !scam && pay);
-  // A form that went out after the call holds the later word.
-  const later = call && written && localToday(new Date(call.at)) < ((answer ? statusLogAppliedDates(readText(path.join(root, 'data', 'status-log.tsv'))).get(Number(row)) : noted.date) ?? '');
-  return (later ? [written, call.told_pay] : [call?.told_pay, written]).filter(Boolean);
+  const written = answer ? readPay(answer, { home, own: true })?.words ?? answer : words && (readPay(words, { own: true })?.words ?? words);
+  const formOn = (answer ? statusLogAppliedDates(readText(path.join(root, 'data', 'status-log.tsv'))).get(Number(row)) : noted?.date) ?? '';
+  const calls = (kit?.replies ?? []).filter(({ call, kept, scam, told_pay: pay }) => call && kept && !scam && pay).map(({ at, told_pay: pay }) => ({ at, pay }));
+  const gone = kit?.messages?.length ? parseFollowups(readText(path.join(root, 'data', 'follow-ups.md'))).filter(({ appNum }) => appNum === Number(row)).length : 0;
+  const sent = (kit?.messages ?? []).filter(({ logged = 0 }) => logged < gone).map(({ at, body }) => ({ at, pay: wantedIn(body) }));
+  // On one day: the form, then what they said or wrote, then the interview, which I hear of last.
+  const told = [...[...calls, ...sent].map(({ at, pay }) => ({ on: `${localToday(new Date(at))} 1 ${at}`, pay })), { on: `${formOn} 0`, pay: written }, { on: `${kit?.review?.on} 2`, pay: kit?.review?.pay }];
+  return told.filter(({ pay }) => pay).sort((a, b) => b.on.localeCompare(a.on)).map(({ pay }) => pay);
 }
 export const namedPay = (kit, row, root = getCallbackRoot()) => namedPays(kit, row, root)[0] ?? null;
 

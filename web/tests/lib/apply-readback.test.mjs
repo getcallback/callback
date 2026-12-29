@@ -29,6 +29,9 @@ function labels(issues, code) {
   return issues.find((issue) => issue.code === code)?.labels ?? [];
 }
 
+/** A page whose fields are read by `read`. */
+const reading = (read) => ({ locator: (what) => ({ evaluateAll: async (fn, arg) => (what === "[data-co-field]" ? read(fn, arg) : "") }) });
+
 test("a combobox display matches the answer the fill step would click", async () => {
   const { comboboxDisplayMatches, verifyFill } = await import("../../src/lib/apply/diagnose.ts");
   assert.equal(comboboxDisplayMatches("Springfield, IL", "Springfield"), true);
@@ -37,25 +40,21 @@ test("a combobox display matches the answer the fill step would click", async ()
   assert.equal(comboboxDisplayMatches("Female", "Male"), false);
   assert.equal(comboboxDisplayMatches("Australia", "US"), false);
 
-  const frame = {
-    evaluate() {
-      return Promise.resolve({
-        mismatches: [],
-        requiredEmpty: [],
-        unverified: [],
-        flagged: false,
-        comboboxes: [
-          { id: "office", intended: "Springfield", actual: "Springfield, IL", required: true },
-        ],
-      });
-    },
-  };
+  const frame = reading(() => ({
+    mismatches: [],
+    requiredEmpty: [],
+    unverified: [],
+    flagged: false,
+    comboboxes: [
+      { id: "office", intended: "Springfield", actual: "Springfield, IL", required: true },
+    ],
+  }));
   const matched = await verifyFill(frame, [
     { id: "office", type: "select", label: "Office", required: true, combobox: true },
   ], { office: "Springfield" });
   assert.deepEqual(codes(matched), []);
 
-  frame.evaluate = () => Promise.resolve({
+  const other = reading(() => ({
     mismatches: [],
     requiredEmpty: [],
     unverified: [],
@@ -64,8 +63,8 @@ test("a combobox display matches the answer the fill step would click", async ()
       { id: "office", intended: "Springfield", actual: "Chicago, IL", required: true },
       { id: "site", intended: "", actual: "", required: true },
     ],
-  });
-  const missed = await verifyFill(frame, [
+  }));
+  const missed = await verifyFill(other, [
     { id: "office", type: "select", label: "Office", required: true, combobox: true },
     { id: "site", type: "select", label: "Site", required: true, combobox: true },
   ], { office: "Springfield" });
@@ -82,23 +81,13 @@ test("a required select with a blank value is empty whatever its label says", as
     tagName: "SELECT",
     value: "",
     selectedOptions: [option],
+    getAttribute: (name) => (name === "data-co-field" ? "region" : null),
   };
-  const frame = {
-    evaluate(fn, arg) {
-      const previous = globalThis.document;
-      globalThis.document = {
-        querySelector(selector) {
-          return selector.includes('data-co-field="region"') ? select : null;
-        },
-        querySelectorAll() {
-          return [];
-        },
-      };
-      return Promise.resolve(fn(arg)).finally(() => {
-        globalThis.document = previous;
-      });
-    },
-  };
+  const frame = reading((fn, arg) => {
+    const previous = globalThis.document;
+    globalThis.document = { querySelectorAll: () => [] };
+    try { return fn([select], arg); } finally { globalThis.document = previous; }
+  });
   const fields = [{ id: "region", type: "select", label: "Region", required: true }];
   const blank = await verifyFill(frame, fields, {});
   assert.ok(codes(blank).includes("required-empty"), JSON.stringify(blank));
@@ -125,7 +114,7 @@ test("a required select with a blank value is empty whatever its label says", as
 
 test("a failed read-back names the fields it could not see", async () => {
   const { verifyFill } = await import("../../src/lib/apply/diagnose.ts");
-  const frame = { evaluate() { return Promise.reject(new Error("read-back failed")); } };
+  const frame = reading(() => { throw new Error("read-back failed"); });
   const issues = await verifyFill(frame, [
     { id: "name", type: "text", label: "First name", required: true },
   ], { name: "Fixture" });
@@ -135,7 +124,7 @@ test("a failed read-back names the fields it could not see", async () => {
 
 test("a failed read-back with no fields is still unverified", async () => {
   const { verifyFill } = await import("../../src/lib/apply/diagnose.ts");
-  const frame = { evaluate() { return Promise.reject(new Error("read-back failed")); } };
+  const frame = reading(() => { throw new Error("read-back failed"); });
   const issues = await verifyFill(frame, [], {});
   assert.deepEqual(codes(issues), ["fill-unverified"]);
 });

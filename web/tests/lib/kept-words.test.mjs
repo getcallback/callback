@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import "../helpers/web-ts-alias-loader.mjs";
 import { openKept } from "../../src/lib/cv-page/kept.mjs";
-import { comesBack, leftBy, movedOn } from "../../src/lib/kept-words.mjs";
+import { comesBack, followed, leftBy, movedOn } from "../../src/lib/kept-words.mjs";
 import { sentWords } from "../../src/lib/sent-words.mjs";
 import { inLine, unsaved } from "../../src/lib/unsaved.mjs";
 
@@ -79,6 +79,7 @@ test("a save says whether to try again, to choose, or to change something", () =
   assert.equal(leftBy(200, null), null);
   assert.equal(leftBy(null, null), "waiting", "the app is not running");
   assert.equal(leftBy(500, null), "waiting");
+  assert.deepEqual(leftBy(507, { error: "The disk is full." }), { error: "The disk is full.", again: true }, "it runs, says why, and saves when there is room again");
   assert.deepEqual(leftBy(409, { error: "Changed.", now: "" }), { now: "" });
   assert.deepEqual(leftBy(400, { error: "Too long." }), { error: "Too long." });
 });
@@ -118,4 +119,11 @@ test("a story with a new title keeps the words that are not saved yet", async (t
   assert.deepEqual([keptWords("story-Old-action"), keptWords("story-New-action")], [null, words]);
   moveWords("story-New-action", "story-New-action");
   assert.deepEqual(keptWords("story-New-action"), words, "the title came out the same");
+});
+
+test("a field that stays on the page follows what is saved, and never loses what they typed", () => {
+  assert.equal(followed("30 days", "30 days", "60 days", false), "60 days", "changed under You");
+  assert.equal(followed("45 days", "30 days", "60 days", false), "45 days", "other words of theirs");
+  assert.equal(followed("30 days", "30 days", "60 days", true), "30 days", "typed, and not saved yet");
+  assert.equal(followed("", "", "60 days", false), "60 days", "it was empty");
 });

@@ -66,7 +66,7 @@ const ANOTHER_START = /\bcurrent|\bemployer\b/i;
 const IN_DAYS = { day: 1, week: 7, month: 30 };
 /** The days that one choice of a list stands for: "15 to 30 days", "More than 2 months", "Immediately". */
 function daysOf(option) {
-  const [, low, high, plus, unit] = option.match(new RegExp(`(\\d+|${COUNT})\\s*(?:(?:-|–|to)\\s*(\\d+|${COUNT}))?\\s*(\\+)?\\s*(day|week|month)`, "i")) ?? [];
+  const [, low, high, plus, unit] = option.match(new RegExp(`(?<![\\d.,/])(\\d+|${COUNT})\\s*(?:(?:-|–|to)\\s*(\\d+|${COUNT}))?\\s*(\\+)?\\s*(day|week|month)`, "i")) ?? [];
   if (!unit) return /immediate|right away|\bnow\b|^\W*(?:none|no notice)\b/i.test(option) ? [0, 0] : null;
   const [from, to] = [low, high ?? low].map((n) => count(n) * IN_DAYS[unit.toLowerCase()]);
   if (plus || /\b(?:(?:more|longer|greater) than|over|above|or more|at least)\b|>|≥/i.test(option)) return [/than|over|above|>(?!=)/i.test(option) ? from + 1 : from, Infinity];
@@ -113,8 +113,9 @@ const inEnglish = (said, home) => {
   return readPay(written, { home, own: true })?.low === readPay(said, { home, own: true })?.low ? written : said;
 };
 
-/** Their figure as this field takes it, or null when it cannot, or when I would have to guess the unit. */
-function payFor({ label, type, options = [] }, said, home) {
+const IN_LAKHS = /\b(?:lakhs?|lacs?|lpa)\b/i;
+/** Their figure as this field takes it, or null when it cannot, or when I would have to guess the unit. `wrote`: they wrote it to this company, so a text box gets it as it is. */
+function payFor({ label, type, options = [] }, said, home, wrote = false) {
   if (!asksFigure(label)) return null;
   const pay = readPay(said, { home, own: true });
   const wants = currencyIn(label, home) ?? currencyIn(label); // the second knows that "CTC" is India's word
@@ -123,14 +124,15 @@ function payFor({ label, type, options = [] }, said, home) {
     const holds = options.filter((option) => { const range = readPay(option, { home, own: true }); return pay?.low && range?.low && range.low <= pay.low && pay.low <= (range.open ? Infinity : range.high); });
     return holds.length === 1 ? holds[0] : null;
   }
-  if (type !== "number") return inEnglish(said, home);
+  // "Expected CTC (In LPA)" is one number in lakhs, and of a range that is the one they ask for first.
+  if (type !== "number" && (wrote || !IN_LAKHS.test(label) || !pay?.low || pay.currency !== "INR" || pay.per !== "year")) return inEnglish(said, home);
   if (!pay?.low || pay.per !== "year") return null;
-  if (pay.currency !== "INR" || /\b(?:inr|rupees)\b|₹/i.test(label)) return String(/\b(?:lakhs?|lacs?|lpa)\b/i.test(label) ? pay.low / 1e5 : pay.low);
-  return /\b(?:lakhs?|lacs?|lpa)\b/i.test(label) ? String(pay.low / 1e5) : null; // rupees or lakhs, and the form does not say
+  if (pay.currency !== "INR" || /\b(?:inr|rupees)\b|₹/i.test(label)) return String(IN_LAKHS.test(label) ? pay.low / 1e5 : pay.low);
+  return IN_LAKHS.test(label) ? String(pay.low / 1e5) : null; // rupees or lakhs, and the form does not say
 }
 
 /**
- * The pay to ask for. What they wrote to this company goes in. What they told me when we met goes in too, unless this job may pay more: then they choose.
+ * The pay to ask for. What they wrote to this company goes in. What they told me when we met goes in too, unless this job may pay more: then they choose, with my figure beside it.
  * @param {{ label: string, type: string, options?: string[] }} field @param {object} profile
  * @param {{ answers: object[], asks?: string | null }} job `answers`: those to a question about pay. `asks`: what I told them to ask this company for
  */
@@ -140,14 +142,17 @@ export function payAnswer(field, profile, { answers, asks = null }) {
   const same = answers.filter((a) => asksFigure(a.question)); // the least they would take, or an hour's rate, is no answer to this
   const mine = same.find((a) => a.from_you && a.answer);
   if (mine) {
-    const value = payFor(field, mine.answer, home);
+    const value = payFor(field, mine.answer, home, true);
     return value ? { value, from: "you", matched: mine.question } : { suggestion: mine.answer, note: "This is what you wrote to them. I cannot tell how this form wants it." };
   }
   const told = same.find((a) => a.answer)?.answer || (read(goal) ? words(goal) : "");
   const [ask, wish] = [read(asks), read(told)];
   const [more, note] = [ask && (!wish || ask.currency !== wish.currency || ask.low > wish.low), same.find((a) => a.note)?.note];
-  if (more || note) return { suggestion: more ? payFor(field, asks, home) ?? asks : undefined, note: note ?? `You told me ${told || "no figure"}. From what I found about this job, I would ask for this.` };
+  const offer = ask ? payFor(field, asks, home) ?? asks : undefined;
+  if (more || note) return { suggestion: offer, note: note ?? `You told me ${told || "no figure"}. From what I found about this job, I would ask for this.` };
   if (!told) return { note: "You have not told me what pay you want." };
   const value = payFor(field, told, home);
+  const least = read(profile?.compensation?.minimum);
+  if (value && value !== inEnglish(told, home) && !field.options?.length && wish.low < wish.high && least?.currency === wish.currency && wish.low <= least.low) return { suggestion: offer, note: "The lowest figure you told me is also the least you would take, and this form asks for one figure." };
   return value ? { value } : { suggestion: told, note: "This is the pay you told me you want. I cannot tell how this form wants it." };
 }

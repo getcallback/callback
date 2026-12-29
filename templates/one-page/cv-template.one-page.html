@@ -42,7 +42,7 @@ sections: all
     --job-break-inside: auto;
     --project-break-inside: auto;
     /* What else a person can set in the editor: web/src/lib/cv-page/design.mjs has the names and the choices. */
-    --top-align: start; --text-align: start; --dates: space-between; --link-line: 0.75pt;
+    --top-align: start; --text-align: start; --dates: space-between; --dates-room: 0.2in; --link-line: 0.75pt;
     --rule-beside: 1.4px; --rule-under: 0; --heading-case: none;
     --bullet: disc; --bullet-room: 0.2in;
   }
@@ -116,7 +116,8 @@ sections: all
   .section, .cv-consent { position: relative; } /* a browser draws what is positioned last, and in the PDF the email then came after the education */
   .contact-row > .up { position: absolute; right: 0; bottom: calc(100% + 0.07in); }
   .contact-row > .beside::before { content: "|"; position: absolute; left: -10px; color: #5e6570; }
-  .contact-row > .up::after, .contact-row > :has(+ .up)::after { content: none !important; }
+  .contact-row > .up::after, .contact-row > :not(:has(~ :not(.up, .out)))::after { content: none !important; }
+  .out { display: none; } /* a link that this row has no room for */
   .contact-row a { border-bottom: 0; }
 
   /* Generated on the item BEFORE it, with a no-break space, so a wrap cannot
@@ -161,7 +162,7 @@ sections: all
     display: flex;
     justify-content: var(--dates);
     align-items: baseline;
-    gap: 0.2in;
+    gap: var(--dates-room);
   }
 
   .job-heading, .project-title, .edu-title, .award-title {

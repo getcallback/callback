@@ -1,6 +1,6 @@
 // The CV as the browser draws it, so typing shows at once what will print. build-cv-html.mjs and generate-pdf.mjs are the real renderer, and web/tests/lib/cv-page.test.mjs holds this copy to their output.
 
-import { elsewhere, shortPlace, siteText, withBars } from "./one-row.mjs";
+import { OTHER_DASH, elsewhere, shortPlace, siteText, withBars, withCodes } from "./one-row.mjs";
 
 /** Sheet sizes in CSS px, 96 to the inch. */
 export const SHEETS = { a4: { width: (210 / 25.4) * 96, height: (297 / 25.4) * 96 }, letter: { width: 816, height: 1056 } };
@@ -21,9 +21,9 @@ const CJK = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}]/u;
 const whole = (text) => (text.length > 40 ? text : `<span style="white-space:nowrap">${text}</span>`);
 
 /** The words with the characters that a PDF reader gets wrong made plain. */
-export const asPrinted = (text) => text
-    .replace(/[\u2013\u2014]/g, "-").replace(/[\u201C-\u201F]/g, '"').replace(/[\u2018-\u201B]/g, "'")
-    .replace(/\u2026/g, "...").replace(/[\u200B-\u200D\u2060\uFEFF]/g, "").replace(/\u00A0/g, " ")
+export const asPrinted = (text) => withCodes(text)
+    .replace(/\u2014/g, "-").replace(OTHER_DASH, "-").replace(/[\u201C-\u201F]/g, '"').replace(/[\u2018-\u201B]/g, "'")
+    .replace(/\u2026/g, "...").replace(/[\u200B-\u200D\u2060\uFEFF]|[\uE000-\uF8FF] ?/g, "").replace(/\u00A0/g, " ")
     .replace(/\s*\u2192\s*/g, " to ").replace(/\s*\u2190\s*/g, " from ").replace(/\s*[\u2191\u2193]\s*/g, " ")
     .replace(/\s*\u00B7\s*/g, (m, at, all) => (m === "\u00B7" && /l/i.test(all[at - 1] ?? "") && /l/i.test(all[at + 1] ?? "") ? m : " | "))
     .replace(/\s*\u2022\s*/g, " | ").replace(/\u20AC/g, "EUR ").replace(/\u00A3/g, "GBP ");

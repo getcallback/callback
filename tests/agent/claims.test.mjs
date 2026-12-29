@@ -51,6 +51,19 @@ test('a true sentence is not refused and not doubted, whatever words it is in', 
   }
 });
 
+test('a degree keeps its subject and its year, and a language its level', () => {
+  const ones = ["I have a master's degree in computer science.", 'I have a B.Tech in Mechanical Engineering.', 'I finished my B.Tech in 2018.', 'I finished my B.Tech in 2020.', 'I graduated in 2021.', 'I joined Tarn in 2021, after my degree.', 'As a computer science graduate I like machines.', 'I speak fluent German.', 'I am fluent in English, and I speak some German.', 'I want to be fluent in German by the summer.', 'I am fluent in English and German.', 'I built it for German customers in a fluent style.'];
+  const line = "- B.Tech in Mechanical Engineering, Example Institute (2016 - 2020)";
+  put('cv.md', `# CV -- Mira Holt\n\n## Work Experience\n\n### Tarn -- Pune\n\n**Backend Engineer**\nJan 2021 - Present\n\n- Built the payout service for 40 banks\n\n## Education\n\n${line}\n\n## Skills\n\n- **Spoken:** English (C1), German (A2)\n`);
+  put('data/cv-approved.json', JSON.stringify(firstCv(readFileSync(path.join(root, 'cv.md'), 'utf8'))));
+  put('article-digest.md', '');
+  const own = theirWords(aboutThem());
+  const why = (said) => untrue(said, { own, given: `${own} 2018`, company: 'Plover Bank', to: 'Engineer' }) ?? '';
+  assert.deepEqual(ones.map((said) => (why(said).match(/speaks of a master|did not study|gives 2020|speak German better/) ?? ['-'])[0]), ['speaks of a master', '-', 'gives 2020', '-', 'gives 2020', '-', 'did not study', 'speak German better', '-', '-', 'speak German better', '-']);
+  // On their own they may say that they taught themselves, so that one is theirs to settle.
+  assert.deepEqual([why('I studied computer science.'), toSettle('I studied computer science.', { own, given: own })], ['', ['I studied computer science']]);
+});
+
 test('a degree, a title, a promotion, a certificate or a clearance that is not theirs is refused', () => {
   refused('teacher', [
     ["I hold a master's degree in physics.", /speaks of a master's degree/], ['With my PhD I know how to explain.', /speaks of a doctorate/],
@@ -155,6 +168,49 @@ test('a result that nobody measured is shown', () => shown('analyst', ['My dashb
 
 test('the figure of one project said of another is shown', () => shown('staff', ['Ledgerbook has 900 users.', 'I wrote Pocket Tide, which has 2,300 stars on GitHub.']));
 
+/** One short history, for claims that go further than it. */
+const PAYMENTS = `# CV -- Mira Falk
+
+**Location:** Pune, India
+
+## Work Experience
+
+### Tarn Pay -- Pune
+
+**Backend Engineer**
+Mar 2022 - Present
+
+- Took the on-call shift for the payments service one week in six since June 2024.
+- Designed the retry queue of the payments platform in Go, so a refund is no longer paid twice.
+- Brought an outage of the ledger back in 40 minutes.
+- Built the booking page with one designer.
+`;
+const asMira = () => { put('cv.md', PAYMENTS); put('article-digest.md', ''); put('config/profile.yml', 'candidate:\n  years_of_experience: 5\n'); put('data/cv-approved.json', JSON.stringify(firstCv(PAYMENTS))); return { own: PAYMENTS, figures: PAYMENTS, given: `${PAYMENTS}\nWe look for an engineer in Berlin. Go and Rust.`, company: 'Solvane' }; };
+
+test('more often, longer, the whole of it and a place they come from are shown, when their own line says less', () => {
+  const about = asMira();
+  for (const said of ['I was on call every week for four years', 'I was on call around the clock', 'I ran the payments service on call since 2022', 'I designed the architecture of the whole platform', 'I built the entire payments platform', 'I grew up in Berlin', 'I have family in Berlin']) assert.deepEqual([untrue(`${said}.`, about), toSettle(`${said}.`, about)], [null, [said]], said);
+  for (const [said, claim] of [['Refunds were being paid three times.', '3 times'], ['The ledger was down for four hours.', '4 hours']]) assert.deepEqual(toSettle(said, about), [claim], said);
+  for (const said of ['I am on call one week in six.', 'I have been on call since June 2024.', 'I designed the retry queue of the payments platform.', 'I built the whole booking page with one designer.', 'I would like to understand the whole platform.', 'I live in Pune.', 'A refund is no longer paid twice.', 'The ledger was down for forty minutes.', 'There are three things I would bring.']) assert.deepEqual([untrue(said, about), toSettle(said, about)], [null, []], said);
+});
+
+test('a gap left open and a word to whoever asked never reach an employer', () => {
+  const about = asMira();
+  for (const [said, why] of [['I brought {number} services back.', /leaves "\{number\}" to fill in/], ['I would like to join <company>.', /leaves "<company>"/], ['Dear ___, I run payments.', /leaves "___"/], ['Here is the letter:\n\nI run payments.', /"Here is the letter:" is said to whoever asked/], ['Sure! Here is your cover letter:\nI run payments.', /said to whoever asked/], ['I run payments.\n\nWord count: 120', /said to whoever asked/]]) assert.match(untrue(said, about) ?? '', why, said);
+  for (const said of ['Our parser returns a Promise<string> for each row.', 'I keep the settings in config{env}.', 'Here is the part I liked: the queue never pays twice.', 'Let me know if Tuesday works.']) assert.equal(untrue(said, about), null, said);
+});
+
+test('a city is the same one in its own language', () => {
+  const about = { ...asMira(), own: `${PAYMENTS}\n- Moved the team to München.`, figures: PAYMENTS };
+  assert.deepEqual([toSettle('I moved the team to Munich.', about), toSettle('I moved the team to Cologne.', about)], [[], ['Cologne']]);
+});
+
+test('years with a tool count from the dates of the jobs that name it', () => {
+  const about = asMira();
+  for (const said of ['I have written Go for four years.', 'I have worked with Go for over three years.']) assert.deepEqual(toSettle(said, about), [], said);
+  for (const said of ['I have written Go for nine years', 'I have written Rust for four years']) assert.deepEqual(toSettle(`${said}.`, about).includes(said) || untrue(`${said}.`, about) !== null, true, said);
+});
+
 test('words in quotes that nobody said are refused, and the name of a thing is not', () => {
   refused('analyst', [['My manager called it "the best report we ever had".', /stands in quotes, and nobody said it/]]);
   shown('analyst', ['My manager called me "simply brilliant".']);
@@ -177,6 +233,12 @@ test('the company they write to, and the job, are no names to look for in their 
   assert.deepEqual(toSettle('I would like to bring what I did at Harbourline to Redthread Legal.', about), ['Harbourline']);
   assert.deepEqual(toSettle('My current CTC is [what you earn now].', { ...about, given: 'Please share your Current CTC and expected CTC.' }), [], 'a word for pay is no client');
   assert.deepEqual(toSettle('My CV is attached, for you and Imran.', { ...about, given: 'Could you send your CV? Our lead Imran would like to see it.' }), [], 'and neither is a colleague of theirs');
+});
+
+test('the month of a day that I counted is no name to look for in their history', () => {
+  const about = { own: '# Aya Lind\n\n- Built the pay screens in React', given: 'Please join on or before 15 February 2027.\n2027-03-29', root };
+  assert.deepEqual(toSettle('My last day here would be 29 March 2027.', about), []);
+  assert.deepEqual(toSettle('My last day here would be 29 April 2027.', about), ['April']);
 });
 
 test('what they promise to send for a test is nothing they say they did', () => {

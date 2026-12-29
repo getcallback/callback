@@ -23,7 +23,7 @@ test("a place added on the You page goes to the profile too, and taking the chan
 
   const { searched } = await save({ value: "Lagos or London" });
   assert.deepEqual(searched.looks, ["Nigeria", "Lagos", "London"]);
-  assert.deepEqual(location(), { country: "Nigeria", city: "Lagos and London", work_in: ["Nigeria", "Germany", "United Kingdom"], taken_out: ["Hamburg"] });
+  assert.deepEqual(location(), { country: "Nigeria", city: "Lagos and London", work_in: ["Nigeria", "United Kingdom"], taken_out: ["Hamburg"] }, "no place of theirs is in Germany any more");
   await save({ value: "Hamburg or Lagos", back: searched.was });
   assert.deepEqual([location(), loadYaml(readFileSync(portals, "utf8"))], [{ ...was, taken_out: [] }, list]);
   assert.match(readFileSync(profile, "utf8"), /^# mine\n[^]*# where I live/);
@@ -31,7 +31,7 @@ test("a place added on the You page goes to the profile too, and taking the chan
   // They edit the file of the search by hand while the page is open, and leave a mistake in it.
   writeFileSync(portals, "location_filter: [\n my own: : words\n");
   const kept = readFileSync(profile, "utf8");
-  assert.match((await save({ value: "Lagos or London" })).error, /I cannot read them any more/);
+  assert.match((await save({ value: "Lagos or London" })).error, /I cannot read your search settings any more/);
   const { PUT } = await import("@/app/api/you/visa/route.ts");
   assert.equal((await PUT(new Request("http://127.0.0.1/", { method: "PUT", body: JSON.stringify({ ends: "2027-06-30" }) }))).status, 409);
   assert.equal(readFileSync(profile, "utf8"), kept, "nothing is changed halfway");

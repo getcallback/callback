@@ -1,7 +1,7 @@
 /** Who the user already knows at a company: people they have a history with, and the LinkedIn connections they may have added. And where each message to them stands. */
 import { readFileSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { companyTokens, findHeaderRow, matchCompany, parseConnections, parseCsv } from '../engine/linkedin-join.mjs';
+import { companyTokens, matchCompany, parseConnections, plainExport } from '../engine/linkedin-join.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { loadCompanies, loadNameBook } from './companies.mjs';
@@ -9,19 +9,16 @@ import { goesOn, jobsOf } from './cv-text.mjs';
 import { asOneStep, readJson, readText, writeWhole } from './kits.mjs';
 import { approvedCv, noNotice, readProfile } from './person.mjs';
 import { plus } from './timeline.mjs';
+export { firstName } from '../web/src/lib/their-language.mjs';
 
 const file = (root, name) => path.join(root, 'data', name);
-const cell = (value) => `"${String(value ?? '').replaceAll('"', '""')}"`;
 
 /** Keep the user's own export where the engine looks for it, without the email addresses in it. Returns how many people it holds. */
 export function saveConnections(csv, root = getCallbackRoot()) {
   const { connections, quality } = parseConnections(csv);
   if (quality.noHeader) throw new Error('That is not the connections file. In what LinkedIn sent you, it is the one called Connections.csv.');
   if (!connections.length) throw new Error('That file has no one in it with a company next to their name.');
-  const all = parseCsv(csv);
-  const rows = all.slice(findHeaderRow(all));
-  const email = rows[0].findIndex((name) => name.trim().toLowerCase() === 'email address');
-  writeWhole(file(root, 'Connections.csv'), `${rows.map((row) => row.filter((_, i) => i !== email).map(cell).join(',')).join('\n')}\n`);
+  writeWhole(file(root, 'Connections.csv'), plainExport(csv));
   return connections.length;
 }
 
@@ -92,7 +89,13 @@ function knower(root) {
     const add = (person) => { const key = personKey(person.name); if (!known.has(key)) known.set(key, person); };
     for (const { name: who, title, linkedin, connectedOn } of connected) add({ name: who, title, link: /^https:\/\//.test(linkedin) ? linkedin : '', since: connectedOn });
     for (const { name: who, type, title, link } of people) if (HISTORY.test(type)) add({ name: who, title, link, since: null });
-    for (const { name: who, how } of friends.filter(({ tokens }) => names.some((other) => same(tokens, other)))) known.set(personKey(who), { name: who, title: '', link: '', since: null, ...known.get(personKey(who)), how });
+    for (const { name: who, was = [], how } of friends.filter(({ tokens }) => names.some((other) => same(tokens, other)))) {
+      // Under a name they had before, they are still one person: LinkedIn and the notes of an old message keep that one.
+      const keys = [who, ...was].map(personKey);
+      const found = keys.map((key) => known.get(key)).find(Boolean);
+      for (const key of keys) known.delete(key);
+      known.set(keys[0], { title: '', link: '', since: null, ...found, name: was.length ? who : found?.name ?? who, how, ...(was.length && { was }) });
+    }
     return [...known.values()].sort((a, b) => Number(Boolean(b.how)) - Number(Boolean(a.how)) || closest(a, b));
   };
 }
@@ -118,7 +121,7 @@ export function knownByJob(jobs, root = getCallbackRoot()) {
 
 /** The other people saved for a company, each once: nobody they know already, and nobody twice. */
 export function othersAt(company, root = getCallbackRoot()) {
-  const seen = new Set(knownAt(company, root).map((person) => personKey(person.name)));
+  const seen = new Set(knownAt(company, root).flatMap(({ name, was = [] }) => [name, ...was].map(personKey)));
   return company.people.filter((person) => !seen.has(personKey(person.name)) && seen.add(personKey(person.name)));
 }
 
@@ -175,8 +178,19 @@ export const STILL_FRESH = 21;
 const LONG_AGO = 2 * 365;
 
 const asksFile = (root) => file(root, 'referrals.json');
-export const loadAsks = (root) => readJson(asksFile(root)) ?? {};
+export function loadAsks(root) {
+  const kept = Object.entries(readJson(asksFile(root)) ?? {});
+  const keyOf = kept.length ? loadNameBook(root) : null;
+  // An update can change how the key of a company is made, and what they wrote to somebody there stays with that person.
+  return Object.fromEntries(kept.map(([id, draft]) => [draft.company ? `${id.slice(0, id.indexOf(', '))}, ${keyOf(draft.company)}` : id, draft]));
+}
 export const keepAsk = (id, draft, root) => asOneStep(asksFile(root), () => writeWhole(asksFile(root), JSON.stringify({ ...loadAsks(root), [id]: draft }, null, 1)));
+/** The messages to someone at a company follow them to their new name. */
+export function moveAsks(was, name, companies, root) {
+  const [from, to] = [was, name].map((one) => companies.filter(Boolean).map((company) => idOf(one, company, root)));
+  if (!from.some((id) => loadAsks(root)[id])) return;
+  asOneStep(asksFile(root), () => writeWhole(asksFile(root), JSON.stringify(Object.fromEntries(Object.entries(loadAsks(root)).map(([id, draft]) => (from.includes(id) ? [to[from.indexOf(id)], { ...draft, name }] : [id, draft]))), null, 1)));
+}
 /** Merck in the job and MSD in the notes are one place, so a draft is kept under the company's key. */
 export const idOf = (name, company, root) => `${personKey(name)}, ${loadNameBook(root)(company)}`;
 /** The company's key in the id of a draft. */
@@ -194,8 +208,6 @@ export function firstWroteThere(root) {
   return days;
 }
 const longAgo = (since) => !since || plus(since, LONG_AGO) <= localToday();
-/** "Noor", or null when it does not read like a first name: "Hi Ms," is worse than "Hello,". */
-export const firstName = (name) => String(name ?? '').split(/[\s,]+/)[0].match(/^(?!(?:M[RrSsXx]|M[Rr][Ss]|Miss|D[Rr]|Prof|Professor|Shri|Smt|Herr|Frau)$)\p{Lu}[\p{L}'’-]+$/u)?.[0] ?? null;
 /** An older draft says only how they know each other. */
 export const stepOf = (draft) => draft.step ?? (draft.how ? 'ask' : 'view');
 

@@ -2,7 +2,7 @@ import type { OfferFigures, Signs } from "@/lib/agent/types";
 import { answerWords, unnamed } from "@/lib/applications.mjs";
 import { money } from "@/lib/money.mjs";
 import { longDay } from "@/lib/interviews/words.mjs";
-import { leftOut, months, noticeOf, sharesWorth } from "@/lib/offers.mjs";
+import { leftOut, months, noticeOf, notSalary, sharesWorth } from "@/lib/offers.mjs";
 import { capital, ended } from "@/lib/typeset.mjs";
 
 const lower = (text: string) => text[0].toLowerCase() + text.slice(1);
@@ -30,7 +30,7 @@ export function Money({ figures: f }: { figures: OfferFigures }) {
         {f.once.map((one) => <Row key={one.name} name={`${one.name}, once`} value={money(one.amount, one.currency)}>{one.back}</Row>)}
         {f.kept.length > 0 && <Row name="Counted in, but not paid to you as salary" value={kept ? pay(kept) : undefined}>{f.kept.map((line) => `${line.name}${line.yearly ? ` ${line.guess ? "about " : ""}${pay(line.yearly)}` : ""}`).join(", ")}</Row>}
         {stock && <Row name={f.stock ? "Shares, a year" : "Shares"} value={f.stock ? pay(f.stock) : sharesWorth(stock) ?? undefined}>{ended(stock.what)}{stock.first_months ? ` The first part is yours after ${months(stock.first_months)}` : ""}{stock.first_months && stock.years ? `, all of it after ${months(stock.years * 12)}.` : stock.years ? ` All of it is yours after ${months(stock.years * 12)}.` : stock.first_months ? "." : ""}{stock.leaving && ` ${stock.leaving}`}{stock.options && " The price in the offer comes off what a share brings you, so it is worth something only when a share is worth more than that."}{stock.last_price && " The last price is usually what investors paid for a kind of share with more rights, so yours can be worth less."}</Row>}
-        {f.sure && (f.sure !== f.paid || f.unsure > 0 || leftOut(f)) && <Row name="Certain in a full year" value={pay(f.sure)}>{[f.unsure > 0 && `Another ${pay(f.unsure)} comes only if they pay all of the variable part.`, leftOut(f)].filter(Boolean).join(" ")}</Row>}
+        {f.sure && (f.sure !== f.paid || f.unsure > 0 || leftOut(f)) && <Row name="Certain in a full year" value={pay(f.sure)}>{[notSalary(f), f.unsure > 0 && `Another ${pay(f.unsure)} comes only if they pay all of the variable part.`, leftOut(f)].filter(Boolean).join(" ")}</Row>}
       </dl>
       {f.month && (
         <details className="mt-3 text-sm">

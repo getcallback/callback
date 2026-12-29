@@ -9,7 +9,7 @@ import { whoHires } from './companies.mjs';
 import { inventedQuote, plainPauses, problems } from './grounding.mjs';
 import { listSessions, ROUNDS } from './interview.mjs';
 import { loadKit, saveKit } from './kits.mjs';
-import { shortCompany } from './letter.mjs';
+import { shortCompany } from '../web/src/lib/apply/around-letter.mjs';
 import { list, shape } from './schema.mjs';
 
 const PROMPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'prompts', 'redflags.md');

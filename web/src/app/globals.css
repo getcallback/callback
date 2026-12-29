@@ -74,6 +74,7 @@
   /* Columns: names and dates before what they are about, words with something at the far end, a list and what it opens, and what stands beside the reading. */
   --grid-template-columns-names: 10rem minmax(0, 1fr); --grid-template-columns-dates: 5.5rem minmax(0, 1fr); --grid-template-columns-ends: minmax(0, 1fr) auto;
   --grid-template-columns-list: clamp(20rem, 34%, 26rem) minmax(0, 1fr); --grid-template-columns-aside: minmax(0, 1fr) 23rem;
+  --grid-template-columns-post: minmax(0, 50rem) minmax(23rem, 1fr); /* what I say about a job as wide as it can be, and the post right beside it */
 
   /* A corner is rounder the bigger the thing is, and always rounder than what sits inside it. A tick box and the ring around a link are sm, and only paper is nearly square. */
   --radius-paper: 3px; --radius-sm: 0.4rem; --radius-lg: 0.625rem; --radius-xl: 0.75rem; --radius-2xl: 1rem; --radius-3xl: 1.375rem;
@@ -175,7 +176,7 @@ p { text-wrap-style: pretty; } /* no word stands alone on the last line */
   &:is([aria-current="true"], [aria-current="location"], [aria-pressed="true"]) { background: var(--fill-strong); }
   /* Beside what it opened, the chosen row takes the colour while the keyboard is on it, as in every list of a Mac. */
   @container page (width >= 54rem) {
-    &[aria-current="true"]:focus { background: var(--chosen); outline: none; &, & * { color: var(--chosen-ink); } }
+    &[aria-current="true"]:focus { background: var(--chosen); outline: none; &, & * { color: var(--chosen-ink); } .bg-soft { background: rgb(255 255 255 / 0.16); } }
   }
 }
 /* A link among words. */
@@ -387,7 +388,7 @@ html[data-window="mac"] {
   :is(select, input:is([type="checkbox"], [type="radio"])) { cursor: default; }
   :is(input, textarea, select):focus-visible { border-color: var(--focus); outline-color: color-mix(in srgb, var(--focus) 25%, transparent); }
   /* Behind another window nothing asks for them, so the chosen row is grey, as in every list of a Mac. */
-  &[data-behind] .row[aria-current="true"] { background: #dcdcdc; &, & * { color: var(--ink); } }
+  &[data-behind] .row[aria-current="true"] { background: #dcdcdc; &, & * { color: var(--ink); } .bg-soft { background: var(--soft); } }
   &.dark[data-behind] .row[aria-current="true"] { background: #464646; }
 }
 @layer base { html[data-window="mac"] :focus-visible { outline-color: var(--focus); } }

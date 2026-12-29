@@ -155,6 +155,10 @@ test('an answer about a work permit reaches every CV and letter that has not gon
   assert.match((await write('Why us?', need))[1], speaks);
   for (const quiet of [write('Do you need visa sponsorship?', need), write('Why us?', need, 'Say that I would need a visa.'), write('Why us?', 'I built it.')]) assert.doesNotMatch((await quiet)[1], speaks);
 
+  const german = 'Bei Kitebird habe ich den Suchdienst gebaut, und das Team nutzt ihn jeden Tag.';
+  assert.match((await write('Why us?', german))[1], /another language than the post/);
+  for (const [asked, wish] of [['Warum möchten Sie zu uns? Wir bauen Software für Schulen und das Team ist klein.', null], ['Why us?', 'Write it in German.']]) assert.doesNotMatch((await write(asked, german, wish))[1], /another language/, asked);
+
   // A CV from before the update, or an answer given while I wrote: the next morning finds it.
   answer('free');
   await printAgain(root);
@@ -189,6 +193,12 @@ test('a date put right is on every CV that has not gone out, and one that cannot
   assert.match(await whyKept(waits, root), /no longer fits .* take a line out/, 'and the page of the form says so');
   assert.equal(await mayLeave(waits, root), false);
   assert.deepEqual(loadKit(waits, root).cv.untrue, [{ line: 'Feb 2015 - Present', instead: 'Mar 2015 - Present' }]);
+
+  // The same month in another form: the page that could not be printed again is still true.
+  saveKit(waits, (kit) => ({ cv: { ...kit.cv, untrue: [] } }), root);
+  putRight('02/2015 – Present');
+  assert.deepEqual([await mayLeave(waits, root), loadKit(waits, root).cv.untrue], [true, []]);
+  putRight('Mar 2015 - Present');
 
   // They shorten that CV themselves while I find out that it does not fit.
   saveKit(waits, (kit) => ({ cv: { ...kit.cv, untrue: [] } }), root);

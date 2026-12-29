@@ -1,0 +1,18 @@
+<!doctype html>
+<!-- A form of a company's own, with a list as a common kit of parts draws it (a box that is no button, with a hidden field beside it). The company is made up. -->
+<meta charset="utf-8"><title>Apply - Northwind</title>
+<main><form action="/submitted" method="post">
+  <div class="MuiFormControl-root"><label for="full" id="full-label" class="MuiFormLabel-root">Full name<span aria-hidden="true" class="MuiFormLabel-asterisk"> *</span></label><div class="MuiInputBase-root"><input id="full" name="full" type="text" required></div></div>
+  <div class="MuiFormControl-root"><label id="country-label" class="MuiFormLabel-root">Country<span aria-hidden="true" class="MuiFormLabel-asterisk"> *</span></label><div class="MuiInputBase-root"><div tabindex="0" role="combobox" aria-controls="r1" aria-expanded="false" aria-haspopup="listbox" aria-labelledby="country-label country-says" id="country-says"><span class="notranslate">&#8203;</span></div><input aria-invalid="false" name="country" aria-hidden="true" tabindex="-1" required style="position:absolute;bottom:0;left:0;width:100%;opacity:0;pointer-events:none" value=""></div></div>
+  <div><input name="employee_number" type="text" title="6 digits only"></div>
+  <div class="MuiFormControl-root"><label id="lang-label" class="MuiFormLabel-root">Interview language</label><div class="MuiInputBase-root"><div tabindex="0" role="combobox" aria-expanded="false" aria-haspopup="listbox" aria-labelledby="lang-label">日本語</div></div></div>
+  <div><label for="cv">Resume</label><input id="cv" name="cv" type="file"></div>
+  <button type="submit">Apply</button></form></main>
+<script>
+  const says = document.querySelector("#country-says");
+  says.onmousedown = () => {
+    const list = Object.assign(document.createElement("ul"), { id: "r1", innerHTML: ["Germany", "भारत", "India"].map((one) => `<li role="option" tabindex="-1">${one}</li>`).join("") });
+    list.setAttribute("role", "listbox"); document.body.append(list);
+    list.onclick = (e) => { says.textContent = document.querySelector("[name=country]").value = e.target.textContent; list.remove(); };
+  };
+</script>

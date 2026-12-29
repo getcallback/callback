@@ -58,7 +58,7 @@ export function Introduction({ view, act, busy, error, nth, onRight, onAnother }
         <p className="mt-3 text-pretty text-lg leading-relaxed">{intro.text}</p>
         <h2 className="mt-6 text-sm font-semibold">Your strongest proof</h2>
         <p className="text-pretty">{intro.proof}</p>
-        {doubts.length > 0 && <div key={now} className="mt-6 animate-settle"><h2 className="text-sm font-semibold">What I would ask you{doubts.length > 1 && <span className="font-normal text-quiet"> {now + 1} of {doubts.length}</span>}</h2><p className="text-pretty">{doubts[now]}</p></div>}
+        {doubts.length > 0 && <div key={now} className="mt-6 animate-settle"><h2 className="text-sm font-semibold">{intro.again ? "What I would still ask you" : "What I would ask you"}{doubts.length > 1 && <span className="font-normal text-quiet"> {now + 1} of {doubts.length}</span>}</h2><p className="text-pretty">{doubts[now]}</p></div>}
       </div>
       {view.reading ? <p data-said className="mt-6 text-sm text-quiet">I am putting that in. It takes up to a minute.</p>
         // One button: with nothing written all of it is right, and with words there is something to put right.

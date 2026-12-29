@@ -119,7 +119,7 @@ export function Claude() {
       {problem && <Note kind="problem" title={problem} className="mb-4" />}
       {!account.installed || !account.email ? <ClaudeSetup account={account} onCheck={ask} /> : (
         <>
-          <p>I am using <strong className="break-all">{account.email}</strong>. Everything I read and write goes through this Claude plan.</p>
+          <p>I am using <strong className="[overflow-wrap:anywhere]">{account.email}</strong>. Everything I read and write goes through this Claude plan.</p>
           {account.limits ? (
             <dl className="rows">
               {account.limits.rows.map(({ label, percent, resets }) => {

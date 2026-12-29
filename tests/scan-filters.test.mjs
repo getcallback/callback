@@ -213,9 +213,9 @@ try {
   const noHardFilter = buildLocationFilter({
     always_allow: ['porto', 'malta', 'amsterdam'],
     allow: ['europe', 'remote'],
-    block: ['brazil', 'usa'],
+    block: ['portugal', 'usa'],
   });
-  if (noHardFilter('Porto Alegre, Rio Grande do Sul, Brazil') === true) {
+  if (noHardFilter('Porto, Portugal') === true && noHardFilter('Porto Alegre, Rio Grande do Sul, Brazil') === false) {
     pass('without block_hard, always_allow still wins over block (unchanged semantics)');
   } else {
     fail('omitting block_hard must preserve the pre-existing always_allow-wins behaviour');

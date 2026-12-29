@@ -7,7 +7,7 @@ import { toSettle, untrue } from './claims.mjs';
 import { askClaude } from './claude.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { companyFile } from './companies.mjs';
-import { asThem, bannedPhrase, inventedNumber, isBlank, plainPauses, problems } from './grounding.mjs';
+import { asThem, bannedPhrase, inventedNumber, isBlank, plainPauses, problems, tooWordy } from './grounding.mjs';
 import { readJson, writeWhole } from './kits.mjs';
 import { forbiddenPhrases, hidePrivatePay, neverSay, privatePay, profileSections, readProfile, TEMPLATE, voice, whyLooking } from './person.mjs';
 import { knownOf, theirWords } from './told.mjs';
@@ -71,6 +71,7 @@ export async function writePitch({ company, research, root = getCallbackRoot(), 
     task: 'message', schema: PITCH_SCHEMA, prompt, system: `${readFileSync(PROMPT, 'utf8')}\nThe engineer's name: ${name || 'not known, so end the note without one'}.\n\n<their_voice>\n${voice()}\n</their_voice>\n\n<engineer>\n${about}\n</engineer>${neverSay(TEMPLATE)}`,
     check: (made) => problems(
       isBlank(made.message) && 'the message is empty. Write it.',
+      tooWordy(made.message, 170),
       notToThem(made, name), unknownSource(made.evidence, facts.map((fact) => fact.source)), wrongTry(made, facts.map((fact) => fact.source)), bannedPhrase(made.message, [...forbiddenPhrases(), ...TEMPLATE]), inventedNumber({ 'the need': made.need, 'the thing to try': made.try_first?.what ?? '' }, `${proven} ${prompt}`), untrue(`${made.message}\n\n${asThem(made.proof)}`, known),
     ),
   });

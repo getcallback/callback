@@ -5,7 +5,9 @@
 import * as yaml from "js-yaml";
 import { loadYaml } from "../core/yaml-document.mjs";
 import { inDigits, moneyIn, readPay } from "../money.mjs";
+import { placeName } from "../place-names.mjs";
 import { patchProfileText } from "../profile-yaml-edit.mjs";
+import { USPS_STATES } from "../us-states.mjs";
 import { inEnglish } from "./in-english.mjs";
 import { isDay } from "./start.mjs";
 
@@ -36,9 +38,20 @@ const FIELDS = {
   linkedin: ["candidate", "linkedin"],
   github: ["candidate", "github"],
   portfolio: ["candidate", "portfolio_url"],
+  street: ["location", "street"],
+  postcode: ["location", "postcode"],
+  state: ["location", "state"],
 };
+/** Bangalore is Bengaluru, and Springfield in Illinois is not the one in Missouri. */
+function sameTown(/** @type {string} */ one, /** @type {string} */ other) {
+  const [[city, region], [town, county]] = [one, other].map((place) => place.split(",").map((part) => part.trim().toLowerCase()));
+  const [was, is] = [region, county].map((name) => USPS_STATES.find((state) => state.includes(name))?.[0]);
+  return placeName(city) === placeName(town) && (!was || !is || was === is);
+}
 /** The ones that are also printed on every CV. */
 export const DETAILS = ["name", "email", "phone", "location", "linkedin", "github", "portfolio"];
+/** Where they live beyond the city. Only forms ask for it, so it stands in none of the notes that the agent reads, and on no CV. */
+export const ADDRESS = /** @type {const} */ (["street", "postcode", "state"]);
 export const LISTS = ["roles", "rules", "strengths"];
 export const KEYS = [...Object.keys(FIELDS), "happy", "current", "rules"];
 
@@ -179,7 +192,7 @@ export function readNotes(profileText, notes) {
   return {
     roles: (at("roles") ?? []).map(String), places: String(at("places") ?? ""), goal: String(at("goal") ?? ""), floor: String(at("floor") ?? ""),
     happy: pay(HAPPY), current: pay(EARNS), strengths: (at("strengths") ?? []).map(String), years: at("years") ?? null, doctorate: doc.candidate?.doctoral_years ?? null, pages: Number(at("pages")) >= 2 ? 2 : 1, notice: doc.cover_letter?.start_from ? String(doc.cover_letter.start_from) : [null, undefined, ""].includes(at("notice")) ? "" : at("notice") === 0 ? (doc.location?.needs_visa_in?.length ? "No notice to serve" : "Now") : `${at("notice")} days after you sign`,
-    ...Object.fromEntries(DETAILS.map((key) => [key, String(at(key) ?? "")])),
+    ...Object.fromEntries([...DETAILS, ...ADDRESS].map((key) => [key, String(at(key) ?? "")])),
     rules: pointsOf(lines, sectionAt(lines, RULES)).filter((line) => !FLOOR_RULE.test(line)).map(rule),
   };
 }
@@ -282,6 +295,8 @@ export function changeNote(files, key, value) {
   if (key === "roles") both(ROLES, "Target Archetypes", TITLES, `${TITLES} ${/** @type {string[]} */ (value).join(", ")}.`);
   if (key === "places") both(PLACES, "Location Scoring", WHERE, `${WHERE} ${value}`);
   if (key === "location") both(PLACES, "Location Scoring", LIVES, `${LIVES} ${value}.`);
+  // The street of the last city is wrong in the new one, and a form would give it to an employer.
+  if (key === "location" && before.location && !sameTown(String(before.location), String(value))) for (const part of ADDRESS) if (before[part]) profile = setField(profile, "location", part, null);
   if (key === "happy") notes = setLine(notes, PAY, HAPPY, `- **They would happily accept ${value}.** Never tell an employer that.`);
   if (key === "current") notes = value ? setLine(notes, PAY, EARNS, `- **Current pay:** ${value}. Private: never tell an employer.`) : notes.split("\n").filter((line) => !EARNS.test(line)).join("\n");
   if (key === "rules") {

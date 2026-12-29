@@ -23,9 +23,20 @@ const shown = (cv) => ({ ...cv, ...Object.fromEntries(['summary', 'projects', 's
 /** Does this CV say this line? A longer sentence that begins the same is another claim. @param {object | null} cv the CV's own file, or null when it is gone */
 export const says = (cv, line) => Boolean(cv) && among([cv.candidate?.title ?? '', ...plainLines(shown(cv)), ...(shown(cv).projects ?? []).map(({ badge }) => badge ?? ''), ...cv.experience.map(jobHead), ...(shown(cv).skills ?? []).flatMap(({ items }) => [items, ...items.split('|')])], line);
 
+/** The months as people write them in the languages I read, long and short: "march", "mär", "déc". */
+const MONTHS = new Map(['en-US', 'en-GB', 'de', 'fr', 'es', 'pt', 'it', 'nl'].flatMap((lang) => ['long', 'short'].flatMap((month) => Array.from({ length: 12 }, (_, n) => [new Date(Date.UTC(2026, n)).toLocaleDateString(lang, { month, timeZone: 'UTC' }).toLowerCase().replace('.', ''), String(n + 1)]))));
+/** Words without what is only their form: capitals, spaces, the kind of dash, and how a month is written. */
+export const bareForm = (words) => String(words).normalize('NFC').toLowerCase().replaceAll('**', '')
+  .replace(/(\p{L}+)\.?,?\s+(?:de\s+)?((?:19|20)\d\d)(?!\d)/gu, (all, word, year) => (MONTHS.has(word) ? `${MONTHS.get(word)}/${year}` : all))
+  .replace(/(?<![\d./-])((?:19|20)\d\d)[-/.](\d{1,2})(?![\d./-]?\d)/g, '$2/$1')
+  .replace(/(?<![\d./-])0?(\d{1,2})[-/.]((?:19|20)\d\d)(?!\d)/g, '$1/$2')
+  .replace(/(\d)\s*(?:\bto\b|\bbis\b|[-\u2010-\u2015\u2212])\s*/g, '$1-').replace(/\s*[-\u2010-\u2015\u2212]+\s*/g, '-').replace(/\s+/g, ' ').replace(/[\s.]+$/, '').trim();
+/** Do both say the same, in another form? "08/2020 - March 2022" and "08/2020 – 03/2022" do, so neither makes the other untrue. */
+export const sameButForm = (a, b) => bareForm(a) === bareForm(b);
+
 /** Every line they said is not true, and what is true `instead` when they told me. Their answers are the only place this is kept, so taking one back is enough. */
 export const untrueLines = (root = getCallbackRoot()) => Object.values(readJson(path.join(root, 'data', 'questions.json')) ?? {})
-  .filter(({ q, answer }) => q?.kind === 'line' && /^(no|fix)$/.test(answer?.value)).map(({ q, answer }) => ({ line: q.quote, instead: answer.words || null }));
+  .filter(({ q, answer }) => q?.kind === 'line' && /^(no|fix)$/.test(answer?.value) && !(answer.words && sameButForm(q.quote, answer.words))).map(({ q, answer }) => ({ line: q.quote, instead: answer.words || null }));
 
 export const untrueOn = (cv, root) => untrueLines(root).filter(({ line }) => says(cv, line));
 /** They changed the page, the letter or an answer by hand. What was marked and still stands on one of them stays marked, and the rest is done. */

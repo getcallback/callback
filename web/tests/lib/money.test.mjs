@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { asChanged, currencyIn, holdsOffer, homeCurrency, isNewVersion, money, moneyAt, moneyIn, moneyOf, namesPay, partsOf, readPay, sayMoney, tellsOtherPay, tidyPay } from "../../src/lib/money.mjs";
+import { asChanged, currencyIn, holdsOffer, homeCurrency, isNewVersion, money, moneyAt, moneyIn, moneyOf, namesPay, partsOf, paysByDay, readPay, sayMoney, tellsOtherPay, tidyPay } from "../../src/lib/money.mjs";
 
 const UNSURE = "not sure";
 const NONE = "no pay";
@@ -226,4 +226,36 @@ test("the pay to ask for goes on forms in their words, so one that tells what th
   const tells = (said) => tellsOtherPay(readPay(said, { home: "INR", own: true }).rest);
   for (const said of ["current CTC 35 LPA, expected 50 LPA", "55 LPA, now at 42 LPA CTC", "I earn 35 and want 50 LPA CTC", "30% hike on 35 LPA", "30% hike on my CTC of 35 LPA", "35 LPA + 30%", "30% more than 35 LPA", "twice my 20 LPA", "50 LPA, was 35", "currently looking for 50 LPA CTC, now at 35"]) assert.equal(tells(said), true, said);
   for (const said of ["50 LPA", "45-50 lakhs fixed", "40 LPA + 10% variable", "40 LPA fixed + 5 LPA bonus", "50 LPA (40 fixed + 10 variable)", "50 LPA, 100% fixed", "45 LPA total CTC, 40 fixed", "at least 40 LPA", "I want to earn 50 LPA", "I am currently looking for 50 LPA", "50 LPA with a yearly increment"]) assert.equal(tells(said), false, said);
+});
+
+test("pay by two weeks, in 万 and in tys. is read, and pay after tax is never taken for pay before it", () => {
+  const read = (text, home) => { const pay = readPay(text, { home }); return pay && [pay.low, pay.high, pay.most]; };
+  assert.deepEqual(read("$4,000 every two weeks", "USD"), [104_000, 104_000, 104_000]);
+  assert.deepEqual(read("AUD 5,000 per fortnight", "AUD"), [130_000, 130_000, 130_000]);
+  assert.deepEqual(read("$4,000 semi-monthly", "USD"), [96_000, 96_000, 96_000]);
+  assert.deepEqual(read("$140,000 a year, paid every two weeks", "USD"), [140_000, 140_000, 140_000], "how often they pay is not for how long it is");
+  assert.deepEqual(read("年収800万円〜1200万円", "JPY"), [8e6, 12e6, 12e6]);
+  assert.deepEqual(read("연봉 6,000만원 ~ 8,000만원", "KRW"), [6e7, 8e7, 8e7]);
+  assert.deepEqual(read("18 tys. zł miesięcznie", "PLN")?.slice(0, 2), [216_000, 216_000]);
+  for (const net of ["€60,000 p.a. net", "60.000 € p.a. (netto)", "2.500 € líquidos mensais"]) assert.equal(readPay(net, { home: "EUR" })?.low, null, net);
+  assert.equal(readPay("Serving 800万 users", { home: "JPY" }), null);
+});
+
+test("pay without a word for the time is a day's in a post that pays by the day, and hides no job in any other", () => {
+  const read = (text, home, day) => { const pay = readPay(text, { home, day }); return pay && [pay.per ?? null, pay.low, pay.most]; };
+  assert.deepEqual(read("$1,200", "USD", paysByDay("DevOps Engineer (Contract)")), ["day", 312_000, 312_000]);
+  assert.deepEqual(read("650 €", "EUR", paysByDay("Freelancer gesucht, Tagessatz nach Absprache")), ["day", 169_000, 169_000]);
+  assert.deepEqual(read("Contract, $1,200", "USD"), ["day", 312_000, 312_000]);
+  assert.deepEqual(read("$1,200", "USD", paysByDay("Senior Engineer, a permanent contract")), [null, null, Infinity]);
+  assert.deepEqual(read("$60", "USD", true), [null, null, Infinity], "an hour's or a day's");
+  assert.deepEqual(read("$1,500", "USD", true), [null, null, Infinity], "a day's or a month's");
+  assert.deepEqual(read("3.500 €", "EUR", false), [null, null, 49_000], "a month's, as before");
+  assert.deepEqual(read("$120,000", "USD", true), ["year", 120_000, 120_000]);
+});
+
+test("pay in rand with an R in front, and in lira with TL behind it, is read, and an R that is a language is no pay", () => {
+  const read = (text, home) => { const pay = readPay(text, { home }); return pay && [pay.currency, pay.low, pay.high]; };
+  assert.deepEqual([read("R60 000 - R80 000 per month", "ZAR"), read("R900k - R1.1m per annum", "ZAR")], [["ZAR", 720_000, 960_000], ["ZAR", 900_000, 1_100_000]]);
+  assert.equal(read("200.000 - 300.000 TL", "TRY")[0], "TRY");
+  assert.deepEqual([read("5 years with R 4 and Python", "ZAR"), read("A TL with 5 engineers", "GBP")], [null, null]);
 });

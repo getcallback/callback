@@ -1,7 +1,7 @@
 /** Every answer they gave, wherever they gave it: the first meeting, the talk about their work, a form and a practice. Whoever wants to ask them something looks here first, so nobody has to say a thing twice. */
 import path from 'node:path';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
-import { asksPresentPay, sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
+import { asksAddress, asksPresentPay, sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { namesPay } from '../web/src/lib/money.mjs';
 import { inTheirWords, yearsWords } from '../web/src/lib/you/start.mjs';
 import { flat, historyLines, numbers, sentences, sharedWords } from './grounding.mjs';
@@ -24,7 +24,7 @@ export function toldElsewhere(root = getCallbackRoot(), { practice = false, stor
   const { notice_period_days: days, start_from: from } = readProfile(root).cover_letter ?? {};
   const noticeKnown = Boolean(from) || /\d/.test(String(days ?? ''));
   const elsewhere = (same) => noticeKnown && same === 'notice period';
-  const asked = Object.values(readJson(path.join(root, 'data', 'questions.json')) ?? {}).filter(({ q, answer }) => answer && ABOUT_THEM.test(q?.kind) && !(q.kind === 'line' && answer.value === 'no') && !elsewhere(q.to?.same))
+  const asked = Object.values(readJson(path.join(root, 'data', 'questions.json')) ?? {}).filter(({ q, answer }) => answer && ABOUT_THEM.test(q?.kind) && !(q.kind === 'line' && answer.value === 'no') && !elsewhere(q.to?.same) && !asksAddress(q.to?.same))
     .map(({ q, answer }) => ({ ask: [q.what, q.quote].filter(Boolean).join(' '), said: answer.words || answer.say }));
   const forms = new Map(allKits(root).flatMap((kit) => kit.answers ?? []).filter((a) => a.from_you && a.answer && sameQuestion(a.question) && !elsewhere(sameQuestion(a.question)) && !sensitiveCategory(a.question)).map((a) => [sameQuestion(a.question), { ask: a.question, said: a.answer }]));
   // One they told in an interview, in a practice or about their work, and then kept, is work they did. The ones the engine wrote from a job's report are not their words.

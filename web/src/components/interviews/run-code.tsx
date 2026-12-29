@@ -15,7 +15,7 @@ const Mono = ({ children }: { children: React.ReactNode }) => <code className="b
 function Outcome({ test }: { test: Ran }) {
   if (test.skipped) return <>I did not run this one, because the ones before it took too much time or memory.</>;
   if (test.ok) return <>Gives <Mono>{test.got}</Mono>, as it should.</>;
-  const should = test.should !== undefined && <> It should give <Mono>{test.should}</Mono>.</>;
+  const should = test.should !== undefined && <>{test.mixed && " These are the same values, in another order."} It should give <Mono>{test.should}</Mono>.</>;
   if (test.stopped) return <><span className="font-semibold text-problem">Still running after {test.stopped} seconds</span>, so I stopped it.{should}</>;
   if (test.error) return <><span className="font-semibold text-problem">Stops{test.line ? ` on line ${test.line}` : ""}</span> with <Mono>{noStop(test.error)}</Mono>.{should}</>;
   return <><span className="font-semibold text-problem">Gives</span> <Mono>{test.got}</Mono>.{should}</>;

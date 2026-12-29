@@ -2,62 +2,12 @@
 // "City, ST" in the US, "City, Country" elsewhere, "Remote (Germany)", "Multiple Locations", several joined with "; ".
 // A place that cannot be read with certainty keeps its own spelling: no state or country is guessed from a city.
 
-import { canonicalCountryName } from '../providers/_country.mjs';
+import { canonicalCountryName, knownCity, withoutOwnRegion } from '../providers/_country.mjs';
+import { areasWith } from '../providers/_location-names.mjs';
 import { US_METRO_SPEC } from './us-metros.mjs';
+import { USPS_STATES } from '../../web/src/lib/us-states.mjs';
 
-/** Frozen USPS [state name, abbreviation] pairs, lowercase. */
-export const USPS_STATES = Object.freeze([
-  Object.freeze(['alabama', 'al']),
-  Object.freeze(['alaska', 'ak']),
-  Object.freeze(['arizona', 'az']),
-  Object.freeze(['arkansas', 'ar']),
-  Object.freeze(['california', 'ca']),
-  Object.freeze(['colorado', 'co']),
-  Object.freeze(['connecticut', 'ct']),
-  Object.freeze(['delaware', 'de']),
-  Object.freeze(['florida', 'fl']),
-  Object.freeze(['georgia', 'ga']),
-  Object.freeze(['hawaii', 'hi']),
-  Object.freeze(['idaho', 'id']),
-  Object.freeze(['illinois', 'il']),
-  Object.freeze(['indiana', 'in']),
-  Object.freeze(['iowa', 'ia']),
-  Object.freeze(['kansas', 'ks']),
-  Object.freeze(['kentucky', 'ky']),
-  Object.freeze(['louisiana', 'la']),
-  Object.freeze(['maine', 'me']),
-  Object.freeze(['maryland', 'md']),
-  Object.freeze(['massachusetts', 'ma']),
-  Object.freeze(['michigan', 'mi']),
-  Object.freeze(['minnesota', 'mn']),
-  Object.freeze(['mississippi', 'ms']),
-  Object.freeze(['missouri', 'mo']),
-  Object.freeze(['montana', 'mt']),
-  Object.freeze(['nebraska', 'ne']),
-  Object.freeze(['nevada', 'nv']),
-  Object.freeze(['new hampshire', 'nh']),
-  Object.freeze(['new jersey', 'nj']),
-  Object.freeze(['new mexico', 'nm']),
-  Object.freeze(['new york', 'ny']),
-  Object.freeze(['north carolina', 'nc']),
-  Object.freeze(['north dakota', 'nd']),
-  Object.freeze(['ohio', 'oh']),
-  Object.freeze(['oklahoma', 'ok']),
-  Object.freeze(['oregon', 'or']),
-  Object.freeze(['pennsylvania', 'pa']),
-  Object.freeze(['rhode island', 'ri']),
-  Object.freeze(['south carolina', 'sc']),
-  Object.freeze(['south dakota', 'sd']),
-  Object.freeze(['tennessee', 'tn']),
-  Object.freeze(['texas', 'tx']),
-  Object.freeze(['utah', 'ut']),
-  Object.freeze(['vermont', 'vt']),
-  Object.freeze(['virginia', 'va']),
-  Object.freeze(['washington', 'wa']),
-  Object.freeze(['west virginia', 'wv']),
-  Object.freeze(['wisconsin', 'wi']),
-  Object.freeze(['wyoming', 'wy']),
-]);
+export { USPS_STATES };
 
 const STATE_BY_NAME = new Map([...USPS_STATES, ['district of columbia', 'dc']]);
 const STATE_CODES = new Set(STATE_BY_NAME.values());
@@ -205,4 +155,34 @@ export function normalizeLocation(raw) {
 function metroOfPlace(place) {
   const m = place.match(/^(.+), ([A-Z]{2})$/);
   return (m && METRO_BY_CITY.get(cityKey(m[1], m[2]))) || '';
+}
+
+const METROS_BY_NAME = Map.groupBy([...METRO_BY_CITY], ([key]) => key.split('|')[0]);
+/** The states with a larger city of this name: "Seattle" is in WA, and there is a "Portland" in OR and one in ME. @param {string} name @returns {string[]} */
+export const usStatesOf = (name) => (METROS_BY_NAME.get(name.toLowerCase()) ?? []).map(([key]) => key.split('|')[1]);
+const STATE_LIST = '[A-Z]{2}(?:(?:\\s*[,/&]\\s*|\\s+)(?:(?:or|and)\\s+)?[A-Z]{2})*';
+const ONLY_THERE = new RegExp(`(?:[Mm]ust (?:be )?(?:based|located|live|living|reside|residing|residents?) (?:in|of)|residents? of)\\s+(${STATE_LIST})\\b|\\b(${STATE_LIST})(?: residents?)? only\\b`);
+/** The states a remote job is limited to in so many words, as in "Remote (must be based in CA or NY)". Empty without such words. @param {string} text @returns {string[]} */
+export function onlyInStates(text) {
+  const [, before, after] = ONLY_THERE.exec(text) ?? [];
+  const named = (before ?? after ?? '').match(/[A-Z]{2}/g) ?? [];
+  return named.every((code) => STATE_CODES.has(code.toLowerCase())) ? named : []; // "US only"
+}
+
+/** The US census cuts some regions in two that people cross on their way to work: Palo Alto is in the area of San Jose. */
+const NEXT_TO = { 'San Jose, CA': 'San Francisco, CA', 'Bridgeport, CT': 'New York, NY', 'Trenton, NJ': 'New York, NY', 'Boulder, CO': 'Denver, CO', 'Durham, NC': 'Raleigh, NC', 'Baltimore, MD': 'Washington, DC', 'Riverside, CA': 'Los Angeles, CA', 'Ann Arbor, MI': 'Detroit, MI', 'Provo, UT': 'Salt Lake City, UT', 'Ogden, UT': 'Salt Lake City, UT' };
+
+/**
+ * The areas of the cities a text names, each by its main city: "Unterföhring" is in Munich and "Bellevue, WA" in Seattle.
+ * Empty when I know none of them, which says nothing about where it is.
+ * @param {string} text @returns {Set<string>}
+ */
+export function areasOf(text) {
+  return new Set(text.split(/[;|/·&]|\s(?:or|and)\s/i).flatMap((place) => {
+    const { metro } = normalizeLocation(place.trim());
+    if (metro) return metro.split('; ');
+    const [city, region = ''] = place.split(',').map((part) => part.trim());
+    if (stateCode(region) && withoutOwnRegion(place) === place) return []; // a town in the US that is on no list of mine
+    return [city, region].flatMap((name) => [...areasWith(name), ...(knownCity(name) ? [knownCity(name).name] : METROS_BY_NAME.get(name.toLowerCase())?.map(([, main]) => main) ?? [])]);
+  }).flatMap((name) => [name, NEXT_TO[name] ?? []].flat()));
 }

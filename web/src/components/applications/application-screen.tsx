@@ -65,7 +65,7 @@ function Stage({ id, name, onPick }: { id: string; name: string; onPick: (id: st
 }
 
 /** `client`: a client of the user's employer, where I never suggest writing to anyone before they apply. */
-export function ApplicationScreen({ application, kit, past, connected, people, client, pay, ask, post, sources, study, known, upNext, ending, named, backing, short, time, reason, beside, talk, settling, dates, took, practice, references, planned, justApplied }: { application: Application; kit: Kit | null; /** Their schools and past employers. */ past: string[]; /** They gave me their LinkedIn connections. */ connected: boolean; people: Person[]; client: boolean | "maybe"; pay: PayNotes | null; ask: Question | null; post: string | null; sources: Fact[]; /** What I wrote about the job before studies had parts. */ study: string | null; known: Known[]; /** The application to go on with, once this one is sent. */ upNext: { n: string; company: string; title: string } | null; ending: Ending | null; named: string | null; backing: string[]; short: string | null; time: MoreTime | null; reason: Reason | null; beside: boolean; /** A practice for this job they stopped partway. */ practice: string | null; /** There is something to read right before their interview. */ planned: boolean; talk: PayTalk; settling: Settling | null; dates: JobDates | null; /** What the search took, once they have signed. */ took: { applications: number; conversations: number } | null; /** What to send each person they name, once the company asked for some. */ references: string | null; justApplied: boolean | "seen" }) {
+export function ApplicationScreen({ application, kit, past, connected, people, client, pay, ask, post, sources, study, known, upNext, ending, named, backing, short, time, reason, beside, talk, settling, dates, took, practice, references, me, planned, justApplied }: { application: Application; kit: Kit | null; /** Their schools and past employers. */ past: string[]; /** They gave me their LinkedIn connections. */ connected: boolean; people: Person[]; client: boolean | "maybe"; pay: PayNotes | null; ask: Question | null; post: string | null; sources: Fact[]; /** What I wrote about the job before studies had parts. */ study: string | null; known: Known[]; /** The application to go on with, once this one is sent. */ upNext: { n: string; company: string; title: string } | null; ending: Ending | null; named: string | null; backing: string[]; short: string | null; time: MoreTime | null; reason: Reason | null; beside: boolean; /** A practice for this job they stopped partway. */ practice: string | null; /** There is something to read right before their interview. */ planned: boolean; talk: PayTalk; settling: Settling | null; dates: JobDates | null; /** What the search took, once they have signed. */ took: { applications: number; conversations: number } | null; /** What to send each person they name, once the company asked for some. */ references: string | null; /** Their own name. */ me?: string; justApplied: boolean | "seen" }) {
   const { n, company, stage, status, job_id: jobId, keeps } = application;
   const url = /^https?:/.test(application.url) ? application.url : null; // a job they pasted has no page
   const router = useRouter();
@@ -171,7 +171,7 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
   const reply = find("reply");
   // It lasts until their message is on the page, or the page would say for a moment that nobody wrote.
   const reading = isRunning(reply) && (reply!.step !== "Writing your reply" || newest?.text !== String(reply!.input?.text ?? "").trim());
-  const unread = newest && !newest.kept ? <ReplyCard key={newest.at} n={n} company={company} keeps={keeps} reply={newest} clash={application.clash} times={application.times} status={status} first={settling?.start_on ?? null} onStatus={setStatus} onKept={(changed) => { setKept(newest.at); if (!changed) setMoved(null); }} onDone={() => router.refresh()} /> : null;
+  const unread = newest && !newest.kept ? <ReplyCard key={newest.at} n={n} company={company} keeps={keeps} reply={newest} passed={application.passed} clash={application.clash} times={application.times} status={status} first={settling?.start_on ?? null} onStatus={setStatus} onKept={(changed) => { setKept(newest.at); if (!changed) setMoved(null); }} onDone={() => router.refresh()} /> : null;
   const suspect = application.scam && !unread ? received.find((entry) => entry.scam && !entry.posed) : null;
   const theirs = unread ?? (suspect ? <OnHold n={n} company={company} reply={suspect} why={application.scam!} saving={saving} sent={!before} onLetGo={() => setStatus(before ? "SKIP" : "Discarded")} onDone={() => router.refresh()} /> : null);
   const purpose = application.message && "purpose" in application.message ? application.message.purpose : null;
@@ -182,7 +182,7 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
   const test = application.test && kit?.test ? kit.test : null;
   const testFirst = Boolean(test) && !application.test!.later;
   const offers = [
-    <section key="offer" id={test ? "offer" : undefined} className="scroll-mt-6"><OfferPart application={application} kit={kit} work={find("offer")} pay={pay} named={named} backing={backing} short={short} time={time} reason={reason} reasoning={find("reason")} beside={beside} people={people} saving={saving} onStatus={setStatus} main={!testFirst} /></section>,
+    <section key="offer" id={test ? "offer" : undefined} className="scroll-mt-6"><OfferPart application={application} kit={kit} work={find("offer")} pay={pay} named={named} backing={backing} short={short} time={time} reason={reason} reasoning={find("reason")} beside={beside} people={people} me={me} saving={saving} onStatus={setStatus} main={!testFirst} /></section>,
     test && <section key="test" id="test" className="scroll-mt-6"><TestPart application={application} kit={kit!} test={test} main={testFirst} beside={<TestReply application={application} kit={kit!} people={people} writing={isRunning(reply) && Boolean(newest?.test)} />} /></section>,
   ];
   // In their own order it never moves: the first line once it is sent, and the last one before.
@@ -293,7 +293,12 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
                   {testFirst ? offers.toReversed() : offers}
                 </div>
               )
-              : stage === "closed" ? <Closed application={application} kit={kit} people={people} ending={ending} saving={saving} onBack={() => setStatus("Evaluated")} />
+              : stage === "closed" ? (
+                <div className="space-y-10">
+                  <Closed application={application} kit={kit} people={people} ending={ending} saving={saving} onBack={() => setStatus("Evaluated")} />
+                  {settling && <Settle n={n} settling={settling} dates={false} />}
+                </div>
+              )
               : <NextPart application={application} kit={kit} people={people} practice={practice} planned={planned} saving={saving} onClose={() => setStatus("Discarded")} />}
               {out && !theirs && stage === "offer" && <p className="mt-3 text-sm"><Press type="button" className="link min-h-11" disabled={saving} onClick={() => setStatus("Discarded")}>I have told them already</Press></p>}</div>
           </section>

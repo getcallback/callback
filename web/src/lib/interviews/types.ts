@@ -24,7 +24,7 @@ export type CodeFeedback = {
 };
 export type Code = { language: string; text: string };
 /** One test, run. `shown`: it was an example on the screen. `stopped`: the seconds it had before I stopped it. `skipped`: the ones before it took too much time or memory. */
-export type Ran = { what: string; input: string; shown: boolean; ok: boolean; got?: string; should?: string; error?: string; line?: number; printed?: string; stopped?: number; skipped?: boolean };
+export type Ran = { what: string; input: string; shown: boolean; ok: boolean; /** Not right, and only because the same values come in another order. */ mixed?: boolean; got?: string; should?: string; error?: string; line?: number; printed?: string; stopped?: number; skipped?: boolean };
 /** `shown` is what the interviewer put on the screen. `seconds` they spoke for, `spent` on the question in all. The optional ones are missing from older rounds. */
 export type Turn = {
   question: string; tests: string; follow_up: boolean; again: boolean; answer: string | null; seconds: number | null; feedback: Feedback | CodeFeedback | null;
@@ -77,7 +77,7 @@ export type Story = { title: string; theme: string; source: string; situation: s
 type Fact = { fact: string; source: string };
 export type Target = {
   /** `day`: when they meet, until the talk has begun. `booked`: the round their message named. */
-  n: string; job_id: string | null; company: string; title: string; status: string; day: string | null; booked: string | null; track: string; told_rounds: string; /** What they wrote about the interview that is ahead, in their words. */ they_wrote: string[] | null; rounds: string[]; questions: { question: string; why: string; use: string }[]; gaps: { gap: string; answer: string }[];
+  n: string; job_id: string | null; company: string; title: string; status: string; day: string | null; booked: string | null; track: string; told_rounds: string; /** What they wrote about the interview that is ahead, in their words. */ they_wrote: string[] | null; /** The app they meet in, when a message names it. */ app?: string | null; rounds: string[]; questions: { question: string; why: string; use: string }[]; gaps: { gap: string; answer: string }[];
   research: { interviews?: Fact[]; ai_work?: Fact[] } | null; notes: string;
 };
 

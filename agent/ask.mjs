@@ -12,7 +12,7 @@ import { toWriters } from './before.mjs';
 import { toSettle, untrue } from './claims.mjs';
 import { askClaude } from './claude.mjs';
 import { companyNamed, emptyCompany, loadCompanies } from './companies.mjs';
-import { bannedPhrase, isBlank, plainPauses, problems } from './grounding.mjs';
+import { bannedPhrase, isBlank, plainPauses, problems, tooWordy } from './grounding.mjs';
 import { loadPost } from './job-reads.mjs';
 import { loadJobs, viewOf } from './jobs.mjs';
 import { readText } from './kits.mjs';
@@ -84,6 +84,7 @@ export async function writeAsk({ company, name, how = '', last = null, n = null,
       const all = `${message}\n${forward ?? ''}`;
       return problems(
         isBlank(message) && 'the message is empty. Write it.',
+        tooWordy(message, 170),
         !REFERS.test(step) && /\brefer(ral|red|ring)?\b/i.test(all) && `this message is not the one that asks for a referral. ${step === 'view' ? 'They have never really talked, so ask about the work instead.' : 'That waits until they have answered.'}`,
         (step !== 'ask' || remind) && forward && 'only the message that asks for a referral has a `forward`. It must be null.',
         remind && message.split(/\s+/).length > REMINDER_WORDS && 'a reminder is two or three sentences.',

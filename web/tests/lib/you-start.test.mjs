@@ -5,7 +5,7 @@ import { loadYaml } from "../../../engine/lib/yaml-document.mjs";
 import { buildPortals, normalizeAnswers } from "../../../engine/onboard-write.mjs";
 import { buildTitleFilter } from "../../../engine/title-keywords.mjs";
 import { homeCurrency, readPay, sayMoney } from "../../src/lib/money.mjs";
-import { alsoSays, answersFor, companiesIn, contactFrom, isEmail, isLinkedIn, localTitles, notesFor, readForm, spacedPhone, tidyLink, TRACKS } from "../../src/lib/you/start.mjs";
+import { alsoSays, answersFor, companiesIn, contactFrom, isEmail, isLinkedIn, localTitles, looser, notesFor, readForm, spacedPhone, tidyLink, TRACKS } from "../../src/lib/you/start.mjs";
 import { changeNote, readNotes } from "../../src/lib/you/notes.mjs";
 
 const form = { name: "Asha Example", email: "asha@example.com", country: "India", cities: ["Pune", "Pune"], remote: true, tracks: ["ai", "backend"], years: "4", goal: "40 LPA", floor: "30 LPA", rules: ["No regular night shifts"] };
@@ -159,6 +159,24 @@ test("where jobs are posted in another language, the usual titles there are look
   for (const track of TRACKS) assert.deepEqual(localTitles([track]).filter(buildTitleFilter({ positive: track.titles })), [], "a word that finds nothing new");
 });
 
+test("a title they name brings its kind of work, also when they picked none", () => {
+  const kinds = (titles, tracks = []) => readForm({ ...form, titles, tracks }).want.tracks.map(({ id, roles }) => [id, ...roles]);
+  assert.deepEqual(kinds(["QA Engineer", "Test Automation Engineer"]), [["testing", "QA Engineer", "Test Automation Engineer"]]);
+  assert.deepEqual(kinds(["Senior QA Engineer"], ["data"]).map(([id]) => id), ["testing", "data"]);
+  assert.deepEqual([kinds(["Senior Engineering Manager"]), kinds(["Machine Learning Engineering Manager"]), kinds(["Head of Engineering"])].map((all) => all.map(([id]) => id)), [["leading"], ["leading"], ["leading"]], "who leads engineers is not looking for a job as one");
+  assert.deepEqual([kinds(["SDET"]), kinds(["Embedded Software Engineer"])], [[["testing", "SDET"]], [["embedded", "Embedded Software Engineer"]]]);
+  assert.deepEqual(kinds(["Computer Vision Engineer"], ["backend"]).map(([id]) => id), ["named", "backend"], "one part of a kind is not all of it");
+});
+
+test("a title of no kind I know is looked for in every order, and never by the word engineer alone", () => {
+  const { titles } = readForm({ ...form, tracks: [], titles: ["Senior Game Developer", "Database Administrator", "Product Manager"] }).want.tracks[0];
+  const shows = buildTitleFilter({ positive: titles });
+  assert.deepEqual(["Game Engineer II", "Developer, Mobile Games", "Senior DBA", "Admin - Oracle Database", "Database Engineer", "Product Manager, Payments"].filter((title) => !shows(title)), []);
+  assert.deepEqual(["Software Engineer", "Game Artist", "System Administrator", "Production Line Manager"].filter(shows), []);
+  assert.deepEqual(["UX Researcher / UX Designer", "(WFH) UI Designer", "UX Writer", "Game Designer"].map(buildTitleFilter({ positive: looser("UI/UX Designer") })), [true, true, false, false]);
+  assert.deepEqual([looser("Engineer"), looser("Senior Engineer")], [["Engineer"], ["Senior Engineer"]]);
+});
+
 test("ten figures of a phone number in a row get spaces, and any other number stays", () => {
   assert.deepEqual(["4165550142", "+14165550142", "+919000000001", "+91 90000 00001", "+49 1512 0004170", "0123456789", "(416) 555-0142"].map(spacedPhone), ["416 555 0142", "+1 416 555 0142", "+91 90000 00001", "+91 90000 00001", "+49 1512 0004170", "0123456789", "(416) 555-0142"]);
 });
@@ -167,11 +185,14 @@ test("companies to avoid written on one line are more than one, and a legal form
   assert.deepEqual(companiesIn(["Acme, Globex and Initech", "Hooli; Umbra", " "]), ["Acme", "Globex", "Initech", "Hooli", "Umbra"]);
   assert.deepEqual(companiesIn(["Acme, Inc.", "Globex, Pvt Ltd", "Stone and Reed", "Acme, Inc."]), ["Acme, Inc.", "Globex, Pvt Ltd", "Stone and Reed"]);
   assert.deepEqual(companiesIn(["Stone, Reed and Partners", "Acme, Globex"], ["Stone, Reed and Partners"]), ["Stone, Reed and Partners", "Acme", "Globex"], "one on the list already stays whole");
+  assert.deepEqual(companiesIn(["“Smith, Jones and Reed”", "Stone, Reed and Partners", "\"Acme\""]), ["Smith, Jones and Reed", "Stone, Reed and Partners", "Acme"], "and so does one in quotes");
 });
 
 test("an email address goes on every CV, so what came along when they copied it is seen", () => {
   assert.deepEqual(["mira@mail.example", "mira.k+jobs@mail.co.example", "zoë@mail.example"].filter((said) => !isEmail(said)), []);
   assert.deepEqual(["mira@mail.example,", "mira@mail.example.", "<mira@mail.example>", "mailto:mira@mail.example", "mira@@mail.example", "mira@mail.example/m@b.example", "mira@mail"].filter(isEmail), []);
+  for (const copied of ["mailto:mira@mail.example", "Mira K. <mira@mail.example>", "mira@mail.example,"]) assert.equal(tidyLink(copied, "email"), "mira@mail.example", copied);
+  assert.equal(readForm({ ...form, email: "mailto:mira@mail.example" }).want.email, "mira@mail.example");
 });
 
 test("a changed fact says which forms follow it, and never repeats a long answer", () => {

@@ -1,6 +1,7 @@
 /** Checks that what a model wrote is backed by what it was given. Each returns a sentence the model can act on, or null. */
 import { foldDiacritics } from '../engine/lib/cv-section-aliases.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
+import { placeName } from '../engine/providers/_location-names.mjs';
 import { unmarked } from '../engine/posting-guard.mjs';
 import { extractSkills } from '../engine/skill-extract.mjs';
 import { inDigits } from '../web/src/lib/you/start.mjs';
@@ -262,12 +263,15 @@ export const droppedCredit = (lines, history, around = null) => giveItBack(taken
 
 const LEADS = '(?:led|leads?|leading|managed|manages?|managing|headed|heads?|ran|runs?|running|supervised|directed)';
 const LED = '(?:teams?|engineers?|developers?|testers?|designers?|scientists?|analysts?|people|reports|staff|interns?|juniors?|squads?|department|organi[sz]ation)';
+/** "Led calls with 3 teams" and "led the tool that people use" lead nobody: a word such as "with" in between ends it. "The team's engineers" are people, and "the team's notes" are not. */
+const WHOM = `\\s+(?:(?!(?:with|for|by|to|of|in|on|at|from|across|between|that|which|while|when|where|as|so)\\b)[\\p{L}\\d'’-]+\\s+){0,4}?(${LED})\\b(?!['’])`;
+/** Who leads people, in a line of theirs: "ran the platform team", "tech lead of a team of 5", "the team I led". "Ran the import for the data team" leads nobody. */
+const LED_PEOPLE = [`\\b${LEADS}${WHOM}`, `\\b(?:(?:team|tech|technical|engineering|squad) lead(?:er)?|(?:lead(?:er)?|head|manager) of|engineering manager)\\b[^.;]{0,40}\\b${LED}\\b`, `\\b${LED}\\b[^.;]{0,20}\\bI (?:\\p{L}+ )?${LEADS}\\b`].map((way) => new RegExp(way, 'iu'));
 /** Leading the work is not leading people. "Led the ML teams" needs a line of theirs that says they led, managed or ran such people. @param {string[]} history its lines */
 export function ledNobody(lines, history) {
   for (const line of lines) {
-    // "Led calls with 3 teams" and "led the tool that people use" lead nobody: a word such as "with" in between ends it. "The team's engineers" are people, and "the team's notes" are not.
-    const [, verb, whom] = line.match(new RegExp(`\\b(led|managed|headed|supervised|directed)\\s+(?:(?!(?:with|for|by|to|of|in|on|at|from|across|between|that|which|while|when|where|as|so)\\b)[\\p{L}\\d'’-]+\\s+){0,4}?(${LED})\\b(?!['’])`, 'iu')) ?? [];
-    const known = whom && history.some((own) => new RegExp(`\\b${LEADS}\\b`, 'i').test(own) && new RegExp(`\\b${whom.replace(/s$/i, '')}`, 'i').test(own));
+    const [, verb, whom] = line.match(new RegExp(`\\b(led|managed|headed|supervised|directed)${WHOM}`, 'iu')) ?? [];
+    const known = whom && history.some((own) => LED_PEOPLE.some((way) => way.test(own)) && new RegExp(`\\b${whom.replace(/s$/i, '')}`, 'i').test(own));
     if (whom && !known) return `"${line}" says they ${verb.toLowerCase()} ${whom.toLowerCase()}, and no line of their history says so. Say what they led in the history's own words, or leave it out.`;
   }
   return null;
@@ -319,7 +323,7 @@ function claimOver(sentence, own, around) {
   const alone = !NO_CREDIT.test(line) && !NOT_ALONE.test(sentence) && !NAME_AND_I.test(sentence);
   const taken = alone && takenCredit([line], sameWork, around);
   if (taken) return { why: giveItBack(taken), line: works.find(({ work }) => work === taken.from).whole };
-  const why = !/\b(?:not|never)\b/i.test(line) && !theirs.some((one) => LEADER.test(one)) && ledNobody([line], works.map(({ work }) => work));
+  const why = !/\b(?:not|never)\b/i.test(line) && !theirs.some((one) => LEADER.test(one)) && ledNobody([line], [...theirs, ...works.map(({ work }) => work)]);
   return why ? { why, line: null } : null;
 }
 /** Why a sentence in the first person may take more credit than their history gives, by the two rules above, or null. It can be wrong, so it is for them to check or for one more try, and never a reason to refuse. `around`: its paragraph. */
@@ -363,6 +367,17 @@ export function namesOnly(headline, post) {
   return headline.replace(/(?<![\p{L}\d])\p{Lu}\p{Ll}+(?![\p{L}\d])/gu, (word) => (asked.has(word) || extractSkills(word).size ? word : word.toLowerCase()));
 }
 
+/** What a line of work is called, and the words that show that they were in it. Who built payouts for banks was in fintech, whatever their CV calls it. */
+const TRADES = [
+  [/\b(?:fin-?tech|financial technology)\b/gi, /\bpay(?:ments?|outs?)\b|\bbank|\blend(?:er|ing)|\bloans?\b|\bledgers?\b|\bbroker|\btrading\b|\bcredit cards?\b/i],
+  [/\b(?:insurance|insur-?tech)\b/gi, /\binsur|\bunderwrit|\bpolicyholder/i],
+  [/\bon[- ]call\b/gi, /\bon[- ]?call\b|\bpager|\bout[- ]of[- ]hours\b|\bnight alerts?\b/i],
+  [/\bhealth-?(?:care|tech)\b/gi, /\bhospital|\bclinic|\bpatients?\b|\bnurs(?:es?|ing)\b|\bhealth-?(?:care|tech)\b|\bhealth (?:records?|data|insur\w*)|\b(?:public|digital|mental) health\b/i], // no "health checks" of a server
+  [/\be-?commerce\b/gi, /\b(?:online|web) (?:shop|store)|\bcheckout\b|\bshopping (?:cart|basket)|\bretail|\be-?commerce\b/i],
+];
+/** Whether this is no more than the name of a line of work that their history shows. */
+export const isTheirTrade = (item, own) => TRADES.some(([name, shows]) => !item.replace(name, '').trim() && shows.test(own));
+
 /** What everyone who builds software is called, whatever their CV calls it. */
 const TRADE = /^(?:engineer|developer|programmer)s?$/;
 
@@ -382,11 +397,14 @@ export const isTheirTool = ({ kind, value }, own) => kind === 'tool' && ((value 
 /** "São Paulo" is Sao Paulo, and "B.Tech" is BTech. */
 const plainly = (word) => foldDiacritics(word).replaceAll('.', '');
 export function newNames(line, own) {
-  const theirs = [...words(own.replace(/[-/]/g, ' ')), ...(usesNode(own) ? ['node.js'] : []), ...monthsIn(own)];
+  const named = words(own.replace(/[-/]/g, ' '));
+  const theirs = [...named, ...named.map((word) => flat(placeName(word))), ...(usesNode(own) ? ['node.js'] : []), ...monthsIn(own)];
   const known = new Set([...theirs, ...theirs.map(plainly)]);
-  const named = unlinked(line).replace(/\*\*/g, '').replace(/\b[A-Z]{1,3}\$(?=\d)/g, ' ').replace(/\s(?:--|—|–)\s/g, ' | ').replace(/[-/]/g, ' ').split(/(?<=[.:!?;|]["'”’]?)\s+/).flatMap((part) => (part.match(TOKEN) ?? [])
+  // In small letters it is a word, and no name.
+  const plain = TRADES.reduce((text, [name, shows]) => (shows.test(own) ? text.replace(name, (word) => word.toLowerCase()) : text), unlinked(line));
+  const said = plain.replace(/\*\*/g, '').replace(/\b[A-Z]{1,3}\$(?=\d)/g, ' ').replace(/\s(?:--|—|–)\s/g, ' | ').replace(/[-/]/g, ' ').split(/(?<=[.:!?;|]["'”’]?)\s+/).flatMap((part) => (part.match(TOKEN) ?? [])
     .filter((word, i) => (i ? /^\p{L}/u.test(word) && /\p{Lu}/u.test(word) : /^\p{L}.*\p{Lu}/u.test(word))));  // the first word of a sentence has a capital anyway
-  return [...new Set(named.filter((word) => !TRADE.test(flat(word)) && !isKnown(known, flat(word)) && !isKnown(known, plainly(flat(word)))))];
+  return [...new Set(said.filter((word) => !TRADE.test(flat(word)) && ![flat(word), plainly(flat(word)), flat(placeName(word))].some((form) => isKnown(known, form))))];
 }
 
 /** One their history never names was made up, or came from the post. "PostgreSQL" is their "Postgres". */
@@ -444,8 +462,10 @@ export function toCheck(draft, own, given = null) {
     ...newNames(sentence, all).filter((word) => !I_AM.test(word) && !DAY.test(word) && !extractSkills(word).size),
     ...(inDigits(given === null ? sentence : partsOf(sentence).join(', ')).match(/\d[\d,.]*(?:%|\s+\p{L}+)?/gu) ?? []).filter((said) => !sentence.includes(said) && !/^1\b|^\d (?:thirds|quarters|fifths)$/.test(said) && !numbered.has(plainNumber(numbers(said)[0])) && !(/^\d+ months?$/.test(said) && new RegExp(`\\b${Number.parseInt(said, 10) * 30} days\\b`).test(own))), // "one of" counts nothing, a part is for `changeCheck`, and two months are 60 days
   ]);
+  // "The ledger was down for four hours" has no "I" in it, and is about their work all the same.
+  const inWords = given === null ? [] : sentences(text).filter((sentence) => !speaksOfThem(sentence) && !/\byour?s?\b/i.test(sentence)).flatMap((sentence) => (inDigits(sentence).match(/\d[\d,.]*\s+(?:times|seconds|minutes|hours|days|weeks|months|years)\b/gu) ?? []).filter((said) => !sentence.includes(said) && !knownNumbers(all).has(plainNumber(numbers(said)[0]))));
   return [...new Set([
-    ...told, ...about.flatMap(sentences).filter((sentence) => yearsUnproven(sentence, own)).map((sentence) => plainPauses(sentence).replace(/[.!?]+$/, '')), ...(String(text).match(CLOCK) ?? []).filter((hour) => !seen.includes(flat(hour))), ...addresses(text, false).filter((site) => !seen.includes(bareLink(site))),
+    ...told, ...inWords, ...about.flatMap(sentences).filter((sentence) => yearsUnproven(sentence, own)).map((sentence) => plainPauses(sentence).replace(/[.!?]+$/, '')), ...(String(text).match(CLOCK) ?? []).filter((hour) => !seen.includes(flat(hour))), ...addresses(text, false).filter((site) => !seen.includes(bareLink(site))),
     ...madeUpQuotes(text, all),
   ])];
 }
@@ -561,10 +581,14 @@ export const within = (mark, text) => `<${mark}>\n${unmarked(mark, text)}\n</${m
 
 /** Nothing in it that a person can read. */
 export const isBlank = (text) => !/\p{L}/u.test(text ?? '');
+/** A text that nobody reads to its end. @param {number} most */
+export const tooWordy = (text, most, what = 'message') => { const { length } = String(text).trim().split(/\s+/); return length > most && `the ${what} is ${length} words. Cut it to ${most - 20} or fewer.`; };
 /** Every problem at once, so one retry can fix them all. */
 export const problems = (...found) => [...new Set(found.filter(Boolean))].join(' Also: ') || null;
 
-const PAY_WORDS = /\b(?:pay|paid|salary|ctc|compensation|remuneration|per annum|earn(?:s|ing|ings)?|floor|minimum|in-hand|bottom line|walk[- ]away|lowest|would (?:not |never )?(?:take|accept|(?:move|work) for)|\w*gehalt|gehalts(?:vorstellung|wunsch|erwartung|untergrenze)\w*|salaires?|sal[aá]rios?)\b/i;
+const PAY_WORDS = /\b(?:pay|paid|salary|c?ctc|compensation|remuneration|per annum|earn(?:s|ing|ings)?|floor|minimum|in-hand|bottom line|walk[- ]away|lowest|would (?:not |never )?(?:take|accept|(?:move|work) for)|\w*gehalt|gehalts(?:vorstellung|wunsch|erwartung|untergrenze)\w*|salaires?|sal[aá]rios?)\b/i;
+/** "My salary is 62,000 of the 75,000 in my band" is pay, and "at a minimum 28 of the 40 teams" is not. */
+const PAY_IS = /\b(?:salary|c?ctc|compensation|remuneration|earn(?:s|ing)?|my pay|\w*gehalt)\b[^.;:\n\d]{0,25}$/i;
 const MAYBE_PAY = /\b(?:base|fixed|offer|package|accept)\b/i; // enough beside a whole figure such as 31,00,000
 
 // "Never go below 62k for any job" has no word for pay. It is a limit when nothing that is counted follows: "at least 62,000 users" is not one.
@@ -581,6 +605,25 @@ const isTime = (before, after) => new RegExp(`\\b${A_MONTH}\\s+$`, 'i').test(bef
 /** Is this line of their notes what they said to a question about pay? */
 const askedPay = (line) => aboutPay(line.match(/Asked "([^"\n]+)"/)?.[1] ?? '');
 
+/** Words that count nothing, in front of a figure or behind it. "I would be comfortable at 36" has no others, and "I brought the open faults down to 36" has. */
+const SMALL = new Set(`i am was were be been is are at on in to for from of the a an my me mine this that what where now right currently presently present current today moment last first job role place company employer they have had has get getting got make making made earn earning earned draw drawing drew paid pay pays payslip w-2 says give gives bring bringing take taking accept need want would could can cannot will not never no nothing anything something less more than below under above over north least most minimum lowest very low as bottom floor fixed base basic bonus variable pension total comp cctc ctc compensation salary package only just even still around about roughly exactly go going gone come went up down start sign join move moved leave settle live happy fine ok okay comfortable flexible yes say consider clear do with by raise hike and or but if so then also hope looking it must all please works work upwards range jump since hike took sitting joined open manage offers somewhere enough acceptable drop dropped wage pays
+  ich bin war habe hatte verdiene verdiente bekomme bekam liege liegt bei auf für ab unter über mit von mein meine meinem aktuell aktuelles derzeit derzeitiges zurzeit momentan jetzt jetziges heute zuletzt gehalt mindestens wenigstens nicht nie weniger mehr als nur auch brauche nehme akzeptiere würde wäre wären könnte sollten sollte minimum untergrenze schmerzgrenze das die der im ist sind es sein gehe komme wechsle dabei zufrieden tausend brutto netto bisher mir reichen reicht genügen`.split(/\s+/));
+const BEHIND = /^(?:\s*(?:$|[^\p{L}\p{N}\s]))|^\s+(?:now|right|today|currently|at|and|und|or|oder|but|plus|if|as|is|ist|was|are|would|should|will|wäre|sollten|has|to|for|in|im|on|I|ich|before|after|when|while|fixed|basic|base|gross|net|brutto|netto|all|total|minimum|looking|works?|upwards|wechsle|gehe|nehme|komme|bekomme|reichen|tausend|(?:a|per) (?:year|annum|month))(?![\p{L}\p{N}])/iu;
+/** "I make 28 now" and "36 and above": a figure alone, with nothing that it counts. "We are at 28 now", "I am 36" and "from 28 to 4" are no pay. */
+function standsAlone(before, said, after) {
+  const front = before.split(/[.!?;:,\n]\s+|\n/).at(-1);
+  const behind = after.split(/[.!?\n]/)[0];
+  if (BEHIND.test(after) && /\b(?:wages?|comp|hike|package|pa(?:ys?|id) me|(?:my|an?|their|the) offer)\b/i.test(front)) return true;
+  if (!BEHIND.test(after) || !(front.match(/[\p{L}\d][\p{L}\d'’-]*/gu) ?? []).every((word) => SMALL.has(word.toLowerCase().replace(/^i['’]\w+$/, 'i')))) return false;
+  if (/\b(?:it|this|that) (?:is|was|went|came|takes?)\b|\bwork(?:ed|ing)? (?:with|on|for)\s*$|\b(?:I(?: am|['’]m| was| will be)|ich (?:bin|war))\s+$/i.test(front)) return false;
+  if (/\bfrom\s+$/i.test(front) && (/ to |[-–]/.test(said) || /^ to \d/.test(after))) return /\b(?:hope|want|jump|hike|raise|looking)\b/i.test(front + behind);
+  const rest = behind.match(/\p{L}+/gu) ?? [];
+  return /\b(?:I|my|mine|me|ich|mein\w*|mir)\b/i.test(front) || (/\p{L}/u.test(front + behind) && rest.every((word) => SMALL.has(word.toLowerCase())));
+}
+
+/** Each figure in a text that stands alone, so that it can only be pay. @param {string} text */
+export const aloneIn = (text) => moneyIn(inDigits(text)).filter(({ at, said }) => standsAlone(inDigits(text).slice(0, at), said, inDigits(text).slice(at + said.length)));
+
 /** Each amount in a text that can be somebody's pay, with where it stands and all it could mean (`could`). `from`: a figure of this size or more is pay whatever stands beside it. */
 function payMentions(text, from = Infinity) {
   const all = String(text);
@@ -588,7 +631,7 @@ function payMentions(text, from = Infinity) {
     const [before, after] = [all.slice(Math.max(0, at - 80), at), all.slice(at + said.length, at + said.length + 80)];
     const near = before.slice(-40) + after.slice(0, 25);
     // "120K records" is not pay. A lakh, a crore, a currency sign or a word about pay makes it pay.
-    return currency || PAY_WORDS.test(near) || /^\W*fixed\b/i.test(after) || (low >= 100_000 && MAYBE_PAY.test(near)) || ((low >= 1000 || LIMIT_ALONE.test(before)) && isLimit(before, after))
+    return currency || standsAlone(before, said, after) || (PAY_WORDS.test(near) && (PAY_IS.test(before) || !/^ (?:of (?:the|these|those|our|my)|ms)\b/.test(after))) || /^\W*fixed\b/i.test(after) || (low >= 100_000 && MAYBE_PAY.test(near)) || ((low >= 1000 || LIMIT_ALONE.test(before)) && isLimit(before, after))
       || ((low >= from || askedPay(all.slice(all.lastIndexOf('\n', at) + 1, at))) && !(low < 100 && isTime(before, after)));
   });
 }
@@ -621,5 +664,8 @@ export function otherPay(text, allowed) {
 
 /** @param {number[]} amounts from `privatePay` @param {number} [from] 0 for the answer to a question about pay, where every figure is pay, also a bare "62" */
 export function leakedPay(text, amounts, from) {
-  return hasPrivate(text, amounts, from) ? 'it reveals a private pay figure. Name only the pay they ask for in their negotiation script.' : null;
+  const [form, one] = [text, inDigits(text)].map((said) => [String(said), payMentions(said, from).find(({ could }) => could.some((n) => amounts.includes(n)))]).find(([, found]) => found) ?? [];
+  // With the words around it: a number that only looks like pay, such as a floor, is found on the next try and not on the last. The marks are not the ones of a claim, which a CV drops to go on: with their pay in it no CV is kept.
+  const near = one && `${form.slice(0, one.at).split(/[.!?"]\s|["\n]/).at(-1).split(' ').slice(-6).join(' ')}${one.said}${form.slice(one.at + one.said.length).split(/[.!?"](?:\s|$)|["\n]/)[0].split(' ').slice(0, 4).join(' ')}`;
+  return one ? `it reveals a private pay figure in “${near.trim()}”. Name only the pay they ask for in their negotiation script.` : null;
 }

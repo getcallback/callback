@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { againstNow, apart, askAboutShares, askTime, dayOff, leftOut, noticeOf, offerRows, sayYes, weekAfter } from "../../src/lib/offers.mjs";
+import { againstNow, apart, askAboutShares, askTime, dayOff, leftOut, noticeOf, notSalary, offerRows, sayNo, sayYes, weekAfter } from "../../src/lib/offers.mjs";
+import { asMessage } from "../../src/lib/their-language.mjs";
 
 const figures = (over) => ({ currency: "INR", total: null, paid: 4e6, fixed: 4e6, variable: null, stock: null, whole: 4e6, sure: 4e6, unsure: 0, missing: 0, kept: [], month: null, variable_terms: null, once: [], stock_terms: null, start_on: null, answer_by: null, notice: null, probation: null, bond: null, place: null, leaving: null, terms: { compete: null, on_call: null, own_work: null }, ...over });
 const shares = (value) => ({ what: "0.15% in options", in_total: false, years: 4, first_months: 12, leaving: null, value });
@@ -14,6 +15,13 @@ test("a full year says what it leaves out, and in which money the shares are", (
   assert.equal(leftOut(figures({ stock_terms: { ...shares(null), last_price: "₹900 in the last round" } })), "Without the shares, because I see no stock exchange where you could sell them.", "the offer did say what one was worth");
   assert.equal(leftOut(figures({ stock: 5e5, stock_terms: inRupees })), null);
   assert.equal(leftOut(figures({ stock: 5e5, stock_terms: { ...inRupees, listed: false } })), "Without the shares, because I see no stock exchange where you could sell them.");
+});
+
+test("a certain sum says in one line what part of it is not salary", () => {
+  const line = (kind, yearly, guess = false) => ({ kind, name: kind, counted: "yes", yearly, guess, quote: "" });
+  assert.equal(notSalary(figures({ kept: [line("employer_pf", 120_000), line("gratuity", 50_000), line("insurance", null)] })), "₹1.7 lakh of it is not salary, but PF and gratuity.");
+  assert.match(notSalary(figures({ kept: [line("employer_pf", 120_000, true)] })), /^About /);
+  assert.equal(notSalary(figures({})), null);
 });
 
 test("an offer with shares lists what it does not say, and nothing that has no sense for them", () => {
@@ -85,4 +93,22 @@ test("a note for more time names the day, and says nothing about anybody else", 
   assert.equal(askTime("2027-01-14", false), "Thank you for the offer, and for the time you all gave me. I would like to give you my answer by Thursday 14 January. Is that possible for you?");
   assert.deepEqual(["2027-01-06", "2026-12-28", "2027-03-25"].map(weekAfter), ["2027-01-13", "2027-01-04", "2027-04-01"], "the day to ask for when nothing else says one");
   assert.doesNotMatch(askTime("2027-01-14", false) + askTime("2027-01-14", true), /other|another|else|offers/);
+});
+
+test("an offer is answered in the language it is in, with the day as that language writes it", () => {
+  const entry = { keeps: false, answer_by: null, offer: { figures: figures({ start_on: "2027-02-01", leaving: { resign_by: "2027-01-01", short_by: 0, last_day: "2027-01-31" } }) } };
+  assert.match(sayYes(entry, "de"), /^Vielen Dank für das Angebot .* nehme es gern so an, wie es geschrieben ist, mit dem 1\. Februar 2027 als erstem Arbeitstag\./);
+  assert.match(askTime("2027-01-15", false, "fr"), /au plus tard le vendredi 15 janvier\./);
+  for (const lang of ["de", "fr", "es", "pt", "it", "nl"]) for (const text of [sayYes(entry, lang), sayYes({ ...entry, keeps: true }, lang), sayNo(true, lang), sayNo(false, lang), askTime("2027-01-15", true, lang)]) {
+    assert.doesNotMatch(text, /\b(?:thank|offer|you|january|february|undefined|null)\b/i, text);
+  }
+  assert.match(sayNo(false), /^Thank you for the offer/);
+});
+
+test("a yes, a no and more time open with a greeting and end with their name, in the language of the offer", () => {
+  const mail = (lang, names) => asMessage(sayNo(false, lang), names, lang).split("\n\n");
+  assert.deepEqual(mail("en", { to: "Noor Haddad", me: "Tara Quill" }), ["Hi Noor,", sayNo(false), "Tara Quill"]);
+  const opens = { de: "Guten Tag Noor Haddad,", fr: "Bonjour Noor Haddad,", es: "Buenos días, Noor Haddad:", pt: "Olá, Noor Haddad,", it: "Buongiorno Noor Haddad,", nl: "Beste Noor Haddad," };
+  for (const [lang, hello] of Object.entries(opens)) assert.deepEqual(mail(lang, { to: "Noor Haddad", me: "Tara Quill" }), [hello, sayNo(false, lang), "Tara Quill"]);
+  assert.deepEqual([mail("en", {}), mail("de", { to: null, me: "" })], [["Hello,", sayNo(false)], ["Guten Tag,", sayNo(false, "de")]], "a name I do not know is left out");
 });

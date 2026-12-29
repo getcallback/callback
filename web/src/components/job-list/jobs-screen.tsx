@@ -41,8 +41,7 @@ const REFRESH_MS = 15_000;
 
 function matches(row: JobRow, place: string, city: City | undefined, fits: (text: string) => boolean) {
   if (place === "remote" && !row.remote) return false;
-  // Typing a city's old name finds it too.
-  const text = searchable(`${row.title} ${row.company} ${row.place}`).replace("bengaluru", "bengaluru bangalore").replace("gurugram", "gurugram gurgaon");
+  const text = searchable(`${row.title} ${row.company} ${row.place}`);
   if (city && !city.words.some((name) => text.includes(searchable(name)))) return false;
   return fits(text);
 }

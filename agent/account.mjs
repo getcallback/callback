@@ -6,7 +6,7 @@ import { execFile } from 'node:child_process';
 import { existsSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import { TERMINAL, WIN, withFolders } from '../engine/lib/computer.mjs';
+import { short, TERMINAL, WIN, withFolders } from '../engine/lib/computer.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { readJson, writeWhole } from './kits.mjs';
 import { LEAST_CLAUDE_CODE } from './models.mjs';
@@ -51,7 +51,7 @@ export function packageUpdate(file, has = existsSync) {
 /** The same steps for when a button fails: what to type, and where. `bin`: the copy that was found, because a new one is often not in PATH yet. `admin`: no button can update it. */
 export function byHand(bin, dir = null) {
   const claude = bin ?? (WIN ? path.join(homedir(), '.local', 'bin', 'claude.exe') : 'claude');
-  const typed = WIN ? `& "${claude}"` : /\s/.test(claude) ? `"${claude}"` : claude;
+  const typed = WIN ? `& "${claude}"` : short(claude);
   const [updater, args] = bin ? updateClaude(bin) : [];
   const byAdmin = bin && packageUpdate(realpathSync(bin));
   return {

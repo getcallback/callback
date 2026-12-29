@@ -107,7 +107,7 @@ const cfg = yaml.load(readFileSync(join(ROOT, 'templates/portals.example.yml'), 
 const shipped = buildTitleFilter(cfg.title_filter);
 const unchanged = [
   ['Internal Tools Engineer', true],
-  ['International AI Program Manager', true],
+  ['International AI Program Engineer', true],
   ['Operations Intern', false],
   ['Machine Learning Internship', false],
 ];

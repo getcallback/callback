@@ -8,13 +8,14 @@ process.env.TZ = 'Asia/Kolkata'; // where the made-up person lives, wherever thi
 const root = mkdtempSync(path.join(os.tmpdir(), 'callback-call-'));
 process.env.CALLBACK_ROOT = root;
 const { makeDemo } = await import('../../agent/demo.mjs');
-const { applicationsNow } = await import('../../agent/applications.mjs');
+const { applicationsNow, loadApplications } = await import('../../agent/applications.mjs');
 const { onTheCall, sayBreak, sayNotice, sayWhy, toAsk } = await import('../../agent/call.mjs');
 const { recordTalk, run } = await import('../../agent/evaluate.mjs');
 const { loadKit, saveKit } = await import('../../agent/kits.mjs');
 const { payToAsk } = await import('../../agent/offer.mjs');
 const { readProfile } = await import('../../agent/person.mjs');
 const { answerReply, checkReply, keepReply, undoReply } = await import('../../agent/reply.mjs');
+const { setStatus } = await import('../../agent/status.mjs');
 const { today } = await import('../../agent/today.mjs');
 const { listWork } = await import('../../agent/work.mjs');
 const { localToday } = await import('../../engine/lib/local-today.mjs');
@@ -255,4 +256,24 @@ test('a figure they named on a call stands before the one in a form they had sen
 test('a day that is taken stands in the middle of a sentence', () => {
   const { taken } = onTheCall([{ n: '1', company: 'Umber', title: 'Engineer', stage: 'interview', date: '2026-12-01', applied: '2026-12-01', ahead: true, interview_on: new Date().toLocaleDateString('en-CA'), interview_at: '15:30' }], root);
   assert.deepEqual(taken.map(({ when }) => when), ['today at 3:30 pm']);
+});
+
+test('a task they spoke of on the phone is no test to do before they send it', async () => {
+  const { n } = await now(loadApplications(root).find(({ stage, company }) => stage === 'applied' && company !== '?').n);
+  await answerReply(n, { n, ...loadKit(n, root) }, quiet, { text: 'small kotlin task at home, she sends it next week', call: true }, async ({ check }) => {
+    const data = { ...nothing, kind: 'test', quote: 'small kotlin task at home', test: { what: 'Do a small Kotlin task at home.', date: null, time: null, zone: null, hand_in: null }, test_comes: ahead(7) };
+    assert.equal(check(data), null);
+    assert.match(check({ ...data, test_comes: 'next week' }), /every date must be a real day/);
+    return data;
+  });
+  const [reply] = loadKit(n, root).replies;
+  assert.deepEqual([reply.test.comes, reply.hear_by], [ahead(7), ahead(7)]);
+  await setStatus(root, '--report', n, reply.status);
+  await keepReply(n, reply.at, {}, root);
+  saveKit(n, ({ replies: [first, ...rest] }) => ({ replies: [{ ...first, answer: false }, ...rest] }), root); // the note after the call has gone out
+  const waits = await now(n);
+  assert.deepEqual([waits.test, waits.waits.on], [null, 'them']);
+  assert.match(waits.waits.line, /^You are waiting for them\. Their test comes on /);
+  const { next, waiting } = today({ applications: [waits], jobs: [] });
+  assert.doesNotMatch([next, ...waiting].map(({ title }) => title).join(' '), /sent you a test/);
 });

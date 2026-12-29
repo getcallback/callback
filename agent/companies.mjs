@@ -53,8 +53,8 @@ export const signalsIn = (text) => text.split('\n').flatMap((line) => {
 /** The newest first. Never a confirmed opening. */
 const loadSignals = (root) => signalsIn(readText(path.join(root, 'data', 'might-be-hiring.jsonl'))).sort((a, b) => String(b.date ?? '').localeCompare(String(a.date ?? '')));
 
-/** The file a company's notes are kept in. A name in any script gets its own. */
-export const companyFile = (name) => `${companyKey(name).replace(/[^\p{L}\p{N}]+/gu, '-') || 'company'}.json`;
+/** The file a company's notes are kept in. A name in any script gets its own. An "and" counts in it, so that the files from before are still found. */
+export const companyFile = (name) => `${companyKey(String(name ?? '').replace(/\s+(and|und|et|y)(?=\s)/gi, '$1')).replace(/[^\p{L}\p{N}]+/gu, '-') || 'company'}.json`;
 
 export const emptyCompany = (name) => ({ key: companyKey(name), name, url: '', website: '', what: '', india: '', stage: '', segment: '', fit: null, why: '', watch: '', also: [], client: false, hiresHere: false, avoid: null, studied: null, jobs: [], people: [], signals: [] });
 
@@ -73,7 +73,7 @@ function shorterKeys(name) {
   const words = shortForm(name).replace(/\s*\([^()]*\)\s*$/, '').split(/[\s,]+/).map((word) => word.replace(/\./g, '').toLowerCase()).filter(Boolean);
   const keys = [];
   let onlyLegal = true;
-  while (words.length > 1 && words.at(-2) !== '&' && (LEGAL.has(words.at(-1)) || LOOSE.has(words.at(-1)) || isCountryKeyword(words.at(-1)))) {
+  while (words.length > 1 && !/^(?:&|and|und)$/.test(words.at(-2)) && (LEGAL.has(words.at(-1)) || LOOSE.has(words.at(-1)) || isCountryKeyword(words.at(-1)))) {
     onlyLegal &&= LEGAL.has(words.at(-1));
     words.pop();
     keys.push({ key: normalizeCompany(words.join(' ')), sure: onlyLegal });
@@ -91,6 +91,9 @@ export const KNOWN_AS = [
   ['IBM', 'International Business Machines'], ['EY', 'Ernst & Young'], ['PwC', 'PricewaterhouseCoopers'], ['BCG', 'Boston Consulting Group'], ['HPE', 'Hewlett Packard Enterprise'], ['JPMorgan', 'JPMC', 'JP Morgan', 'JPMorgan Chase', 'JPMorgan Chase & Co', 'JP Morgan Chase & Co'],
 ].map((names) => names.map(companyKey));
 
+/** A company of its own whose name without the legal form is the short name of a large one: CTS Corporation makes sensors, and is not Cognizant. */
+const NOT_KNOWN_AS = new Set(['CTS Corporation', 'CTS Corp'].map(companyKey));
+
 /** Every name with its company's key: Merck in one post is MSD in the next. The notes say which names are one company. `names` are all the names on the lists: a shorter name counts only when it is one of them, so "Acme Labs" alone stays itself. */
 export function nameBook(notes, names = []) {
   const own = new Set(notes.map((c) => companyKey(c.name)));
@@ -102,7 +105,7 @@ export function nameBook(notes, names = []) {
     if (book.has(name)) return book.get(name);
     const said = companyKey(name);
     const plain = asciiFold(said);
-    const shorter = shorterKeys(name).findLast(({ key, sure }) => sure || listed.has(key))?.key;
+    const shorter = NOT_KNOWN_AS.has(said) ? undefined : shorterKeys(name).findLast(({ key, sure }) => sure || listed.has(key))?.key;
     const known = other.get(said) ?? shorter ?? (plain && listed.has(plain) ? plain : said);
     const key = own.has(said) && !shorter ? said : other.get(known) ?? known;
     book.set(name, key);
@@ -180,8 +183,8 @@ export async function markAvoided(companies, root) {
   const keyOf = loadNameBook(root, [...companies.map((company) => company.name), ...[...avoided.values()].map((entry) => entry.company)]);
   const byKey = new Map([...avoided.values()].filter((entry) => entry.scope === 'company').reverse().map((entry) => [keyOf(entry.company), entry]));
   const known = new Set(companies.map((company) => keyOf(company.name)));
-  const missing = [...byKey].filter(([key]) => !known.has(key)).map(([, entry]) => emptyCompany(entry.company));
-  return [...companies, ...missing].map((company) => ({ ...company, avoid: findBlacklistEntry(avoided, company.name, company.url) ?? byKey.get(keyOf(company.name)) ?? null }));
+  const missing = [...byKey].filter(([key, entry]) => !known.has(key) && ![...avoided].some(([own, one]) => one === entry && known.has(own))).map(([, entry]) => emptyCompany(entry.company));
+  return [...companies, ...missing].map((company) => ({ ...company, avoid: findBlacklistEntry(avoided, company.name, company.url) ?? byKey.get(keyOf(company.name)) ?? avoided.get(keyOf(company.name)) ?? null }));
 }
 
 async function changeAvoidFile(root, change) {
@@ -196,6 +199,9 @@ async function changeAvoidFile(root, change) {
   });
 }
 
+const ASIDE = '<!-- not any more: ';
+/** The row in a line of a company they avoided before, or ''. */
+const setAside = (line) => { const row = line.startsWith(ASIDE) ? line.slice(ASIDE.length).trimEnd() : ''; return row.endsWith('-->') ? row.slice(0, -3).trimEnd() : row; };
 const companyCell = (line) => (line.trim().startsWith('|') ? line.split('|')[1]?.trim() ?? '' : '');
 const isCompanyRow = (line, name, keyOf = companyKey) => keyOf(companyCell(line)) !== '' && keyOf(companyCell(line)) === keyOf(name) && line.split('|')[3]?.trim().toLowerCase() !== 'domain';
 
@@ -211,20 +217,26 @@ export function avoidCompany(name, root, today = new Date()) {
     const lines = (text || NEW_AVOID_FILE).trimEnd().split('\n');
     const missing = cells.filter((cell) => !lines.some((line) => isCompanyRow(line, cell)));
     if (!missing.length) return text;
+    const reasons = missing.map((cell) => {
+      const at = lines.findIndex((line) => isCompanyRow(setAside(line), cell));
+      return at < 0 ? '' : setAside(lines.splice(at, 1)[0]).split('|')[4]?.trim() ?? '';
+    });
     const last = lines.findLastIndex((line) => line.trim().startsWith('|'));
     const table = last < 0 ? NEW_AVOID_FILE.trimEnd().split('\n').slice(2) : [];
-    lines.splice(last < 0 ? lines.length : last + 1, 0, ...(table.length ? ['', ...table] : []), ...missing.map((cell) => `| ${cell} | ${since} | company |  |`));
+    lines.splice(last < 0 ? lines.length : last + 1, 0, ...(table.length ? ['', ...table] : []), ...missing.map((cell, i) => `| ${cell} | ${since} | company | ${reasons[i]} |`));
     return `${lines.join('\n')}\n`;
   });
 }
 
-/** Take a company off that list. False when no row names it, for example when its whole website is on the list. */
+/** Take a company off that list. A reason they wrote stays at the end of the file, for when they avoid it again. False when no row names it, for example when its whole website is on the list. */
 export const stopAvoiding = (name, root) => changeAvoidFile(root, (text) => {
   const lines = text.split('\n');
   // Without a row of its own, "Acme India" is the row of "Acme", as on the screens.
   const same = loadNameBook(root, []);
   const keyOf = lines.some((line) => isCompanyRow(line, name, same)) ? same : loadNameBook(root, [name, ...lines.map(companyCell)]);
-  return lines.filter((line) => !isCompanyRow(line, name, keyOf)).join('\n');
+  const [gone, stay] = [true, false].map((is) => lines.filter((line) => isCompanyRow(line, name, keyOf) === is));
+  const reasons = gone.filter((line) => line.split('|')[4]?.trim() && !line.includes('-->')).map((line) => `${ASIDE}${line.trim()} -->`);
+  return reasons.length ? `${stay.join('\n').trimEnd()}\n\n${reasons.join('\n')}\n` : stay.join('\n');
 });
 
 /** What discover-ats needs to try the right job board first: its name in the address, or the whole address for Workday. */

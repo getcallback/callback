@@ -1,36 +1,66 @@
 /** What they want on the You page, as the words the search uses. What they said there is looked for, and what they took away there is not, unless they added it to the search by hand. The places also go to their profile, for whoever reads the posts. */
 import path from 'node:path';
+import { areasOf } from '../engine/lib/location-normalize.mjs';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
 import { knownCity, namesPlaceOutsideHome } from '../engine/providers/_country.mjs';
 import { buildTitleFilter } from '../engine/title-keywords.mjs';
-import { changeSearch, readSearch } from '../web/src/lib/you/search.mjs';
-import { localTitles, TRACKS } from '../web/src/lib/you/start.mjs';
+import { changeSearch, readSearch, shown } from '../web/src/lib/you/search.mjs';
+import { generalTitles, inReach, isEarly, isNew, JUNIOR, localTitles, looser, newerTitles, tooHigh, TRACKS, withBoth } from '../web/src/lib/you/start.mjs';
 import { citiesIn } from './employers.mjs';
 import { readText } from './kits.mjs';
-import { codesOf, readProfile, wherePerson } from './person.mjs';
+import { codesOf, experienceOf, readProfile, wherePerson } from './person.mjs';
 
 /** What they look for now, as `bestEmployers` asks for it. @param {Record<string, any>} portals */
 export function lookingFor(portals, root) {
   const { titles, places } = readSearch(portals);
   const [{ country, cities }, lands] = [wherePerson(root), [readProfile(root).location?.work_in ?? []].flat()];
-  return { cities, country: lands.length && !lands.includes(country) ? lands[0] : country, remote: places.some((place) => /^(?:remote|worldwide|global|anywhere)$/i.test(place)), tracks: TRACKS.filter((track) => track.titles.some((word) => has(titles, word))).map(({ id }) => id) };
+  return { cities, country: lands.length && !lands.includes(country) ? lands[0] : country, remote: places.some((place) => /^(?:remote|worldwide|global|anywhere)$/i.test(place)), tracks: lookedFor(titles).map(({ id }) => id) };
+}
+/** The kinds of work these search words are for. A name that two kinds share counts for the one that has a name of its own there too. @param {string[]} titles */
+function lookedFor(titles) {
+  const theirs = (track) => track.titles.filter((word) => has(titles, word));
+  const sure = TRACKS.filter((track) => theirs(track).some((word) => !TRACKS.some((other) => other !== track && has(other.titles, word))));
+  return TRACKS.filter((track) => sure.includes(track) || theirs(track).some((word) => !sure.some((other) => has(other.titles, word))));
 }
 
 /** Fewer posts than this in two weeks are not worth one more word in the search. */
 const OFTEN = 3;
 /** The countries they would work in, for the titles in the languages there. @param {Record<string, any>} [location] as in their profile */
 const landsOf = ({ country, work_in: more } = {}) => [country ?? [], more ?? []].flat();
-/** The word for their own kind of work that their search does not have, and that most posts in their places had since that day. Counted from what my search passed over, each job once. `name` is how to say it. */
-export function missedTitle(portals, root, since) {
-  const { titles, places } = readSearch(portals);
-  const mine = lookingFor(portals, root).tracks;
-  const words = TRACKS.filter(({ id }) => mine.includes(id)).flatMap((track) => wordsOf(track, landsOf(readProfile(root).location))).filter((word) => !has(titles, word));
+/** The words for their own kinds of work that their search does not have. */
+function notLookedFor(portals, root) {
+  const { titles } = readSearch(portals);
+  const [mine, profile] = [TRACKS.filter(({ id }) => lookingFor(portals, root).tracks.includes(id)), readProfile(root)];
+  const missing = (words) => words.filter((word) => inReach(experienceOf(profile))(word) && !has(titles, shown(word)));
+  return {
+    kinds: missing(mine.flatMap((track) => wordsOf(track, landsOf(profile.location)))), general: missing(generalTitles(mine, experienceOf(profile))), languages: missing(languageTitles(readText(path.join(root, 'cv.md')) ?? '', mine)),
+    // What only a set-up of today asks for: both ends of the web are one job too, and first jobs have their own words in each language.
+    together: missing([...withBoth(mine).filter((track) => !mine.includes(track)).flatMap((track) => wordsOf(track, landsOf(profile.location))), ...(!mine.length ? [] : isNew(experienceOf(profile)) ? localTitles([{ id: 'first' }], landsOf(profile.location)) : isEarly(experienceOf(profile)) ? JUNIOR : [])]),
+    // Any other word that a search does not have, they may have taken out themselves.
+    newer: newerTitles(mine, landsOf(profile.location)),
+  };
+}
+/** What a search from version 1.8 or before does not look for and one of today does. `such`: two of them, as an employer would write them. @returns {{ words: string[], such: string[] }} */
+export function newNames(portals, root) {
+  const { kinds, general, languages, together, newer } = notLookedFor(portals, root);
+  const titles = [...together, ...kinds.filter((word) => newer.includes(word)), ...general];
+  if (!titles.length) return { words: [], such: [] }; // a language alone is one they may have taken out
+  const say = (words) => words.filter((word) => !word.includes(' + ')).map(shown).filter((word) => word.length > 3);
+  return { words: [...new Set([...titles, ...languages])], such: [...new Set([say(titles)[0], say(languages)[0], ...say([...titles, ...languages])])].filter(Boolean).slice(0, 2) };
+}
+/** The words to skip that would hide a job of one of these names, such as "Junior". @param {string[]} names */
+export const skippedOver = (portals, names) => (portals.title_filter?.negative ?? []).filter((word) => !names.every(buildTitleFilter({ negative: [word] })));
+/** The word for their own kind of work that their search does not have, and that most posts in their places had since that day. Counted from what my search passed over, each job once. `name` is how to say it. `not`: the ones they do not want. */
+export function missedTitle(portals, root, since, not = []) {
+  const { places } = readSearch(portals);
+  const { newer, ...missing } = notLookedFor(portals, root);
+  const words = Object.values(missing).flat().filter((word) => !not.includes(word));
   const [head, ...rows] = words.length ? readText(path.join(root, 'data', 'scan-history.tsv')).split('\n').map((line) => line.split('\t')) : [[]];
   const [day, title, company, status, location] = ['first_seen', 'title', 'company', 'status', 'location'].map((name) => head.indexOf(name));
   const passed = new Map(rows.filter((row) => row[status] === 'skipped_title' && row[day] >= since && places.some((place) => says(row[location] ?? '', place))).map((row) => [lower(`${row[company]} ${row[title]}`), row[title]]));
   return words.map((word) => {
     const found = [...passed.values()].filter(buildTitleFilter({ positive: [word], negative: portals.title_filter?.negative ?? [] })).sort((a, b) => a.length - b.length);
-    return { word, name: word.includes(' + ') ? found[0] : word, posts: found.length }; // "Ingenier + Datos" is no title, and "Ingeniera de Datos" is
+    return { word, name: word.includes(' + ') ? found[0] : shown(word), posts: found.length }; // "Ingenier + Datos" is no title, and "Ingeniera de Datos" is
   }).filter(({ posts }) => posts >= OFTEN).sort((a, b) => b.posts - a.posts)[0] ?? null;
 }
 
@@ -44,20 +74,60 @@ const joined = (text) => lower(text).replace(/[\s-]/g, '');
 const finds = (word, title) => [title, SHORT.reduce((text, [long, short]) => text.replace(long, short), title)].some(buildTitleFilter({ positive: [word] }))
   || (joined(word).length > 5 && joined(title).includes(joined(word)));
 
-const NOT_A_KIND = /junior|intern|praktik|student|studium|arbeit|premaster|ausbildung|thesis|care agent|betreuung/i;
-/** The first portals.yml skips "Ruby", "iOS" and other kinds of engineering. One their CV names is work they do, so it stays in: "Backend Engineer, Ruby". */
+/** A language or a framework their CV names is in many titles that name no kind of work: "Python Developer", "Technical Lead - Java". `word:` where another word holds it, as in "Zero Trust". */
+const LANGUAGES = [['Python', 'Python', 'Django'], ['Java', 'word:Java', 'Spring Boot'], ['Go', 'Golang', 'word:Go Engineer', 'word:Go Developer'], ['Golang', 'Golang', 'word:Go Engineer', 'word:Go Developer'], ['TypeScript', 'TypeScript', 'JavaScript'], ['JavaScript'], ['Node.js', 'word:Node', 'NodeJS'], ['React', 'React + Engineer', 'React + Developer'], ['Angular'], ['Vue', 'word:Vue', 'Vue.js'], ['C#'], ['C++'], ['.NET'], ['Rust', 'word:Rust'], ['Scala', 'word:Scala'], ['Kotlin'], ['Ruby', 'word:Ruby', 'word:Rails'], ['PHP', 'PHP', 'Laravel'], ['Elixir']];
+const languagesOn = (cv) => LANGUAGES.filter(([name]) => new RegExp(`(?<![\\p{L}\\p{N}.])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}+#]|[- ]to[- ])`, 'u').test(cv));
+/** The kinds of work that are posted by a language too, and by which. All other work has a name of its own: a "Java Developer" is no tester, whatever a tester writes tests in. */
+const POSTED_BY = { backend: /./, frontend: /./, fullstack: /./, mobile: /^Kotlin$/, embedded: /^C\+\+$/, ai: /^Python$/, data: /^(?:Scala|Python)$/ };
+const languageTitles = (cv, tracks) => [...new Set(languagesOn(cv).filter(([name]) => tracks.some(({ id }) => POSTED_BY[id]?.test(name))).flatMap(([name, ...titles]) => (titles.length ? titles : [name])))];
+/** The languages among the words that a search skips. A title that also names one of theirs is theirs: "Backend Engineer (Java / Python)". */
+const NOT_ALONE = /^(?:\.NET|Java ?|iOS|Android|PHP|Ruby)$/;
+
+/** Such a word as the search skips it for someone with this CV. */
+function besideTheirs(cv) {
+  const theirs = languagesOn(cv).map(([name]) => (/^(?:Go|Node\.js|Scala|Rust|Vue|Ruby|Java)$/.test(name) ? `word:${name.replace('.js', '')}` : name)).join(' | ');
+  return (word) => (theirs && NOT_ALONE.test(word) ? `${word.replace('Java ', 'word:Java')} unless ${theirs}` : word);
+}
+/**
+ * Versions before 1.9 skipped "Backend Engineer (Java / Python)" also for someone who writes Python. Only a line that stands as they wrote it is changed: any other is by hand.
+ * shortcut: nothing remembers that this was done. A list with one "unless" is one I have been through, so what they put back there stays. Keep a mark if someone puts back every line.
+ */
+export function skipBesideTheirs(source, cv) {
+  const [beside, theirList] = [besideTheirs(cv), /^(title_filter:.*\r?\n(?:(?:[ #].*)?\r?\n)*? {2}negative:.*\r?\n)((?:(?: {3,}.*| *#.*| *)\r?\n)+)/m];
+  return source.replace(theirList, (all, head, list) => (/^ *- .* unless /m.test(list) ? all : head + list.replace(/^( {4}- )"([^"]+)"(?=\r?$)/gm, (line, dash, word) => (NOT_ALONE.test(word) ? `${dash}${JSON.stringify(beside(word))}` : line))));
+}
+
+/** What I skipped while they were new to the work is not skipped any more. Only a line as I wrote it goes. @param {string} source @param {{ years: number | null, doctorate?: number | null }} them */
+export function noLongerNew(source, them) {
+  const gone = tooHigh({ years: 0 }).filter((word) => !tooHigh(them).includes(word)).map((word) => `- ${JSON.stringify(word)}`);
+  return source.split('\n').filter((line) => !gone.includes(line.trim())).join('\n');
+}
+
+/** The words of the first list that are kinds of engineering. All others are about who a job is for, and stay whatever a CV says. */
+const A_KIND = /^(?:\.net|java ?|ios|android|php|ruby|embedded|firmware|fpga|asic|blockchain|web3|crypto|salesforce admin|sap ?|oracle ebs|mainframe|cobol|hvac|penetration test|.* engineer)$/i;
+/** The first portals.yml skips "Ruby", "iOS" and other kinds of engineering. One their CV names is work they do, so it stays in: "Backend Engineer, Ruby". Where their work is posted by its language, one it names is looked for by its own name too. */
 export function keepKinds(source, cv) {
   const text = `${cv.replace(/[^\p{L}\p{N}.+#]+/gu, ' ')} `;
   const doc = loadYaml(source);
   const out = doc.title_filter?.negative ?? [];
-  const block = out.filter((word) => NOT_A_KIND.test(word) || buildTitleFilter({ negative: [word] })(text));
-  return block.length < out.length ? changeSearch(source, { titles: readSearch(doc).titles, block }, { byHand: false }) : source;
+  const block = out.filter((word) => !A_KIND.test(word) || buildTitleFilter({ negative: [word] })(text)).map(besideTheirs(cv));
+  const { titles } = readSearch(doc);
+  const more = languageTitles(cv, lookedFor(titles)).filter((word) => !has(titles, shown(word)));
+  return block.join() !== out.join() || more.length ? changeSearch(source, { titles: [...titles, ...more], block }, { byHand: false }) : source;
 }
 
-/** "Backend Engineer" is also posted as "Back-end Developer". Work I have no list for is looked for as they wrote it. */
+/** Somebody who only leads engineers is not looking for a job as one: "Python Developer" is not theirs. */
+const isHandsOn = ({ id }) => id !== 'leading';
+/** The words I know that find this title. A "Software Engineering Manager" is found as one who leads, and never as a software engineer. */
+function knownFor(role) {
+  const [hands, leads] = [true, false].map((asked) => TRACKS.filter((track) => isHandsOn(track) === asked).flatMap(({ titles }) => titles).filter((word) => finds(word, role)));
+  return leads.length ? { leads } : { hands };
+}
+
+/** "Backend Engineer" is also posted as "Back-end Developer". Work I have no list for is looked for by its own words. */
 function wordsFor(role) {
-  const known = /engineer|developer|scientist/i.test(role) ? TRACKS.flatMap(({ titles }) => titles).filter((word) => finds(word, role)) : [];
-  return known.length ? known : [role];
+  const known = /engineer|developer|scientist|manager/i.test(role) ? Object.values(knownFor(role)).flat() : [];
+  return known.length ? known.filter((word) => !(word.includes(' + ') && known.includes(word.replaceAll(' + ', ' ')))) : looser(role); // "Software + Engineer" adds nothing to "Software Engineer"
 }
 
 /** "Staff Backend Engineer" is backend work at a level, and one company posts it as Staff Software Engineer. So a title with a level keeps every word for its kind of work. */
@@ -74,15 +144,18 @@ export function followRoles(source, before, after, location) {
   const doc = loadYaml(source);
   const mine = doc.added_by_hand?.titles ?? [];
   const kept = atLevel(after);
-  const over = TRACKS.filter((track) => track.roles.some((role) => has(before, role)) && !track.roles.some((role) => has(after, role)) && !kept.includes(track)).flatMap((track) => wordsOf(track));
+  const [stays, goes] = [true, false].map((asked) => TRACKS.filter((track) => (kept.includes(track) || track.roles.some((role) => has(after, role))) === asked && (asked || track.roles.some((role) => has(before, role)))).flatMap((track) => wordsOf(track)));
+  const over = goes.filter((word) => !stays.includes(word)); // two kinds of work share some names
+  // "Senior Engineer" can be any engineer, so it goes only with the last kind of engineering.
+  if (over.length && !after.some((role) => TRACKS.some((track) => isHandsOn(track) && has(track.roles, noLevel(role))) || knownFor(role).hands?.length)) over.push(...generalTitles(TRACKS, { years: null }));
   const gone = before.filter((role) => !has(after, role) && !kept.some(({ roles }) => has(roles, role)));
-  const stay = readSearch(doc).titles.filter((word) => mine.includes(word) || after.some((role) => finds(word, role)) || !(over.includes(word) || gone.some((role) => finds(word, role) || finds(role, word))));
+  const stay = readSearch(doc).titles.filter((word) => mine.includes(word) || after.some((role) => finds(word, role)) || !(over.includes(word) || gone.some((role) => finds(word, role) || finds(role, word) || looser(role).includes(word))));
   // A title I know brings every word for its kind of work, as on the start page. The same title at another level is not a new one.
-  const known = TRACKS.filter(({ roles }) => after.some((role) => has(roles, noLevel(role)) && !has(before.map(noLevel), noLevel(role)))).flatMap((track) => wordsOf(track, landsOf(location)));
+  const known = TRACKS.filter(({ roles }) => after.some((role) => has(roles, noLevel(role)) && !has(before.map(noLevel), noLevel(role)))).flatMap((track) => wordsOf(track, landsOf(location))).filter(inReach({ years: 0 })); // their years are not known here, and `newNames` offers the rest
   const more = [...known, ...after.filter((role) => ![...stay, ...known].some((word) => finds(word, role))).flatMap(wordsFor)];
-  // A word the search leaves out would hide the very job they ask for: "Android" for an Android engineer.
+  // A word the search leaves out would hide the very job they ask for: "Android" for an Android engineer, and "Firmware" for an embedded one.
   const out = doc.title_filter?.negative ?? [];
-  const block = out.filter((word) => after.every(buildTitleFilter({ negative: [word] })));
+  const block = out.filter((word) => [...after, ...more].every(buildTitleFilter({ negative: [word] })));
   return changeSearch(source, { titles: [...new Set([...stay, ...more])], ...(block.length < out.length && { block }) }, { byHand: false });
 }
 
@@ -110,7 +183,7 @@ function placesIn(text) {
   const countries = COUNTRIES.filter((country) => says(text.replace(STATES, ' '), country));
   const written = (text.match(NAME) ?? []).map((name) => {
     let rest = countries.reduce((words, country) => words.replace(country, ''), name).trim();
-    while (NO_PLACE.test(rest)) rest = rest.replace(NO_PLACE, '');
+    while (!knownCity(rest) && NO_PLACE.test(rest)) rest = rest.replace(NO_PLACE, ''); // My Tho is a city
     return rest;
   });
   return [...countries, ...citiesIn(text), ...written, ...smallLetters(text)].filter((name, i, all) => name.length > 1 && !has(all.slice(0, i), name));
@@ -186,19 +259,27 @@ const REMOTE_FROM = new RegExp(`\\b[Rr]emote(?:ly)?,? (?:from|in|within) (?:the 
 const ONLY_REMOTE = /\b(?:from|fully|home|i|jobs?|just|now|on|only|please|remote(?:ly)?|want|wfh|work(?:ing)?)\b|[^\p{L}]/giu;
 const ANY_PLACE = /\b(?:all|any\w*|every\w*|mov(?:e|ing)|open|relocat\w*|whole)\b/i;
 
-/** Why a job is in a place they do not want any more, or null. With a doubt about their words or about the place it is null, and then only the marks speak. */
+const anyOf = new Intl.ListFormat('en', { type: 'disjunction' });
+
+/** Why a job is in a place they do not want, or null. With a doubt about their words or about the place it is null, and then only the marks speak. */
 export function outOfPlace(root) {
   const { compensation, location } = readProfile(root);
   const { cities } = wherePerson(root);
   const words = String(compensation?.location_flexibility ?? '');
-  const office = words.replace(NO_OFFICE, ' ').replace(REMOTE_FROM, ' ');
-  const remote = REMOTE.test(words) && !office.split(ONLY_REMOTE).join('');
-  const clear = cities.length > 0 && !ANY_PLACE.test(office) && !placesIn(office).some((place) => codesOf(place).size);
+  const offices = words.replace(NO_OFFICE, ' ').replace(REMOTE_FROM, ' ');
+  const remote = REMOTE.test(words) && !offices.split(ONLY_REMOTE).join('');
+  const clear = cities.length > 0 && !ANY_PLACE.test(offices) && !placesIn(offices).some((place) => codesOf(place).size);
   const gone = clear ? [location?.taken_out ?? []].flat() : [];
-  return ({ city, read }) => {
-    if (!/^(?:hybrid|office)$/.test(read?.workplace) || read.office_days === 0) return null;
-    if (remote) return `It is in ${city || 'an office'}, and you want only remote now.`;
+  // Another city in reach of theirs is not out of place, and I know that only of the cities I know. A profile with cities and no words can mean where they live.
+  const near = clear && words.trim() && !location?.willing_to_relocate ? cities.map(areasOf) : [];
+  const isFar = (city) => { const there = areasOf(city); return near.length > 0 && near.every((areas) => areas.size && areas.isDisjointFrom(there)) && there.size > 0; };
+  return ({ city, read, title = '', listed_in: listed = '' }) => {
+    const office = /^(?:hybrid|office)$/.test(read?.workplace) && read.office_days !== 0;
+    if (office && remote) return `It is in ${city || 'an office'}, and you want only remote now.`;
     const isIn = (place) => says(city, place) || citiesIn(place).some((name) => citiesIn(city).includes(name));
-    return city && gone.some(isIn) && !cities.some(isIn) ? `It is in ${city}, and you do not want to work there now.` : null;
+    if (!city || cities.some(isIn)) return null;
+    if (office && gone.some(isIn)) return `It is in ${city}, and you do not want to work there now.`;
+    // A post that says nothing about working from home means the place it gives.
+    return (office || (read?.workplace === 'unstated' && !REMOTE.test(`${title} ${listed}`))) && isFar(city) ? `It is in ${city}, and you asked for ${anyOf.format(cities)}.` : null;
   };
 }

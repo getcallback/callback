@@ -64,7 +64,7 @@ export function Settle({ n, settling: s, dates }: { n: string; settling: Settlin
   );
   const save: Save = (change) => put(`/api/applications/${n}/settle`, "PATCH", change);
   const askNotice = s.now && s.stage === "resign" && !s.notice_days && <Ask name="notice" type="number" min={0} max={365} label="How many days’ notice do you have to give?" hint={`Your contract with ${s.now.company} says. I work out your last day from it.`} onSave={(value) => put("/api/you/note", "POST", { key: "notice", value })} />;
-  const askStart = !s.start_on && <Ask name="start" min={today()} label={unnamed(`When do you start at ${s.company}?`)} hint="The offer did not say, or I have not read it." onSave={(start_on) => save({ start_on })} />;
+  const askStart = !s.off && !s.start_on && <Ask name="start" min={today()} label={unnamed(`When do you start at ${s.company}?`)} hint="The offer did not say, or I have not read it." onSave={(start_on) => save({ start_on })} />;
   const unknown = [askNotice && "your notice", askStart && "your first day"].filter(Boolean).join(" and ");
   return (
     <div className="space-y-10">
@@ -77,7 +77,7 @@ export function Settle({ n, settling: s, dates }: { n: string; settling: Settlin
       ) : askStart)}</Now>
       {s.start_on && s.start_on >= today() && dayOff(s.start_on) && <p className="text-quiet">{unnamed(`${longDay(s.start_on)} is ${dayOff(s.start_on)}. Ask ${s.company} on which day they expect you.`)}</p>}
       <div>
-        {s.letters.map((letter) => <Part key={letter.id} id={letter.id} title={letter.name} open={letter.id === (s.gap !== null && s.gap < 0 ? "start" : "resign")}><Letter letter={letter} /></Part>)}
+        {s.letters.map((letter) => <Part key={letter.id} id={letter.id} title={letter.name} open={letter.id === (s.gap !== null && s.gap < 0 ? "start" : s.check ? "check" : "resign")}><Letter letter={letter} /></Part>)}
         {s.stage === "start" && (s.plan || !over90(s)) && <Plan n={n} s={s} />}
         <Papers s={s} save={save} dates={dates} />
         {s.careful.length > 0 && s.stage !== "start" && (
@@ -85,9 +85,9 @@ export function Settle({ n, settling: s, dates }: { n: string; settling: Settlin
             <ul className="rows">{s.careful.map(({ what, link }) => <li key={what}>{what} <span className="text-sm"><RuleLink link={link} /></span></li>)}</ul>
           </Part>
         )}
-        {s.stage !== "start" && <Plan n={n} s={s} />}
+        {s.stage !== "start" && !s.off && <Plan n={n} s={s} />}
       </div>
-      <Looking n={n} company={s.company} looking={s.looking} />
+      {!s.off && <Looking n={n} company={s.company} looking={s.looking} />}
       {(s.checked || s.now) && <p className="text-sm text-quiet">{s.checked ? `I read these rules on ${longDay(s.checked)}. They are general and can change, and your contract comes first. For anything about money or law, ask a professional.` : `I do not know the rules for leaving a job ${s.country ? `in ${s.country}` : "where you live"}, so your contract comes first. Ask HR, or a labour lawyer, about notice and final pay.`}</p>}
     </div>
   );
@@ -102,11 +102,14 @@ function Now({ s, save, onNoJob, children }: { s: Settling; save: Save; onNoJob:
   const agreed = <Ask key={start} name="start" min={today()} label={unnamed(`Your new first day at ${company}`)} hint="Once they agree to it." onSave={(start_on) => save({ start_on })} />;
   if (s.stage === "resign") {
     return (
-      <Band title={late ? `Agree on a later start with ${company} first.` : s.visa ? `Resign from ${now!.company} once your visa is settled.` : by ? (by <= today() ? `Resign from ${now!.company} today.` : `Resign from ${now!.company} by ${longDay(by)}.`) : `Resign from ${now!.company} once both of you have signed.`} why={<>
-        {late ? `With your full notice, your last day is ${longDay(last!)}, and they want you on ${longDay(start!)}. Both letters are below.` : s.visa ? null : last && !by ? `If you resign today, your last day is ${longDay(last)}.` : start && by ? unnamed(`That leaves time for your full notice before you start at ${company} on ${longDay(start)}.`) : null}{unpaid && !s.visa && ` If you resign today, ${unpaid}`} {s.wait}
+      <Band title={late ? `Agree on a later start with ${company} first.` : s.visa ? `Resign from ${now!.company} once your visa is settled.` : s.check ? `Resign from ${now!.company} once the background check is done.` : by ? (by <= today() ? `Resign from ${now!.company} today.` : `Resign from ${now!.company} by ${longDay(by)}.`) : `Resign from ${now!.company} once both of you have signed.`} why={<>
+        {late ? `If you resign today, your last day is ${longDay(last!)}, and they want you on ${longDay(start!)}. Both letters are below.` : s.visa ? null : last && !by ? `If you resign today, your last day is ${longDay(last)}.` : start && by && s.check ? unnamed(`To start at ${company} on ${longDay(start)} after your full notice, you have to resign by ${longDay(by)}.`) : start && by ? unnamed(`That leaves time for your full notice before you start at ${company} on ${longDay(start)}.`) : null}{unpaid && !s.visa && ` If you resign today, ${unpaid}`} {s.wait}
       </>}>
         {late && agreed}
-        {telling ? resigned : <Button variant={late ? "secondary" : "primary"} onClick={() => setTelling(true)}>{late ? "I have already resigned" : "I have resigned"}</Button>}
+        {telling ? resigned : <div className="flex flex-wrap gap-2">
+          {s.check && !late && <Button onClick={() => save({ checked_on: today() })}>The check is done</Button>}
+          <Button variant={late || s.check ? "secondary" : "primary"} onClick={() => setTelling(true)}>{late ? "I have already resigned" : "I have resigned"}</Button>
+        </div>}
         <div className="space-y-1">
           {children}
           <p className="text-sm"><Press type="button" className="link min-h-11" onClick={onNoJob}>I have no job to leave</Press></p>
@@ -116,7 +119,7 @@ function Now({ s, save, onNoJob, children }: { s: Settling; save: Save; onNoJob:
   }
   if (s.stage === "notice") {
     return (
-      <Band title={last ? `Your last day at ${now!.company} is ${/^To/.test(dayWords(last)) ? midSentence(dayWords(last)) : longDay(last)}.` : `Agree on your last day with ${now!.company}.`} why={<>You resigned on {longDay(s.resigned_on!)}.{unnamed(late && start! <= today() ? ` Your last day is after your first day at ${company}, ${longDay(start!)}. If one of the two has changed, tell me.` : late ? ` That is after ${company} wants you, ${longDay(start!)}, so agree on one of the two dates now.` : start ? ` You start at ${company} on ${longDay(start)}. ${unpaid}` : "")} <Press type="button" className="link" onClick={() => save({ resigned_on: null })}>I have not resigned</Press></>}>
+      <Band title={last ? `Your last day at ${now!.company} ${last < today() ? "was" : "is"} ${/^To/.test(dayWords(last)) ? midSentence(dayWords(last)) : longDay(last)}.` : `Agree on your last day with ${now!.company}.`} why={<>You resigned on {longDay(s.resigned_on!)}.{unnamed(late && start! <= today() ? ` Your last day is after your first day at ${company}, ${longDay(start!)}. If one of the two has changed, tell me.` : late ? ` That is after ${company} wants you, ${longDay(start!)}, so agree on one of the two dates now.` : start ? ` You start at ${company} on ${longDay(start)}. ${unpaid}` : "")} <Press type="button" className="link" onClick={() => save({ resigned_on: null })}>{s.off ? "I can stay there" : "I have not resigned"}</Press></>}>
         {children}
         {late && agreed}
         <Ask key={last} name="last" min={s.resigned_on!} label={last ? "If you agreed another day" : "Your last day"} initial={last ?? ""} onSave={(last_day) => save({ last_day })} />
@@ -152,7 +155,7 @@ function Papers({ s, save, dates }: { s: Settling; save: Save; dates: boolean })
   };
   const order = s.stage === "start" ? (["new", "old", "before"] as const) : (["old", "before", "new"] as const);
   return order.map((when) => ({ when, items: s.papers.filter((paper) => paper.when === when) })).filter(({ items }) => items.length).map(({ when, items }) => (
-    <Part key={when} id={`papers-${when}`} title={WHEN[when](s)} side={`${items.filter(({ id }) => isDone(id)).length} of ${items.length} done`} open={s.stage === "start" ? when === "new" : s.stage === "notice" && when !== "new"}>
+    <Part key={when} id={`papers-${when}`} title={WHEN[when](s)} side={`${items.filter(({ id }) => isDone(id)).length} of ${items.length} done`} open={s.stage === "start" ? when === "new" : (s.stage === "notice" && when !== "new") || items.some(({ id }) => /^(asked|promise)-/.test(id) && !isDone(id))}>
       <ul className="rows">
         {items.map(({ id, what, why, link, by }) => (
           <li key={id}>

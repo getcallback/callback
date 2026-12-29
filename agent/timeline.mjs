@@ -43,20 +43,36 @@ export const daysFrom = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 8
 /** Where people work from Sunday to Thursday. */
 const FRIDAY_OFF = new Set(['BD', 'BH', 'DZ', 'EG', 'IL', 'IQ', 'JO', 'KW', 'LY', 'MV', 'OM', 'PS', 'QA', 'SA', 'SD', 'SY', 'YE']);
 const weekendIn = (countries) => (countries?.length && countries.every((name) => FRIDAY_OFF.has(countryCodeOf(name))) ? [5, 6] : [0, 6]);
-/** Is this day on the weekend there? A country nobody has named rests on Saturday and Sunday. @param {string} day @param {string[]} [countries] */
+/**
+ * The public holidays that have the same date every year, where people look for work most.
+ * shortcut: no holiday that moves (Easter, Diwali, Lunar New Year, bank holidays on a Monday), except in the US, where the law gives a rule for each. A list of days when a missed one costs somebody more than a day.
+ */
+const HOLIDAYS = { IN: ['01-26', '08-15', '10-02'], US: ['06-19', '07-04', '11-11'], GB: ['12-26'], DE: ['05-01', '10-03', '12-26'], CA: ['07-01', '12-26'], AU: ['01-26', '04-25', '12-26'], SG: ['05-01', '08-09'], NL: ['04-27', '12-26'], IE: ['03-17', '12-26'] };
+const EVERYWHERE = ['01-01', '12-25'];
+/** The US ones by rule: in this month, the weekday that falls in the seven days from this date. The fourth Thursday of November is in the week from the 22nd. */
+const US_RULES = { '01': [1, 15], '02': [1, 15], '05': [1, 25], '09': [1, 1], 10: [1, 8], 11: [4, 22] };
+const isHoliday = (day, code) => {
+  const fixed = (on) => [...EVERYWHERE, ...(HOLIDAYS[code] ?? [])].includes(on.slice(5));
+  if (fixed(day) || code !== 'US') return fixed(day);
+  const [weekday, date, [on, from] = []] = [new Date(`${day}T12:00Z`).getUTCDay(), Number(day.slice(8)), US_RULES[day.slice(5, 7)]];
+  // A US holiday on a Saturday is kept on the Friday before, and one on a Sunday on the Monday after.
+  return (weekday === on && date >= from && date < from + 7) || (weekday === 5 && fixed(plus(day, 1))) || (weekday === 1 && fixed(plus(day, -1)));
+};
 export const onWeekend = (day, countries) => weekendIn(countries).includes(new Date(`${day}T12:00Z`).getUTCDay());
+/** Does nobody work there on this day: a weekend, or a holiday I know of? With several countries, only when all of them rest. A country nobody has named rests on Saturday and Sunday. @param {string} day @param {string[]} [countries] */
+export const isDayOff = (day, countries) => onWeekend(day, countries) || (countries?.length ? countries : [null]).every((name) => isHoliday(day, name && countryCodeOf(name)));
 /** The countries of a job, as my study found them. */
 export const countriesOf = (kit) => kit?.evaluation?.where?.countries ?? [];
 /** The first working day after a day they promised, in these countries. */
 export const workingDayAfter = (day, countries) => {
   let after = plus(day, 1);
-  while (onWeekend(after, countries)) after = plus(after, 1);
+  while (isDayOff(after, countries)) after = plus(after, 1);
   return after;
 };
-/** The day itself, or the working day after when it is on a weekend: nobody reads a note on a Saturday. */
+/** The day itself, or the working day after when nobody works on it: nobody reads a note on a Saturday. */
 const onWorkingDay = (day, countries) => workingDayAfter(plus(day, -1), countries);
 /** The day itself, or the last working day before it. */
-export const workingDayBy = (day, countries) => (onWeekend(day, countries) ? workingDayBy(plus(day, -1), countries) : day);
+export const workingDayBy = (day, countries) => (isDayOff(day, countries) ? workingDayBy(plus(day, -1), countries) : day);
 export const dayWords = (day) => new Date(`${day}T00:00`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
 
 /** "in 5 hours, today at 6 pm", "on Friday at 6 pm": when a test is due, or that it is past. */
@@ -124,7 +140,7 @@ export const saidYes = (kit, entry) => sentSince(standing(kit, entry).sent, kit.
 /**
  * Who waits for whom, and since when, in the same words on every screen. Null when nobody does, or when I cannot know.
  * @param {{ status: string, entry?: object, kit?: object | null, applied: string, owes: boolean, wrote: boolean, been: boolean, test: object | null, answer_by: string | null, today: string }} input `applied`: the day they applied. The rest is as `nextStep` has it.
- * @returns {{ on: 'you' | 'them' | null, since: string | null, line: string } | null}
+ * @returns {{ on: 'you' | 'them' | null, since: string | null, line: string, last?: string } | null} `last`: the day of the last thing that happened, or the day they promised an answer by
  */
 export function whoWaits({ status, entry, kit, applied, owes, wrote, been, test, answer_by: by, today }) {
   const at = status.toLowerCase();
@@ -154,12 +170,13 @@ export function whoWaits({ status, entry, kit, applied, owes, wrote, been, test,
   const meet = at === 'interview' ? kit?.interview_on : null;
   if (meet && !been) return { on: null, since: `You meet ${when(meet)}`, line: 'Nobody is waiting until you meet.' }; // the card under it has the day
   const mine = !word || answered ? sent.at(-1)?.date : null;
-  const promised = kit?.hear_by && !(mine > kit.hear_by) ? `They said they would write by ${day(kit.hear_by)}` : null;
+  const comes = kit?.test?.comes >= today && kit.test.comes;
+  const promised = comes ? `Their test comes ${when(comes)}` : kit?.hear_by && !(mine > kit.hear_by) ? `They said they would write by ${day(kit.hear_by)}` : null;
   if (at === 'interview' && !meet && !answered && !promised && !calledOff(kit) && !testIn(kit, word)) return null; // they have not told me the day
   // The last thing that happened. On one day, what stands later here came later.
   const [last, what] = [[applied, 'You applied'], [word && wroteOn(word), how(word)], [meet, 'You met'], [kit?.test?.sent, 'You sent the test in'], [kit?.no_test, 'You said no to the test'], [mine, { [MORE_TIME]: ASKED_TIME, [YES_REPLY]: 'You said yes' }[sent.at(-1)?.notes] ?? 'You wrote']].filter(([date]) => date).sort(([a], [b]) => a.localeCompare(b)).at(-1);
   const since = promised ?? `${what} ${when(last)}`;
-  return { on: 'them', since, line: `You are waiting for them. ${since}.`, ...(what === ASKED_TIME && { time: true }) };
+  return { on: 'them', since, line: `You are waiting for them. ${since}.`, last: promised && kit.hear_by > last ? kit.hear_by : last, ...(what === ASKED_TIME && { time: true }) };
 }
 
 /** They wrote last to send a test, on the way to a talk with no day yet, and it has gone in. */

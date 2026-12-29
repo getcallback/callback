@@ -18,7 +18,7 @@ export function Want({ search: saved }: { search: Search | null | { error: strin
     return data ? null : { error, now };
   };
   if (!search) return <NoSearch />;
-  if ("error" in search) return <Note kind="problem" title={search.error} />;
+  if ("error" in search) return <Note title="I cannot read these now.">What to mend is at the top of this page.</Note>;
   return (
     <>
       <p className="text-sm text-quiet">I made these from your job titles and places, and they change with them. I keep a job only when its title and its place have one of these words.</p>

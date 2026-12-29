@@ -12,11 +12,14 @@ export const TRACKS = Object.freeze({
   platform: { name: 'Keeping systems running (platform, SRE)', rounds: ['coding', 'debug', 'depth', 'design', 'manager'] },
   data: { name: 'Data', rounds: ['sql', 'coding', 'design', 'projects', 'manager'], india: ['sql', 'dsa', 'coding', 'design', 'manager'] },
   security: { name: 'Security', rounds: ['coding', 'debug', 'depth', 'design', 'manager'] },
+  testing: { name: 'Testing (QA, test automation)', rounds: ['coding', 'depth', 'design', 'projects', 'manager'] },
+  embedded: { name: 'Embedded and firmware', rounds: ['coding', 'debug', 'depth', 'design', 'manager'] },
+  leading: { name: 'Leading engineers', rounds: ['manager', 'design', 'people', 'behaviour'] },
 });
 /** A first job: a test sent to everyone, then the basics and what they have built. */
 const FIRST_JOB = { data: ['test', 'sql', 'dsa', 'projects', 'behaviour'], frontend: ['test', 'dsa', 'build', 'projects', 'behaviour'], any: ['test', 'dsa', 'depth', 'projects', 'behaviour'] };
 /** A job that leads people: whoever they would work for comes first, and one round stays about systems. */
-const LEADING = ['manager', 'design', 'people', 'behaviour'];
+const LEADING = TRACKS.leading.rounds;
 
 const LED = 'Ask what they did as the one who leads only where their history or their answers show it, and never assume it. Where nothing shows it, ask whether they have done it yet. If they have not, that is a fair answer: ask for the closest thing they have done, or what they would do.';
 
@@ -166,16 +169,18 @@ export function roundFor(id, { track = 'ai', level = 'mid', offer = null, short 
 }
 
 const TITLES = [
-  ['security', /security|appsec|penetration|threat/], ['mobile', /android|\bios\b|mobile|flutter|react native/], ['forward', /forward.?deployed|deployment engineer|deployed engineer|solutions? (?:engineer|architect)|customer engineer|field engineer/],
+  ['security', /security|appsec|penetration|threat/], ['testing', /\bqa\b|quality (?:assurance|engineer)|\bsdet\b|\btester\b|\bin test\b|\btest automation\b|(?<!a\/b |ab )\btest(?:ing)? (?:\w+ )?(?:engineer|developer|analyst|specialist|lead|manager)/], ['embedded', /embedded(?! (?:financ|payment|bank|insur|lend|credit|analytics|bi\b))|firmware|\brtos\b|\bbsp\b/], ['mobile', /android|\bios\b|mobile|flutter|react native/], ['forward', /forward.?deployed|deployment engineer|deployed engineer|solutions? (?:engineer|architect)|customer engineer|field engineer/],
   ['research', /research|applied scientist/], ['data', /data (?:engineer|scientist|platform|warehouse|analyst|science)|analytics|\bbi\b(?!-)|business intelligence|\betl\b|big data/], ['ai', /\bai\b|\bml\b|\bllms?\b|machine learning|gen.?ai|deep learning|\bnlp\b|computer vision|agentic|ai\/ml|mlops/],
   ['fullstack', /full.?stack|product engineer|founding/], ['frontend', /front.?end|\bui\b|\bweb\b|react|angular|\bvue/], ['platform', /\bsre\b|reliability|devops|platform|infrastructure|\bcloud\b|kubernetes|developer experience/],
   ['backend', /back.?end|\bapis?\b|\bjava\b|golang|\bgo\b|\.net|node|python|ruby|distributed|payments/],
+  // Last: an "Engineering Manager, Data Platform" is asked about data.
+  ['leading', /(?:engineering|software|(?<!business )development) manager|manager,? engineering|\bsdm\b|engineering lead|(?:head|director|vp) of engineering/],
 ];
 /** The kind of work a job title names, or null for a plain "Software Engineer". */
 export const trackOf = (title) => TITLES.find(([, words]) => words.test(title.toLowerCase()))?.[0] ?? null;
 
 const CRAFT = 'engineer(?:s|ing)?|software|developers?|science|scientists?|machine learning|ai|ml|sre|reliability|devops|qa|infrastructure|platform|security|data|analytics|technology';
-const NAMES_A_LEAD = /\bengineering manager\b|\b(?:head|director|vp|vice president) of\b/i;
+const NAMES_A_LEAD = /\b(?:engineering|people|lead|(?:software|applications?|(?:^|senior |sr\.? )) ?development) manager\b|\bsdm\b|\b(?:head|director|vp|vice president) of\b/i;
 // A manager alone is one only of people who build: a product, project or account manager is not.
 // At a bank, "Assistant Vice President" and a "Vice President" at the end of a title are grades.
 const MAY_LEAD = new RegExp(String.raw`\b(?:head|director|cto)\b|(?<!(?:assistant|associate) )\b(?:vp|vice president)\b(?=\W+\w)|\b(?:${CRAFT}|technical|lead|(?:web|mobile|applications?) development)(?: (?:development|team))? manager\b|(?:^|[,:(|] *| [-–—] |\b(?:senior|sr\.?|group|associate) )manager\b(?!\W+(?:product|program|project|account)\b(?! engineering)).*\b(?:${CRAFT})\b`, 'i');

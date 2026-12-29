@@ -29,6 +29,8 @@ Some characters in the sample lines are invisible: the zero-width space sits bet
 | Bullet | U+2022 | Python • Go | Python \| Go | `bullet` |
 | Euro sign | U+20AC | €90k base | EUR 90k base | `euro` |
 | Pound sign | U+00A3 | £70k base | GBP 70k base | `pound` |
+| Icon of another font | U+F095 |  +1 555 0100 | +1 555 0100 | `icon` |
+| Sign of money that the font lacks | U+20B9 (also ₩ ₫ ₱ ₴ ₪ ฿ ₵ ₸ ₾ ₡ ৳ ₦) | Saved ₹2.4 crore a year | Saved INR 2.4 crore a year | `money-sign` |
 | Markdown bold | `**...**` | **Led** the team | <strong>Led</strong> the team | `markdown-bold` |
 | Markdown italic | `_..._` | Shipped _Game Title_ on time | Shipped <em>Game Title</em> on time | `markdown-italic` |
 | Markdown link | `[...](https://...)` | Read the [paper](https://example.com/a_b) | Read the <a href="https://example.com/a_b">paper</a> | `markdown-link` |

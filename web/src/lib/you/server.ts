@@ -4,12 +4,12 @@ import path from "node:path";
 import { readDesk } from "@/app/api/companies/load";
 import { agent, engine, questions, readJobs, work } from "@/lib/agent/server";
 import type { CompanyRecord } from "@/components/companies/company-row";
-import type { AgentJob, Person } from "@/lib/agent/types";
+import type { AgentJob, Evaluation, Person } from "@/lib/agent/types";
 import { callbackRoot } from "@/lib/callback";
 import { getProfilePath } from "@/lib/core/profile-path.mjs";
 import { loadYaml } from "@/lib/core/yaml-document.mjs";
 import { atomicWriteWithBackup, resolveUserFileWriteTarget } from "@/lib/core/safe-write";
-import { loadPortalsDocument, portalsConfigPath, PortalsConfigError } from "@/lib/portals-config.mjs";
+import { howToMend, loadPortalsDocument, portalsConfigPath, PortalsConfigError } from "@/lib/portals-config.mjs";
 import type { NewStory } from "@/lib/interviews/types";
 import { typeset } from "@/lib/typeset.mjs";
 import { UNREADABLE, unreadable } from "./history.mjs";
@@ -230,6 +230,7 @@ type SponsorModule = {
   visaFor(jobs: AgentJob[], location?: Location): Omit<Visa, "answer"> | null;
   legalNames(company: string, reads: AgentJob["read"][], root: string): string[];
   checkSponsor(company: string, country: string, names: string[], root: string): Promise<Sponsor>;
+  workAuth(where: Evaluation["where"], location?: Location): NonNullable<Evaluation["work_auth"]>;
   permitWords(where: { countries?: string[]; permission?: string | null } | undefined, location?: Location): { line: string | null; note: string | null };
   ownPermit(line: string): string | null;
   sponsorOf(job: AgentJob, location: Location | undefined, root: string): Promise<Sponsor>;
@@ -291,7 +292,7 @@ export async function readPortals(): Promise<Search | null | { error: string }> 
     const { placesIRead } = await sources();
     return readSearch(await placesIRead(loadPortalsDocument(portals()).doc)) as Search;
   } catch (err) {
-    if (err instanceof PortalsConfigError) return { error: "Your search settings were changed outside Callback and I cannot read them any more. I have left them as they are. Undo that change, and they come back." };
+    if (err instanceof PortalsConfigError) return { error: howToMend(err) };
     throw err;
   }
 }

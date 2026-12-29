@@ -1,3 +1,4 @@
+import { isUtf8 } from "node:buffer";
 import { NextResponse } from "next/server";
 import { findCompany, readDesk } from "@/app/api/companies/load";
 import { callbackRoot } from "@/lib/callback";
@@ -32,7 +33,7 @@ export async function POST(req: Request) {
     csv = found.data;
   }
   try {
-    return NextResponse.json({ people: (await network()).saveConnections(new TextDecoder().decode(csv), callbackRoot()) });
+    return NextResponse.json({ people: (await network()).saveConnections(new TextDecoder(isUtf8(csv) ? "utf-8" : "latin1").decode(csv), callbackRoot()) });
   } catch (err) {
     return no((err as Error).message);
   }

@@ -7,9 +7,9 @@ import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { soFar } from './ask.mjs';
 import { toSettle, untrue } from './claims.mjs';
 import { askClaude } from './claude.mjs';
-import { bannedPhrase, flat, guessedPronoun, isBlank, plainPauses, problems } from './grounding.mjs';
+import { bannedPhrase, flat, guessedPronoun, isBlank, plainPauses, problems, tooWordy } from './grounding.mjs';
 import { asOneStep, writeWhole } from './kits.mjs';
-import { circleFile, currentEmployers, firstName, loadCircle, oneOf, personKey, STILL_FRESH } from './network.mjs';
+import { circleFile, currentEmployers, firstName, loadCircle, moveAsks, oneOf, personKey, STILL_FRESH } from './network.mjs';
 import { forbiddenPhrases, hidePrivatePay, neverSay, privatePay, profileSections, readProfile, TEMPLATE, voice, whyLooking } from './person.mjs';
 import { list, shape } from './schema.mjs';
 import { plus } from './timeline.mjs';
@@ -33,14 +33,18 @@ const thread = (draft) => (draft?.sent ? draft : draft?.last ?? null);
 export function savePerson({ was = '', name, how, company }, root = getCallbackRoot()) {
   const said = { name: tidy(name, 80), how: tidy(how, 300), company: tidy(company, 100) };
   if (!personKey(said.name)) throw new Error('Tell me their name.');
-  return change(root, (people) => {
+  const old = was && !isThem(was)(said) ? loadCircle(root).find(isThem(was)) : null;
+  const saved = change(root, (people) => {
     const before = was ? people.find(isThem(was)) : null;
     if (was && !before) throw gone(was);
     if (people.some((person) => person !== before && isThem(said.name)(person))) throw new Error(`${said.name} is on your list already. If this is somebody else, add their last name.`);
     if (!said.how && !before?.through) throw new Error('Tell me how you know each other. The note starts from that.');
     if (!before && people.filter(({ through }) => !through).length >= AT_MOST) throw new Error('Ten people are enough at a time. Take somebody off the list to add another.');
-    return before ? people.map((person) => (person === before ? { ...person, ...said } : person.through === before.name ? { ...person, through: said.name } : person)) : [...people, { ...said, through: null, at: localToday(), draft: null }];
+    const names = [...before?.was ?? [], ...(before ? [before.name] : [])].filter((one) => !isThem(said.name)({ name: one }));
+    return before ? people.map((person) => (person === before ? { ...person, ...said, ...((names.length || before.was) && { was: names }) } : person.through === before.name ? { ...person, through: said.name } : person)) : [...people, { ...said, through: null, at: localToday(), draft: null }];
   });
+  if (old) moveAsks(old.name, said.name, [...new Set([old.company, said.company])], root);
+  return saved;
 }
 
 export const removePerson = (name, root = getCallbackRoot()) => change(root, (people) => people.filter((person) => !isThem(name)(person)));
@@ -146,6 +150,7 @@ export async function writeNote({ name, said = '', remind = false }, root = getC
       const words = message.split(/\s+/).length;
       return problems(
         isBlank(message) && 'the message is empty. Write it.',
+        tooWordy(message, 170),
         (!before || remind) && (message.match(/[?？؟]/g) ?? []).length > 1 && 'it asks more than one thing. Keep the one question that is easiest to answer.',
         !before && /\brefer(?:ral|red|ring)?\b/i.test(all) && 'the first note asks for no referral. That waits until they have answered.',
         !before && words > FIRST_WORDS && `it has ${words} words. A first note fits on one screen, in ${FIRST_WORDS} words at most.`,

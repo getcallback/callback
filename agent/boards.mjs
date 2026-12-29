@@ -5,6 +5,7 @@ import { atsVendorOf, KNOWN_ATS_VENDORS } from '../engine/ats-vendor.mjs';
 import { boardOfPosting } from '../engine/confirm-at-employer.mjs';
 import { asciiFold } from '../engine/lib/ascii-fold.mjs';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
+import { howToMend, mistakeIn } from '../web/src/lib/portals-config.mjs';
 import { asOneStep, readJson, readText, writeWhole } from './kits.mjs';
 import { hostOf } from './same-job.mjs';
 
@@ -108,12 +109,25 @@ export function saveOwners(more, root) {
 }
 export const ownerKey = (url, company) => `${boardOf(url).key} ${namesIn(company).map((words) => forms(words).at(-1) ?? words.join('')).join('/')}`;
 
-const listIn = (text) => (loadYaml(text)?.tracked_companies ?? []).filter((entry) => entry?.careers_url && entry.name);
+/**
+ * What portals.yml says. With a mistake in that file it says nothing here, so that every screen still opens with the jobs they have.
+ * `search`: for a search, which stops then, with what they have to mend.
+ */
+export function searchSettings(root, { search = false } = {}) {
+  const source = readText(path.join(root, 'portals.yml'));
+  try {
+    return loadYaml(source) ?? {};
+  } catch (err) {
+    if (search) throw new Error(howToMend(mistakeIn(err, source)));
+    return {};
+  }
+}
+const listIn = ({ tracked_companies: companies }) => (companies ?? []).filter((entry) => entry?.careers_url && entry.name);
 /** Boards somebody checked: the ones of the employers Callback comes with and, given a `root`, the ones this person follows. */
 export function checkedBoards(root) {
   const boards = new Map();
   const ours = readJson(EMPLOYERS).flatMap(({ name, boards }) => boards.filter((board) => board.careers_url).map((board) => ({ ...board, name })));
-  for (const entry of [...ours, ...(root ? listIn(readText(path.join(root, 'portals.yml'))) : [])]) {
+  for (const entry of [...ours, ...(root ? listIn(searchSettings(root)) : [])]) {
     const { key } = boardOf(entry.careers_url);
     boards.set(key, [...(boards.get(key) ?? []), entry.name]);
   }

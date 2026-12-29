@@ -9,7 +9,7 @@ import { CARRIES, digitsOnly, droppedCredit, flat, inHistory, isForeign, ledNobo
 import { figures, firstCv, jobPutRight, TOPICS } from './grow.mjs';
 import { cvOf, loadKit, readJson, saveKit, writeWhole } from './kits.mjs';
 import { readProfile } from './person.mjs';
-import { jobHead, markAgain, plainLines, untrueLines } from './untrue.mjs';
+import { bareForm, jobHead, markAgain, plainLines, sameButForm, untrueLines } from './untrue.mjs';
 import { addWork, startWorker, WorkBusyError } from './work.mjs';
 
 /** What each of these CVs could still say, by the number of its application. */
@@ -106,7 +106,7 @@ const overclaims = (line, own) => Boolean(droppedCredit([line.replace(/^I /, '')
 
 /** Each line of their history that is not there any more. `to`: what stands there now, or null. `figures`, `names`, `credit`: what it lost. */
 function putRight(had, has) {
-  const [gone, came] = [had.filter((line) => !has.includes(line)), has.filter((line) => !had.includes(line))];
+  const [gone, came] = [[had, has], [has, had]].map(([these, those]) => { const forms = new Set(those.map(bareForm)); return these.filter((line) => !forms.has(bareForm(line))); });
   return gone.map((old, i) => {
     const next = (gone.length === came.length ? came[i] : came.toSorted((a, b) => sharedWords(b, old) - sharedWords(a, old)).find((line) => alike(line, old))) ?? null;
     const version = next !== null && alike(next, old);
@@ -172,7 +172,7 @@ export function stillOld(before, after, root = getCallbackRoot()) {
   const all = putRight(had, has);
   const changes = all.filter(({ lost }) => lost);
   const [from, to] = jobPutRight(firstCv(before)?.experience, firstCv(after)?.experience ?? []) ?? [];
-  const renamed = from && jobHead(from) !== jobHead(to);
+  const renamed = from && !sameButForm(jobHead(from), jobHead(to));
   if (!came.length && !changes.length) return [];
   const found = (lines, instead) => lines.flatMap((line) => {
     const said = changes.map((change) => ({ change, how: saysOld(line, change) })).filter(({ how }) => how);

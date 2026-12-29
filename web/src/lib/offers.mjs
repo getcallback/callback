@@ -2,6 +2,7 @@
 import { capital } from "./typeset.mjs";
 import { lastDay, longDay } from "./interviews/words.mjs";
 import { money, moneyName } from "./money.mjs";
+import { dayIn, saysIn } from "./their-language.mjs";
 
 /** @typedef {import("./agent/types").OfferFigures} OfferFigures */
 /** @typedef {import("./agent/types").Application} Application */
@@ -51,6 +52,14 @@ export function leftOut(figures) {
     shares && !sharesCount(figures) && (stock !== null || (shares.last_price && !shares.listed) ? "the shares, because I see no stock exchange where you could sell them" : shares.value ? `the shares, which are in ${moneyName(shares.value.currency)}` : `the shares, because the offer gives them no value${currency ? ` in ${moneyName(currency)}` : ""}`),
   ].filter(Boolean);
   return parts.length ? `${capital(parts.map((part) => `without ${part}`).join(", and "))}.` : null;
+}
+
+const NOT_SALARY = /** @type {Record<string, string>} */ ({ employer_pf: "PF", gratuity: "gratuity", insurance: "insurance" });
+/** What the sum for a full year has in it that is never paid as salary, as a sentence, or null. @param {OfferFigures} figures */
+export function notSalary({ kept, currency }) {
+  const lines = kept.filter(({ yearly }) => yearly);
+  const parts = new Set(lines.map(({ kind }) => NOT_SALARY[kind] ?? "other benefits"));
+  return lines.length ? `${lines.some(({ guess }) => guess) ? "About " : ""}${money(lines.reduce((sum, { yearly }) => sum + (yearly ?? 0), 0), currency)} of it is not salary, but ${and.format(parts)}.` : null;
 }
 
 /** What the fixed pay has in it that never arrives as salary. Two offers count it in two ways. @param {OfferFigures} figures */
@@ -121,24 +130,35 @@ export function againstNow({ title, offer: { figures: f, now } }) {
   ];
 }
 
-/** How to say no to an offer, for them to copy. @param {boolean} keeps it is from where they work now */
-export const sayNo = (keeps) => `Thank you for the offer, and for ${keeps ? "wanting me to stay" : "the time you all gave me"}. I have thought about it, and I will not accept it.${keeps ? "" : " I hope we speak again one day."}`;
+/** @typedef {import("./their-language.mjs").Lang} Lang */
+/** How to say no to an offer, for them to copy, in the language the offer is in. @param {boolean} keeps it is from where they work now @param {Lang} [lang] */
+export function sayNo(keeps, lang = "en") {
+  const says = saysIn(lang);
+  if (says) return [keeps ? says.wanted : says.thanks, says.no, !keeps && says.again].filter(Boolean).join(" ");
+  return `Thank you for the offer, and for ${keeps ? "wanting me to stay" : "the time you all gave me"}. I have thought about it, and I will not accept it.${keeps ? "" : " I hope we speak again one day."}`;
+}
 
 /**
  * How to say yes to an offer as it is written. It names the first day only when the offer has one and I know that their notice is over by then, because a day they cannot keep is no yes.
- * @param {Pick<Application, "keeps" | "answer_by"> & { offer: { figures: OfferFigures } }} entry
+ * @param {Pick<Application, "keeps" | "answer_by"> & { offer: { figures: OfferFigures } }} entry @param {Lang} [lang]
  */
-export function sayYes({ keeps, answer_by: by, offer: { figures: { start_on: on, leaving: left } } }) {
-  if (keeps) return "Thank you for the offer. I have thought about it, and I say yes to it as you wrote it. I am staying. Please confirm it to me in writing.";
+export function sayYes({ keeps, answer_by: by, offer: { figures: { start_on: on, leaving: left } } }, lang = "en") {
+  const says = saysIn(lang);
+  if (keeps) return says ? `${says.wanted} ${says.yes}. ${says.stay}` : "Thank you for the offer. I have thought about it, and I say yes to it as you wrote it. I am staying. Please confirm it to me in writing.";
   const makes = on && left?.resign_by && !left.short_by && !(by && left.resign_by < by);
+  if (says) return `${says.thanks} ${says.yes}${makes ? says.first(dayIn(on, lang, { ...(lang !== "it" && { weekday: undefined }), year: "numeric" })) : ""}. ${says.sign}`;
   return `Thank you for the offer, and for the time you all gave me. I say yes to it as you wrote it${makes ? `, with ${longDay(on)} as my first day` : ""}. Please send me what I have to sign.`;
 }
 
 /** The same day a week later, to ask for when nothing else says how long they need. @param {string} day */
 export const weekAfter = (day) => { const on = new Date(`${day}T12:00`); on.setDate(on.getDate() + 7); return on.toLocaleDateString("en-CA"); };
 
-/** How to ask for more time. It does not say that anybody else is still deciding. @param {string} until @param {boolean} keeps it is from where they work now */
-export const askTime = (until, keeps) => `Thank you for the offer, and for ${keeps ? "wanting me to stay" : "the time you all gave me"}. I would like to give you my answer by ${new Date(`${until}T00:00`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}. Is that possible for you?`;
+/** How to ask for more time. It does not say that anybody else is still deciding. @param {string} until @param {boolean} keeps it is from where they work now @param {Lang} [lang] */
+export function askTime(until, keeps, lang = "en") {
+  const says = saysIn(lang);
+  if (says) return `${keeps ? says.wanted : says.thanks} ${says.time(dayIn(until, lang))}`;
+  return `Thank you for the offer, and for ${keeps ? "wanting me to stay" : "the time you all gave me"}. I would like to give you my answer by ${dayIn(until, lang)}. Is that possible for you?`;
+}
 
 /** The offers I have read and they can still take. Two or more stand beside each other. @param {Application[]} applications */
 export const readOffers = (applications) => applications.flatMap(({ offer, ...entry }) => (offer && entry.stage === "offer" ? [{ ...entry, offer }] : []));
@@ -148,3 +168,6 @@ export function apart(rows) {
   const alike = (/** @type {(typeof rows)[number]} */ { cells: [first, ...more] }) => more.every((cell) => JSON.stringify(cell) === JSON.stringify(first));
   return { rows: rows.filter((row) => !alike(row)), same: rows.filter(alike) };
 }
+
+/** What the company told them on the phone, as they noted it and I kept it: what an offer is held against. @param {{ replies?: { call?: boolean, kept?: string | null, scam?: boolean, elsewhere?: string, facts?: { says: string }[] }[] } | null | undefined} kit */
+export const onThePhone = (kit) => (kit?.replies ?? []).filter(({ call, kept, scam }) => call && kept && !scam).flatMap(({ facts = [] }) => facts.map(({ says }) => says)).join("\n");

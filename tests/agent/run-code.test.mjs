@@ -68,6 +68,42 @@ test('rows without an order are the same when 10 is written 10.0, and never when
   assert.equal(await ask('SELECT MIN(a, 2) FROM t', 'SELECT MAX(1, MIN(a, 2)) - (a = 10) FROM t'), false);
 });
 
+test('rows that tie in the order the solution asks for may come in any order, also at the edge of a LIMIT', async () => {
+  const run = "CREATE TABLE t (id INTEGER, city TEXT, n INTEGER); INSERT INTO t VALUES (1, 'Oslo', 5), (2, 'Bern', 5), (3, 'Rome', 9), (4, 'Kyiv', 1);";
+  const oneSql = async (solution, code) => (await runCases({ language: 'SQL', solution, code, cases: [{ run }] }))[0];
+  const best = 'SELECT city FROM t ORDER BY n DESC'; // its column is not in the answer
+  assert.deepEqual([await oneSql(best, `${best}, id`), await oneSql(best, `${best}, id DESC`)].map((result) => result.ok), [true, true]);
+  assert.deepEqual([await oneSql(`${best} LIMIT 2`, `${best}, id LIMIT 2`), await oneSql(`${best} LIMIT 2`, `${best}, id DESC LIMIT 2`)].map((result) => result.ok), [true, true]);
+  const wrong = await Promise.all([[best, 'SELECT city FROM t ORDER BY n'], [`${best}, id`, `${best}, id DESC`], [`${best} LIMIT 2`, "SELECT city FROM t WHERE city IN ('Rome', 'Kyiv') ORDER BY n DESC"]].map((pair) => oneSql(...pair)));
+  assert.deepEqual(wrong.map(({ ok, mixed = false }) => [ok, mixed]), [[false, true], [false, true], [false, false]], 'and I say when only the order is another one');
+});
+
+test('a right answer in another kind of value is right', { timeout: 120_000 }, async () => {
+  const each = async (language, pairs) => {
+    const all = (at) => (language === 'Python' ? `def f(i): return [${pairs.map((pair) => `lambda: (${pair[at]})`)}][i]()` : `const f = (i) => [${pairs.map((pair) => `() => (${pair[at]})`)}][i]();`);
+    const results = await runCases({ language, solution: all(0), code: all(1), cases: pairs.map((_, i) => ({ run: `f(${i})` })) });
+    assert.deepEqual(pairs.filter(([, , ok = true], i) => results[i].ok !== ok), []);
+  };
+  await each('Python', [['[1, 2]', '(n for n in (1, 2))'], ['[1, 2]', 'map(int, "12")'], ['[0, 1]', 'range(2)'], ['{1, 2}', '[2, 1]'], ['{1, 2}', '[2, 1, 1]', false], ['[1, 2]', '(n for n in (2, 1))', false], ['10000000', '10000001.0', false]]);
+  await each('JavaScript', [['[1, 2]', '[1, 2].values()'], ['[1, 2]', 'new Int32Array([1, 2])'], ['new Set([1, 2])', '[2, 1]'], ['null', 'undefined'], ['8', '8n'], ['{ a: 1 }', '{ a: 1, b: undefined }'],
+    ['Infinity', '7', false], ['/a/', '/b/', false], ['new TypeError("a")', 'new RangeError("a")', false], ['[1, 2]', '[2, 1].values()', false], ['{ a: 1 }', '{ a: 1, b: null }', false]]);
+  const code = 'class Box { #held; constructor(held) { this.#held = held; } } const f = (n) => new Box(n);';
+  for (const expect of [null, '{}']) assert.match((await runCases({ language: 'JavaScript', code, cases: [{ run: 'f(1)', expect }] }))[0].error, /cannot look into this Box/, 'two of these always look alike');
+});
+
+test('JavaScript calls itself as often as in Node, and without an end it is still stopped', { timeout: 120_000 }, async () => {
+  const [deep, endless] = await runCases({ language: 'JavaScript', code: 'const f = (n) => (n ? 1 + f(n - 1) : 0);', cases: [{ run: 'f(9000)', expect: '9000' }, { run: 'f(-1)', expect: '0' }] });
+  assert.equal(deep.ok, true);
+  assert.match(endless.error, /Maximum call stack/);
+});
+
+test('where the problem leaves the order open, every order is right', async () => {
+  for (const [language, right, theirs] of [['Python', 'def f(): return [1, 2]', 'def f(): return [2, 1]'], ['JavaScript', 'const f = () => [1, 2];', 'const f = () => [2, 1];']]) {
+    const [strict, free] = await Promise.all([false, true].map((any_order) => runCases({ language, solution: right, code: theirs, any_order, cases: [{ run: 'f()' }] })));
+    assert.deepEqual([strict[0].ok, strict[0].mixed, free[0].ok], [false, true, true], language);
+  }
+});
+
 test('a large whole number that is one off is wrong, and a fraction may differ by a hair', async () => {
   const cases = [['f(2000000)', '2000000'], ['f(2000001)', '2000000'], ['f(0.1) + f(0.2)', '0.3']].map(([run, expect]) => ({ run, expect }));
   for (const [language, code] of [['JavaScript', 'const f = (n) => n;'], ['Python', 'def f(n):\n    return n']]) assert.deepEqual(oks(await runCases({ language, code, cases })), [true, false, true], language);
@@ -98,6 +134,11 @@ test('a class with __slots__, an Enum, a set of their own objects and d.values()
   const cases = ['slots()', 'light()', 'spots()', 'words()'].map((run) => ({ run }));
   const ask = async (last) => oks(await runCases({ language: 'Python', code: code(last), solution: code(2).replace("{'a': [1], 'b': [2]}.values()", '[[1], [2]]').replace('0.1 + 0.2', '0.3'), cases }));
   assert.deepEqual([await ask(2), await ask(1)], [[true, true, true, true], [false, false, false, false]]);
+});
+
+test('a sum that is off by less than half is wrong when a whole number was asked for, however large it is', async () => {
+  const ask = async (sum) => oks(await runCases({ language: 'Python', code: `def total(): return ${sum}`, solution: 'def total(): return 1234567', cases: [{ run: 'total()' }] }));
+  assert.deepEqual([await ask('1234567.4'), await ask('1234567.0'), await ask('1234566.9999999998')], [[false], [true], [true]]);
 });
 
 test('input() says that nobody types here', async () => {

@@ -75,7 +75,7 @@ export function checkCodeFeedback(data, { code }) {
 
 const failures = (ran) => ran.filter((test) => !test.ok && !test.skipped);
 const NOT_RUN = 'because the ones before it took too much time or memory';
-const outcome = (test) => (test.skipped ? `was not run, ${NOT_RUN}` : test.error ? `stops with ${test.error}${test.line ? ` on line ${test.line}` : ''}` : test.stopped ? `was still running after ${test.stopped} seconds, so I stopped it` : `gives ${test.got}`);
+const outcome = (test) => (test.skipped ? `was not run, ${NOT_RUN}` : test.error ? `stops with ${test.error}${test.line ? ` on line ${test.line}` : ''}` : test.stopped ? `was still running after ${test.stopped} seconds, so I stopped it` : `gives ${test.got}${test.mixed ? ', the same in another order' : ''}`);
 
 /** No test fits this question, not even the ones before it. */
 export const UNTESTED = Object.freeze({ language: null, solution: null, cases: [] });
@@ -89,20 +89,25 @@ export function checksFor(turns, index) {
   return UNTESTED;
 }
 
-/** Keep the tests where the interviewer's solution, when run, gives the answer worked out beside it. `problem` says what to put right. */
-export async function proveTests({ solution, cases }, { language, needed }, run) {
+const FREE = /\b(?:return|output|result|answer)\w*\b.*\bany order\b|\border (?:of|in) (?:the |your )?(?:result|output|answer)\w*\b.*\b(?:matter|important)\b|[(#/-]\s*(?:in )?any order\b/i;
+/** Whether the problem says that what they return may come in any order. The order of ties, or of what goes in, is another thing. */
+const anyOrder = (words) => words.split(/[.;\n]/).some((said) => FREE.test(said) && !/\b(?:ties?|tied|equal|with the same|arriv\w+|input|com(?:e|es|ing) in)\b/i.test(said));
+
+/** Keep the tests where the interviewer's solution, when run, gives the answer worked out beside it. `problem` says what to put right. `any_order`: the problem before this one said so. */
+export async function proveTests({ question = '', shown, solution, cases }, { language, needed, any_order = false }, run) {
   if (!solution || !cases) return { checks: null, problem: needed ? '`solution` and `cases` are empty. Their code is run, so this question needs both.' : null };
-  const ran = await run({ language, code: solution, cases });
+  const free = (any_order || anyOrder(`${question}\n${shown ?? ''}`)) && { any_order: true };
+  const ran = await run({ language, code: solution, cases, ...free });
   const kept = cases.filter((_, i) => ran[i].ok);
   const off = cases.map((test, i) => ({ ...test, ...ran[i] })).filter((test) => !test.ok);
   const worst = off.find((test) => test.shown) ?? off[0];
-  if (!worst || (!worst.shown && kept.length > 2)) return { checks: { language, solution, cases: kept }, problem: null };
+  if (!worst || (!worst.shown && kept.length > 2)) return { checks: { language, solution, cases: kept, ...free }, problem: null };
   return { checks: null, problem: `I ran your \`solution\`. For the test "${worst.what}", which is \`${worst.run}\`, ${worst.broken ?? `it ${outcome(worst)}${worst.expect === null ? '' : `, and you wrote that it should give ${worst.expect}`}`}. Put right whichever is wrong, and the example on the screen too if it has the same mistake.` };
 }
 
 /** Their code on every test, as the screen and the interviewer see it. */
-export async function runTests(code, { language, solution, cases }, run) {
-  const ran = await run({ language, code, solution, cases });
+export async function runTests(code, { cases, ...checks }, run) {
+  const ran = await run({ ...checks, code, cases });
   return cases.map(({ what, run: input, shown }, i) => ({ what, input, shown, ...ran[i] }));
 }
 
@@ -123,13 +128,13 @@ export async function checkTested(data, { code, changed, ran, checks, found }, r
   const lines = code.split('\n').length;
   found.length = 0;
   if (data.works === 'no_code') return changed ? '`works` cannot be "no_code": they changed their code.' : null;
-  if (failed.length && data.works === 'yes') return `\`works\` cannot be "yes": it failed ${failed.length} of the tests.`;
+  if (failed.some((test) => !test.mixed) && data.works === 'yes') return `\`works\` cannot be "yes": it failed ${failed.length} of the tests.`;
   if (!failed.length && data.works === 'unfinished') return '`works` cannot be "unfinished": it passed every test.';
   if (data.works === 'no' && !data.breaks) return '`breaks` is empty. Say what happens on the input that breaks it.';
   if (!failed.length && data.works === 'no') {
     if (!data.breaks_with) return 'it passed every test. Give the input that still breaks it in `breaks_with`, or change `works` to "yes".';
     const test = { what: 'One more that I tried', ...data.breaks_with, shown: false };
-    const [own] = await run({ language: checks.language, code: checks.solution, cases: [test] });
+    const [own] = await run({ ...checks, code: checks.solution, solution: null, cases: [test] });
     if (!own.ok) return `I ran a right answer on \`${test.run}\` and it ${own.broken ?? outcome(own)}, not ${test.expect}. So that input does not show a mistake of theirs.`;
     const [theirs] = await runTests(code, { ...checks, cases: [test] }, run);
     if (theirs.ok) return `I ran their code on \`${test.run}\` and it gives ${theirs.got}, which is right. Change \`works\` to "yes", or find an input that really breaks it.`;

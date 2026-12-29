@@ -98,6 +98,9 @@ function entryAfterApplying(notes, appliedOn) {
   const line = (date, from, to) => `1\t${date}\t${from}\t${to}\tweb\t\n`;
   const day = (...lines) => statusLogAppliedDates(lines.join('')).get(1);
   const sent = line('2026-02-03', 'Evaluated', 'Applied');
+  eq('a no that was a mistake keeps the day it was sent', day(sent, line('2026-02-20', 'Applied', 'Rejected'), line('2026-02-21', 'Rejected', 'Applied')), '2026-02-03');
+  eq('an application sent once more months after a no counts from then', day(sent, line('2026-02-20', 'Applied', 'Rejected'), line('2026-08-21', 'Rejected', 'Applied')), '2026-08-21');
+  eq('one they had set aside before it was sent counts from the day it goes out', day(line('2026-02-01', 'Evaluated', 'Discarded'), line('2026-02-05', 'Discarded', 'Applied')), '2026-02-05');
   eq('a wrong status put right keeps the day it was sent', day(sent, line('2026-02-11', 'Applied', 'Interview'), line('2026-02-11', 'Interview', 'Applied')), '2026-02-03');
   eq('sent on a later day after all counts from that day', day(sent, line('2026-02-05', 'Applied', 'Evaluated'), line('2026-02-09', 'Evaluated', 'Applied')), '2026-02-09');
   eq('with no other day known, the day it was put back still counts', day(line('2026-02-11', 'Interview', 'Applied')), '2026-02-11');

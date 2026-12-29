@@ -9,6 +9,10 @@ export type ApplyField = {
   maxLength?: number;
   value?: string;
   combobox?: boolean; // react-select-style widget: fill it by typing and clicking, not with selectOption
+  many?: boolean; // such a widget that takes more than one choice
+  dial?: string; // "+91", when the page shows it beside a phone box
+  dial_fixed?: boolean; // and nobody can change it there
+  dial_list?: boolean; // the list for that code, whatever it is called
   nativeId?: string; // the live element's id or name, to match a job board's schema (Greenhouse)
   nativeName?: string;
 };
@@ -27,10 +31,10 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
     const title = (s: string | null | undefined) => normalize(s).slice(0, 600);
     const isUuid = (s: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s.trim());
     // placeholders that pose as labels (Ashby, react-select)
-    const isGenericPh = (s: string) => /^(start typing|select\b|choose|search\b|type\b|--|please select|e\.?g\.?)/i.test(s.trim());
+    const isGenericPh = (s: string) => /^(start typing|select\b|choose|search\b|type\b(?=.)|--|please select|e\.?g\.?)/i.test(s.trim());
     const named = (s: string | null | undefined) => {
       const t = (s || "").trim();
-      return t && !isUuid(t) && !isGenericPh(t) ? t : "";
+      return /[\p{L}\p{N}]/u.test(t) && !isUuid(t) && !isGenericPh(t) ? t : ""; // the star of a neighbour is no name
     };
     // A control's own name is a last resort: "linkedin_url" says something, "cards[1][field1]" and "upload_2" do not.
     const readable = (name: string) => (/\d|\[/.test(name) ? "" : named(name));
@@ -58,6 +62,29 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
       });
       return normalize(copy.textContent);
     };
+
+    // A part of the page can keep its boxes to itself (shadow DOM), and no search of the page goes in there. One for cookies or a chat is no form.
+    const hosts = Array.from(document.querySelectorAll("*")).some((one) => one.shadowRoot);
+    /** Everything in here that fits, in the order of the page, such parts included. */
+    const deep = (css: string, root: Document | Element | ShadowRoot = document): Element[] => {
+      if (!hosts) return Array.from(root.querySelectorAll(css));
+      const found: Element[] = [];
+      const walk = (at: Document | Element | ShadowRoot) => {
+        into(at as Element);
+        for (const one of Array.from(at.querySelectorAll("*"))) {
+          if (one.matches(css)) found.push(one);
+          into(one);
+        }
+      };
+      const into = (one: Element) => { if (one.shadowRoot && !/cookie|consent|usercentrics|onetrust|chat|intercom/i.test(`${one.localName} ${one.id}`)) walk(one.shadowRoot); };
+      walk(root);
+      return found;
+    };
+    const hostOf = (el: Element) => (el.getRootNode() as ShadowRoot).host as Element | undefined;
+    const closest = (el: Element | undefined, css: string): Element | null => (el ? el.closest(css) ?? closest(hostOf(el), css) : null);
+    const isIn = (el: Element | undefined, box: Element): boolean => !!el && (box.contains(el) || isIn(hostOf(el), box));
+    /** Where the words with an id are for this control. */
+    const near = (el: Element) => el.getRootNode() as Document | ShadowRoot;
 
     // The field WRAPPER. Not a bare `div`: that matches the direct parent, and the real label is one wrapper up.
     function fieldGroup(el: Element): Element | null {
@@ -105,9 +132,11 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
         // pass as the form, and the real one would never be opened.
         if (type !== "radio" && type !== "checkbox" && type !== "file") return false;
         const labels = Array.from((node as HTMLInputElement).labels ?? []);
-        if (!labels.some(drawn) && !drawn(node.parentElement)) return false;
+        if (!labels.some(drawn) && !drawn(node.parentElement ?? hostOf(node) ?? null)) return false;
       }
       if (node.closest('[class*="autofill" i]')) return false;
+      // What a list that is drawn by the page (Material UI) hands on to the form. The list itself is the question.
+      if (tag === "input" && node.getAttribute("aria-hidden") === "true" && node.getAttribute("tabindex") === "-1" && Array.from(node.parentElement?.children ?? []).some(isList)) return false;
       return !isTrap(node);
     }
 
@@ -115,14 +144,14 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
     const sameForm = (a: Element, b: Element) => (a as HTMLInputElement).form === (b as HTMLInputElement).form;
     // Radios without a name (none, or name="") belong together only by the box around them.
     const radioBox = (radio: Element) => radio.closest('[role="radiogroup"], fieldset');
-    const sameRadios = (a: Element, b: Element) => sameForm(a, b) && (a as HTMLInputElement).name === (b as HTMLInputElement).name
+    const sameRadios = (a: Element, b: Element) => near(a) === near(b) && sameForm(a, b) && (a as HTMLInputElement).name === (b as HTMLInputElement).name
       && (!!(a as HTMLInputElement).name || radioBox(a) === radioBox(b));
 
     // Another control in this box means that its first label belongs to someone else.
     function hasOtherControl(container: Element, el: Element): boolean {
       const ownName = (el as HTMLInputElement).name;
-      for (const node of Array.from(container.querySelectorAll("input, textarea, select"))) {
-        if (node === el || !isEligibleControl(node)) continue;
+      for (const node of deep("input, textarea, select", container)) {
+        if (isIn(node, el) || !isEligibleControl(node)) continue;
         const type = ((node as HTMLInputElement).type || "").toLowerCase();
         if ((type === "radio" || type === "checkbox") && ownName && (node as HTMLInputElement).name === ownName) continue;
         if (type === "radio" && (el as HTMLInputElement).type === "radio" && !ownName && radioBox(el) && sameRadios(el, node)) continue;
@@ -193,6 +222,21 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
       return plain(last) && plain(words) !== plain(next?.value) ? words : "";
     }
 
+    /** The code of a country that the page shows in front of a phone box. One in a button follows the number that is typed. */
+    function dialBeside(el: Element): { dial?: string; dial_fixed?: boolean } {
+      let box = el.parentElement;
+      for (let out = 0; out < 3 && box && box.tagName !== "FORM" && !hasOtherControl(box, el); out++, box = box.parentElement) {
+        const texts = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+        for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+          const [, dial] = normalize(text.textContent).match(/^\(?(\+\d{1,3})\)?$/) ?? [];
+          if (dial && isVisibleNode(text.parentElement!)) return { dial, dial_fixed: !text.parentElement!.closest('button, [role="button"], [role="combobox"], [tabindex], [class*="iti" i], [class*="flag" i]') };
+        }
+      }
+      return {};
+    }
+    /** The list of codes that shares a box named "phone" with the number. It can be called "Country" there. */
+    const isDialList = (el: Element) => Array.from(el.closest('[class*="phone" i]')?.querySelectorAll("input:not([type=hidden]), select, button[role=combobox]") ?? []).some((other) => other !== el && ((other as HTMLInputElement).type === "tel" || /phone|mobile/i.test(`${other.id} ${(other as HTMLInputElement).name}`)) && isEligibleControl(other)) || undefined;
+
     /** The control that a page hides behind another it draws in its place (Chosen, an editor), with its label. */
     function behind(el: Element): { label: string; over: Element } | null {
       const over = el.nextElementSibling;
@@ -206,28 +250,57 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
       if (hidden && inside.length === 1) editors.set(inside[0], { label: hidden.label, of });
     }
 
-    function labelFor(el: Element): string {
+    /** The label over a box, or in front of it, that belongs to nothing by itself: a row of labels stands over a row of boxes. */
+    function labelNear(el: Element): string {
+      const box = el.getBoundingClientRect();
+      const boxes = Array.from(document.querySelectorAll("input:not([type=hidden]), textarea, select")).filter((one) => one !== el && isEligibleControl(one)).map((one) => one.getBoundingClientRect());
+      let near = { far: 60, label: "" };
+      for (const node of Array.from(document.querySelectorAll('label, [class*="label" i]'))) {
+        if (!isVisibleNode(node) || node.querySelector('input, textarea, select, label, [class*="label" i]') || (node as HTMLLabelElement).control) continue;
+        const at = node.getBoundingClientRect();
+        const over = at.bottom <= box.top + 4 && at.left < box.right && at.right > box.left && at.left > box.left - 12;
+        const middle = (at.top + at.bottom) / 2;
+        const before = box.top < middle && middle < box.bottom && at.right <= box.left + 4;
+        const between = boxes.some((one) => (over ? one.top >= at.bottom - 4 && one.bottom <= box.top + 4 && one.left < box.right && one.right > box.left : one.left >= at.right - 4 && one.right <= box.left + 4 && one.top < middle && middle < one.bottom));
+        const far = over ? box.top - at.bottom : (box.left - at.right) / 4; // the words of a line can stand further off
+        if ((over || before) && !between && far < near.far) near = { far, label: pure(node) };
+      }
+      return near.label;
+    }
+    /** What a box says by itself that it is for. A heading over the first box of a part is the name of the part. */
+    const SAYS = /^(?:your |enter (?:your )?|contact )?(?:(?:first|last|full|family|given|legal)?[ _-]?name|sur[ _-]?name|e[ _-]?mail(?:[ _-]?address)?|(?:phone|mobile|telephone)(?:[ _-]?number)?|city|country|location|(?:linked[ _-]?in|git[ _-]?hub)(?:[ _-]?(?:url|profile))?|website|portfolio)$/i;
+    const ownWords = (el: Element) => [(el as HTMLInputElement).placeholder, readable((el as HTMLInputElement).name ?? "").replace(/([a-z])([A-Z])/g, "$1 $2"), readable(el.id).replace(/([a-z])([A-Z])/g, "$1 $2")].map((one) => normalize(one)).find((one) => SAYS.test(one)) ?? "";
+    const ABOUT_THEM = /^(?:(?:your|you|yourself|me|my|the|basic|personal|contact|general|candidate|applicant|application|profile|about|details?|information|info|data|and|apply|for|this|job|role|now|here|step|\d+|persönliche|kontakt(?:daten)?|angaben|daten|ihre|zu|zur|person|über|dich|sie|informations|personnelles|coordonnées|vos|mes|datos|personales|contacto|dados|pessoais|contato|persoonlijke|gegevens)[\s:&.]*)+$/i;
+    /** This title for a box, or the box's own word where the title is of the part: "Personal details" over "full_name". Never where it can be of somebody else. */
+    const titleOr = (node: Element, el: Element) => (!node.matches('label, legend, [class*="label" i]') && ABOUT_THEM.test(pure(node)) && ownWords(el)) || pure(node);
+
+    /** A list that the page draws itself, and that is opened with a click. */
+    const isList = (el: Element) => el.matches('button[role="combobox"], button[aria-haspopup="listbox"], :is(a, div, span)[role="combobox"][aria-haspopup="listbox"]') && !el.querySelector("input");
+
+    function labelFor(el: Element, isFile = (el as HTMLInputElement).type === "file"): string {
       if (editors.has(el)) return editors.get(el)!.label;
-      const isFile = (el as HTMLInputElement).type === "file";
       const ok = (s: string | null | undefined) => (isFile && onlyUpload(s || "") ? "" : named(s));
       const group = isFile && el.closest('[role="group"]');
       if (group && !hasOtherControl(group, el)) {
-        const t = (group.getAttribute("aria-labelledby") ?? "").split(/\s+/).map((id) => pure(document.getElementById(id))).join(" ");
+        const t = (group.getAttribute("aria-labelledby") ?? "").split(/\s+/).map((id) => pure(near(el).getElementById(id))).join(" ");
         if (ok(t)) return t;
       }
+      const id = (el as HTMLElement).id;
+      const its = id ? near(el).querySelector(`label[for="${CSS.escape(id)}"]`) : null;
       const aria = el.getAttribute("aria-label");
+      // "Country Select One Required" is its label with what the list says now.
+      if (its && ok(pure(its)) && isList(el) && normalize(aria).toLowerCase().startsWith(pure(its).toLowerCase().replace(/[\s*\u2731]+$/, ""))) return pure(its);
+      // "Month" and "Year" are parts of a date, which has its name on the box around them.
+      const date = /^(month|day|year)$/i.test(normalize(aria)) && el.closest("fieldset")?.querySelector("legend");
+      if (date) return `${pure(date).replace(/\s*[*\u2731]$/, "")} ${normalize(aria).toLowerCase()}${starred(pure(date)) ? "*" : ""}`;
       if (ok(aria)) return aria!;
       const labelledby = el.getAttribute("aria-labelledby");
       if (labelledby) {
         // A list can name itself after its label, with what it says now behind it.
-        const t = labelledby.split(/\s+/).map((id) => document.getElementById(id)).filter((node) => node && !el.contains(node)).map((node) => node!.textContent).join(" ");
+        const t = labelledby.split(/\s+/).map((id) => near(el).getElementById(id)).filter((node) => node && !el.contains(node)).map((node) => node!.textContent).join(" ");
         if (ok(t)) return t;
       }
-      const id = (el as HTMLElement).id;
-      if (id) {
-        const l = document.querySelector(`label[for="${CSS.escape(id)}"]`);
-        if (l && ok(pure(l))) return pure(l);
-      }
+      if (its && ok(pure(its))) return pure(its);
       const parentLabel = el.closest("label");
       if (parentLabel && ok(pure(parentLabel))) return pure(parentLabel);
       // the question title inside the field wrapper
@@ -236,20 +309,29 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
         const lab = Array.from(grp.querySelectorAll(
           'label, legend, [class*="question-title" i], [class*="heading" i], [class*="label" i], [class*="title" i]',
         )).find((node) => isVisibleNode(node) && (!isFile || ok(pure(node))));
-        if (lab && ok(pure(lab))) return pure(lab);
+        if (lab && ok(pure(lab))) return titleOr(lab, el);
       }
-      let c: Element | null = el.parentElement;
-      for (let i = 0; i < 4 && c; i++, c = c.parentElement) {
+      // The part that keeps a box to itself is a box around it too. There a file can have its name in a heading of the second rank.
+      let c = el.parentNode as Element | null;
+      for (let i = 0; i < 4 && c && c.nodeType !== Node.DOCUMENT_NODE; i++, c = c.parentNode as Element | null) {
         if (hasOtherControl(c, el)) break;
-        const lab = Array.from(c.querySelectorAll('label, legend, [class*="label" i], [class*="title" i], h3, h4, h5'))
+        const lab = Array.from(c.querySelectorAll(`label, legend, [class*="label" i], [class*="title" i], h3, h4, h5${isFile && hosts ? ", h2" : ""}`))
           .find((node) => isVisibleNode(node) && (!isFile || ok(pure(node))));
-        if (lab && ok(pure(lab))) return pure(lab);
+        if (lab && ok(pure(lab))) return titleOr(lab, el);
       }
+      // The words can stand outside of the part that keeps this box to itself.
+      const host = hostOf(el);
+      if (host && !hasOtherControl(host, el)) {
+        const outside = [host.getAttribute("label"), pure(host), labelFor(host, isFile)].find((text) => ok(text) && normalize(text).length <= 300);
+        if (outside) return outside;
+      }
+      const beside = isFile ? "" : labelNear(el);
+      if (ok(beside)) return beside;
       const ph = (el as HTMLInputElement).placeholder;
       if (ok(ph)) return ph;
-      const beside = ["radio", "checkbox"].includes((el as HTMLInputElement).type) ? wordsAfter(el) : wordsBefore(el);
-      if (ok(beside)) return beside;
-      return ok(readable((el as HTMLInputElement).name)); // "": the page gives it no name
+      const words = ["radio", "checkbox"].includes((el as HTMLInputElement).type) ? wordsAfter(el) : wordsBefore(el);
+      if (ok(words)) return words;
+      return (el.matches("select") && ok((el as HTMLElement).title)) || ok(readable((el as HTMLInputElement).name)); // "": the page gives it no name
     }
 
     // Whether radios without a name are one question. A fieldset can hold several: then a choice stands twice, there is
@@ -275,7 +357,7 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
         if (al) return al;
         const lb = rg.getAttribute("aria-labelledby");
         if (lb) {
-          const t = lb.split(/\s+/).map((id) => document.getElementById(id)?.textContent || "").join(" ");
+          const t = lb.split(/\s+/).map((id) => near(firstRadio).getElementById(id)?.textContent || "").join(" ");
           if (t.trim()) return t;
         }
         const legend = rg.querySelector("legend");
@@ -301,29 +383,33 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
       return named(first && words.toLowerCase().endsWith(first.toLowerCase()) ? words.slice(0, -first.length) : words);
     }
 
-    const tagged = new Map(Array.from(document.querySelectorAll("[data-co-field]"), (el) => [el, el.getAttribute("data-co-field")!] as const));
+    const tagged = new Map(deep("[data-co-field]").map((el) => [el, el.getAttribute("data-co-field")!] as const));
     // Tags of an earlier pass point at controls this pass may not offer, and an old co0 would share its id with the new.
-    for (const stale of Array.from(document.querySelectorAll("[data-co-field], [data-co-option], [data-co-consent], [data-co-trap]"))) {
+    for (const stale of deep("[data-co-field], [data-co-option], [data-co-consent], [data-co-trap]")) {
       stale.removeAttribute("data-co-field");
       stale.removeAttribute("data-co-option");
       stale.removeAttribute("data-co-consent");
       stale.removeAttribute("data-co-trap"); // a box that was hidden may be shown by now
     }
     // Claude may be asked to read this form too, and it must not see them either.
-    for (const node of Array.from(document.querySelectorAll("input, textarea, select"))) if (isTrap(node)) node.setAttribute("data-co-trap", "1");
+    for (const node of deep("input, textarea, select")) if (isTrap(node)) node.setAttribute("data-co-trap", "1");
 
     // Only a star at an end, or "(required)", is the required mark, read on the full label.
     const starred = (label: string) => /^[*\u2731](?!\s*(required|indicates|mandatory|=))|[*\u2731]$|\(required\)$/i.test(normalize(label));
-    const choices = (el: Element) => Array.from((el as HTMLSelectElement).options ?? []).map((o) => clean(o.textContent)).filter((o) => o && !/^((please )?(select|choose)|--)/i.test(o));
+    const choices = (el: Element) => Array.from((el as HTMLSelectElement).options ?? []).map((o) => clean(o.textContent)).filter((o) => o && !/^\W*((please )?(select|choose|make a selection)\b)|^--/i.test(o));
     const fields: Array<Record<string, unknown>> = [];
     const seenRadio = new Set<Element>();
     const seenCheckbox = new Set<Element>();
     // A list that is a button (Headless UI). Only with a name and in a form, because a page has other menus too, and not the flag at a phone box, which follows
     // the number. Radix keeps a real list beside it, which is read instead.
-    const listButton = (el: Element) => el.matches('button[role="combobox"], button[aria-haspopup="listbox"]') && !!el.closest("form") && !el.closest('.iti, [class*="phone" i]') && !el.parentElement!.querySelector("select") && !!labelFor(el);
+    const atPhone = (el: Element) => !!el.closest('.iti, [class*="phone" i]') || (!normalize(el.textContent).replace(/^\+\d+$/, "") && !!el.parentElement!.querySelector("input[type=tel]"));
+    const listButton = (el: Element) => isList(el) && !!closest(el, "form") && !atPhone(el) && !el.parentElement!.querySelector("select") && !!labelFor(el);
     // A box for text with its own bold and lists is no textarea. One without a name can be a chat window, so it is passed over.
     const rich = (el: Element) => (el as HTMLElement).isContentEditable && !el.parentElement?.isContentEditable;
-    const els = Array.from(document.querySelectorAll("input, textarea, select, [contenteditable], button")).filter((el) => (el.matches("button") ? listButton(el) : !el.hasAttribute("contenteditable") || (rich(el) && labelFor(el))));
+    // A form that is built of such parts can do without a <form>. Then it has a box for the CV, and a search or a filter has none.
+    const apart = (el: Element) => !!hostOf(el) && !closest(el, "form");
+    const loose = deep("input").some((el) => apart(el) && (el as HTMLInputElement).type === "file");
+    const els = deep("input, textarea, select, [contenteditable], button, [role=combobox]:is(a, div, span)").filter((el) => !apart(el) || loose).filter((el) => (el.matches("button, a, div[role=combobox], span[role=combobox]") ? listButton(el) : !el.hasAttribute("contenteditable") || (rich(el) && labelFor(el))));
     let n = 0;
 
     for (const el of els) {
@@ -338,14 +424,16 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
 
       // react-select renders an extra <input> next to the real role=combobox one, which carries the question's label.
       const inReactSelect = (el as Element).closest('[class*="select__"], .select-shell');
-      const isCombobox = el.getAttribute("role") === "combobox" || tag === "button";
+      const isCombobox = el.getAttribute("role") === "combobox" || tag === "button" || el.getAttribute("data-automation-id") === "searchBox"; // Workday
       if (inReactSelect && tag === "input" && !isCombobox) continue;
 
-      const domRequired = (el as HTMLInputElement).required || el.getAttribute("aria-required") === "true";
+      const domRequired = (el as HTMLInputElement).required || el.getAttribute("aria-required") === "true" || !!hostOf(el)?.matches('[required]:not([required="false"])');
       // Ashby draws the mark with CSS, so there only a class on the question's label says it.
       const marked = [(el as HTMLInputElement).labels?.[0], fieldGroup(el)?.querySelector("label, legend")].some((mark) => !!mark && /(^|[_\s-])required([_\s-]|$)/i.test(mark.getAttribute("class") || "")
         && [null, el].includes(document.getElementById((mark as HTMLLabelElement).htmlFor || "")));
-      const requiredFor = (label: string) => domRequired || marked || starred(label);
+      // Or it stands right behind the label.
+      const starBehind = /^[*\u2731]$/.test(normalize((el as HTMLInputElement).labels?.[0]?.nextElementSibling?.textContent));
+      const requiredFor = (label: string) => domRequired || marked || starBehind || starred(label);
       const nativeId = (el as HTMLElement).id || undefined;
       const nativeName = (el as HTMLInputElement).name || undefined;
       const fid = `co${n++}`;
@@ -354,7 +442,7 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
         el.setAttribute("data-co-field", fid);
         const labelRaw = labelFor(el);
         const label = title(labelRaw);
-        fields.push({ id: fid, type: "select", combobox: true, label, required: requiredFor(labelRaw), options: [], nativeId, nativeName });
+        fields.push({ id: fid, type: "select", combobox: true, label, required: requiredFor(labelRaw), options: [], nativeId, nativeName, dial_list: isDialList(el), many: !!el.closest('[class*="is-multi" i], [aria-multiselectable="true"]') || undefined });
         continue;
       }
 
@@ -364,7 +452,7 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
           n--;
           continue;
         }
-        const allRadios = Array.from(document.querySelectorAll("input[type=radio]")).filter((r) => sameRadios(r, el));
+        const allRadios = deep("input[type=radio]").filter((r) => sameRadios(r, el));
         allRadios.forEach((r) => seenRadio.add(r));
         const allLabels = allRadios.map((r) => normalize(labelFor(r)));
         // A choice the person cannot see gets no handle.
@@ -425,7 +513,7 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
         const setTitle = ownNames ? pure(set?.querySelector('legend, [class*="question-title" i], [class*="heading" i]') ?? null) : "";
         // Decided on every box, so a group with one option hidden keeps its question.
         const allBoxes = setTitle ? inSet : boxName
-          ? Array.from(document.querySelectorAll(`input[type=checkbox][name="${CSS.escape(boxName)}"]`)).filter((box) => sameForm(box, el))
+          ? Array.from(near(el).querySelectorAll(`input[type=checkbox][name="${CSS.escape(boxName)}"]`)).filter((box) => sameForm(box, el))
           : [el];
         if (allBoxes.length > 1 || setTitle) {
           if (seenCheckbox.has(el)) {
@@ -475,11 +563,12 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
         const selectRaw = labelFor(el);
         const selectLabel = title(selectRaw);
         // A list that takes more than one choice is asked as boxes to tick.
-        fields.push({ id: fid, type: (el as HTMLSelectElement).multiple ? "checkbox" : "select", label: selectLabel, required: requiredFor(selectRaw), options, nativeId, nativeName });
+        fields.push({ id: fid, type: (el as HTMLSelectElement).multiple ? "checkbox" : "select", label: selectLabel, required: requiredFor(selectRaw), options, nativeId, nativeName, dial_list: isDialList(el) });
         continue;
       }
       const type = tag === "textarea" || rich(el) ? "textarea" : ["email", "tel", "url", "number", "date", "checkbox", "file", "password"].includes(itype) ? itype : "text";
-      const ml = (el as HTMLInputElement).maxLength;
+      // pattern="[0-9]{10}" says it too
+      const ml = Math.max((el as HTMLInputElement).maxLength, 0) || Number((el as HTMLInputElement).pattern?.match(/^\^?(?:\[0-9\]|\\d)\{(?:\d+,)?(\d+)\}\$?$/)?.[1]);
       const labelRaw = labelFor(el);
       const label = title(labelRaw);
       fields.push({
@@ -487,17 +576,12 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
         type,
         label,
         required: requiredFor(labelRaw),
-        maxLength: ml && ml > 0 ? ml : undefined,
+        maxLength: ml || undefined,
         value: (el as HTMLInputElement).value || undefined,
         nativeId,
         nativeName,
+        ...(["text", "tel"].includes(type) && dialBeside(el)),
       });
-    }
-    // A part that keeps its boxes to itself (shadow DOM) is out of reach here. What the form needs in it is listed without a mark, so it is theirs to do.
-    const inside = (root: Document | ShadowRoot | Element): Element[] => Array.from(root.querySelectorAll("*")).flatMap((host) => (host.shadowRoot ? [...Array.from(host.shadowRoot.querySelectorAll("input, textarea, select")), ...inside(host.shadowRoot)] : []));
-    for (const el of Array.from(document.forms).flatMap(inside) as HTMLInputElement[]) {
-      const label = normalize(pure(el.labels?.[0] ?? null) || el.getAttribute("aria-label") || el.placeholder || (el.getRootNode() as ShadowRoot).textContent).slice(0, 300);
-      if (isVisibleNode(el) && el.type !== "hidden" && (el.required || starred(label))) fields.push({ id: `co${n++}`, type: ["textarea", "file", "checkbox", "radio"].includes(el.type) ? el.type : el.matches("select") ? "select" : "text", label, required: true, options: choices(el) });
     }
     // A needed question over a list or a drop area that is drawn from nothing I know. It is listed the same way, or nobody hears of it.
     const real = "input:not([type=hidden]), textarea, select";
@@ -507,13 +591,17 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
       let box = node.parentElement!;
       while (box.tagName !== "FORM" && box.parentElement!.tagName !== "FORM" && pure(box) === label && !box.querySelector(real)) box = box.parentElement!;
       const bare = (text: unknown) => normalize(String(text).replace(/[*\u2731]|\(required\)/gi, ""));
-      if (box.tagName === "FORM" || box.querySelector(`${real}, [data-co-field]`) || fields.some((field) => bare(field.label) === bare(label))) continue;
+      if (box.tagName === "FORM" || deep(`${real}, [data-co-field]`, box).length > 0 || fields.some((field) => bare(field.label) === bare(label))) continue;
       if (pure(box) === label && !box.querySelector("button, [role=button], [tabindex]")) continue; // nothing to answer in
       fields.push({ id: `co${n++}`, type: /\b(cv|resume|upload|file)\b/i.test(label) ? "file" : "text", label, required: true });
     }
+    // What asks whether they are a person is theirs to do in the window, and no question of the form.
+    const captcha = (field: Record<string, unknown>) => /captcha/i.test(`${field.label} ${field.nativeName ?? ""} ${field.nativeId ?? ""}`);
+    for (const { id } of fields.filter(captcha)) deep(`[data-co-field="${id}"]`)[0]?.removeAttribute("data-co-field");
+    fields.splice(0, fields.length, ...fields.filter((field) => !captcha(field)));
     if (known.length) {
       const plain = (label: unknown) => String(label).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
-      const parts = fields.map((field) => document.querySelectorAll(`[data-co-field="${field.id}"]`));
+      const parts = fields.map((field) => deep(`[data-co-field="${field.id}"]`));
       const left = known.map(({ id, label, name }) => ({ id, label: plain(label), name }));
       const take = (is: (one: (typeof left)[number]) => boolean) => { const at = left.findIndex(is); return at < 0 ? null : left.splice(at, 1)[0].id; };
       const same = parts.map(([el]) => take(({ id }) => !!el && id === tagged.get(el)));

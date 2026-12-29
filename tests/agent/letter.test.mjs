@@ -7,7 +7,8 @@ import { writeAnswers } from '../../agent/application.mjs';
 import { writeAsk } from '../../agent/ask.mjs';
 import { emptyCompany } from '../../agent/companies.mjs';
 import { evaluateJob } from '../../agent/evaluate.mjs';
-import { asksTerms, choiceWithoutProof, claimsWithoutProof, givesAway, leansOn, letterHtml, letterPdf, shortCompany } from '../../agent/letter.mjs';
+import { asksTerms, choiceWithoutProof, claimsWithoutProof, givesAway, leansOn, letterHtml, letterPdf } from '../../agent/letter.mjs';
+import { shortCompany } from '../../web/src/lib/apply/around-letter.mjs';
 import { saveKit } from '../../agent/kits.mjs';
 import { writeMessage } from '../../agent/message.mjs';
 import { loadAsks, saveConnections } from '../../agent/network.mjs';
@@ -17,7 +18,7 @@ import { theirWords } from '../../agent/told.mjs';
 test('the letter page greets, signs and never lets text become markup', () => {
   const html = letterHtml({ company: 'A&B', title: 'Data <Lead>', letter: 'First <b>part</b>.\n\nSecond\nline.' }, { full_name: 'Ada Test', email: 'ada@example.test', linkedin: 'https://www.linkedin.com/in/ada/' });
   assert.match(html, /<p>Application for Data &lt;Lead&gt;<\/p>\n<p>Hi A&amp;B team,<\/p>\n<p>First &lt;b&gt;part&lt;\/b&gt;\.<\/p>\n<p>Second<br>line\.<\/p>\n<p>Kind regards,<br>Ada Test<\/p>/);
-  assert.match(html, /ada@example\.test &nbsp;\|&nbsp; <a href="https:\/\/www\.linkedin\.com\/in\/ada\/">linkedin\/ada<\/a></);
+  assert.match(html, /ada@example\.test<span class="last"> &nbsp;\|&nbsp; <a href="https:\/\/www\.linkedin\.com\/in\/ada\/">linkedin\/ada<\/a></);
   assert.doesNotMatch(html, /\{\{/);
   assert.deepEqual([html.includes('width: 210mm'), letterHtml({ company: 'A', letter: 'B' }, {}, 'letter').includes('width: 8.5in')], [true, true]);
 });
@@ -31,10 +32,13 @@ test('a long letter fits on its page in smaller type, and one that cannot says s
   const print = (parts) => { saveKit('1', { company: 'Pine Lab', letter: Array(parts).fill(part.repeat(2)).join('\n\n') }, root); return letterPdf('1', root); };
   assert.match(await print(8), /1-pine-lab-letter\.pdf$/, 'over 400 words');
   await assert.rejects(print(30), { tooLong: true, message: /too long for one page\. Take a part out/ });
+  saveKit('1', { company: 'Pine Lab', letter: 'I built \u0379 there.' }, root);
+  await assert.rejects(letterPdf('1', root), { message: /no font for these letters in your letter: \u0379\. .* in Latin letters/ });
 });
 
 test('a letter greets a company by the name people use', () => {
   assert.match(letterHtml({ company: 'Pine Lab', letter: 'B', letter_to: 'Mina' }), /<p>Hi Mina,<\/p>/, 'or the person the post names');
+  assert.match(letterHtml({ company: 'Pine Lab', title: 'Entwicklerin', letter: 'Ich habe die Suche gebaut, mit der 200 Menschen jeden Tag arbeiten.' }, { full_name: 'Tara Quill' }), /lang="de"[\s\S]*<p>Bewerbung: Entwicklerin<\/p>\n<p>Guten Tag,<\/p>\n<p>Ich habe .*<\/p>\n<p>Mit freundlichen Grüßen<br>Tara Quill</, 'in the language of the letter');
   assert.match(letterHtml({ company: 'Pine Lab', letter: 'B' }, { phone: '4165550142' }), />416 555 0142</, 'in groups, as on the CV');
   assert.deepEqual(['Acme Labs Private Limited', 'Acme Pvt. Ltd.', 'Acme, Inc.', 'The Browser Company', 'Ltd'].map(shortCompany), ['Acme Labs', 'Acme', 'Acme', 'The Browser Company', 'Ltd']);
 });

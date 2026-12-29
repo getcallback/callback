@@ -41,7 +41,7 @@ const CURRENCY = {
   CZK: { names: "kč czk", marks: "\u00a0,", year: [35e4, 8e6] },
   ILS: { names: "₪ ils nis", sign: "₪", year: [12e4, 3e6] },
   ZAR: { names: "zar", year: [2e5, 6e6] },
-  JPY: { names: "¥ jpy yen", sign: "¥", year: [2e6, 1e8] },
+  JPY: { names: "¥ jpy yen 円", sign: "¥", year: [2e6, 1e8] },
   BRL: { names: "r$ brl reais", sign: "R$ ", marks: ".,", year: [4e4, 2e6] },
   KES: { names: "kes kshs ksh", year: [5e5, 3e7] },
   NGN: { names: "₦ ngn naira", sign: "₦", year: [15e5, 2e8] },
@@ -58,13 +58,13 @@ const CURRENCY = {
   NPR: { names: "npr", year: [25e4, 2e7] },
   // PHP is a language and "try" a word, so only their signs are read here. An answer from there without one still counts.
   PHP: { names: "₱", sign: "₱", year: [2e5, 12e6] },
-  TRY: { names: "₺", sign: "₺", marks: ".,", year: [4e5, 3e7] },
+  TRY: { names: "₺ tl", sign: "₺", marks: ".,", year: [4e5, 3e7] },
   IDR: { names: "idr rp", sign: "Rp ", marks: ".,", year: [5e7, 5e9] },
   VND: { names: "₫ vnd", marks: ".,", year: [1e8, 6e9] },
   MYR: { names: "myr rm", sign: "RM ", year: [3e4, 1e6] },
   THB: { names: "฿ thb baht", sign: "฿", year: [2e5, 1e7] },
-  KRW: { names: "₩ krw", sign: "₩", year: [25e6, 1e9] },
-  CNY: { names: "cny rmb yuan", year: [8e4, 5e6] },
+  KRW: { names: "₩ krw 원", sign: "₩", year: [25e6, 1e9] },
+  CNY: { names: "cny rmb yuan 人民币", year: [8e4, 5e6] },
   TWD: { names: "nt$ twd", sign: "NT$", year: [5e5, 2e7] },
   MXN: { names: "mx$ mxn", sign: "MX$", year: [15e4, 8e6] },
   COP: { names: "cop", marks: ".,", year: [24e6, 2e9] },
@@ -121,14 +121,14 @@ export const moneyAt = (place) => withoutState(String(place ?? "").split(/[,;/|(
 // Not \p{L}: with /i that takes seconds to compile, and these are the letters pay is written in.
 const LETTER = "[a-zà-öø-ɏ]";
 const alone = (/** @type {string} */ name) => `${/^[a-z]/i.test(name) ? `(?<!${LETTER})` : ""}${name.replace(/[$.]/g, "\\$&").replaceAll(" ", "[\\s-]")}${/[a-zà-öø-ɏ]$/i.test(name) ? `(?!${LETTER})` : ""}`;
-const SIGN = [...[...BY_NAME.keys()].sort((a, b) => b.length - a.length).map(alone), "\\$", `(?<!${LETTER})(?:dollars?|kr|pesos?)(?!${LETTER})`].join("|");
+const SIGN = [...[...BY_NAME.keys()].sort((a, b) => b.length - a.length).map(alone), "\\$", `(?<!${LETTER})(?:dollars?|kr|pesos?)(?!${LETTER})`, `(?<!${LETTER})R(?=\\s?(?:\\d{1,3}[ ,.\\u00a0]\\d{3}|\\d{4}|\\d[\\d.,]*\\s?[km]))`].join("|");
 const NUMBER = "\\d{1,3}(?:[ \\u00a0\\u202f\\u2009'’]\\d{3})+(?:[.,]\\d{1,2})?(?!\\d)|\\d(?:[\\d.,]*\\d)?";
-const UNIT = "k|thousand|tsd\\.?|t(?=\\s?€)|mil(?:le)?|lp[am]|l(?:akhs?|acs?)?|cr(?:ores?)?|m(?:n|io|ln|illions?)?|b(?:n|illions?)?";
+const UNIT = "k|thousand|tsd\\.?|tys\\.?|[万萬만億亿억]|t(?=\\s?€)|mil(?:le)?|lp[am]|l(?:akhs?|acs?)?|cr(?:ores?)?|m(?:n|io|ln|illions?)?|b(?:n|illions?)?";
 const AMOUNT = new RegExp(`(?:(${SIGN})\\s?|(?<!${LETTER}|[\\d.,]))(${NUMBER})(?:,-|/-|\\+(?=\\s?(?:${UNIT})(?!${LETTER})))*\\s?(?:(${UNIT})(?!${LETTER}|\\d))?(?:\\s?(${SIGN})(?!\\s?\\d))?`, "gi");
 const ANY_SIGN = new RegExp(SIGN, "gi");
 // Letters that are also a word, a road or a job: "OMR, Chennai", "pen testing", "mad about code". They name a currency only beside an amount.
-const ALSO_A_WORD = /^(?:omr|pen|mad|cop|ron|lei|ars|sar|nis|dh|rm|rp|clp|try|real|taka|naira|sol|gel)$/i;
-const TIMES = /** @type {Record<string, number>} */ ({ k: 1e3, t: 1e3, l: 1e5, c: 1e7, m: 1e6, b: 1e9 });
+const ALSO_A_WORD = /^(?:omr|pen|mad|cop|ron|lei|ars|sar|nis|dh|rm|rp|clp|try|real|taka|naira|sol|gel|tl)$/i;
+const TIMES = /** @type {Record<string, number>} */ ({ k: 1e3, t: 1e3, l: 1e5, c: 1e7, m: 1e6, b: 1e9, 万: 1e4, 萬: 1e4, 만: 1e4, 億: 1e8, 亿: 1e8, 억: 1e8 });
 
 /** "28.000", "28 000", "28'000" and "28,000" are all twenty eight thousand. "1.2" is not, nor is "1.125" beside a unit. NaN for a shape nobody writes. @param {string} said @param {boolean} unit */
 function plainNumber(said, unit) {
@@ -142,28 +142,32 @@ function plainNumber(said, unit) {
 }
 
 const PER = /** @type {[string, string][]} */ ([
-  ["year", "per annum|annum|p\\.?\\s?a\\.?|annual(?:ly|i[sz]ed)?|year(?:ly)?|yr|jahr(?:es[a-zà-öø-ɏ]*)?|jährlich|(?:par |/\\s?)an|annuel(?:le)?s?|anual(?:es)?|año|ano|annu[oia]|ral|rocznie|jaar(?:lijks)?|år"],
-  ["month", "month(?:ly)?|mn?ths?|mo|(?:per |p?/\\s?)m(?:on)?(?![-/²\\d])|mtl\\.|p\\.\\s?m\\.?|pm|pcm|monat(?:lich|s[a-zà-öø-ɏ]*)?|mois|mensuel(?:le)?s?|mes|mês|mensual(?:es)?|mensa(?:l|is)|mese|mensil[ei]|miesięcznie|mies|maand|mån(?:ad)?"],
+  ["year", "per annum|annum|p\\.?\\s?a\\.?|annual(?:ly|i[sz]ed)?|year(?:ly)?|yr|jahr(?:es[a-zà-öø-ɏ]*)?|jährlich|(?:par |/\\s?)an|annuel(?:le)?s?|anual(?:es)?|año|ano|annu[oia]|ral|rocznie|jaar(?:lijks)?|år|年収|年俸|年薪|연봉"],
+  ["month", "month(?:ly)?|mn?ths?|mo|(?:per |p?/\\s?)m(?:on)?(?![-/²\\d])|mtl\\.|p\\.\\s?m\\.?|pm|pcm|monat(?:lich|s[a-zà-öø-ɏ]*)?|mois|mensuel(?:le)?s?|mes|mês|mensual(?:es)?|mensa(?:l|is)|mese|mensil[ei]|miesięcznie|mies|maand|mån(?:ad)?|月給|月収|月薪|월급"],
+  ["fortnight", "bi-?weekly|fortnight(?:ly)?|every (?:two|2|other) weeks?"],
+  ["half", "semi-?monthly|twice (?:a|per) month"],
   ["week", "week(?:ly)?|wk"],
   ["day", "day|daily|diem|pd|jour|tag(?:essatz)?|tjm|día|dia"],
-  ["hour", "hour(?:ly)?|hr|h|ph|stunde|heure|hora|godz"],
+  ["hour", "hour(?:ly)?|hr|h|ph|stunde|heure|hora|godz|時給|시급"],
 ]);
 /** What each is worth in a year. Hours and days are what one full job holds. */
-const IN_A_YEAR = /** @type {Record<string, number>} */ ({ year: 1, month: 12, week: 52, day: 260, hour: 2080 });
+const IN_A_YEAR = /** @type {Record<string, number>} */ ({ year: 1, month: 12, half: 24, fortnight: 26, week: 52, day: 260, hour: 2080 });
 const PERIOD = new RegExp(`(?<!${LETTER})(?:${PER.map(([name, words]) => `(?<${name}>${words})`).join("|")})(?!${LETTER})(?!\\s*(?:bonus|leave|review|raise|increment|appraisal|allowance|performance|variable|holiday|hike|budget|stipend|payroll|off|one))`, "i");
 const FILLER = `(?:gross|brut[a-zà-öø-ɏ]*|before tax|tax[- ]free|fixed|base|basic|ctc|salary|per|a|an|/)`;
 const NEXT_IS_PERIOD = new RegExp(`^[\\s,;(\\[/–-]*(?:${FILLER}[\\s,/]*)*(?=${PERIOD.source.replace(/\?<\w+>/g, "?:")})`, "i");
 const BEFORE_IS_PERIOD = new RegExp(`(?:${PERIOD.source.replace(/\?<\w+>/g, "?:")})[\\s)\\]:]*(?:\\(?(?:${SIGN})\\)?)?[\\s:)–-]*$`, "i");
 const MONTHS = new RegExp(`(?<!${LETTER})(?:${PER[1][1]})(?!${LETTER})`, "i");
 
-const NETTO = /(?<![a-zà-öø-ɏ.])(?:nett?[oaei]?s?|in[- ]?hand|take[- ]?home|(?:after|post)[- ]?tax(?:es)?|l[ií]quido)(?![a-zà-öø-ɏ])/i;
+const NETTO = /(?<![a-zà-öø-ɏ.])(?:nett?[oaei]?s?|in[- ]?hand|take[- ]?home|(?:after|post)[- ]?tax(?:es)?|l[ií]quid[oa]s?|na rękę|手取り)(?![a-zà-öø-ɏ])/i;
+/** "60,000 € p.a. net": the stop in "p.a." ends no sentence. */
+const NET_AFTER = new RegExp(`^[\\s,(]*(?:p\\.\\s?[am]\\.[\\s,(]*)?${NETTO.source}`, "i");
 const LABELS = /** @type {[string, RegExp][]} */ ([
   ["other", /(?<![a-zà-öø-ɏ])(?:variable|bonus(?:es)?|incentives?|sign[- ]?(?:on|ing)|joining|relocation|equity|stock|esops?|options|rsus?|shares|grants?|budget|allowance|stipend|fees?|fund(?:s|ing|ed)?|rais(?:e|ed|ing)|seed|revenue|arr|turnover|spending|bills?|costs?(?![ -]to[ -](?:the[ -])?company)|sav(?:e|es|ed|ing)|valu(?:ation|ed)|insur(?:ance|ed)|cover(?:ed|age)?|gratuity|provident|pf|epf|pension|learning|training|wellness|gym|meals?|lunch|vouchers?|benefits|referral|commission|savings|transactions?|processed|prize|penalty|deposit|equipment|internet|phone|laptop|books?|conferences?|bond|liquidated|budgets?|spend)(?![a-zà-öø-ɏ])/i],
   ["fixed", /(?<![a-zà-öø-ɏ])(?:fixed|base|basic|grundgehalt|fix[eoa]?|fijo)(?![a-zà-öø-ɏ])/i],
   ["total", /(?<![a-zà-öø-ɏ])(?:ctc|total|ote|on[- ]target|package|all[- ]in(?:clusive)?|overall|cost to company|tc)(?![a-zà-öø-ɏ])/i],
 ]);
 const CUT = /[;()[\]\n|•+&]|,(?!\d)|(?<!\bmtl)[.!?](?=\s|$)|\s\/\s|(?<![a-zà-öø-ɏ])(?:plus|and|(?:in|ex)cluding|(?:in|ex)cl\.?|(?:in|ex)clusive|of which|with)(?![a-zà-öø-ɏ])/gi;
-const TO = `(?:[-–—−~]|to|till?|until|bis|à|a|al|até|hasta|do|tot|or)`;
+const TO = `(?:[-–—−~〜～]|to|till?|until|bis|à|a|al|até|hasta|do|tot|or)`;
 const RANGE = new RegExp(`^\\s*(?:(?:gross|brut[a-zà-öø-ɏ]*|p\\.?a\\.?|(?:per |a |an |/\\s?)(?:annum|year|yr|month|mo|hour|hr|day))\\s*)?${TO}\\s*(?:up to\\s*)?$`, "i");
 const PAIR = /(?<![a-zà-öø-ɏ])(?:between|entre|zwischen|tra|fra|tussen)\s*$/i;
 
@@ -176,12 +180,12 @@ const COUNTS = [
   /(?:(?:(?<![a-zà-öø-ɏ])(?:in|over|across|em|en|su|sur)\s+|[x×*]\s?)(?<n>1[2-6])\s*(?:months?|mn?ths?|mois|meses|mesi|monaten?)(?![a-zà-öø-ɏ])|[x×*]\s?(?<n3>1[2-6])(?![a-zà-öø-ɏ\d.,%]))|(?<![\d.,])(?<n2>1[2-6])\s?[x×](?![a-zà-öø-ɏ\d])/gi,
   /(?<![\d.,])(?:12(?:th)?\s*,\s*)?(?<n>1[34])(?:th|\.ª|\.|er|e|ème|ª|º|a)(?:\s*(?:and|und|et|e|y|&|,|\/|-|\+)\s*(?<n2>14)(?:th|\.ª|\.|e|ème|ª|º|a)?)?[\s-]*(?:months?|monatsgeh[a-zà-öø-ɏ]*|monatslohn|mois|mês|mes|mensilit[a-zà-öø-ɏ]*|salar[a-zà-öø-ɏ]*|pay)(?![a-zà-öø-ɏ])/gi,
   /(?<![a-zà-öø-ɏ])(?<n13>thirteenth)(?:\s*and\s*(?<n14>fourteenth))?\s+months?(?![a-zà-öø-ɏ])/gi,
-  /(?<![a-zà-öø-ɏ])(?<paid>paid|payable|credited|disbursed|processed|reviewed|payouts?|payroll|billed)\s+(?:out\s+)?(?:bi-?)?(?:monthly|weekly|fortnightly|quarterly|every (?:month|week)|each month)(?![a-zà-öø-ɏ])/gi,
+  /(?<![a-zà-öø-ɏ])(?<paid>paid|payable|credited|disbursed|processed|reviewed|payouts?|payroll|billed)\s+(?:out\s+)?(?:bi-?)?(?:monthly|weekly|fortnightly|quarterly|every (?:month|week|(?:two|2|other) weeks?)|each month)(?![a-zà-öø-ɏ])/gi,
   /(?:\b(?:pre|post|after)[- ]tax )?(?<!\d)40[13]\s?\(?[kb]\)?(?![a-zà-öø-ɏ])/gi,
   /[\d.,]+(?:\s*(?:[-–—]|to)\s*[\d.,]+)?\s*(?:%|per ?cent|percent|prozent|pct)/gi,
   /\b\d{4}-\d\d-\d\d\b|\b\d{1,2}[./]\d{1,2}[./](?:\d{4}|\d\d)\b(?![.,]\d)|\b\d{1,2}:\d\d\b(?:\s?[ap]m)?|\b\d{1,2}\s?[ap]m\b|\b\d+\/\d+\b/gi,
   new RegExp(`(?<!${LETTER})(?:sde|swe|level|grade|band|tier|step|stage|class|phase|round|series|page|section|group|fy|q)[\\s#-]*\\d+(?:\\s*[-–/]\\s*\\d+)?`, "gi"),
-  new RegExp(`${NOT_AFTER_MONEY}(?<!${LETTER})${SEVERAL}\\+?(?:\\s*(?:[-–—]|to|or)\\s*${SEVERAL}\\+?)?[\\s-]*(?:(?:half|full|working|business|calendar)[\\s-]*)?(?:days?|hours?|hrs?|h|weeks?|months?|mn?ths?|years?|yrs?|times?|tagen?|stunden|wochen|monaten?|jahren?|jours|heures|semaines|mois|ans|días|dias|horas|semanas|meses|años|anos|giorni|ore|mesi|anni|dni|dagen|uur|weken)?(?<=[a-zà-öø-ɏ])(?!${LETTER})(?:\\s*(?:a|an|per|/|each|in the|every|pro|par|por|al|alla)\\s*(?:week|month|day|year|woche|monat|semaine|semana|settimana|mois|mes)(?!${LETTER}))?`, "gi"),
+  new RegExp(`${NOT_AFTER_MONEY}(?<!${LETTER})(?<!\\bevery (?=(?:two|2) weeks))${SEVERAL}\\+?(?:\\s*(?:[-–—]|to|or)\\s*${SEVERAL}\\+?)?[\\s-]*(?:(?:half|full|working|business|calendar)[\\s-]*)?(?:days?|hours?|hrs?|h|weeks?|months?|mn?ths?|years?|yrs?|times?|tagen?|stunden|wochen|monaten?|jahren?|jours|heures|semaines|mois|ans|días|dias|horas|semanas|meses|años|anos|giorni|ore|mesi|anni|dni|dagen|uur|weken)?(?<=[a-zà-öø-ɏ])(?!${LETTER})(?:\\s*(?:a|an|per|/|each|in the|every|pro|par|por|al|alla)\\s*(?:week|month|day|year|woche|monat|semaine|semana|settimana|mois|mes)(?!${LETTER}))?`, "gi"),
 ];
 
 /** The text with those numbers struck out, so every place in it stays the same, and how many payments make a year when it says so. @param {string} text */
@@ -205,6 +209,7 @@ function codeOf(name, home) {
   const known = BY_NAME.get(name.toLowerCase().replace(/[\s-]/g, " "));
   if (known) return known;
   if (/^pesos?$/i.test(name)) return home && PESOS.includes(home) ? home : null;
+  if (/^r$/i.test(name)) return home === "ZAR" ? home : null; // "R60 000" is rand, and "R2" can be anything
   if (/^kr$/i.test(name)) return home && KRONER.includes(home) ? home : null;
   // In a country with a dollar of its own, "$" is that one. In one with a peso, it could be either.
   return home && DOLLARS.includes(home) ? home : "USD";
@@ -308,6 +313,11 @@ const PAY_WORDS = /(?<![a-zà-öø-ɏ])(?:pay|paid|salary|salaries|ctc|compensat
 const FROM = /(?<![a-zà-öø-ɏ])(?:from|starting(?: at| from)?|starts at|minimum|min\.?|at least|ab|à partir de|desde|a partir de)\W*$/i;
 const OR_MORE = /^\W*(?:(?:fixed|base|(?:a|per) (?:year|annum|month)|p\.?a)\W*)*(?:or (?:more|above)|and (?:up|above|more)|upwards?|onwards|min(?:imum)?)(?![a-zà-öø-ɏ])/i;
 
+/** Words of a post for work that is paid by the day. "Permanent contract" is not one. */
+const BY_DAY = /(?<![a-zà-öø-ɏ])(?:(?<!(?:permanent|employment|unlimited|smart)[ -])contract(?:or|ors|ing)?|freelanc[a-z]*|freiberuf[a-z]*|(?:a|per) (?:day|diem)|day[- ]rate|daily|tagess[aä]tz[a-z]*|tjm)(?![a-zà-öø-ɏ])/i;
+/** Whether a post can give its pay for a day. @param {string} post */
+export const paysByDay = (post) => BY_DAY.test(post);
+
 /**
  * The pay a text states. `low` and `high` are for a year; `said` holds the same two as they were said, for the time in `per`.
  * Null when it names no pay at all. `low` is null when it names some and I cannot be sure what it comes to in a year.
@@ -315,14 +325,15 @@ const OR_MORE = /^\W*(?:(?:fixed|base|(?:a|per) (?:year|annum|month)|p\.?a)\W*)*
  * @typedef {{ low: number, high: number, currency: string, per: string, said: [number, number], most: number, covers: "fixed" | "total" | "unclear", open: boolean, words: string, rest: string }} Pay
  * @typedef {{ low: null, high: null, currency: string | null, most: number, covers: "unclear" }} Unsure
  * @param {string} text
- * @param {{ home?: string | null, own?: boolean, prefer?: "fixed" | "total" }} [how] `home`: the currency of the place it is about. `own`: they typed it as an answer about a year's pay, so a bare 95 is 95 thousand
+ * @param {{ home?: string | null, own?: boolean, prefer?: "fixed" | "total", day?: boolean }} [how] `day`: the post around it `paysByDay`. `home`: the currency of the place it is about. `own`: they typed it as an answer about a year's pay, so a bare 95 is 95 thousand
  * @returns {Pay | Unsure | null}
  */
-export function readPay(text, { home = null, own = false, prefer = "fixed" } = {}) {
+export function readPay(text, { home = null, own = false, prefer = "fixed", day = false } = {}) {
   const all = String(text ?? "");
   const { text: quiet, payments, monthly } = withoutCounts(all);
   let mentions = mentionsIn(all, quiet, home);
-  if (!mentions.length) return inDigits(all) === all ? null : readPay(inDigits(all), { home, own, prefer });
+  if (!mentions.length) return inDigits(all) === all ? null : readPay(inDigits(all), { home, own, prefer, day });
+  const byDay = !own && (day || paysByDay(all));
   const only = currencyIn(quiet, home);
   const several = namedIn(quiet, home).size > 1;
   // Beside an amount with a sign or a unit, a bare number is something else.
@@ -358,15 +369,18 @@ export function readPay(text, { home = null, own = false, prefer = "fixed" } = {
     let [low, high] = [one.low, one.high];
     const unsure = { label, low: null, high: null, currency, one, far: false, most: Infinity };
     // What reaches the bank is not what is asked for: that is before tax.
-    if (one.wrong || !currency || !bounds || (!LAKHS.includes(currency) && /^(?:l|c)/.test(one.unit)) || NETTO.test(before + after) || new RegExp(`^[\\s,(]*${NETTO.source}`, "i").test(right)) return [unsure];
+    if (one.wrong || !currency || !bounds || (!LAKHS.includes(currency) && /^(?:l|c)/.test(one.unit)) || NETTO.test(before + after) || NET_AFTER.test(right)) return [unsure];
     const [least, most] = bounds;
     if (small && (per === null || per === "year")) {
       if (currency === "INR" ? low >= (own ? 1 : 3) && high <= (own ? 500 : 200) : own && low >= 15) [low, high] = [low, high].map((n) => n * (currency === "INR" ? 1e5 : 1e3));
     }
     const fits = (/** @type {number} */ times, /** @type {number} */ floor) => low * times >= floor && high * times <= most && high <= low * 5;
     if (per === null) per = fits(1, own ? least / 3 : least) ? "year" : (payments || monthly) && high < least && fits(payments ?? 12, least / 3) ? "month" : null;
+    // "$1,200" is too little for a year of months and too much for an hour.
+    const noMonth = high * 12 < least;
+    if (per === null && byDay && noMonth && low * IN_A_YEAR.hour > most && fits(IN_A_YEAR.day, least)) per = "day";
     // Without a word for the time, one too small for a year can be a month's, and there are at most 14 of those.
-    if (per === null) return [{ ...unsure, far: low > most, most: small ? Infinity : high < least ? high * 14 : high }];
+    if (per === null) return [{ ...unsure, far: low > most, most: small || noMonth || (byDay && high < least) ? Infinity : high < least ? high * 14 : high }];
     // What a contractor takes for an hour or a day does not say what they want for a year.
     if (own && per !== "year" && per !== "month") return [unsure];
     const times = per === "month" ? payments ?? 12 : IN_A_YEAR[per];
@@ -420,7 +434,7 @@ export function sayMoney(amount, currency, high = amount) {
 /** "US dollars", "Indian rupees": a currency as a sentence says it, and one without a code the way they wrote it. @param {string} currency */
 export const moneyName = (currency) => (!/^[A-Z]{3}$/.test(currency) ? String(currency) : new Intl.NumberFormat("en", { style: "currency", currency, currencyDisplay: "name", maximumFractionDigits: 0 }).format(2).replace(/^[\d\s.,]+/, ""));
 
-const PER_WORDS = /** @type {Record<string, string>} */ ({ year: "a year", month: "a month", week: "a week", day: "a day", hour: "an hour" });
+const PER_WORDS = /** @type {Record<string, string>} */ ({ year: "a year", month: "a month", half: "twice a month", fortnight: "every two weeks", week: "a week", day: "a day", hour: "an hour" });
 /** "AED 25,000 to 30,000 a month". @param {[number, number]} said @param {string} currency @param {string} per */
 export const sayPay = ([low, high], currency, per) => `${sayMoney(low, currency, high)} ${PER_WORDS[per]}`;
 

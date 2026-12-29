@@ -31,6 +31,7 @@ import { ownPermit } from './sponsor.mjs';
 import { STORY, storyProblems, storyWords } from './story.mjs';
 import { howFar, whereItStops } from './stuck.mjs';
 import { everythingTold, knownOf, theirWords } from './told.mjs';
+import { bareForm } from './untrue.mjs';
 
 const CODE_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const promptText = (name) => readFileSync(path.join(CODE_ROOT, 'agent', 'prompts', name), 'utf8');
@@ -597,6 +598,14 @@ const SECTION = /^(?:(?:about|academics?|accomplishments?|achievements?|addition
 
 /** What some CVs have at their end, and no employer needs to read one. My copy leaves it out, and does not ask for it back. */
 const PERSONAL = /^(?:(?:date|place) of birth|d\.?o\.?b\.?|birth ?(?:date|day)|age|gender|sex|marital status|(?:father|mother|husband|wife|spouse)(?:['\u2019]?s)? name|nationality|citizenship|religion|caste|blood group|(?:passport|aadhaa?r|pan)(?: (?:no|number|card|details))*\.?)(?:\s*:|\s+[\u2013-]\s)|\bI (?:hereby|solemnly) declare\b/i;
+/** How a CV says that a job goes on: "till date", "bis heute". My copy says "Present". */
+const GOES_ON = /(?<=\d)[\s,–—-]*(?:(?:up to|till|until|to|bis|à|a|até|hasta|fino a|tot) )?(?:date|now|present|today|current|ongoing|heute|jetzt|aujourd['’]hui|ce jour|en cours|présent|(?:la )?(?:actualidad|fecha)|presente|hoy|hoje|atual|o momento|oggi|in corso|heden)\W*$/iu;
+const SINCE = /^\W*(?:since|seit|depuis|desde|dal|sinds)\s+(.*\d)\W*$/iu;
+/** Whether a line is only a time, and my copy has it in its own form: "Jul'23 - till date" is "Jul 2023 - Present". */
+function hasTime(copy, line) {
+  const time = bareForm(fullYears(line.replace(/^\W*(?:duration|period)\W+/i, '').replace(GOES_ON, ' - Present').replace(SINCE, '$1 - Present')));
+  return /^[\d/]+-(?:present|[\d/]+)$/.test(time) && new RegExp(`(?<![\\d/])${time}(?![\\d/])`).test(bareForm(copy));
+}
 /** What of theirs my copy of their CV lost, in words for them. `said`: what they are told about it already. */
 export function leftOff(source, markdown, said = []) {
   const missing = (from, into) => newWording(from.split('\n').map((line) => line.replace(/^[\s•*-]+/, '')).filter((line) => /\p{Ll}/u.test(line) && !line.startsWith('#') && !SECTION.test(line.trim()) && /\s/.test(line.trim())), [into, ...said], 1).filter((line) => !DOUBTS_SELF.test(line) && !PERSONAL.test(line) && !ownPermit(line));
@@ -604,7 +613,7 @@ export function leftOff(source, markdown, said = []) {
   // A line whose years my copy wrote out is still there.
   // What they said of their permit can run over two lines, and the second one has no word of it.
   const permits = sentences(source.replace(/\s*\n\s*(?=[\p{Ll}\d])/gu, ' ')).filter(ownPermit).map(flat);
-  const lost = missing(source, markdown).filter((line) => missing(fullYears(line), markdown).length && !permits.some((said) => said.includes(flat(line))));
+  const lost = missing(source, markdown).filter((line) => missing(fullYears(line), markdown).length && !hasTime(markdown, line) && !permits.some((said) => said.includes(flat(line))));
   const undated = jobsOf(markdown).filter((job) => job.role && !job.dates && !said.some((line) => line.includes(job.company))).map(({ company }) => company);
   return [undated.length && `I have no dates for ${undated.map((name) => `“${name}”`).join(' and ')}. From when to when was that? Employers look for it first, so I cannot finish a CV without it. A rough time is fine.`, lost.length && `My copy leaves this out: ${quoted(lost)}. Should I put it back?`].filter(Boolean);
 }

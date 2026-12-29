@@ -314,7 +314,7 @@ test('after "only remote", an office job leaves the best matches, is not prepare
   for (const folder of ['config', 'data/job-posts', 'data/applications']) mkdirSync(path.join(root, folder), { recursive: true });
   const urlOf = (company) => `https://jobs.${company.toLowerCase()}.com/ai-engineer`;
   const job = (company, workplace, city = null) => ({ id: jobId(urlOf(company)), url: urlOf(company), company, title: 'AI Engineer', posted: localToday(), at: '2026-01-02T00:00Z', state: 'read', score: 4.4, trust: { verdict: 'verified', reasons: [] }, read: { city, workplace, office_days: workplace === 'hybrid' ? 2 : null, must_have: ['Python'] } });
-  const reads = [job('Fernway', 'hybrid', 'Bengaluru'), job('Tidemill', 'remote'), job('Larkfield', 'hybrid', 'Bengaluru')];
+  const reads = [job('Fernway', 'hybrid', 'Bengaluru'), job('Tidemill', 'remote'), job('Larkfield', 'hybrid', 'Bengaluru'), job('Moorfield', 'office', 'Pune')];
   writeFileSync(path.join(root, 'data', 'job-reads.jsonl'), reads.map((read) => JSON.stringify(read)).join('\n'));
   for (const { id } of reads) savePost(id, 'We look for an AI engineer.', root);
   writeFileSync(path.join(root, 'data', 'applications.md'), `| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n| 1 | 2026-01-02 | Larkfield | AI Engineer | 4.4/5 | Evaluated |  | [001](reports/001.md) |  | ${reads[2].url} |\n`);
@@ -324,6 +324,8 @@ test('after "only remote", an office job leaves the best matches, is not prepare
 
   want('Remote from India, or an office in Bengaluru');
   assert.deepEqual(now(), [['Fernway', 'Larkfield', 'Tidemill'], ['Check it and apply', null]]);
+  const pune = loadJobs(root).find(({ company }) => company === 'Moorfield');
+  assert.deepEqual([viewOf(pune), pune.elsewhere], ['weak', 'It is in Pune, and you asked for Bengaluru.'], 'a city they did not ask for is not among the best, and stays in the list');
   want('Only remote. No office any more.');
   assert.deepEqual(now(), [['Tidemill'], ['Read what I would check first', 'It is in Bengaluru, and you want only remote now.']]);
   assert.equal(loadJobs(root).find(({ company }) => company === 'Fernway').quality.note, 'Not where you want to work');
@@ -394,4 +396,9 @@ test('after they applied, an open question only counts when their form asked it'
     return loadApplications(root)[0].unanswered;
   };
   assert.deepEqual([left('Evaluated'), left('Applied'), left('Applied', { real_questions: true }), left('Applied', { form_read: true })], [1, 0, 1, 1]);
+  // Someone who told me that they have no LinkedIn left nothing blank.
+  const linkedin = { answers: [{ question: 'LinkedIn Profile', answer: '', needs_you: true }], real_questions: true };
+  assert.equal(left('Applied', linkedin), 1);
+  writeFileSync(path.join(root, 'data', 'questions.json'), JSON.stringify({ linkedin: { answer: { value: 'no' } } }));
+  assert.deepEqual([left('Applied', linkedin), left('Applied', { real_questions: true })], [0, 1]);
 });

@@ -8,7 +8,7 @@ import { Note } from "@/components/ui/note";
 import { permitSaid } from "@/components/job-list/job-row";
 import { Choice } from "@/components/start/ask";
 import { longDay } from "@/lib/interviews/words.mjs";
-import { alsoSays, RIGHTS, rightWords } from "@/lib/you/start.mjs";
+import { alsoSays, rightHint, RIGHTS, rightWords } from "@/lib/you/start.mjs";
 import type { FormChanged, Sponsor, Visa, VisaAnswer, VisaNeed } from "@/lib/you/types";
 import { Change } from "./change";
 import { send } from "./post";
@@ -19,9 +19,12 @@ const NO_LIST = (country: "UK" | "US") => `I could not get ${LIST[country]}. Che
 /** The answers of RIGHTS, one tap each. */
 function Rights({ row, busy, onPick }: { row: VisaAnswer; busy: boolean; onPick: (right: string) => void }) {
   return (
-    <div role="group" aria-label={`Work permit in ${row.where}`} className="mt-3 flex flex-wrap gap-2">
-      {RIGHTS.map(({ id, name }) => <Choice key={id} on={false} disabled={busy} className="px-3 text-sm" onClick={() => onPick(id)}>{name}</Choice>)}
-    </div>
+    <>
+      {rightHint(row.name) && <p className="mt-3 text-sm text-quiet">{rightHint(row.name)}</p>}
+      <div role="group" aria-label={`Work permit in ${row.where}`} className="mt-3 flex flex-wrap gap-2">
+        {RIGHTS.map(({ id, name }) => <Choice key={id} on={false} disabled={busy} className="px-3 text-sm" onClick={() => onPick(id)}>{name}</Choice>)}
+      </div>
+    </>
   );
 }
 

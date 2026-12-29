@@ -113,11 +113,13 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
   /** The places that I read when this window opened. They go once this one has what was in them. */
   const read = useRef<string[]>([]);
   const [ready, setReady] = useState(false);
+  /** Edits from before, on the CV with their details as they are now. */
+  const laid = (edits: Cv) => withEdits(saved.cv, edits, [file.history, saved.cv, { ...edits, experience: [] }], { unsaved: true });
   const bringBack = useEffectEvent(() => {
     try {
       read.current = Object.keys(localStorage).filter((one) => one === key || one.startsWith(`${key}:`));
       const kept = openKept(read.current.map((one) => JSON.parse(localStorage.getItem(one) ?? "null")), file.version);
-      if (kept.cv) change(kept.cv); // it saves itself in a moment, and Undo takes it back
+      if (kept.cv) change(laid(kept.cv)); // it saves itself in a moment, and Undo takes it back
       setOlder(kept.older);
     } catch {
       // Storage is off or the draft is broken: start from the saved CV.
@@ -374,7 +376,7 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
               {questions.filter((problem) => !here.includes(problem)).map(ask)}
               {job && job.untrue.length > 0 && saved.version === file.version && <Note title="This CV is not ready to send.">You told me this is not true: {job.untrue.map((line) => `“${line.replace(/\.$/, "")}”`).join(", ")}. Change it here.</Note>}
               {failure && !questions.length && (!failure.problems?.length || failure.stale) && <Note kind="problem" title={failure.error} action={failure.stale ? <Button size="sm" variant="secondary" onClick={() => { ours.current.clear(); router.refresh(); }}>Show the new version</Button> : dirty && <Button size="sm" variant="secondary" aria-disabled={saving} onClick={() => askSave()}>Try again</Button>} />}
-              {older.length > 0 && <Note title={dirty ? "I kept other edits you had not saved." : "This CV changed after your last edits."} action={<span className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" onClick={() => { change(job ? older[0] : withEdits(saved.cv, older[0], [file.history, saved.cv, { ...older[0], experience: [] }], { unsaved: true })); setOlder([...older.slice(1), ...(dirty ? [cv] : [])]); }}>Bring my edits back</Button><Button size="sm" variant="ghost" onClick={() => setOlder([])}>Discard them</Button></span>}>{dirty ? "If you bring them back, I also keep the ones on the page now." : "This is the newer version."}</Note>}
+              {older.length > 0 && <Note title={dirty ? "I kept other edits you had not saved." : "This CV changed after your last edits."} action={<span className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" onClick={() => { change(job ? older[0] : laid(older[0])); setOlder([...older.slice(1), ...(dirty ? [cv] : [])]); }}>Bring my edits back</Button><Button size="sm" variant="ghost" onClick={() => setOlder([])}>Discard them</Button></span>}>{dirty ? "If you bring them back, I also keep the ones on the page now." : "This is the newer version."}</Note>}
               {rewritten && <Note kind="good" title="The new version is on the page." action={<Button size="sm" variant="secondary" onClick={() => { undo(); setFresh(null); }}>Undo</Button>}>{fresh?.size ? `${fresh.size === 1 ? "1 line" : `${fresh.size} lines`} changed.` : ""}</Note>}
               {still.length > 0 && (
                 <Note title={still.length > 1 ? "Your work still says these the old way." : "Your work still says it the old way."} action={<Button size="sm" variant="secondary" aria-disabled={saving} onClick={() => !saving && void alsoInHistory()}>Change {still.length > 1 ? "them" : "it"} there too</Button>}>

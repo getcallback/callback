@@ -16,10 +16,13 @@ const here = dirname(fileURLToPath(import.meta.url));
 const folder = mkdtempSync(join(tmpdir(), "apply-layouts-"));
 const cv = join(folder, "cv.pdf");
 writeFileSync(cv, "%PDF-1.4\n");
-const profile = { candidate: { full_name: "Tara Quill", email: "tara@example.test", phone: "+91 90000 00000", linkedin: "linkedin.example.test/tara" } };
+const profile = { candidate: { full_name: "Tara Quill", email: "tara@example.test", phone: "+91 90000 00000", linkedin: "linkedin.example.test/tara", location: "Pune, India" }, location: { country: "India", needs_visa_in: ["Poland"] } };
 const { extractForm } = await import("../../src/lib/apply/extract.ts");
 const { fillSession } = await import("../../src/lib/apply/session.ts");
+const { readAnswers } = await import("../../src/lib/apply/diagnose.ts");
 const { fillValues, matchFields, unwritten } = await import("../../src/lib/apply/match-answers.mjs");
+const { pastAnswers } = await import("../../src/lib/apply/past-fields.mjs");
+const past = { jobs: [{ title: "Data Engineer", company: "Farco", place: "Pune", from: { year: 2021, month: 3 }, to: null, now: true, dates: "Mar 2021 - Present", did: ["Built it"] }], schools: [], languages: [], skills: "" };
 
 const seen = [];
 let browser;
@@ -44,19 +47,21 @@ async function fill(name) {
   const page = await browser.newPage();
   page.setDefaultTimeout(3000);
   page.setDefaultNavigationTimeout(30_000); // the first page of a cold browser is slow on a busy computer
-  await page.goto(`http://127.0.0.1:${server.address().port}/${name}`);
+  await page.goto(`http://127.0.0.1:${server.address().port}/${name}`, { waitUntil: "load" });
   seen.length = 0;
-  const { fields } = await extractForm(page.mainFrame());
-  const questions = matchFields({ fields, kit: { answers: [{ question: "Which of these have you used?", answer: "Python, Kafka" }] }, profile });
+  const frame = page.frames().at(-1); // the form, also when it stands in a frame of the page
+  const { fields } = await extractForm(frame);
+  const questions = matchFields({ fields, kit: { answers: [{ question: "Which of these have you used?", answer: "Python, Kafka" }] }, profile, history: pastAnswers(fields, past).answers });
   const id = `layout-${name}`;
-  globalThis.__coApplySessions.set(id, { id, url: page.url(), title: "", fields, page, frame: page.mainFrame(), createdAt: Date.now() });
-  const { steps } = await fillSession(id, fillValues({ questions, profile }), fields, cv, "Tara-Quill-CV.pdf");
+  globalThis.__coApplySessions.set(id, { id, url: page.url(), title: "", fields, page, frame, createdAt: Date.now() });
+  const { steps, issues } = await fillSession(id, fillValues({ questions, profile }), fields, cv, "Tara-Quill-CV.pdf");
   globalThis.__coApplySessions.delete(id);
-  const files = await page.evaluate(() => [...document.querySelectorAll("input[type=file]")].map((box) => box.files[0]?.name ?? null));
-  const typed = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll("input:not([type=file]):not([type=hidden]), textarea")].filter((box) => (/^(checkbox|radio)$/.test(box.type) ? box.checked : box.value)).map((box) => [box.name || box.id, box.value]).map(([key, value], i, all) => [key, all.filter(([other]) => other === key).map(([, one]) => one).join(", ")])));
+  const there = Object.values(await readAnswers(frame));
+  const files = await frame.locator("input[type=file]").evaluateAll((all) => all.map((box) => box.files[0]?.name ?? null));
+  const typed = await frame.locator("input:not([type=file], [type=hidden], [type=submit]), textarea, select").evaluateAll((all) => Object.fromEntries(all.filter((box) => (/^(checkbox|radio)$/.test(box.type) ? box.checked : box.value)).map((box) => [box.name || box.id, box.value]).map(([key, value], i, all) => [key, all.filter(([other]) => other === key).map(([, one]) => one).join(", ")])));
   assert.deepEqual(seen, [], "nothing left the page");
   await page.close();
-  return { fields, questions, steps, files, typed, asked: fields.map(({ label, type, required }) => `${label}${required ? " (needed)" : ""}: ${type}`) };
+  return { fields, questions, steps, issues, there, files, typed, asked: fields.map(({ label, type, required }) => `${label}${required ? " (needed)" : ""}: ${type}`) };
 }
 const layout = (name, about, check) => test(`${name}: ${about}`, async (t) => (browser ? check(await fill(name)) : t.skip("Chrome did not start")));
 
@@ -81,6 +86,39 @@ layout("workday", "its file box is found, and its box for robots is neither show
   assert.deepEqual(asked, ["First Name* (needed): text", "Phone Number* (needed): text", "Resume/CV: file"]);
   assert.deepEqual(files, ["Tara-Quill-CV.pdf"]);
   assert.deepEqual(typed, { "legalName--firstName": "Tara", phoneNumber: "+91 90000 00000" });
+});
+
+// The next ones are my own copies too, made from what I know of these sites. None of them was read from a real one.
+layout("recruitee", "the flag at the phone is no question, and a tile over a file box takes its name from the heading", ({ asked, files, typed }) => {
+  assert.deepEqual(asked, ["Full name* (needed): text", "Email address* (needed): email", "Phone number* (needed): tel", "CV or resume* (needed): file", "Cover letter: file", "Do you need a visa to work in Poland?* (needed): radio", "What is your notice period?: text", "Yes, Northwind may keep my details for one year.* (needed): checkbox"]);
+  assert.deepEqual(files, ["Tara-Quill-CV.pdf", null]);
+  assert.deepEqual(typed, { "candidate.name": "Tara Quill", "candidate.email": "tara@example.test", "candidate.phone": "+91 90000 00000", "candidate.openQuestionAnswers.0.flag": "true" }, "what they agree to is theirs to tick");
+});
+
+layout("smartrecruiters", "parts inside parts give their names, and their file box the heading over it", ({ asked, files, typed }) => {
+  assert.deepEqual(asked, ["First name* (needed): text", "Last name* (needed): text", "Email* (needed): text", "Confirm your email* (needed): text", "City: select", "Phone number: tel", "Resume: file", "Let the company know about your interest in working there: textarea", "I have read the privacy notice and I agree. (needed): checkbox"]);
+  assert.deepEqual(files, ["Tara-Quill-CV.pdf"]);
+  assert.deepEqual(Object.values(typed), ["Tara", "Quill", "tara@example.test", "tara@example.test", "Pune, Maharashtra, India", "+91 90000 00000"]);
+});
+
+layout("icims", "a star behind a label needs an answer, and a list that is a link is chosen", ({ asked, files, typed, issues }) => {
+  assert.deepEqual(asked, ["Resume* (needed): file", "First Name (needed): text", "Last Name (needed): text", "Email (needed): text", "Type: select", "Number: text", "Country: select", "Available from: select", "Day: select", "Year: select"]);
+  assert.deepEqual(files, ["Tara-Quill-CV.pdf"]);
+  assert.deepEqual(typed, { "PersonProfileFields.FirstName": "Tara", "PersonProfileFields.LastName": "Quill", "PersonProfileFields.Email": "tara@example.test", "-1_PersonProfileFields.AddressCountry": "IN" });
+  assert.deepEqual(issues, []);
+});
+
+layout("workdaylists", "a list that is a button has its label as its name, and a date the box around it", ({ asked, typed, issues, steps, fields }) => {
+  assert.deepEqual(asked, ["How Did You Hear About Us?* (needed): select", "Have you worked for Northwind before?* (needed): radio", "Country* (needed): select", "Phone Device Type* (needed): select", "Phone Number* (needed): text", "Job Title* (needed): text", "Company* (needed): text", "From month* (needed): text", "From year* (needed): text"]);
+  assert.deepEqual(typed, { phoneNumber: "+91 90000 00000", jobTitle: "Data Engineer", companyName: "Farco", "workExperience-4--startDate-dateSectionMonth-input": "03", "workExperience-4--startDate-dateSectionYear-input": "2021" });
+  assert.equal(steps.find((step) => step.fieldId === fields[2].id).ok, true, "the country is chosen");
+  assert.deepEqual(issues.map(({ code, labels }) => [code, labels]), [["required-empty", ["Have you worked for Northwind before?*", "Phone Device Type*"]], ["fill-unverified", ["How Did You Hear About Us?*"]]]);
+});
+
+layout("mui", "a list that is a box of its own is one question, not two, and says its choice in any letters", ({ asked, typed, issues, there }) => {
+  assert.deepEqual(asked, ["Full name * (needed): text", "Country * (needed): select", "employee_number: text", "Interview language: select", "Resume: file"]);
+  assert.deepEqual([typed, issues], [{ full: "Tara Quill", country: "India" }, []]);
+  assert.ok(there.includes("日本語"), there.join());
 });
 
 layout("company", "traps stay empty and out of sight, and a file nobody named is left to the person", ({ asked, files, typed, questions }) => {

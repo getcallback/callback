@@ -65,7 +65,7 @@ async function lastDone() {
 export default async function TodayPage() {
   // Someone new starts with the first meeting. There is nothing to show them here before it.
   if (readUser() === null) redirect("/start");
-  const [{ next: first, waiting: others, list, list_is: kind, ready, open, fresh, closest, sent, questions, away, aside, stuck, unread, signed, pause, permit, exercise, newer, copy, naukri }, { listWork, cannotSave }, claude, done] = await Promise.all([readToday(), work(), claudeNow(), lastDone()]);
+  const [{ next: first, waiting: others, list, list_is: kind, ready, open, fresh, closest, sent, questions, away, aside, stuck, written, unread, signed, pause, permit, exercise, newer, copy, naukri }, { listWork, cannotSave }, claude, done] = await Promise.all([readToday(), work(), claudeNow(), lastDone()]);
   const now = new Date();
   const today = dayOf(now);
   const none = first.href === "/start";
@@ -107,7 +107,7 @@ export default async function TodayPage() {
           </section>
         )}
         <div className="space-y-4">
-          <Stuck note={stuck} claude={claude} full={cannotSave(callbackRoot())} said={Boolean(stuck && step.why.startsWith(stuck.title))} />
+          <Stuck note={stuck} written={written} claude={claude} full={cannotSave(callbackRoot())} said={Boolean(stuck && step.why.startsWith(stuck.title))} />
           <section aria-label="Next" className={cn("panel relative overflow-hidden bg-canvas @two/page:flex @two/page:items-center", papers && "@two/page:min-h-panel")}>
             <div className="relative z-10 min-w-0 max-w-reading flex-1">
               <h1 className="text-balance break-words text-3xl font-semibold @max-reading:text-2xl">{next.title.replace(/(\d) ([ap]m)\b/g, "$1\u00a0$2")}</h1>

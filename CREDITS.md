@@ -4,7 +4,7 @@
 
 | Part | From | Licence |
 |---|---|---|
-| `templates/fonts/` | Barlow, by its authors | SIL Open Font License, in `templates/fonts/barlow-OFL.txt` |
+| `templates/fonts/` | Barlow, by its authors, with 82 letters of Vietnamese added | SIL Open Font License, in `templates/fonts/barlow-OFL.txt` |
 | `engine/`, with the tests, templates and other parts that came with it | Open-source code | MIT, in `engine/LICENSE` |
 | `engine/posting-guard.mjs` and `engine/robots-check.mjs` | Rewritten from an open-source Python tool | MIT, in `engine/robots-check.mjs` |
 

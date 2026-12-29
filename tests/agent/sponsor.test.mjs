@@ -84,6 +84,14 @@ test('the letter says it once, and what it says goes when it is no longer true',
   assert.match(letterWithPermit(letter, 'Authorized to work in the US for any employer', line), /\n\nI am authorized to work in the US for any employer\.$/);
   assert.equal(letterWithPermit('I built it.\n\nI may work in Germany without a sponsor.', line, 'May work in Germany without a sponsor'), 'I built it.\n\nI have the right to work in Germany.', 'a letter from before this version');
   assert.ok(permitTold(letter));
+  const german = 'Ich habe ein Werkzeug für Fahrpläne gebaut und mit der Bahn eingeführt.';
+  const said = letterWithPermit(german, 'Right to work in Germany and Switzerland');
+  assert.equal(said, `${german}\n\nIch darf in Deutschland und der Schweiz arbeiten.`, 'in the language of the letter');
+  assert.equal(letterWithPermit(said, line), said, 'once');
+  assert.equal(letterWithPermit(said, 'Authorized to work in the US without sponsorship', 'Right to work in Germany and Switzerland'), `${german}\n\nIch darf ohne Sponsoring in den USA arbeiten.`);
+  assert.equal(letterWithPermit(`${german}\n\nI have the right to work in Germany.`, 'Right to work in Germany for any employer', line), `${german}\n\nIch darf in Deutschland für jeden Arbeitgeber arbeiten.`, 'one from before this version');
+  assert.equal(letterWithPermit(german, 'Right to work in Japan'), `${german}\n\nI have the right to work in Japan.`, 'no German word of mine for a country I do not have one for');
+  assert.equal(letterWithPermit(`${german} Ich habe eine Niederlassungserlaubnis.`, line), `${german} Ich habe eine Niederlassungserlaubnis.`);
   for (const said of ['I am authorized to work in Germany.', 'I can work in Germany without a visa.', 'I hold an EU Blue Card.', 'I am a German citizen.']) assert.equal(letterWithPermit(said, line), said, 'said already');
   for (const other of ['Our sponsors use my dashboard.', 'I built the card payments that Visa checks.', 'I was allowed to work on the core team.']) assert.equal(permitTold(other), null, other);
 });
@@ -215,6 +223,7 @@ test('the last day of a permit is shown to the few who gave one, and only the US
   assert.deepEqual([on(us, '2026-12-25').offer, on(us, '2026-12-25', 'Lumen Labs').offer], ['2027-02-02', null]);
   assert.match(on(us, '2027-02-05').why, /a new offer now is likely to come too late/);
   assert.match(on(us, '2027-02-12').title, /has passed/);
+  assert.match(on(us, '2027-02-12', 'Lumen Labs').why, /^If Lumen Labs has filed for you, your new papers name another day\. Tell me that one\. If not, talk to /, 'they work there by now');
   assert.doesNotMatch(on(us, '2026-12-25', 'Lumen Labs').why, /offer/, 'they have signed');
   const germany = { ...us, country: 'Germany', authorized_in: ['Germany'], needs_visa_in: ['Germany'] };
   assert.match(on(germany, '2026-12-25').why, /I do not know how long one takes/);
@@ -231,7 +240,7 @@ test('an offer in the US says by when both have to sign, so that the petition is
   // By hand: 17 working days back from Monday 8 February are three weeks, to 18 January, and two days more.
   const [file, ...more] = said(us, letter());
   assert.equal(file.what, 'They have to file for you before the first day');
-  assert.match(file.why, /check can take 10 working days.*7 working days.*from Monday 8 February, you both sign by Thursday 14 January/);
+  assert.match(file.why, /check can take 10 working days.*7 working days.*from Monday 8 February, you both sign by Wednesday 13 January at the latest, with the public holidays/);
   assert.equal(more.length, 0);
   assert.equal(said(us, letter(), '2027-01-15')[0].what, 'The first day does not leave time to file for you');
   assert.match(said(us, letter({ start_on: '2027-03-01', check: null }))[0].why, /from Sunday 14 February, you both sign by Thursday 4 February/, 'the permit ends before the first day');

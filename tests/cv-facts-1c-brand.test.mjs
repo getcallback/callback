@@ -12,3 +12,8 @@ test('ordinary counts, units and nearby real metrics still reach the fact gate',
   assert.deepEqual([...metricClaims('Shipped 50kg servers')], ['50 servers']);
   assert.deepEqual([...metricClaims('Used 1C to automate 12 workflows')], ['12 workflows']);
 });
+
+test('a year that ends its sentence counts nobody, and a count that looks like a year still does', () => {
+  assert.deepEqual([...metricClaims('In our hostel since January 2026. Students mark if they will eat')], []);
+  assert.deepEqual([...metricClaims('Used by 2026 students')], ['2026 students']);
+});

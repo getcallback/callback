@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { bannedPhrase, borrowedNumber, droppedCredit, employerLinks, foreignName, guessedPronoun, hidePay, inventedLink, inventedMotive, inventedNumber, inventedQuote, leakedPay, ledNobody, newNames, overclaims, plainPauses, problems, repeatedRun, sameCount, sentences, toCheck, unknownName } from '../../agent/grounding.mjs';
+import { bannedPhrase, borrowedNumber, droppedCredit, employerLinks, foreignName, guessedPronoun, hidePay, inventedLink, inventedMotive, inventedNumber, inventedQuote, isTheirTrade, leakedPay, ledNobody, newNames, overclaims, plainPauses, problems, repeatedRun, sameCount, sentences, toCheck, unknownName } from '../../agent/grounding.mjs';
 import { unknownSource } from '../../agent/pitch.mjs';
 import { aboveGoal, belowMinimum, privatePay, underMinimum } from '../../agent/person.mjs';
 
@@ -24,6 +24,24 @@ test('a private pay figure is found in the profile and stopped in every spelling
   assert.deepEqual(amounts, [3_100_000, 55_000, 3_700_000]);
   for (const text of ['I could do 37 LPA', '₹37 lakhs', '₹37L fixed', 'at least $55,000', '$55k', 'a base of 31,00,000', '31-37 LPA', 'between 30 and 37 lacs', '0.37 crore', 'my floor is 37 fixed', '₹37,00,000']) assert.ok(leakedPay(text, amounts), text);
   for (const text of ['44 LPA fixed', '37 people', 'read 55 papers', '$80K', '55K records a day', '37.5 LPA', 'from 31% to 37%', 'fixed 37 failing tests', 'a knowledge base of 55K pages', '3,100,000 rows a year']) assert.equal(leakedPay(text, amounts), null, text);
+});
+
+test('a private figure alone, without a unit or a word for pay, is stopped, and a count of something stays', () => {
+  const amounts = [2_800_000, 28_000];
+  for (const text of ['I make 28 now.', 'I am at 28 right now.', '- I get 28, all fixed.', 'My company gives me 28.', 'Now 28, looking for 45.', 'I would join at 28.', '28 or more would work.', 'CCTC 28, ECTC 45', 'I am on 28 plus bonus.', 'Ich verdiene jetzt 28.', 'Unter 28.000 wechsle ich nicht.', 'My salary is 28,000 of the 40,000 in my band.']) assert.ok(leakedPay(text, amounts), text);
+  assert.match(leakedPay('I built the search. My first flat was on floor 28. Then I moved.', amounts), /in “[^”]*on floor 28/, 'the writer reads which words, also when they are about no pay');
+  for (const text of ['We are at 28 now, up from 12 services.', 'I was 28 when I moved to Pune.', 'I will be 28 in May.', 'I took the error rate from 28 to 4.', 'I make 28 dashboards refresh.', 'I currently maintain 28 pipelines.', 'Now 28 pass, and 3 fail.', 'At least 28 teams use it.', 'At a minimum 28 of the 40 teams use it.', 'We got it down to 28.', 'Ich habe jetzt 28 Dienste.', '28']) assert.equal(leakedPay(text, amounts), null, text);
+});
+
+test('a sum among their notes on pay is private unless they ask for it or it is what others pay', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'pay-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const folder of ['modes', 'config']) mkdirSync(path.join(root, folder));
+  writeFileSync(path.join(root, 'config', 'profile.yml'), 'compensation:\n  target_range: "45 LPA"\n');
+  hideProfile(t, root);
+  const secret = (note) => { writeFileSync(path.join(root, 'modes', '_profile.md'), `## Your Comp Targets\n\n- ${note}\n`); return privatePay(root); };
+  for (const note of ['Below 36 LPA is a no', '36 LPA or I stay', 'Tarn pays 36 LPA', 'Nothing under 36, please', '36 or more', 'I need 36 to move', '36 is my bottom line']) assert.ok(secret(note).includes(3_600_000), note);
+  for (const note of ['I want 45 LPA, and 50 LPA in big cities', '45 LPA works for me', 'Market: 50 to 70 LPA', 'Relocation up to 5 lakh', 'At least 25 days of leave', 'I need 30 days to move', 'A team of 5 or more']) assert.deepEqual(secret(note), [], note);
 });
 
 test('a figure they ask for in the open is not a secret, and their limit in the profile is', (t) => {
@@ -201,6 +219,7 @@ test('pay is called too low only when the most it can mean is under their minimu
   for (const stated of [null, 'Competitive pay for 3+ years of experience', '₹30 lakh to ₹40 lakh', 'No base given, and a joining bonus of ₹2 lakh', '$35k to $40k', '₹3,50,000 a month']) assert.equal(underMinimum(stated, least), false, String(stated));
   assert.equal(underMinimum('$90k to $100k', { minimum: '120K', currency: 'USD' }), true);
   assert.equal(underMinimum('₹20 lakh', {}), false);
+  assert.deepEqual([['$1,200', true], ['$1,200', false], ['$1,500', true]].map(([stated, day]) => underMinimum(stated, { minimum: '120K', currency: 'USD' }, null, day)), [false, false, false], 'a day rate, or one that I cannot tell, hides no job');
   const low = belowMinimum({ minimum: '120K', currency: 'USD' });
   assert.deepEqual(['$90k to $100k', '$130k', '€90k', null, '$90k to $100k'].map(low), [true, false, false, false, true], 'one after another, each by its own words');
   const plan = { target_range: '₹6 lakh', currency: 'INR' };
@@ -265,4 +284,8 @@ test('a sentence goes on after a short form, and a real end is still one', () =>
   const ends = ['I ran Kafka, Spark, etc.', 'Did it break?', 'No.', 'I left Acme Inc.', 'The tax was incl.', 'I wrote it in C.', 'It ran in R.', 'That was plan B.', 'Then we sold two TVs.', 'I have an MS.', 'It held!'];
   for (const list of [whole, ends]) assert.deepEqual(sentences(list.join(' ')), list);
   assert.deepEqual(sentences('71% on time vs.\n64% before'), ['71% on time vs.', '64% before']);
+});
+
+test('health checks of a server are no work in healthcare', () => {
+  assert.deepEqual([isTheirTrade('Healthcare', 'Added health checks to 9 services'), isTheirTrade('Healthcare', 'Built the booking page of a hospital')], [false, true]);
 });

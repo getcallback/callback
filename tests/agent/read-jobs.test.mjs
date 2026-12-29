@@ -61,6 +61,8 @@ test('a reading may only quote the post and use numbers from the post or the not
   assert.match(checkRead(read({ permit: 'We sponsor visas' }), post, '6 agents'), /not in the post/, 'what a post says about a work permit is shown in its own words');
   assert.equal(checkRead(read({ legal_name: 'Lumen Laboratories Corp.' }), post, '6 agents'), null, 'a legal name the post does not have is dropped later, and costs no second reading');
   assert.equal((await readPost({ company: 'Lumen Labs', title: 'Engineer' }, post, { country: 'India', system: '', notes: '6 agents', ask: async () => read({ fit: fit(4), legal_name: 'Lumen Laboratories Corp.' }) })).read.legal_name, null);
+  const byDay = async (title, words = post) => (await readPost({ company: 'Lumen Labs', title }, words, { country: 'India', system: '', notes: '6 agents', ask: async () => read({ fit: fit(4), pay: '$1,500' }) })).read.pays_by_day;
+  assert.deepEqual([await byDay('Engineer (Contract)'), await byDay('Engineer')], [true, undefined], 'what the post says about the time stays beside its pay');
   const closing = async (closes_on) => (await readPost({ company: 'Lumen Labs', title: 'Engineer' }, post, { country: 'India', system: '', notes: '6 agents', ask: async () => read({ fit: fit(4), closes_on }) })).read.closes_on;
   assert.deepEqual([await closing('2027-02-31'), await closing('2027-02-28')], [null, '2027-02-28'], 'a day that no calendar has');
   assert.equal(checkRead(read({ no_real_opening: 'It\'s in "Pune"' }), post, '6 agents'), null);
@@ -102,8 +104,9 @@ test('one opening is read once, however many cities it is posted in, and only fr
   assert.match(check({ best: [3] }), /1 to 2/);
   assert.match(check({ best: [1, 1] }), /twice/);
   let asked;
-  await choose(jobs, { work: 'AI', place: 'Remote', years: 4, avoid: '- No gambling companies' }, { ask: async ({ prompt }) => { asked = prompt; return { best: [1] }; } });
+  await choose(jobs, { work: 'AI', place: 'Remote', years: 4, cv: 'Built services in Kotlin and Java', avoid: '- No gambling companies' }, { ask: async ({ prompt }) => { asked = prompt; return { best: [1] }; } });
   assert.match(asked, /^<openings>\n1\. [\s\S]*<\/openings>[\s\S]*<they_said_no_to>\n- No gambling companies\n<\/they_said_no_to>\n\nReturn up to 40 numbers, best first\.$/, 'the long list comes first, then what they ruled out, and the question last');
+  assert.match(asked, /\nTools on their CV: (?:Kotlin, Java|Java, Kotlin)\nWhere: Remote\n/, 'a title can name a tool they never used');
   await choose(jobs, { work: 'AI', place: 'Remote', years: 4 }, { ask: async ({ prompt }) => { asked = prompt; return { best: [1] }; } });
   assert.ok(!asked.includes('they_said_no_to'), 'nothing is said about rules they do not have');
   // One odd title among thousands would stop each look, for ever.
@@ -111,6 +114,16 @@ test('one opening is read once, however many cities it is posted in, and only fr
   assert.deepEqual((await choose(jobs, { work: 'AI', place: 'Remote', years: 4 }, { ask: refuses, limit: 1 })).map((job) => job.company), ['Mock Metals']);
   assert.equal((await sortTitles(jobs, 'notes', { ask: refuses })).size, 0);
   await assert.rejects(sortTitles(jobs, 'notes', { ask: async () => { throw new Error('busy'); } }), /busy/);
+});
+
+test('where they live, and from home, comes before a city they would move to', async () => {
+  const jobs = ['Bangalore, India', 'Local Office Pune, India', 'India', 'Remote - India', 'IND-Pune-Kharadi'].map((place, i) => ({ url: `https://a.example/${i}`, company: `Mock ${i}`, title: 'SDET', place, posted: null }));
+  const order = async (them) => (await choose(jobs, { work: 'Testing', years: 5, ...them }, { ask: async ({ prompt }) => ({ best: prompt.match(/^\d+(?=\. SDET)/gm).map(Number).reverse() }) })).map((job) => job.company.slice(-1)).join('');
+  const cv = '# Asha Rao\n\n**Location:** Pune, India';
+  assert.equal(await order({ cities: ['Pune', 'Bengaluru'], place: 'Remote from India, or Pune or Bengaluru', cv }), '43120', 'and among those the order of the pick stays');
+  assert.equal(await order({ cities: ['Pune', 'Bengaluru'], place: 'Pune or Bengaluru', cv }), '41320');
+  assert.equal(await order({ cities: ['Bengaluru'], place: 'Bengaluru', cv }), '04321', 'one who wants to leave Pune');
+  assert.equal(await order({ place: 'Anywhere' }), '43210');
 });
 
 test('a look reads the best titles of all that wait, never the first on the list, and leaves the rest', async () => {

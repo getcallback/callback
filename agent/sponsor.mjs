@@ -14,7 +14,7 @@ import { isDay, RIGHTS, rightWords } from '../web/src/lib/you/start.mjs';
 import { codesOf, history, profileSections, readProfile, wherePerson } from './person.mjs';
 import { marketOf } from './market.mjs';
 import { loadResearch } from './research.mjs';
-import { dayWords, daysFrom, plus } from './timeline.mjs';
+import { dayWords, daysFrom, isDayOff, plus } from './timeline.mjs';
 import { theirWords } from './told.mjs';
 
 const run = promisify(execFile);
@@ -95,6 +95,15 @@ export function workRights(location) {
   return `Countries where they can work for any employer: ${list(true, false)}. Countries where their permit goes with their employer, so a new one has to sponsor them, or get approval, before they can start: ${list(true, true)}. Countries where they said they need a permit: ${list(false, true)}. For any other country, or when a post does not name one, nobody knows: never say that they need a visa or that they do not.${all.some(({ name, can, needs }) => can && needs && countryOf(name) === COUNTRIES.US) ? ` ${US_TIED}` : ''}${named(location?.open_permit_in).length ? ` Their permit is their own in ${named(location.open_permit_in).join(', ')}, and permits end: never say that they will not need a sponsor there later.` : ''}${permitEnds(location) ? ` The last day of their permit where they live, as they gave it: ${dayWords(permitEnds(location))} ${permitEnds(location).slice(0, 4)}.` : ''}`;
 }
 
+/** Whether they may already do this job where it is. A country where a new employer would have to sponsor them is not one of those. A job that names no country is done from where they live. */
+export function workAuth({ countries: named = [], permission = null } = {}, { country: home, authorized_in: allowed, needs_visa_in: sponsored = [] } = {}) {
+  const among = (list, name) => (list ?? []).some((mine) => sameCountry(mine, name));
+  const countries = named.length || !among(sponsored, home) ? named : [home];
+  if (!allowed?.length && !countries.some((name) => among(sponsored, name))) return 'unstated';
+  if (!countries.length || countries.some((name) => among(allowed, name) && !among(sponsored, name))) return 'not_needed';
+  return { offered: 'sponsors', refused: 'no_sponsorship' }[permission] ?? 'unstated';
+}
+
 /**
  * About working where this job is: `line` for the CV, and `note` for the person alone. Both are null when the job is where they live
  * and the post says nothing of it, and when they told me nothing. Where they live, a post that offers visas asks nothing of somebody
@@ -154,7 +163,7 @@ export function placeFor(place, where, root) {
 /** "As soon as I have the job and the visa": a permit that somebody waits for. */
 const WAITS_FOR_IT = String.raw`\bI(?:'ll| will| would)? (?:have|get|got|hold|receive|wait for) (?:(?:the|a|an|my) )?(?:\w+ and (?:the |a |an |my )?)?(?:work |residence )?(?:visa|permit)\b(?! (?:card|payment))`;
 /** Words about a permit or a sponsor of their own. "Our sponsors use my dashboard" and a payment with Visa are not about them. */
-const ABOUT_PERMIT = new RegExp(String.raw`${WAITS_FOR_IT}|\b(?:(?:need|require|without|seek)\w*(?: \w+){0,2} (?:sponsor\w*|visas?)|visa (?:sponsor\w*|support|transfer|status)|sponsor(?:s|ing)? (?:me|my|(?:an? |the )?(?:\w+ )?(?:visa|permit))|sponsorship (?:is|would|will|for)|my (?:\w+ ){0,2}(?:visa|permit)|work(?:ing)? (?:visa|permit|authori[sz]ation)s?|residence permit|right to work|I(?: am|'m)(?: \w+){0,2} (?:authori[sz]ed|allowed|permitted|eligible|entitled) to work in|may work in|for any employer|blue card|h-?1b|I(?: am|'m) an? (?:[\w-]+ ){0,2}(?:citizen|permanent resident))\b`, 'i');
+const ABOUT_PERMIT = new RegExp(String.raw`${WAITS_FOR_IT}|\b(?:(?:need|require|without|seek)\w*(?: \w+){0,2} (?:sponsor\w*|visas?)|visa (?:sponsor\w*|support|transfer|status)|sponsor(?:s|ing)? (?:me|my|(?:an? |the )?(?:\w+ )?(?:visa|permit))|sponsorship (?:is|would|will|for)|my (?:\w+ ){0,2}(?:visa|permit)|work(?:ing)? (?:visa|permit|authori[sz]ation)s?|residence permit|right to work|I(?: am|'m)(?: \w+){0,2} (?:authori[sz]ed|allowed|permitted|eligible|entitled) to work in|may work in|for any employer|blue card|blaue karte|(?:arbeits|aufenthalts|niederlassungs)erlaubnis|aufenthaltstitel|(?:arbeits)?visum|ich darf (?:\S+ ){1,10}arbeiten|berechtigt, (?:\S+ ){1,10}zu arbeiten|h-?1b|I(?: am|'m) an? (?:[\w-]+ ){0,2}(?:citizen|permanent resident))\b`, 'i');
 /** What a text says about a permit or a sponsor of theirs, or null. */
 export const permitTold = (text) => String(text).replaceAll('\u2019', "'").match(ABOUT_PERMIT)?.[0] ?? null;
 /** Whether they ask for words about their permit on the page. "Leave the visa out" does not, and neither does an answer that only speaks of one. */
@@ -174,8 +183,9 @@ export const ownPermit = (line) => String(line ?? '').replaceAll('**', '').repla
 
 /** The letter says the line of the CV once, at its end. `was`: the line it said before their answer changed. What they or the writer say about it in other words stays. */
 export function letterWithPermit(letter, line, was = null) {
-  if (was) return letter.replace(permitSentence(was), line ? permitSentence(line) : '').trim();
-  return !line || permitTold(letter) ? letter : `${letter.trim()}\n\n${permitSentence(line)}`;
+  // A German letter from before this version says it in English.
+  if (was) return [permitSentence(was, letter), permitSentence(was)].reduce((text, said) => text.replace(said, line ? permitSentence(line, letter) : ''), letter).trim();
+  return !line || permitTold(letter) ? letter : `${letter.trim()}\n\n${permitSentence(line, letter)}`;
 }
 
 const LAWYER = 'an immigration lawyer';
@@ -183,21 +193,23 @@ const LAWYER = 'an immigration lawyer';
 const LABOR_DAYS = 7;
 /** Half a year ahead it starts to matter on Today. Before that it stays on the You page. */
 const SHOWN_FROM = 183;
+/** Counted as the offices of the United States work, holidays left out. */
 function workingDaysBefore(day, count) {
   let at = day;
-  for (let left = count; left > 0;) { at = plus(at, -1); if (![0, 6].includes(new Date(at).getUTCDay())) left -= 1; }
+  for (let left = count; left > 0;) { at = plus(at, -1); if (!isDayOff(at, ['United States'])) left -= 1; }
   return at;
 }
 
 /** The last day of their permit, or null. A profile can be written by hand, and "11 Feb 2027" is no day I can count from. */
 export const permitEnds = (location) => (isDay(String(location?.permit_ends)) ? String(location.permit_ends) : null);
 
-/** Where they live, when they have a permit there or need one, and have not said whether it ends on a set day. "" is their answer that it does not. */
-export function permitToAsk(location) {
+/** Where they live, when they have a permit there or need one. */
+export function permitAtHome(location = {}) {
   const home = visaAnswers(location).find(({ name }) => sameCountry(name, location.country ?? ''));
-  const own = home && named(location.open_permit_in).some((name) => sameCountry(name, home.name));
-  return home && (home.needs || own) && !permitEnds(location) && location.permit_ends !== '' ? home : null;
+  return home && (home.needs || named(location.open_permit_in).some((name) => sameCountry(name, home.name))) ? home : null;
 }
+/** The same, while they have not said whether it ends on a set day. "" is their answer that it does not. */
+export const permitToAsk = (location) => (permitEnds(location) || location?.permit_ends === '' ? null : permitAtHome(location));
 
 /**
  * The last day of their permit where they live, for the few who gave me one, and what it asks of them. Only for the US do I know
@@ -209,7 +221,7 @@ export function permitDay(location, { today = localToday(), company = null } = {
   const row = visaAnswers(location).find(({ name }) => sameCountry(name, location.country ?? '')) ?? { where: inWords(location.country), needs: false };
   const left = daysFrom(today, on);
   const ask = `Ask ${LAWYER} or the office that gives the permit`;
-  if (left < 0) return { on, title: `The last day you gave me for your permit in ${row.where}, ${dayWords(on)}, has passed.`, why: `If you have a new one, tell me the day. If not, talk to ${LAWYER} now.` };
+  if (left < 0) return { on, title: `The last day you gave me for your permit in ${row.where}, ${dayWords(on)}, has passed.`, why: `${company && row.needs ? `If ${company} has filed for you, your new papers name another day. Tell me that one.` : 'If you have a new one, tell me the day.'} If not, talk to ${LAWYER} now.` };
   if (left > SHOWN_FROM) return null;
   const title = `The last day you gave me for your permit in ${row.where} is ${left > 1 ? `${dayWords(on)}, ${left} days from now` : left ? 'tomorrow' : 'today'}.`;
   const offer = workingDaysBefore(on, LABOR_DAYS);
@@ -263,7 +275,7 @@ export function offerVisa(location, { clauses = [], package: parts }, today = lo
   const late = sign < today;
   return [
     by && { what: !late ? 'They have to file for you before the first day' : by === start ? 'The first day does not leave time to file for you' : 'Your permit leaves little time to file for you', link: PORTING,
-      why: `For an H-1B, you may start only once they have filed their petition${ends ? `, and they have to file by the last day of your permit, ${dayWords(ends)}` : ''}. ${check ? `Their check can take ${check} working days, and then the` : 'The'} US Department of Labor has up to ${LABOR_DAYS} working days for a form that comes first. ${late ? `Counted back from ${dayWords(by)}, that is likely too late already.` : `Counted back from ${dayWords(by)}, you both sign by ${dayWords(sign)} at the latest, and holidays come on top.`} Ask them for the day they file${start ? ', and for a start after it' : ''}. ${LAWYER[0].toUpperCase()}${LAWYER.slice(1)} can check these days.` },
+      why: `For an H-1B, you may start only once they have filed their petition${ends ? `, and they have to file by the last day of your permit, ${dayWords(ends)}` : ''}. ${check ? `Their check can take ${check} working days, and then the` : 'The'} US Department of Labor has up to ${LABOR_DAYS} working days for a form that comes first. ${late ? `Counted back from ${dayWords(by)}, that is likely too late already.` : `Counted back from ${dayWords(by)}, you both sign by ${dayWords(sign)} at the latest, with the public holidays of the US left out.`} Ask them for the day they file${start ? ', and for a start after it' : ''}. ${LAWYER[0].toUpperCase()}${LAWYER.slice(1)} can check these days.` },
     clauses.some(({ quote }) => PETITION.test(quote) && PAID_BACK.test(quote) && !FAMILY.test(quote)) && { what: 'They want the costs of your visa back', link: NEVER_PAYS,
       why: `The US Department of Labor says that an H-1B worker can never be required to pay for the petition, its lawyer included. So ask them to take this out, and let ${LAWYER} read it before you send your reply. A sum for leaving early is another matter, and state law decides on it.` },
   ].filter(Boolean);
@@ -276,15 +288,29 @@ export const askAboutFiling = (location, text) => [
   tiedInUs(location) && 'The page counts these days and names those costs itself, so leave both out of `settle`.',
 ].filter(Boolean).join(' ');
 
-/** How long they may stay once a job there has ended, where the page of the office says it. Each was read on 28 December 2026. */
+/** How long they may stay once a job there has ended, where the page of the office says it. Each was read on 28 December 2026. `days`: the most it can be, where there is one number for everybody. */
 const AFTER_A_JOB = {
-  'united states': { why: 'After a job ends, the United States gives you up to 60 days, usually counted from the last day you were paid for, and fewer when your papers end sooner. So give me the earlier of the two days.', link: 'Read it at USCIS', href: 'https://www.uscis.gov/working-in-the-united-states/information-for-employers-and-employees/options-for-nonimmigrant-workers-following-termination-of-employment' },
-  netherlands: { why: 'After a job ends, a highly skilled migrant has up to three months to find a new one, counted from the day the contract ends, or up to six after two years with this permit. It is never longer than the permit itself, so give me the earlier of the two days.', link: 'Read it at the IND', href: 'https://ind.nl/en/residence-permits/work/highly-skilled-migrant' },
-  ireland: { why: 'After you are made redundant, you have up to six months to find a new job, when you tell the Department within four weeks. If your papers end sooner, give me that day.', link: 'Read it at the Department', href: 'https://enterprise.gov.ie/en/what-we-do/workplace-and-skills/employment-permits/redundancy/' },
-  germany: { why: 'After a job ends, the office can shorten your permit. At least six months then have to stay from the end of the job, but never more than the permit had. Give me the day in your papers, or the one the office wrote to you.', link: 'Read section 18', href: 'https://www.gesetze-im-internet.de/aufenthg_2004/__18.html' },
+  'united states': { days: 60, why: 'After a job ends, the United States gives you up to 60 days, usually counted from the last day you were paid for, and fewer when your papers end sooner. So give me the earlier of the two days.', link: 'Read it at USCIS', href: 'https://www.uscis.gov/working-in-the-united-states/information-for-employers-and-employees/options-for-nonimmigrant-workers-following-termination-of-employment' },
+  netherlands: { days: 184, why: 'After a job ends, a highly skilled migrant has up to three months to find a new one, counted from the day the contract ends, or up to six after two years with this permit. It is never longer than the permit itself, so give me the earlier of the two days.', link: 'Read it at the IND', href: 'https://ind.nl/en/residence-permits/work/highly-skilled-migrant' },
+  ireland: { days: 184, why: 'After you are made redundant, you have up to six months to find a new job, when you tell the Department within four weeks. If your papers end sooner, give me that day.', link: 'Read it at the Department', href: 'https://enterprise.gov.ie/en/what-we-do/workplace-and-skills/employment-permits/redundancy/' },
+  // The permit is their own there, and the end of the job shortens it all the same. `tell`: what the law asks of them then. Read on 29 December 2026.
+  germany: { own: true, why: 'After a job ends, the office can shorten your permit. At least six months then have to stay from the end of the job, but never more than the permit had. Give me the day in your papers, or the one the office wrote to you.', link: 'Read section 18', href: 'https://www.gesetze-im-internet.de/aufenthg_2004/__18.html',
+    tell: { what: 'Does the immigration office know that your job has ended?', why: 'With a permit for work, the law gives you two weeks to tell it, from the day you know. The office can then shorten your permit, but at least six months stay from the end of the job, or what was left when that is less.', link: 'Read section 82', href: 'https://www.gesetze-im-internet.de/aufenthg_2004/__82.html' } },
 };
 /** For somebody whose job has ended and whose permit went with it. Null where I have read no rule. */
-export const afterAJob = ({ name, needs }) => (needs && AFTER_A_JOB[bareCountry(countryOf(name)?.name ?? name)]) || null;
+export function afterAJob({ name, needs }) {
+  const rule = AFTER_A_JOB[bareCountry(countryOf(name)?.name ?? name)];
+  return rule && (needs || rule.own) ? rule : null;
+}
+
+/** Their job ended in this month, "2027-07", and the last day they gave me is from before that, or later than the rule allows. The country and its rule, or null. */
+export function endsSooner(location, month, today = localToday()) {
+  const [on, home] = [permitEnds(location), visaAnswers(location).find(({ name }) => sameCountry(name, location.country ?? ''))];
+  const rule = on && month && home ? afterAJob(home) : null;
+  if (!rule?.days) return null;
+  const [first, last] = [`${month}-01`, plus(`${month}-01`, 30 + rule.days)]; // the CV names no day, so I count from the end of the month
+  return first <= today && today <= last && (on < first || on > last) ? { ...rule, name: home.name, where: home.where, on } : null;
+}
 
 /** They say they will file only after that last day. In words for the person, or null. */
 export const filesLate = (by, ends) => (by && ends && by > ends ? `They plan to file for your permit by ${dayWords(by)}, and its last day is ${dayWords(ends)}. That is ${daysFrom(ends, by)} ${daysFrom(ends, by) === 1 ? 'day' : 'days'} too late, so ask if they can file before it.` : null);

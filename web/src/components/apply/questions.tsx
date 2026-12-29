@@ -9,7 +9,7 @@ import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { AI_IS_THEIRS } from "@/lib/apply/ai-directed-field.mjs";
 import { checkboxSelections } from "@/lib/apply/checkbox-options.mjs";
 import type { ApplyQuestion } from "@/lib/apply/types";
-import { same } from "@/lib/kept-words.mjs";
+import { followed, same } from "@/lib/kept-words.mjs";
 import { STOPPED } from "@/lib/stopped";
 import { spoken } from "@/lib/typeset.mjs";
 import { inLine } from "@/lib/unsaved.mjs";
@@ -60,6 +60,14 @@ export function QuestionField({ question: q, save, missing, focus }: { question:
   const latest = useRef(store);
   latest.current = store;
   useEffect(() => { open.current = true; return () => { open.current = false; void latest.current(); }; }, []);
+
+  // What they change under You can change an answer here while it stands on the page.
+  const said = useRef(q.value);
+  useEffect(() => {
+    const was = said.current;
+    said.current = q.value;
+    setText((now) => followed(now, was, q.value, waiting.current !== null));
+  }, [q.value]);
 
   const change = (next: string, now = false) => {
     setText(next);

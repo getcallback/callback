@@ -11,8 +11,8 @@ import { toolRequired } from "../../../tests/required-tools.mjs";
 import "../helpers/web-ts-alias-loader.mjs";
 
 const { extractForm } = await import("../../src/lib/apply/extract.ts");
-const { fillSession } = await import("../../src/lib/apply/session.ts");
-const { classifyEmpty, readAnswers } = await import("../../src/lib/apply/diagnose.ts");
+const { blockSending, fillSession } = await import("../../src/lib/apply/session.ts");
+const { captchaWarning, classifyEmpty, readAnswers } = await import("../../src/lib/apply/diagnose.ts");
 
 const folder = mkdtempSync(join(tmpdir(), "apply-arrives-"));
 const cv = join(folder, "cv.pdf");
@@ -22,17 +22,18 @@ before(async () => { browser = await chromium.launch({ channel: "chrome", headle
 after(async () => { await browser?.close(); rmSync(folder, { recursive: true, force: true }); });
 
 /** Open a page, and fill in the answers by the first words of each label. `said`: what the app is told of each label. */
-async function fill(t, html, answers, { cv, server, meanwhile, also } = {}) {
+async function fill(t, html, answers, { cv, server, meanwhile, also, wall } = {}) {
   const page = await browser.newPage();
   t.after(() => page.close());
   page.setDefaultTimeout(1500);
-  await page.route("https://jobs.example.test/**", (route) => (route.request().isNavigationRequest() ? route.fulfill({ contentType: "text/html", body: html }) : server(route)));
+  await page.context().route("https://jobs.example.test/**", (route) => (route.request().isNavigationRequest() ? route.fulfill({ contentType: "text/html", body: html }) : server(route)));
   await page.goto("https://jobs.example.test/7");
   const { fields } = await extractForm(page.mainFrame());
   const values = Object.fromEntries(Object.entries(answers).map(([label, value]) => [fields.find((f) => f.label.startsWith(label)).id, value]).concat(Object.entries(also?.(fields) ?? {})));
   await meanwhile?.(page);
   globalThis.__coApplySessions.set("one", { id: "one", url: "about:blank", title: "", fields, page, frame: page.mainFrame(), context: page.context(), createdAt: Date.now() });
   t.after(() => globalThis.__coApplySessions.delete("one"));
+  if (wall) await blockSending("one");
   const done = await fillSession("one", values, fields, cv, cv && "Tara-Quill-CV.pdf");
   const inForm = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll("[name]")].map((el) => [el.name, el.value])));
   return { ...done, page, fields, inForm, said: Object.fromEntries(done.issues.map((issue) => [issue.code, issue.labels ?? []])) };
@@ -55,6 +56,20 @@ chrome("what a site writes into the form from the CV does not take the place of 
   const server = async (route) => { await new Promise((resolve) => { setTimeout(resolve, 1500); }); await route.fulfill({ json: { name: "TARA QUILL LISBON", email: "", org: "Farco" } }); };
   const { inForm, issues } = await fill(t, html, { "Full name": "Tara Quill", Email: "tara@example.test" }, { cv, server });
   assert.deepEqual([inForm, issues], [{ name: "Tara Quill", email: "tara@example.test", org: "Farco" }, []]);
+});
+
+chrome("a site that never stops talking to its server is done once it wrote what it read, also when it writes in two goes", async (t) => {
+  const html = `<form><label>Resume <input type="file" id="cv"></label>${NAME}<label>Current company <input name="org"></label></form>
+    <script>document.querySelector("#cv").onchange = async () => {
+      fetch("/line"); setInterval(() => fetch("/beat"), 400);
+      const read = await (await fetch("/read", { method: "POST" })).json();
+      document.forms[0].org.value = read.org; setTimeout(() => { document.forms[0].name.value = read.name; }, 2000);
+    };</script>`;
+  const server = async (route) => { if (!route.request().url().endsWith("/line")) await route.fulfill({ json: { name: "TARA QUILL LISBON", org: "Farco" } }); };
+  const start = Date.now();
+  const { inForm, issues } = await fill(t, html, { "Full name": "Tara Quill" }, { cv, server });
+  assert.deepEqual([inForm, issues], [{ name: "Tara Quill", org: "Farco" }, []]);
+  assert.ok(Date.now() - start < 18_000, `it took ${Date.now() - start} ms`);
 });
 
 chrome("an answer that a page throws away a moment later is not told as filled in", async (t) => {
@@ -109,6 +124,42 @@ chrome("a list without the answer is left, and the box that the form stands in s
   assert.deepEqual([inForm, said], [{ name: "Tara Quill", place: "", phone: "+351 900 000 000" }, { "fill-unverified": ["Where are you based?"] }]);
 });
 
+chrome("a box for a place that keeps only one of its own suggestions gets the one that fits", async (t) => {
+  const box = (hits) => `<form>${NAME}<label>Current location <input name="place" autocomplete="off"></label><div id="hits" hidden></div></form><ul><li>Bengaluru, India</li></ul><script>{
+    const box = document.querySelector("[name=place]"), list = document.querySelector("#hits"); let chosen = "";
+    box.onkeyup = () => setTimeout(() => { list.hidden = false; list.innerHTML = ${JSON.stringify(hits)}.filter((hit) => hit.startsWith(box.value.split(",")[0])).map((hit) => '<div class="dropdown-location"><span class="item">' + hit + "</span></div>").join(""); }, 300);
+    list.onmousedown = (e) => { e.preventDefault(); box.value = chosen = e.target.textContent; list.hidden = true; };
+    box.onblur = () => { list.hidden = true; box.value = chosen; };
+  }</script>`;
+  const answers = { "Full name": "Tara Quill", "Current location": "Bengaluru, India" };
+  const { inForm, issues } = await fill(t, box(["Bengaluru, Karnataka, India", "Bengaluru Rural, Karnataka, India"]), answers);
+  assert.deepEqual([inForm.place, issues], ["Bengaluru, Karnataka, India", []]);
+  assert.deepEqual((await fill(t, box(["Lisbon, Portugal"]), answers)).said, { "fill-mismatch": ["Current location"] });
+});
+
+/** A react-select, as far as a person sees it. */
+const REACT = (label, choices, many = false) => `<div class="select-shell"><label for="r">${label}</label><div class="select__control"><div class="select__value-container${many ? " select__value-container--is-multi" : ""}"><div class="select__placeholder">Select...</div><input id="r" role="combobox"></div></div></div><script>{
+  const box = document.querySelector("#r"), shell = box.closest(".select-shell"); let menu;
+  const draw = () => { menu?.remove(); menu = document.createElement("div"); menu.className = "select__menu";
+    for (const text of ${JSON.stringify(choices)}) if (text.toLowerCase().includes(box.value.toLowerCase())) menu.insertAdjacentHTML("beforeend", '<div class="select__option">' + text);
+    menu.onmousedown = (e) => { e.preventDefault(); shell.querySelector(".select__placeholder, .select__single-value")?.remove(); box.insertAdjacentHTML("beforebegin", ${many} ? '<div class="select__multi-value"><div class="select__multi-value__label">' + e.target.textContent + "</div></div>" : '<div class="select__single-value">' + e.target.textContent + "</div>"); box.value = ""; menu.remove(); };
+    shell.append(menu); };
+  box.onclick = box.oninput = draw; box.onblur = () => { menu?.remove(); box.value = ""; };
+}</script>`;
+const inReact = (page) => page.locator(".select__single-value, .select__multi-value").allInnerTexts();
+
+chrome("a react-select that takes more than one choice gets them all, and one without a choice is told", async (t) => {
+  const done = await fill(t, `<form>${NAME}${REACT("Which have you used?", ["Python", "Kafka", "Cobol"], true)}</form>`, { Which: "Python, Kafka" });
+  assert.deepEqual([await inReact(done.page), done.issues, done.fields[1].many], [["Python", "Kafka"], [], true]);
+  const less = await fill(t, `<form>${NAME}${REACT("Which have you used?", ["Python", "Cobol"], true)}</form>`, { Which: "Python, Kafka" });
+  assert.deepEqual([await inReact(less.page), less.said], [["Python"], { "fill-mismatch": ["Which have you used?"] }]);
+});
+
+chrome("a long list of places is searched by the city and its other name", async (t) => {
+  const { page, issues } = await fill(t, `<form>${NAME}${REACT("Location (City)", ["Bangalore Rural, Karnataka, India", "Bangalore, Karnataka, India", "Berlin, Germany"])}</form>`, { Location: "Bengaluru, India" });
+  assert.deepEqual([await inReact(page), issues], [["Bangalore, Karnataka, India"], []]);
+});
+
 chrome("an answer is never chosen in the list of another question that is still open", async (t) => {
   const list = (name) => `<div><label for="${name}">${name}</label><input id="${name}" name="${name}" role="combobox"><ul hidden></ul></div>`;
   const { inForm, said } = await fill(t, `<form>${NAME}${list("Visa")}${list("Travel")}</form><script>for (const box of document.querySelectorAll("[role=combobox]")) {
@@ -125,6 +176,21 @@ chrome("a page that shows the name of the CV in place of its upload has taken th
   assert.deepEqual(issues, []);
 });
 
+chrome("a CV that the site sends off by itself is told as there only when it was let through", async (t) => {
+  const page = (change) => `<form>${NAME}<label>Resume <input type="file" id="cv"></label></form><form id="old" target="hidden" action="/upload" method="post"></form><iframe name="hidden" hidden></iframe><script>document.querySelector("#cv").onchange = () => { ${change} };</script>`;
+  const run = async (change) => {
+    const got = [];
+    const { said } = await fill(t, page(change), { "Full name": "Tara Quill" }, { cv, wall: true, server: (route) => { got.push(new URL(route.request().url()).pathname); return route.fulfill({ body: "{}" }); } });
+    return [got, said];
+  };
+  const post = (address) => `fetch("${address}", { method: "POST", body: new FormData(document.forms[0]) }).catch(() => {})`;
+  const lost = { "fill-unverified": ["Resume"] };
+  assert.deepEqual(await run(post("/submit/7/upload-resume")), [["/submit/7/upload-resume"], {}]);
+  assert.deepEqual(await run(post("/graphql?op=ApiSubmitApplication")), [[], lost]);
+  assert.deepEqual(await run(post("/upload/submit")), [[], lost]);
+  assert.deepEqual(await run('document.querySelector("#old").submit()'), [[], lost], "an old site sends it through a frame");
+});
+
 chrome("a pay that the site writes with its commas is told as filled in, and one it cuts short is not", async (t) => {
   const box = (label, name, after) => `<label>${label} <input name="${name}" onblur="this.value = ${after}"></label>`;
   const { inForm, said } = await fill(t, `<form>${box("Pay you want", "pay", "Number(this.value).toLocaleString('en-IN')")}${box("Pay you have", "now", "this.value.slice(0, 5)")}</form>`, { "Pay you want": "2000000", "Pay you have": "1500000" });
@@ -135,6 +201,19 @@ chrome("a box that the site starts with a country code or https:// gets the answ
   const { inForm, said } = await fill(t, '<form><label>Phone <input name="phone" value="+91 "></label><label>Second phone <input name="second" value="+91"></label><label>Website <input name="site" value="https://"></label><label>City <input name="city" value="Porto"></label></form>',
     { Phone: "+351 900 000 000", "Second phone": "900 000 000", Website: "https://tara.example.test", City: "Lisbon" });
   assert.deepEqual([inForm, said], [{ phone: "+351 900 000 000", second: "+91", site: "https://tara.example.test", city: "Porto" }, { "fill-mismatch": ["Second phone", "City"] }]);
+});
+
+chrome("a phone whose code the site moves in front of the box is told as filled in, and one with another code is not", async (t) => {
+  const phone = (code) => `<form>${NAME}<div><span class="flag">${code}</span><label>Phone <input name="phone" type="tel" onblur="this.value = this.value.replace('+91 ', '')"></label></div></form>`;
+  const answers = { "Full name": "Tara Quill", Phone: "+91 98765 43210" };
+  const there = await fill(t, phone("+91"), answers);
+  assert.deepEqual([there.inForm.phone, there.issues, there.fields[1].dial], ["98765 43210", [], "+91"]);
+  assert.deepEqual((await fill(t, phone("+1"), answers)).said, { "fill-mismatch": ["Phone"] });
+});
+
+chrome("a phone box that takes ten digits, and the list of codes beside it, are read as that", async (t) => {
+  const { fields } = await fill(t, `<form>${NAME}<fieldset class="phone-input"><label>Country <input role="combobox" id="country"></label><label>Phone <input name="phone" type="tel" pattern="[0-9]{10}"></label></fieldset></form>`, {});
+  assert.deepEqual(fields.slice(1).map(({ label, maxLength, dial_list: list }) => [label, maxLength, list]), [["Country", undefined, true], ["Phone", 10, undefined]]);
 });
 
 chrome("a plain form in a table, without one label, is read by the words beside its boxes", async (t) => {
@@ -152,6 +231,24 @@ chrome("words behind a box, or over the box beside it, are not taken for the nex
   for (const html of [`${box("name")} Your name<br>${box("email")} Your email<br>${box("phone")} Your phone`, `<table>${row(box("name"), "Your name")}${row(box("email"), "Your email")}${row(box("phone"), "Your phone")}</table>`]) assert.deepEqual(await read(html), ["name", "email", "phone"]);
   assert.deepEqual(await read(`<table>${row("First name", "Last name")}${row(box("one"), box("last"))}${row("Email", "Phone")}${row(box("two"), box("phone"))}</table>`), ["First name", "last", "Email", "phone"]);
   assert.deepEqual(await read(`<p>Name</p>${box("one")}<p>Email</p>${box("two")} (we answer there)<br>Phone ${box("three")}`), ["Name", "Email", "Phone"]);
+});
+
+chrome("a heading over the first box is of the part when the box says what it is for, and of the box when it does not", async (t) => {
+  const labels = async (html) => (await fill(t, `<form>${html}<div><input name="email"></div></form>`, {})).fields.map(({ label }) => label);
+  assert.deepEqual(await labels('<div><h3>Personal details</h3><input name="full_name"></div>'), ["full_name", "email"]);
+  assert.deepEqual(await labels('<div><h3>Your reference</h3><input name="full_name"></div>'), ["Your reference", "email"], "that is somebody else");
+  assert.deepEqual(await labels('<div><h4>Why us?</h4><textarea name="question"></textarea></div>'), ["Why us?", "email"]);
+});
+
+chrome("a row of labels over a row of boxes is read once, each with its box", async (t) => {
+  const table = '<form><table><tr><td><label>First name *</label></td><td><label>Email *</label></td></tr><tr><td><input name="a1"></td><td><input name="a2"></td></tr></table></form>';
+  const { fields } = await fill(t, table, {});
+  assert.deepEqual(fields.map(({ label, required, nativeName }) => [label, required, nativeName]), [["First name *", true, "a1"], ["Email *", true, "a2"]]);
+});
+
+chrome("what asks whether they are a person is no question of the form, and they are told of it", async (t) => {
+  const { fields, page } = await fill(t, `<form>${NAME}<div><label>Captcha *</label><div tabindex="0">box</div></div><label>Type the letters you see * <input name="captcha_text"></label></form>`, {});
+  assert.deepEqual([fields.map(({ label }) => label), (await captchaWarning(page)).code], [["Full name"], "captcha-present"]);
 });
 
 chrome("a No that stands in front of its box does not press the Yes before it", async (t) => {
@@ -193,7 +290,7 @@ chrome("a list that is a button gets its answer, and is not taken for empty once
       document.body.append(menu);
     };</script>`, { "Full name": "Tara Quill", Degree: "Master of Arts" });
   assert.deepEqual(fields.map(({ label, type }) => [label, type]), [["Full name", "text"], ["Degree *", "select"], ["Country *", "select"], ["Team", "select"]]);
-  assert.deepEqual([await page.locator("#Degree-now").innerText(), issues.map(({ code, labels }) => [code, labels])], ["Master of Arts", [["fill-unverified", ["Country *"]]]]);
+  assert.deepEqual([await page.locator("#Degree-now").innerText(), issues.map(({ code, labels }) => [code, labels])], ["Master of Arts", [["required-empty", ["Country *"]]]]);
   assert.deepEqual(await readAnswers(page.mainFrame()), { co0: "Tara Quill", co1: "Master of Arts" });
 });
 
@@ -202,10 +299,22 @@ chrome("the flag at a phone box is no question of its own", async (t) => {
   assert.deepEqual(fields.map(({ label }) => label), ["Full name", "Phone"]);
 });
 
-chrome("a needed box in a part that the page keeps to itself is listed, and told as not filled in", async (t) => {
-  const part = (inside) => `<div><template shadowrootmode="open">${inside}</template></div>`;
-  const { fields, issues } = await fill(t, `<form>${NAME}${part('<label for="p">Phone number *</label><input id="p">')}${part("<p>Nickname</p><input>")}</form>${part("<p>Search *</p><input>")}`, { "Full name": "Tara Quill", "Phone number": "900 000 000" });
-  assert.deepEqual([fields.map((field) => field.label), issues.map(({ code, labels }) => [code, labels])], [["Full name", "Phone number *"], [["fill-unverified", ["Phone number *"]]]]);
+chrome("a box in a part that the page keeps to itself is read, filled in and read back", async (t) => {
+  const part = (inside, host = "div") => `<${host}><template shadowrootmode="open">${inside}</template></${host.split(" ")[0]}>`;
+  const box = '<label><slot></slot></label><input>';
+  const { page, fields, issues } = await fill(t, `<form>${NAME}${part('<label for="p">Phone number *</label><input id="p">')}<label>Email</label>${part("<input>", "x-in")}
+    ${part(part("<input>", 'x-box label="City"'), 'x-field required="false"')}${part(box, "x-in required").replace("</x-in>", "Last school</x-in>")}
+    ${part('<fieldset><legend>Can you travel?</legend><label><input type="radio" name="r">Yes</label><label><input type="radio" name="r">No</label></fieldset>')}</form>${part("<p>Search *</p><input>")}${part('<form><label>Analytics <input type="checkbox"></label></form>', 'div id="cookie-banner"')}`,
+  { "Full name": "Tara Quill", "Phone number": "900 000 000", Email: "tara@example.test", City: "Lisbon", "Last school": "Farco School", "Can you": "No" });
+  assert.deepEqual(fields.map(({ label, required }) => [label, required]), [["Full name", false], ["Phone number *", true], ["Email", false], ["City", false], ["Last school", true], ["Can you travel?", false]]);
+  assert.deepEqual([issues, Object.values(await readAnswers(page.mainFrame()))], [[], ["Tara Quill", "900 000 000", "tara@example.test", "Lisbon", "Farco School", "No"]]);
+});
+
+chrome("a form of nothing but such parts, without a form around them, takes the CV", async (t) => {
+  const part = (inside) => `<x-in><template shadowrootmode="open">${inside}</template></x-in>`;
+  const file = '<label for="f">Resume</label><input id="f" type="file">';
+  const { fields, issues } = await fill(t, `${part('<label for="n">First name</label><input id="n">')}${part(file)}`, { "First name": "Tara" }, { cv });
+  assert.deepEqual([fields.map(({ label, type }) => [label, type]), issues], [[["First name", "text"], ["Resume", "file"]], []]);
 });
 
 chrome("a form that marks what it needs with a class, and names a file beside its button, is read so", async (t) => {

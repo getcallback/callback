@@ -1,4 +1,5 @@
 /** What the list of applications and the top of one say: one thing to do at a time, the most pressing first. */
+import { isGerman } from "./apply/around-letter.mjs";
 import { dayWords, lastDay, midSentence, onDay } from "./interviews/words.mjs";
 import { whenBack } from "./when-back.mjs";
 
@@ -15,6 +16,11 @@ const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 export const TEST_REPLY = "Your reply about the test";
 /** What it says about the message that says yes to an offer. */
 export const YES_REPLY = "Your yes to the offer";
+
+/** What they earn now, among the things a reply leaves out. */
+export const PAY_NOW = "what you earn now";
+/** Above a reply that does not answer all they asked: what it leaves out, and what the person can do. @param {string[]} left */
+export const leftUnsaid = (left) => `They also asked for ${new Intl.ListFormat("en").format(left)}, and this reply does not say it. ${left.includes(PAY_NOW) ? "You keep your pay private. " : ""}Add it yourself if you want them to know, or they may ask again.`;
 
 /** The address in "Noor Haddad <noor@kite.example>", or null. One that nobody reads is no address to write to. @param {string | null | undefined} from */
 export const addressIn = (from) => from?.match(/[^\s<>,;:"'()]+@[^\s<>,;:"'()]+\.[a-z]{2,}/i)?.[0].toLowerCase().replace(/^.*(?:no-?reply|do-?not-?reply|mailer-daemon|notifications?)[^@]*@.*$/, "") || null;
@@ -88,13 +94,21 @@ export function toWhom(kit, purpose, gone = 0) {
   return best ? { name: best.name, title: best.title, how: "found", why: best.why } : null;
 }
 
+/** How a message begins in the languages I write, then the words up to the next sign. */
+const GREETING = /^\s*(?:hi|hello|hey|dear|good (?:morning|afternoon|evening)|guten (?:tag|morgen|abend)|hallo|sehr geehrte[rs]?|liebe[rs]?|bonjour|bonsoir|ch[eè]re?|hola|buenos d[ií]as|buenas tardes|estimad[oa]|ol[aá]|bom dia|boa tarde|prezad[oa]|car[oa]|buongiorno|buonasera|gentile|ciao|beste|geachte|goedendag|goedemorgen|goedemiddag)(?!\p{L}),?[ \t]*([^,:!\n]{0,60})(?:[,:!\n]|$)/iu;
+const NO_NAME = /^(?:frau|herrn?|mr|ms|mrs|mx|dr|prof|sir|madam|madame|monsieur|mesdames|messieurs|señor(?:a|es)?|sra?|signora?|dott|damen|herren|heer|mevrouw|hiring|manager|everyone|all|there)$/i;
+/** The name that a message greets, as its words. Empty for "Hello," and "Hi Kite team,". @param {string | undefined} body */
+const greetedIn = (body) => { const words = body?.match(GREETING)?.[1] ?? ""; return /\b(?:teams?|equipo|équipe|equipe|squadra)\b/i.test(words) ? [] : (words.match(/\p{Lu}[\p{L}\p{M}'’-]+/gu) ?? []).filter((word) => !NO_NAME.test(word)); };
+
 /**
- * Where a message goes: to the person it is written to, or else to whoever wrote last. Null when nobody gave me the address.
- * @param {{ to?: string | null }} message @param {Kit["replies"]} replies newest first @param {{ name: string, email?: string | null }[]} people
+ * Where a message goes: to the person it is written to or greets, or else to whoever wrote last. Null when nobody gave me the address.
+ * @param {{ to?: string | null, body?: string }} message @param {Kit["replies"]} replies newest first @param {{ name: string, email?: string | null }[]} people
  */
-export function addressFor({ to }, replies, people) {
-  const wrote = replies?.filter((reply) => !reply.scam && (!to || writerOf(reply) === to)).map((reply) => addressIn(reply.from)).find(Boolean);
-  return wrote || people.find((person) => person.name === to)?.email || null;
+export function addressFor({ to, body }, replies, people) {
+  const greeted = to ? [] : greetedIn(body);
+  const isFor = (/** @type {string | null} */ name) => (to ? name === to : greeted.every((word) => name?.split(/\s+/).includes(word)));
+  const wrote = replies?.filter((reply) => !reply.scam && isFor(writerOf(reply))).map((reply) => addressIn(reply.from)).find(Boolean);
+  return wrote || ((to || greeted.length > 0) && people.find((person) => isFor(person.name))?.email) || null;
 }
 
 const MAIL_ONLY = /^(?:gmail|googlemail|outlook|hotmail|live|yahoo|icloud|proton|protonmail|greenhouse|greenhouse-mail|ashbyhq|lever|hire|workablemail|smartrecruiters|calendly|linkedin|myworkday|bamboohr|zoho|zohorecruit|freshteam|keka|darwinbox|icims|jobvite|teamtailor|teamtailor-mail|recruitee|breezy|personio|successfactors|taleo|oraclecloud|eightfold|rippling|hackerrank|hackerearth|codesignal|codility|goodtime|indeed|naukri|instahyre|wellfound)$/;
@@ -164,7 +178,7 @@ export function offerWait({ waits, answer_by: by, answer_at }, today = new Date(
  * @param {Pick<Application, "company" | "keeps" | "agreed" | "answer_by" | "answer_at" | "waits">} entry @returns {{ title: string, why: string }}
  */
 export function offerTurn({ company, keeps, agreed, answer_by: by, answer_at: at, waits }, today = new Date()) {
-  if (agreed) return { title: `You said yes to ${company}.`, why: keeps ? "Once you have it in writing, tell me, and I stop looking for jobs." : "Once you have both signed, tell me, and I stop looking for jobs. Do not resign before that." };
+  if (agreed) return { title: `You said yes to ${company}.`, why: keeps ? "Once you have it in writing, tell me, and I stop looking for jobs." : "Once you have both signed, tell me, and I stop looking for jobs. Until then, keep any job you have." };
   const asked = waits?.on === "them" ? waits.since : null;
   if (!by) return asked ? { title: `You are waiting for ${company}.`, why: `${asked}.` } : { title: `${company} waits for your answer.`, why: "I found no last day for it." };
   const [day, hour] = [today.toLocaleDateString("en-CA"), at ? `, at ${clock(at)} their time` : ""];
@@ -176,8 +190,17 @@ export function offerTurn({ company, keeps, agreed, answer_by: by, answer_at: at
   };
 }
 
-/** A line of the CV about where they may work, as the letter says it. The CVs and letters from before this version say "May work in". @param {string} line */
-export const permitSentence = (line) => `I ${line.replace(/^Right/, "have the right").replace(/^Authorized/, "am authorized").replace(/^May/, "may")}.`;
+/** Countries as they stand after "in" in German. shortcut: any other country keeps the English sentence, until a letter in German goes to a job there. */
+const IN_GERMAN = /** @type {Record<string, string>} */ ({ Germany: "Deutschland", Austria: "Österreich", Switzerland: "der Schweiz", Liechtenstein: "Liechtenstein", Luxembourg: "Luxemburg", Belgium: "Belgien", Denmark: "Dänemark", France: "Frankreich", Italy: "Italien", Poland: "Polen", "the Netherlands": "den Niederlanden", "the UK": "Großbritannien", "the US": "den USA" });
+
+/** A line of the CV about where they may work, as the letter says it, in German in a German letter. The CVs and letters from before this version say "May work in". @param {string} line @param {string} [letter] */
+export function permitSentence(line, letter = "") {
+  const [, places, how] = (isGerman(letter) && line.match(/^(?:Right|Authorized) to work in (.+?)(?: (without sponsorship|for any employer))?$/)) || [];
+  const lands = (places ?? "").split(/,? and |, /).map((place) => IN_GERMAN[place]);
+  return lands.every(Boolean) ? `Ich darf ${how === "without sponsorship" ? "ohne Sponsoring " : ""}in ${new Intl.ListFormat("de").format(lands)}${how === "for any employer" ? " für jeden Arbeitgeber" : ""} arbeiten.` : inEnglish(line);
+}
+/** @param {string} line */
+const inEnglish = (line) => `I ${line.replace(/^Right/, "have the right").replace(/^Authorized/, "am authorized").replace(/^May/, "may")}.`;
 
 /** What I put in their papers about where they may work, and why. @param {string} said @param {{ permission?: string | null } | undefined} where from the study of the job */
 export const permitAdded = (said, where) => `I added “${said}”. You told me so, and ${where?.permission ? "the post speaks of work permits" : "this job is not where you live"}.`;
@@ -187,6 +210,16 @@ const wordsOf = (doubt) => ` ${(typeof doubt === "string" ? doubt : doubt.claim)
 
 /** The doubts whose words still stand in a text. @template {string | { claim: string }} T @param {T[]} claims @param {string} text @returns {T[]} */
 export const stillStand = (claims, text) => claims.filter((doubt) => wordsOf(text).includes(wordsOf(doubt)));
+
+/** What stands under a question on the form. A note says what is still to answer, so it goes while something is in the box. @param {Pick<NonNullable<Kit["answers"]>[number], "note" | "needs_you" | "from_last" | "answer">} item @param {string} text what is in the box now @param {boolean} sent */
+export const hintUnder = ({ note, needs_you: theirs, from_last: last, answer }, text, sent) => (!text ? note || (theirs ? "Only you can answer this one." : undefined) : last && text === answer && !sent ? "From your last application. Check that it is still true." : undefined);
+
+/** What to do with a message they have not saved, once the day in it is behind them. @param {NonNullable<Application["passed"]>} passed @param {boolean} [told] the line above it names the day */
+export const passedWords = ({ on, what }, today = new Date(), told = false) => ({
+  talk: `${told ? "That day has passed." : `They wanted to talk to you ${onDay(on, today)}.`} If you talked, save it. If not, ask them for a new day.`,
+  times: `The last time they offered was ${onDay(on, today)}. Ask them for new ones.`,
+  test: `${told ? "That day has passed." : `Their test was due ${onDay(on, today)}.`} If you sent it, save this. If not, ask them today if you can still send it.`,
+})[what];
 
 /**
  * The doubts to show. The same figure stands alone and in the sentence around it, and they check it once, in the sentence.

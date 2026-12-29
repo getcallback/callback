@@ -82,6 +82,13 @@ test('parses the export past its free-text preamble', () => {
   assert.equal(quality.noCompany, 1, 'an employerless row is counted, not dropped silently');
 });
 
+test('reads an export that a spreadsheet saved with semicolons, and one with German names', () => {
+  const [first] = parseConnections('Hinweise:\n\nVorname;Nachname;URL;E-Mail-Adresse;Unternehmen;Position;Verbunden am\nJörg;Falk;https://linkedin.com/in/joerg;joerg@example.com;Datavant;"Leiter; Plattform";03 Mär 2026\n').connections;
+  assert.deepEqual([first.name, first.company, first.title, first.connectedOn], ['Jörg Falk', 'Datavant', 'Leiter; Plattform', '2026-03-03']);
+  assert.equal(parseConnections('First Name;Last Name;URL;Email Address;Company;Position;Connected On\nJane;Doe;;;Datavant;Lead;03.08.2026\n').connections[0].connectedOn, '2026-08-03');
+  assert.equal(parseConnectedOn('03/08/2026').iso, null, 'nobody can tell the day from the month');
+});
+
 test('header is found by content, so a longer preamble cannot shift the columns', () => {
   assert.equal(findHeaderRow(parseCsv('x\ny\nz\nw\nFirst Name,Company\nA,B\n')), 4);
 });

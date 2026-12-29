@@ -67,6 +67,17 @@ test('an offer with a visa: nobody is told a day to resign before the visa is th
   assert.deepEqual(paperIds('new'), ['check', 'exit'], 'no paper that one country alone uses when nothing says where the job is');
 });
 
+test('what the company they signed with writes comes before resigning, and before a no to the others', () => {
+  person();
+  on('2027-01-06');
+  tracker([1, 'Brindle', 'Hired'], [2, 'Paperlantern', 'Interview']);
+  offer('1', 'Brindle', { start_on: '2027-04-01', answer_by: '2027-01-07' });
+  const others = () => openQuestions({ applications: list(), jobs: [] }, root).some(({ kind }) => kind === 'others');
+  assert.deepEqual([top().next.title.split(' by ')[0], others()], ['Resign from Kitebird Labs', true]);
+  saveKit('1', { replies: [{ at: '2027-01-06T04:31:00Z', logged: 1, kept: null, kind: 'rejection', text: 'We have to take the offer back.' }] }, root);
+  assert.deepEqual([top().next.title, top().waiting[0].title.split(' by ')[0], others()], ['Brindle wrote to you.', 'Resign from Kitebird Labs', false], 'it can take the job back, and nobody waits for an answer they gave');
+});
+
 test('two offers at once: what I sent, who waits, and the no to the second one', () => {
   person({ days: 30 });
   on('2027-01-06');
