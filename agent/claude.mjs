@@ -188,7 +188,7 @@ async function askUntilRight({ task, system, systemFile, prompt, schema, check, 
           result = result.findLast(({ type }) => type === 'result') ?? {};
         }
       } catch {
-        const text = `${out}\n${err}`.trim();
+        const text = `${/^\s*[[{]/.test(out) ? '' : out}\n${err}`.trim(); // an answer cut in the middle can speak of a login or a network, in words that are theirs
         if (isLimitMessage(text)) throw new ClaudeLimitError(text);
         throw claudeProblem(text || `exit code ${code}`);
       }
