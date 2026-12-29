@@ -94,6 +94,21 @@ test('every picture on the website has its size, so nothing jumps while it loads
   for (const [tag] of page.matchAll(/<(?:img|video) [^>]+>/g)) assert.match(tag, / width="\d+" height="\d+"/, tag);
 });
 
+test('the website has one address, and the old one leads to it', () => {
+  const home = 'https://getcallback.xyz/';
+  assert.equal(page.match(/<link rel="canonical" href="(.+?)">/)[1], home);
+  assert.equal(page.match(/<meta property="og:url" content="(.+?)">/)[1], home);
+  assert.ok(existsSync(new URL(`../../site/${page.match(/<meta property="og:image" content="(.+?)">/)[1].replace(home, '')}`, import.meta.url)));
+  assert.equal(JSON.parse(page.match(/<script type="application\/ld\+json">(.+?)<\/script>/s)[1]).url, home);
+  assert.equal(`${JSON.parse(read('package.json')).homepage}/`, home);
+  assert.deepEqual([...read('site/sitemap.xml').matchAll(/<loc>(.+?)<\/loc>/g)].map(([, url]) => url), [home]);
+  assert.ok(read('site/robots.txt').includes(`Sitemap: ${home}sitemap.xml`));
+  const [{ has: [{ type, value }], destination, permanent }, ...more] = JSON.parse(read('site/vercel.json')).redirects;
+  assert.deepEqual([more.length, type, destination, permanent], [0, 'host', `${home}:path*`, true]);
+  const host = new RegExp(`^${value}$`);
+  assert.deepEqual(['getcallback-app.vercel.app', 'getcallback.xyz', 'www.getcallback.xyz'].map((name) => host.test(name)), [true, false, false], 'no loop');
+});
+
 test('the made-up offer in the pictures keeps the rules an offer is read by', async (t) => {
   const root = process.env.CALLBACK_ROOT = mkdtempSync(path.join(tmpdir(), 'callback-site-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
