@@ -249,6 +249,17 @@ test('an A/B test in their history says that they measured, and nothing else doe
   assert.deepEqual([left('Measured wrong orders down 23% in an **A/B test** on 10% of traffic', 0, 'measured'), left('Measured wrong orders down 23%', 1, 'measured'), left('Measured wrong orders down 23% in an A/B test', 1, 'measured'), left('Led an A/B test on 10% of traffic', 0, 'led')], [[], ['measured'], ['measured'], ['led']]);
 });
 
+test('a line of one employer under another one is refused, in its own words or in new ones', () => {
+  const jobs = [{ role: 'Software Engineer II', company: 'Zorvex Pay', dates: '2022 - Present', bullets: ['Built the refunds service in Go and PostgreSQL, which handles **1.2M requests a day**'] }, { role: 'Software Engineer', company: 'Tarn Freight', dates: '2020 - 2022', bullets: ['Wrote the route planner in Python and Django that 300 drivers use every day', 'Built the billing service in Go'] }];
+  const theirs = { ...approved, experience: jobs };
+  const facts = jobs.flatMap((job) => [`### ${job.company}`, `**${job.role}**`, ...job.bullets.map((line) => `- ${line}`)]).join('\n\n');
+  const wrong = (company, line, more = '') => unproven({ ...theirs, projects: [], awards: [], certifications: [], experience: jobs.map((job) => ({ ...job, bullets: job.company === company ? [line] : job.bullets })) }, theirs, facts + more).wrong ?? '';
+  for (const line of ['Built the refunds service in Go and PostgreSQL, which handles **1.2M requests a day**', 'Built the refunds service in Go, handling 1.2 million requests a day']) assert.match(wrong('Tarn Freight', line), /stands under Tarn Freight, and their history has it at Zorvex Pay/);
+  assert.match(wrong('Zorvex Pay', 'Wrote the route planner in Python and Django for 300 drivers'), /has it at Tarn Freight/);
+  for (const line of ['Built the refunds service in Go and PostgreSQL', 'Built a service in Go']) assert.doesNotMatch(wrong('Zorvex Pay', line), /stands under/, line);
+  assert.doesNotMatch(wrong('Zorvex Pay', 'Wrote the route planner in Python and Django', '\n\n- At Zorvex I also wrote the route planner in Python again'), /stands under/, 'what they told me can be of any job');
+});
+
 test('"brought down by 60%" is their "cut by 60%", and never the other way', () => {
   const own = ['- Cut the baking time by 60% with a second oven', '- Raised the baking time by 60% with a slower oven'];
   const left = (line, i) => unprovenVerbs({ line, sourceLine: own[i].slice(2), added: ['brought'] }, own);

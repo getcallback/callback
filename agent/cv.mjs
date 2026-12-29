@@ -247,6 +247,20 @@ function newSkills(skills, approved, own) {
   ) };
 }
 
+/** A line of one employer under another one. It is wrong for sure only when it is nearly all that line, and nothing they told me comes half as near to it for this employer. */
+function underAnother({ experience }, approved, facts) {
+  const plain = (line) => flat(unlinked(line).replaceAll('**', '').replace(/^[-*]\s+/, ''));
+  const theirs = approved.experience.flatMap(({ company, context, bullets }) => [context, ...bullets].filter(Boolean).map((line) => ({ company, line: plain(line) })));
+  // What stands only in their notes can be of any job.
+  const all = [...theirs, ...historyLines(facts).map((line) => ({ company: null, line: plain(line) })).filter(({ line }) => !theirs.some((one) => one.line === line))];
+  return experience.flatMap(({ company, bullets }) => bullets.flatMap((bullet) => {
+    const near = all.map((one) => ({ ...one, shared: sharedWords(bullet, one.line) }));
+    const nearest = (some) => near.filter(some).reduce((best, one) => (one.shared > (best?.shared ?? 0) ? one : best), null);
+    const [other, here] = [nearest((one) => one.company && one.company !== company), nearest((one) => !one.company || one.company === company)];
+    return other && other.shared > 2 && other.shared >= 0.75 * sharedWords(bullet, bullet) && 2 * (here?.shared ?? 0) <= other.shared ? [`"${bullet}" stands under ${company}, and their history has it at ${other.company}. Put it under that job, or leave it out.`] : [];
+  })).join(' ') || null;
+}
+
 /** What only their history can settle, before the page is built. `fresh` are the lines a rule cannot settle, for them to check. */
 export function unproven(payload, approved, facts, post = '') {
   const { experience, projects = [], awards = [], certifications = [] } = approved;
@@ -262,7 +276,7 @@ export function unproven(payload, approved, facts, post = '') {
     wrong: problems(
       title !== (approved.candidate.title ?? '') && headlineProblem(title, approved, facts), // the one on their own CV is theirs
       foreignName([...payload.projects.map((p) => p.name), ...payload.awards.map((a) => a.title), ...payload.certifications.map((c) => c.title)], own),
-      unknownName([namesOnly(title, post), ...lines], all), droppedCredit(lines, own), figures.wrong, ledNobody(lines, own), claims.wrong, plainSkills(payload.skills ?? [], facts), skills.wrong,
+      unknownName([namesOnly(title, post), ...lines], all), droppedCredit(lines, own), underAnother(payload, approved, facts), figures.wrong, ledNobody(lines, own), claims.wrong, plainSkills(payload.skills ?? [], facts), skills.wrong,
     ),
     fresh: [...newWording(lines, own).filter((sentence) => !inOnePart(sentence, parts)), ...figures.unsure, ...claims.unsure, ...skills.fresh, ...(newNames(title, all).length ? [title] : [])],
   };
