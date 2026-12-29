@@ -24,7 +24,7 @@ import { spacedPhone } from '../web/src/lib/you/start.mjs';
 
 const CODE_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TEMPLATE = path.join(CODE_ROOT, 'templates', 'one-page', 'cv-template.one-page.html');
-const LETTER_STYLE = 'body{line-height:1.5}.page{padding:.5in .55in}.contact{margin:.08in 0 .5in;font-size:9pt}p{margin-bottom:.16in}.page h1{font-size:20pt;font-weight:800;line-height:1}';
+const LETTER_STYLE = 'body{line-height:1.5}.page{padding:.5in .55in}.contact{margin:.08in 0 .5in;font-size:9pt}.contact a{border:0}p{margin-bottom:.16in}.page h1{font-size:20pt;font-weight:800;line-height:1}';
 
 const escape = (text) => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -33,7 +33,9 @@ export const shortCompany = (name) => String(name).replace(/(?:[,\s]+(?:private|
 
 export function letterHtml({ company, title, letter, letter_to: to }, { full_name: name, email, phone, linkedin } = {}, paper = 'a4', size = 11) {
   const style = readFileSync(TEMPLATE, 'utf8').match(/<style>([\s\S]*?)<\/style>/)[1].replace('{{PAGE_WIDTH}}', PAGE_WIDTHS[paper]);
-  const contact = [email, phone && spacedPhone(String(phone)), linkedin && shownUrl(linkedin)].filter(Boolean).map(escape).join(' &nbsp;|&nbsp; ');
+  // "linkedin/ada" is no address, so the whole one is behind it, as on the CV.
+  const site = linkedin && `<a href="https://${escape(linkedin.replace(/^https?:\/\//i, '')).replace(/"/g, '&quot;')}">${escape(shownUrl(linkedin))}</a>`;
+  const contact = [email && escape(email), phone && escape(spacedPhone(String(phone))), site].filter(Boolean).join(' &nbsp;|&nbsp; ');
   const body = [title && `Application for ${title}`, `Hi ${to ?? `${shortCompany(company)} team`},`, ...letter.trim().split(/\n{2,}/), `Kind regards,\n${name ?? ''}`].filter(Boolean).map((part) => `<p>${escape(part).replace(/\n/g, '<br>')}</p>`).join('\n');
   return `<!DOCTYPE html>\n<html lang="en"><head><meta charset="UTF-8"><title>${escape(name)}, letter to ${escape(company)}</title><style>${style}${LETTER_STYLE}body{font-size:${size}pt}</style></head>\n<body><div class="page"><h1>${escape(name)}</h1><div class="contact">${contact}</div>\n${body}\n</div></body></html>\n`;
 }

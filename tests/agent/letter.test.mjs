@@ -17,7 +17,7 @@ import { theirWords } from '../../agent/told.mjs';
 test('the letter page greets, signs and never lets text become markup', () => {
   const html = letterHtml({ company: 'A&B', title: 'Data <Lead>', letter: 'First <b>part</b>.\n\nSecond\nline.' }, { full_name: 'Ada Test', email: 'ada@example.test', linkedin: 'https://www.linkedin.com/in/ada/' });
   assert.match(html, /<p>Application for Data &lt;Lead&gt;<\/p>\n<p>Hi A&amp;B team,<\/p>\n<p>First &lt;b&gt;part&lt;\/b&gt;\.<\/p>\n<p>Second<br>line\.<\/p>\n<p>Kind regards,<br>Ada Test<\/p>/);
-  assert.match(html, /ada@example\.test &nbsp;\|&nbsp; linkedin\/ada</);
+  assert.match(html, /ada@example\.test &nbsp;\|&nbsp; <a href="https:\/\/www\.linkedin\.com\/in\/ada\/">linkedin\/ada<\/a></);
   assert.doesNotMatch(html, /\{\{/);
   assert.deepEqual([html.includes('width: 210mm'), letterHtml({ company: 'A', letter: 'B' }, {}, 'letter').includes('width: 8.5in')], [true, true]);
 });
