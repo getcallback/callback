@@ -153,11 +153,15 @@ export function whatTheyEarn(root = getCallbackRoot()) {
 export const keepsPay = (root = getCallbackRoot()) => /^- \*\*Current pay:\*\*.*\bPrivate\b/m.test(readText(path.join(root, 'modes', '_profile.md')));
 
 /** The same in their own words, which only mean that among their notes on pay: "I earn 28 LPA now", "At least 40 LPA". */
-const OWN_WORDS = /\b(?:walk away|(?:not|nothing|never|less|no less) (?:below|under|than)|at least|minimum|lowest|bottom line|down to|my (?:ctc|pay|salary|package)|I(?: am|['’]m)? (?:(?:only|just|still|now|currently) )*(?:earn|paid|get|getting|make|making|draw|drawing|on|at))\b[^\d$₹€£\n]{0,40}([$₹€£]?\s?\d[^\n]{0,32})/gi;
+const OWN_WORDS = /\b(?:walk away|(?:not|nothing|never|less|\w+n['’]t)(?: (?:go|take|accept|consider|work|for|anything|less))* (?:below|under|than)|(?:would|could|can|will|['’]d) (?:take|live with)|at least|minimum|lowest|bottom line|down to|my (?:ctc|pay|salary|package)|I(?: am|['’]m)? (?:(?:only|just|still|now|currently) )*(?:earn|paid|get|getting|make|making|draw|drawing|on|at))\b[^\d$₹€£\n]{0,40}([$₹€£]?\s?\d[^\n]{0,32})/gi;
+/** "40 LPA minimum", "40 LPA is the least I would take". */
+const LEAST_AFTER = /([$₹€£]?\s?\d(?:[^\n;.,]|[.,](?=\d)){0,24}?)\b(?:minimum|floor|least|lowest|bottom line|walk-?away)\b/gi;
 /** Where they are now, in a part of a sentence that asks for nothing: "Now at 28 LPA, want 55", "in hand 1.6 lakh a month". */
-const NOW = /\b(?:now|currently|presently|at present|at the moment|today|in[- ]hand|take[- ]home|earning|drawing)\b/i;
+const NOW = /\b(?:now|current(?:ly)?|present(?:ly)?|at the moment|today|in[- ]hand|take[- ]home|earning|drawing|last drawn|earned|drew|was (?:on|at|paid|getting|making))\b|^\W*(?:(?:total|fixed|annual) )?ctc\b/i;
+/** What others pay is no secret: "Companies now pay 60 LPA". */
+const OTHERS = /\b(?:market|companies|employers|roles|they(?!.*\bme\b))\b/i;
 const WANT = /\b(?:want|expect|ask|target|goal|aim|look|need|hop[ei]|should|(?:would|['’]d) (?:like|love))/i;
-const paidNow = (notes) => notes.split(/\n|[;.](?!\d)|,(?!\d)|\b(?:and|but)\b/i).map((part) => part.split(WANT)[0]).filter((part) => NOW.test(part))
+const paidNow = (notes) => notes.split(/\n|[;.](?!\d)|,(?!\d)|\b(?:and|but)\b/i).map((part) => part.split(WANT)[0]).filter((part) => NOW.test(part) && !OTHERS.test(part))
   .flatMap((part) => { const clear = clearAmounts(part); return clear.length || !/\b(?:at|on|earning|drawing|making|getting)\s+\d[\d.]*\W*$/i.test(part) ? clear : moneyIn(part).slice(0, 1); }).flatMap(({ could }) => could);
 /** Pay an employer must never read, as plain numbers: where they would walk away, what they would settle for, and what they earn now. A figure they also ask for in the open is no secret. */
 export function privatePay(root = getCallbackRoot()) {
@@ -166,7 +170,7 @@ export function privatePay(root = getCallbackRoot()) {
   const could = (words, most) => moneyIn(words ?? '').slice(0, most).flatMap((one) => one.could);
   const open = could(goal);
   const notes = profileSections(['Your Comp Targets'], root);
-  const own = [...notes.matchAll(OWN_WORDS)].flatMap((match) => clearAmounts(match[1]).slice(0, 1).flatMap((one) => one.could));
+  const own = [OWN_WORDS, LEAST_AFTER].flatMap((words) => [...notes.matchAll(words)]).flatMap((match) => clearAmounts(match[1]).slice(0, 1).flatMap((one) => one.could));
   return [...new Set([...could(minimum), ...said.flatMap((match) => could(match[1], 1)), ...own, ...paidNow(notes), ...whatTheyEarn(root)])].filter((n) => !open.includes(n));
 }
 
