@@ -100,6 +100,13 @@ export function Menu() {
     pages?.addEventListener("navigate", hold);
     return () => pages?.removeEventListener("navigate", hold);
   }, []);
+  // A window made wider hides More, and what is hidden and still open lets nobody press anything.
+  useEffect(() => {
+    const wide = matchMedia("(min-width: 48rem)");
+    const close = () => more.current?.close();
+    wide.addEventListener("change", close);
+    return () => wide.removeEventListener("change", close);
+  }, []);
   // A page left open says what was true on the day it was read.
   useEffect(() => eachDay({
     read: async () => { await answers(); router.refresh(); },

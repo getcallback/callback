@@ -633,6 +633,10 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await phone.getByRole("dialog", { name: "More" }).getByRole("link", { name: "Companies" }).click();
     await phone.waitForURL("**/companies");
     assert.equal(await phone.locator("dialog[open]").count(), 0, "More closes once they have picked a place");
+    await phone.getByRole("button", { name: /^More/ }).click();
+    await phone.setViewportSize({ width: 1100, height: 664 });
+    await phone.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Jobs" }).click({ timeout: 5_000 });
+    await phone.waitForURL("**/jobs");
     await phone.close();
   });
 
