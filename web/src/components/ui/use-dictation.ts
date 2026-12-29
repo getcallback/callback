@@ -49,8 +49,8 @@ const into = (box: HTMLTextAreaElement) => (from: number, to: number, text: stri
   box.dispatchEvent(new Event("input", { bubbles: true }));
 };
 
-/** Turn speech into words in a box as they are said: give `box` to the text box. */
-export function useDictation() {
+/** Turn speech into words in a box as they are said: give `box` to the text box. `atPress`: where the sound goes is said only at the press, so the browser is not asked before. A Chromium without a window crashes the page when it is asked. */
+export function useDictation({ atPress = false } = {}) {
   const box = useRef<HTMLTextAreaElement>(null);
   const supported = useSyncExternalStore(() => () => {}, () => Boolean(speech()), () => false);
   const [listening, setListening] = useState(false);
@@ -114,7 +114,7 @@ export function useDictation() {
       here = now === "computer";
     }
     if (running.current !== run) return;
-    if (!mac) setWay(here ? "computer" : "online");
+    setWay((known) => (mac ? known ?? "mac" : here ? "computer" : "online"));
 
     const recognition = new Speech();
     run.recognition = recognition;
@@ -142,7 +142,7 @@ export function useDictation() {
     recognition.start();
   }, [finish, stop]);
 
-  useEffect(() => { void (first ??= wayHere()).then((now) => setWay((known) => known ?? now)); }, []);
+  useEffect(() => { if (!atPress) void (first ??= wayHere()).then((now) => setWay((known) => known ?? now)); }, [atPress]);
   useEffect(() => {
     if (!listening) return;
     const timer = setInterval(() => setSeconds((n) => n + 1), 1_000);

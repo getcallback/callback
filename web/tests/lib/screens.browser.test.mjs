@@ -129,6 +129,18 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await page.close();
   });
 
+  await t.test("a page asks the browser about speech only when they press the microphone", async () => {
+    const page = await browser.newPage();
+    await page.addInitScript(() => { window.asked = 0; (window.SpeechRecognition ?? window.webkitSpeechRecognition).available = async () => { window.asked += 1; return "unavailable"; }; (window.SpeechRecognition ?? window.webkitSpeechRecognition).prototype.start = () => {}; });
+    await page.goto(new URL("/applications/call", url).href, { waitUntil: "networkidle" });
+    assert.equal(await page.evaluate("window.asked"), 0);
+    const microphone = page.getByRole("button", { name: /^Speak instead of typing/ }).first();
+    await microphone.click();
+    await page.getByRole("button", { name: /^Stop listening/ }).first().waitFor({ timeout: 5_000 });
+    assert.equal(await page.evaluate("window.asked"), 1);
+    await page.close();
+  });
+
   await t.test("code in a practice round runs, is kept, and lets the keyboard out", async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await page.goto(new URL(`/interviews/${practice}`, url).href);
@@ -439,6 +451,7 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await page.goto(new URL("/you/cv", url).href, { waitUntil: "networkidle" });
     await page.frameLocator("iframe").locator("[data-path]").nth(4).click();
+    await page.locator('button[aria-label="Bold"][aria-disabled=false]').waitFor(); // the tools hear of the line a moment after it
     await listen(page);
     await page.getByRole("button", { name: "Bold", exact: true }).focus();
     await page.keyboard.press("ArrowRight");
