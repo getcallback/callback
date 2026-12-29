@@ -70,7 +70,8 @@ const LINKS = ["linkedin", "github", "portfolio"];
 
 /** @param {Cv} cv @param {string} path @param {import("./types").Run[]} typed what the line says now, with how it looks @returns {Cv} */
 export function setRuns(cv, path, typed) {
-  const runs = typed.map((run) => ({ ...run, text: asPrinted(run.text) })); // a look is kept under the words as they print
+  let runs = typed.map((run) => ({ ...run, text: asPrinted(run.text) })); // a look is kept under the words as they print
+  if (plain(toMarkdown(runs)) !== runs.map((run) => run.text).join("")) runs = runs.map(beside); // "A*" cannot be bold between stars
   const keys = path.split(".");
   const field = keys.at(-1);
   const home = keys.slice(0, -1).join(".");
@@ -229,8 +230,10 @@ export function joinWithPrevious(cv, item) {
   return { cv: setRuns(without, `${list}.${at - 1}`, [...above, ...space, ...below]), item: `${list}.${at - 1}`, offset: words.length + space.length };
 }
 
+/** The bold and the italics of words, kept beside them. @param {import("./types").Run} run @returns {import("./types").Run} */
+const beside = ({ bold, em, look, ...run }) => ({ ...run, bold: false, em: false, look: bold || em ? { ...look, ...(bold && { w: 700 }), ...(em && { i: 1 }) } : look });
 /** Bold and italics as this line keeps them, and a link only where one can stand. */
-const fitting = (path, runs) => (PLAIN.test(path) ? runs.map(({ bold, em, href, look, ...run }) => ({ ...run, bold: false, em: false, href: linkable(path) ? href : null, look: bold || em ? { ...look, ...(bold && { w: 700 }), ...(em && { i: 1 }) } : look })) : runs);
+const fitting = (path, runs) => (PLAIN.test(path) ? runs.map((run) => ({ ...beside(run), href: linkable(path) ? run.href : null })) : runs);
 /** Put words where a stretch of a line was. @param {Cv} cv @param {string} path @param {number} start @param {number} end @param {import("./types").Run[]} runs @returns {Cv} */
 export function putIn(cv, path, start, end, runs) {
   const [before, rest] = cut(runsAt(cv, path), start);

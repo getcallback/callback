@@ -164,6 +164,17 @@ test("Bold goes on and off in a bullet for words that came from a line which kee
   assert.equal(format(off, [part], { bold: true }).projects[0].bullets[1], "**Pune** Used by 2 teams");
 });
 
+test("bold and italics change no word: a star of their own stays, and a part of italic words shows no marks", () => {
+  const path = "projects.0.bullets.1";
+  const line = (text) => ({ ...CV, projects: [{ ...CV.projects[0], bullets: ["First", text] }] });
+  const words = (cv) => runsAt(cv, path).map((run) => run.text).join("");
+  const grade = format(line("Got an A* in maths"), [{ path, start: 7, end: 9 }], { bold: true });
+  assert.deepEqual([words(grade), has(grade, { path, start: 7, end: 9 }, { bold: true }), has(grade, { path, start: 0, end: 3 }, { bold: true })], ["Got an A* in maths", true, false]);
+  assert.deepEqual(words(format(grade, [{ path, start: 7, end: 9 }], { bold: true })), "Got an A* in maths");
+  const part = format(line("Wrote _all of_ it"), [{ path, start: 7, end: 9 }], { italic: true });
+  assert.deepEqual([words(part), [6, 7, 9].map((at) => has(part, { path, start: at, end: at + 1 }, { italic: true }))], ["Wrote all of it", [true, false, true]]);
+});
+
 test("a design is only what can be set, and can be read", () => {
   assert.deepEqual(cleanDesign({ size: 99, margin: 1, lines: "x", bullet: "dash", top: "left", rule: "}body{", color: "#ffff00", ink: "#1e3a5f", font: "Comic Sans" }), { size: 12, margin: 5, bullet: "dash", ink: "#1e3a5f" });
   assert.deepEqual([cleanDesign({ top: "left" }), cleanDesign(null), readable("#ffffff"), readable("#008080"), readable("red")], [undefined, undefined, false, true, false]);
