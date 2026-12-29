@@ -31,6 +31,7 @@ test('the line that repairs the browser downloads it too, and is one that the te
   assert.equal(line('/n/node', false, true), '/n/node cli install --with-deps chromium');
   assert.equal(line('C:\\n\\node.exe', true, false), 'C:\\n\\node.exe cli install chromium');
   assert.equal(line('C:\\Program Files\\node.exe', true, false), '& "C:\\Program Files\\node.exe" cli install chromium');
+  assert.equal(line("C:\\O'Brien\\node.exe", true, false), '& "C:\\O\'Brien\\node.exe" cli install chromium');
 });
 
 test('the whole browser is downloaded only where no Google Chrome can fill in the forms', () => {

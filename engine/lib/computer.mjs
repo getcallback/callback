@@ -16,8 +16,8 @@ export const OURS = path.join(ROOT, '.callback');
 export const SERVICE = path.join(ROOT, 'web', 'scripts', 'web-service.mjs');
 export const OPENER = path.join(ROOT, 'desktop', 'open.mjs');
 
-/** A path as a person would type it. Windows PowerShell does not read `~` in what it hands to a program. */
-export const short = (file, home = homedir()) => (/\s/.test(file) ? `"${file}"` : !WIN && file.startsWith(home + path.sep) ? `~${file.slice(home.length)}` : file);
+/** A path as a person would type it. In quotes when a terminal reads one of its signs as more than a name, as the one in O'Brien. Windows PowerShell does not read `~` in what it hands to a program. */
+export const short = (file, home = homedir()) => (/[^\p{L}\p{M}\p{N}._~/\\:-]/u.test(file) ? `"${file}"` : !WIN && file.startsWith(home + path.sep) ? `~${file.slice(home.length)}` : file);
 /** The line that installs, repairs, updates or removes Callback, from any folder. It finds its own Node. */
 export const installLine = (...flags) => [WIN ? `powershell -ExecutionPolicy Bypass -File ${short(path.join(ROOT, 'install.ps1'))}` : `sh ${short(path.join(ROOT, 'install.sh'))}`, ...flags].join(' ');
 /** Where such a line is typed. */

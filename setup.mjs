@@ -243,7 +243,7 @@ async function getClaude() {
 /** Google Chrome fills in the forms, where it is. Then the smaller part of Chromium that draws the PDFs is enough, and 200 MB less to download. */
 export const browserParts = (chrome = hasChrome()) => ['install', ...(chrome ? ['--only-shell'] : []), 'chromium'];
 /** The line that gets that browser. The download can be what failed. PowerShell takes a path in quotes for a program only after `&`, and Playwright gets system libraries only with apt. */
-export const browserLine = (node = process.execPath, windows = WIN, apt = existsSync('/usr/bin/apt-get')) => `${windows && /\s/.test(node) ? '& ' : ''}${short(node)} ${short(PLAYWRIGHT)} install ${apt ? '--with-deps ' : ''}chromium`;
+export const browserLine = (node = process.execPath, windows = WIN, apt = existsSync('/usr/bin/apt-get')) => `${windows && short(node).startsWith('"') ? '& ' : ''}${short(node)} ${short(PLAYWRIGHT)} install ${apt ? '--with-deps ' : ''}chromium`;
 
 const DRAWS = ['--input-type=module', '-e', "import { chromium } from 'playwright'; await (await chromium.launch()).close();"];
 /** A download that breaks off is tried once more. */
