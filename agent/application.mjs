@@ -30,9 +30,9 @@ import { deniedWords } from './untrue.mjs';
 const PROMPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'prompts', 'application.md');
 const TELLS = ['I am excited', 'passionate', 'thrilled', 'leverage', 'delve', 'proven track record', 'fast-paced', 'at the intersection of'];
 const LETTER_WORDS = 240;
-/** The greeting and the sign-off, which `letterHtml` puts around a letter. */
-const GREETS = /^\s*(?:dear|hi|hello|to whom)\b[^\n]{0,60}?(?:[,:!]|\n)/i;
-const SIGNS = /\n\s*(?:(?:kind(?:est)?|best|warm(?:est)?) (?:regards|wishes)|regards|best|sincerely|yours (?:sincerely|faithfully|truly)|thank you|thanks|cheers)\b,?\s*(?:\n[^\n]{0,60})?\s*$/i;
+/** The greeting and the sign-off, which `letterHtml` puts around a letter. In any words, a short first line that ends in a comma is one, and so is one above their name. */
+const GREETS = /^\s*(?:(?:dear|hi|hello|to whom)\b[^\n]{0,60}?(?:[,:!]|\n)|[^\n.?,]{2,50}[,!][ \t]*\n)/i;
+const SIGNS = /\n\s*(?:(?:(?:kind(?:est)?|best|warm(?:est)?) (?:regards|wishes)|regards|best|sincerely|yours (?:sincerely|faithfully|truly)|thank you|thanks|cheers)\b,?|[^\n.?!:;]{2,40},(?=\s*\n))\s*(?:\n[^\n]{0,60}){0,3}\s*$/i;
 /** "[Hiring Manager]" is left to fill in, and "rows[i]" is not. */
 const GAP = /(?<![\p{L}\p{N}_)\]])\[\p{L}[^\]\n]*\]/u;
 /** What is wrong with a letter as a letter. `before`: the one a change started from, where a greeting of theirs stays. */

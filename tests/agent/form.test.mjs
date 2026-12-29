@@ -149,7 +149,7 @@ test('a letter goes out as plain text, never empty, with one greeting and nothin
   const write = (letter, more = {}, answer = '') => writeApplication({ job, post: '', evaluation: { needs: [], gaps: [], strengths: [] }, research: {}, ...more,
     ask: async ({ check }) => { const made = { letter, answers: usual.map(() => ({ answer, needs_you: false })), left_out: [] }; wrong = check(made, 0); return made; } });
   for (const [letter, why] of [['', /letter is empty/], ['I build **search tools**.', /marks/], ['# Letter\n\nI build tools.', /marks/], ['<p>I build tools.</p>', /marks/], ['I build tools.\\n\\nYou do too.', /marks/],
-    ['Dear Hiring Manager,\n\nI build tools.', /added for you/], ['I build tools.\n\nKind regards,\nTara Quill', /added for you/], ['I build tools. [Say why you want this job]', /fills that in/]]) { await write(letter); assert.match(wrong ?? '', why, letter); }
+    ['Dear Hiring Manager,\n\nI build tools.', /added for you/], ['I build tools.\n\nKind regards,\nTara Quill', /added for you/], ['Good morning,\n\nI build tools.', /added for you/], ['I build tools.\n\nThanks and regards,\nTara Quill\n98765 43210', /added for you/], ['I build tools. [Say why you want this job]', /fills that in/]]) { await write(letter); assert.match(wrong ?? '', why, letter); }
   for (const letter of ['I build tools.\n\nThank you for reading this.', 'I read rows[i] twice, and 2 ** 10 is 1,024.']) { await write(letter); assert.doesNotMatch(wrong ?? '', /marks|added for you|fills/, letter); }
   await write('Dear Asha,\n\nI build tools.', { wish: 'Shorter', now: { letter: 'Dear Asha,\n\nI build many tools.', answers: [] } });
   assert.doesNotMatch(wrong ?? '', /added for you/, 'a greeting that they typed stays');
