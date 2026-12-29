@@ -180,7 +180,8 @@ chrome("a form that marks what it needs with a class, and names a file beside it
 
 chrome("a needed question over a list that is drawn from nothing I know is listed, and a heading with a star is not", async (t) => {
   const { fields, said } = await fill(t, `<form><div><div class="label">Full name *</div><input name="name"></div><div><div class="label">Notice period *</div><div><x-list tabindex="0"><span>None</span></x-list><input type="hidden"></div></div>
-    <div><label>Resume *</label><div tabindex="0">Drop your file here</div></div><div><p class="label">About you *</p><div><label>City <input name="city"></label></div></div><div><label>Shoe size</label><div tabindex="0">None</div></div></form>`, { "Full name": "Tara Quill", Notice: "30 days" });
-  assert.deepEqual(fields.map(({ label, type }) => [label, type]), [["Full name *", "text"], ["City", "text"], ["Notice period *", "text"], ["Resume *", "file"]]);
-  assert.deepEqual(said, { "fill-unverified": ["Notice period *", "Resume *"] });
+    <div><label>Resume *</label><div tabindex="0">Drop your file here</div></div><div><p class="label">About you *</p><div><label>City <input name="city"></label></div></div><div><label>Shoe size</label><div tabindex="0">None</div></div>
+    <div><label>Photo upload *</label><button type="button">Attach</button></div><div><label>Second part *</label></div><label>Need a visa? *<div class="select2-container"><a>Please select</a></div><select name="visa" class="select2-offscreen"><option>No</option></select></label></form><form><div><label>Resume</label><input type="file"></div></form>`, { "Full name": "Tara Quill", Notice: "30 days" });
+  assert.deepEqual(fields.map(({ label, type }) => [label, type]), [["Full name *", "text"], ["City", "text"], ["Need a visa? *", "select"], ["Resume", "file"], ["Notice period *", "text"], ["Photo upload *", "file"]], "the CV has its box in a form of its own");
+  assert.deepEqual(said, { "fill-unverified": ["Notice period *", "Photo upload *"] });
 });

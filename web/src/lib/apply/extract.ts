@@ -40,7 +40,7 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
     const pure = (node: Element | null): string => {
       if (!node) return "";
       const c = node.cloneNode(true) as Element;
-      c.querySelectorAll?.("input, select, textarea, option, button, a[class*='btn' i], [role=option], [class*='menu' i]").forEach((n) => n.remove());
+      c.querySelectorAll?.("input, select, textarea, option, button, a[class*='btn' i], [role=option], [class*='menu' i], [class*='select2' i]").forEach((n) => n.remove());
       return normalize(c.textContent);
     };
     // A heading that also wraps the radios: drop each option's label, so a star after the question stays at the end.
@@ -476,9 +476,11 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
     for (const node of Array.from(document.querySelectorAll('form label, form legend, form [class*="label" i]'))) {
       const label = pure(node);
       if (label.length > 200 || !/[*\u2731]$|\(required\)$/i.test(label) || !isVisibleNode(node) || node.querySelector('label, [class*="label" i]') || node.parentElement?.closest('[class*="label" i]')) continue;
-      let box = node.parentElement;
-      while (box && box.tagName !== "FORM" && pure(box) === label && !box.querySelector(real)) box = box.parentElement;
-      if (!box || box.tagName === "FORM" || box.querySelector(`${real}, [data-co-field]`) || fields.some((field) => normalize(String(field.label)) === label)) continue;
+      let box = node.parentElement!;
+      while (box.tagName !== "FORM" && box.parentElement!.tagName !== "FORM" && pure(box) === label && !box.querySelector(real)) box = box.parentElement!;
+      const bare = (text: unknown) => normalize(String(text).replace(/[*\u2731]|\(required\)/gi, ""));
+      if (box.tagName === "FORM" || box.querySelector(`${real}, [data-co-field]`) || fields.some((field) => bare(field.label) === bare(label))) continue;
+      if (pure(box) === label && !box.querySelector("button, [role=button], [tabindex]")) continue; // nothing to answer in
       fields.push({ id: `co${n++}`, type: /\b(cv|resume|upload|file)\b/i.test(label) ? "file" : "text", label, required: true });
     }
     if (known.length) {
