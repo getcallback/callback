@@ -355,7 +355,7 @@ export async function verifyFill(frame: Frame, fields: ApplyField[], answers: Re
       .filter((f) => f.type === "checkbox" && f.options.length)
       .map((f) => [f.id, checkboxSelections(answers[f.id] || "", f.options).map(normOption)]),
   );
-  type Combo = { label: string; intended: string; actual: string; required: boolean };
+  type Combo = { id: string; intended: string; actual: string; required: boolean };
   type R = { mismatches: string[]; requiredEmpty: string[]; unverified: string[]; flagged: boolean; comboboxes: Combo[] };
   let readFailed = false;
   const res = await frame
@@ -366,12 +366,12 @@ export async function verifyFill(frame: Frame, fields: ApplyField[], answers: Re
         const mismatches: string[] = [];
         const requiredEmpty: string[] = [];
         const unverified: string[] = [];
-        const comboboxes: { label: string; intended: string; actual: string; required: boolean }[] = [];
-        const note = (label: string, intended: string | undefined, actual: string, required: boolean) => {
+        const comboboxes: { id: string; intended: string; actual: string; required: boolean }[] = [];
+        const note = (id: string, intended: string | undefined, actual: string, required: boolean) => {
           if (intended && intended.trim()) {
-            if (norm(actual) !== norm(intended)) mismatches.push(label);
+            if (norm(actual) !== norm(intended)) mismatches.push(id);
           } else if (required && !norm(actual)) {
-            requiredEmpty.push(label);
+            requiredEmpty.push(id);
           }
         };
         for (const f of meta) {
@@ -381,7 +381,7 @@ export async function verifyFill(frame: Frame, fields: ApplyField[], answers: Re
             // A file field is filled from the CV path, not from the answers. Any other field we meant to fill, and every
             // required one, counts as unverified when it is gone.
             const answered = f.type !== "file" && typeof intended === "string" && intended.trim();
-            if (f.required || answered) unverified.push(f.label);
+            if (f.required || answered) unverified.push(f.id);
             continue;
           }
           if (f.type === "file") {
@@ -389,8 +389,8 @@ export async function verifyFill(frame: Frame, fields: ApplyField[], answers: Re
             // its name instead.
             const filesEl = el as HTMLInputElement;
             const has = !!(filesEl.files && filesEl.files.length > 0) || !!(intended && document.body.innerText.includes(intended));
-            if (f.required && !has) requiredEmpty.push(f.label);
-            else if (intended && !has) mismatches.push(f.label);
+            if (f.required && !has) requiredEmpty.push(f.id);
+            else if (intended && !has) mismatches.push(f.id);
             continue;
           }
           if (f.type === "checkbox" && Array.isArray(f.options) && f.options.length) {
@@ -398,15 +398,15 @@ export async function verifyFill(frame: Frame, fields: ApplyField[], answers: Re
             const selected = grp.filter((box) => box.checked).map((box) => norm(box.getAttribute("data-co-option") || box.value || ""));
             const wanted = checkboxWanted[f.id] || [];
             const same = selected.length === wanted.length && wanted.every((part) => selected.includes(part));
-            if (wanted.length && !same) mismatches.push(f.label);
-            if (f.required && selected.length === 0) requiredEmpty.push(f.label);
+            if (wanted.length && !same) mismatches.push(f.id);
+            if (f.required && selected.length === 0) requiredEmpty.push(f.id);
             continue;
           }
           if (f.type === "checkbox") {
             const on = (el as HTMLInputElement).checked;
-            if (intended && intended.trim() && checkedWord(intended) !== on) mismatches.push(f.label);
+            if (intended && intended.trim() && checkedWord(intended) !== on) mismatches.push(f.id);
             // An intended "false" matches an unchecked box, but a required box still has to be checked.
-            if (f.required && !on) requiredEmpty.push(f.label);
+            if (f.required && !on) requiredEmpty.push(f.id);
             continue;
           }
           if (f.type === "radio") {
@@ -415,11 +415,11 @@ export async function verifyFill(frame: Frame, fields: ApplyField[], answers: Re
             const actual = chosen ? (chosen.getAttribute("data-co-option") || chosen.value || "") : "";
             const matches = !!(intended && intended.trim() && chosen && (norm(actual) === norm(intended) || norm(chosen.value) === norm(intended)));
             if (intended && intended.trim()) {
-              if (!matches) mismatches.push(f.label);
+              if (!matches) mismatches.push(f.id);
             } else if (chosen) {
               // A selected radio with no intended answer was not one we listed.
-              mismatches.push(f.label);
-            } else if (f.required && !chosen) requiredEmpty.push(f.label);
+              mismatches.push(f.id);
+            } else if (f.required && !chosen) requiredEmpty.push(f.id);
             continue;
           }
           if (f.combobox) {
@@ -431,9 +431,9 @@ export async function verifyFill(frame: Frame, fields: ApplyField[], answers: Re
             const ph = shell?.querySelector('.select__placeholder, [class*="placeholder" i]');
             const svText = (sv?.textContent || "").trim();
             const intendedText = typeof intended === "string" ? intended : "";
-            if (svText) comboboxes.push({ label: f.label, intended: intendedText, actual: svText, required: f.required });
-            else if (ph && (ph as HTMLElement).offsetParent !== null) comboboxes.push({ label: f.label, intended: intendedText, actual: "", required: f.required });
-            else if (f.required || intendedText.trim()) unverified.push(f.label);
+            if (svText) comboboxes.push({ id: f.id, intended: intendedText, actual: svText, required: f.required });
+            else if (ph && (ph as HTMLElement).offsetParent !== null) comboboxes.push({ id: f.id, intended: intendedText, actual: "", required: f.required });
+            else if (f.required || intendedText.trim()) unverified.push(f.id);
             continue;
           }
           if ((el as HTMLSelectElement).tagName === "SELECT") {
@@ -446,11 +446,11 @@ export async function verifyFill(frame: Frame, fields: ApplyField[], answers: Re
               .map((part) => (part || "").replace(/\s+/g, " ").trim())
               .filter((part) => !blankish(part));
             if (intended && intended.trim()) {
-              if (!texts.some((part) => norm(part) === norm(intended))) mismatches.push(f.label);
-            } else if (f.required && (blankish(value) || texts.length === 0)) requiredEmpty.push(f.label);
+              if (!texts.some((part) => norm(part) === norm(intended))) mismatches.push(f.id);
+            } else if (f.required && (blankish(value) || texts.length === 0)) requiredEmpty.push(f.id);
             continue;
           }
-          note(f.label, intended, (el as HTMLInputElement).value || "", f.required);
+          note(f.id, intended, (el as HTMLInputElement).value || "", f.required);
         }
         const errSel = '[aria-invalid="true"], [role="alert"], [class*="error" i]:not([class*="clear" i]):not([class*="error-free" i])';
         const flagged = (Array.from(document.querySelectorAll(errSel)) as HTMLElement[]).some((e) => {
@@ -463,22 +463,24 @@ export async function verifyFill(frame: Frame, fields: ApplyField[], answers: Re
     )
     .catch(() => {
       readFailed = true;
-      return { mismatches: [], requiredEmpty: [], unverified: meta.map((f) => f.label), flagged: false, comboboxes: [] } as R;
+      return { mismatches: [], requiredEmpty: [], unverified: meta.map((f) => f.id), flagged: false, comboboxes: [] } as R;
     });
 
   for (const box of res.comboboxes ?? []) {
     const intended = box.intended.trim();
     if (intended) {
-      if (!comboboxDisplayMatches(box.actual, intended)) res.mismatches.push(box.label);
+      if (!comboboxDisplayMatches(box.actual, intended)) res.mismatches.push(box.id);
     } else if (box.required && !box.actual.trim()) {
-      res.requiredEmpty.push(box.label);
+      res.requiredEmpty.push(box.id);
     }
   }
 
   const out: ApplyIssue[] = [];
-  if (res.mismatches.length) out.push({ level: "warn", code: "fill-mismatch", labels: res.mismatches });
-  if (res.requiredEmpty.length) out.push({ level: "warn", code: "required-empty", labels: res.requiredEmpty });
-  if (res.unverified.length) out.push({ level: "warn", code: "fill-unverified", labels: res.unverified });
+  // Two fields can have the same words, so the id says which one it is.
+  const about = (code: string, ids: string[]) => { if (ids.length) out.push({ level: "warn", code, ids, labels: ids.map((id) => meta.find((f) => f.id === id)!.label) }); };
+  about("fill-mismatch", res.mismatches);
+  about("required-empty", res.requiredEmpty);
+  if (res.unverified.length) about("fill-unverified", res.unverified);
   else if (readFailed) out.push({ level: "warn", code: "fill-unverified" });
   if (res.flagged) out.push({ level: "warn", code: "validation" });
   return out;

@@ -310,10 +310,10 @@ async function fill(run: Run & { sessionId: string }, n: string) {
   const { steps, issues, more } = filled;
   if (issues.some((issue) => issue.level === "block")) return stop(run, n, { code: "login-wall" });
 
-  const { empty } = landed(run, fields, values, filled, Boolean(letter));
+  const { unmet } = landed(run, fields, values, filled, Boolean(letter));
   await addAsked(run, n, more);
   await leaveOutUnasked(run, n); // before the window is theirs: if this fails, the form is closed
-  if (handoffAllowed({ fields: [...fields, ...more], answers: values, cvAttached: Boolean(cvPath), steps, unmetLabels: [...empty] })) await handOver(run);
+  if (handoffAllowed({ fields: [...fields, ...more], answers: values, cvAttached: Boolean(cvPath), steps, unmetLabels: unmet })) await handOver(run);
   if (state.notes.includes("multi-step")) await toCopy(run, n);
   state.phase = "filled";
 }
@@ -327,18 +327,17 @@ async function addAsked(run: Run, n: string, more: Fields) {
 
 /** Says of each answer, the CV and the letter whether it is in the form now. */
 function landed({ state, cvPath }: Run, fields: Fields, values: Record<string, string>, { steps, issues, navigated }: Awaited<ReturnType<typeof fillSession>>, letter: boolean) {
-  const labels = (...codes: string[]) => new Set(issues.filter((issue) => codes.includes(issue.code)).flatMap((issue) => issue.labels ?? []));
-  const [empty, wrong] = [labels("required-empty"), labels("fill-mismatch", "fill-unverified")];
-  const name = new Map(fields.map((field) => [field.id, field.label]));
+  const about = (...codes: string[]) => issues.filter((issue) => codes.includes(issue.code));
+  const [empty, wrong] = [about("required-empty"), about("fill-mismatch", "fill-unverified")].map((all) => new Set(all.flatMap((issue) => issue.ids ?? [])));
   const failed = new Set(steps.filter((step) => !step.ok).map((step) => step.fieldId));
-  for (const q of state.questions) q.missed = Boolean(q.value) && !q.by_hand && !q.there && (failed.has(q.id) || !values[q.id] || wrong.has(name.get(q.id)!) || empty.has(name.get(q.id)!));
+  for (const q of state.questions) q.missed = Boolean(q.value) && !q.by_hand && !q.there && (failed.has(q.id) || !values[q.id] || wrong.has(q.id) || empty.has(q.id));
   const cvFields = fields.filter((field) => field.type === "file" && isResumeLabel(field.label));
-  if (cvPath && cvFields.length) state.cv.state = cvFields.some((field) => failed.has(field.id) || empty.has(field.label) || wrong.has(field.label)) ? "refused" : "attached";
-  for (const q of state.questions) if (q.letter) q.letter = q.there ? "attached" : letter && !failed.has(q.id) && !empty.has(name.get(q.id)!) && !wrong.has(name.get(q.id)!) ? "attached" : "refused";
+  if (cvPath && cvFields.length) state.cv.state = cvFields.some((field) => [failed, empty, wrong].some((some) => some.has(field.id))) ? "refused" : "attached";
+  for (const q of state.questions) if (q.letter) q.letter = q.there ? "attached" : letter && ![failed, empty, wrong].some((some) => some.has(q.id)) ? "attached" : "refused";
   if (navigated) state.notes.push("moved");
   if (issues.some((issue) => issue.code === "validation")) state.notes.push("validation");
 
-  return { empty };
+  return { unmet: about("required-empty").flatMap((issue) => issue.labels ?? []) };
 }
 
 /**

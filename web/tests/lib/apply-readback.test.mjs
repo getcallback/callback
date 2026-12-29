@@ -45,7 +45,7 @@ test("a combobox display matches the answer the fill step would click", async ()
         unverified: [],
         flagged: false,
         comboboxes: [
-          { label: "Office", intended: "Springfield", actual: "Springfield, IL", required: true },
+          { id: "office", intended: "Springfield", actual: "Springfield, IL", required: true },
         ],
       });
     },
@@ -61,8 +61,8 @@ test("a combobox display matches the answer the fill step would click", async ()
     unverified: [],
     flagged: false,
     comboboxes: [
-      { label: "Office", intended: "Springfield", actual: "Chicago, IL", required: true },
-      { label: "Site", intended: "", actual: "", required: true },
+      { id: "office", intended: "Springfield", actual: "Chicago, IL", required: true },
+      { id: "site", intended: "", actual: "", required: true },
     ],
   });
   const missed = await verifyFill(frame, [

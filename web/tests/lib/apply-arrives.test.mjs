@@ -22,14 +22,14 @@ before(async () => { browser = await chromium.launch({ channel: "chrome", headle
 after(async () => { await browser?.close(); rmSync(folder, { recursive: true, force: true }); });
 
 /** Open a page, and fill in the answers by the first words of each label. `said`: what the app is told of each label. */
-async function fill(t, html, answers, { cv, server, meanwhile } = {}) {
+async function fill(t, html, answers, { cv, server, meanwhile, also } = {}) {
   const page = await browser.newPage();
   t.after(() => page.close());
   page.setDefaultTimeout(1500);
   await page.route("https://jobs.example.test/**", (route) => (route.request().isNavigationRequest() ? route.fulfill({ contentType: "text/html", body: html }) : server(route)));
   await page.goto("https://jobs.example.test/7");
   const { fields } = await extractForm(page.mainFrame());
-  const values = Object.fromEntries(Object.entries(answers).map(([label, value]) => [fields.find((f) => f.label.startsWith(label)).id, value]));
+  const values = Object.fromEntries(Object.entries(answers).map(([label, value]) => [fields.find((f) => f.label.startsWith(label)).id, value]).concat(Object.entries(also?.(fields) ?? {})));
   await meanwhile?.(page);
   globalThis.__coApplySessions.set("one", { id: "one", url: "about:blank", title: "", fields, page, frame: page.mainFrame(), context: page.context(), createdAt: Date.now() });
   t.after(() => globalThis.__coApplySessions.delete("one"));
@@ -72,4 +72,9 @@ chrome("a form that the page loads or draws again gets its answers, and another 
   assert.deepEqual((await fill(t, drawn, answers)).inForm, whole);
   const news = await fill(t, form, answers, { meanwhile: (page) => page.setContent('<h1>This took too long</h1><label>Email <input name="email"></label>') });
   assert.deepEqual([news.inForm, news.steps.some((step) => step.ok)], [{ email: "" }, false]);
+});
+
+chrome("of two fields with the same words, only the one that did not take its answer is told", async (t) => {
+  const { issues, fields } = await fill(t, `<form>${NAME}<label>Year you started <input name="job"></label><label>Year you started <input name="school" onblur="this.value = ''"></label></form>`, { "Full name": "Tara Quill" }, { also: ([, job, school]) => ({ [job.id]: "2019", [school.id]: "2015" }) });
+  assert.deepEqual(issues, [{ level: "warn", code: "fill-mismatch", ids: [fields[2].id], labels: ["Year you started"] }]);
 });
