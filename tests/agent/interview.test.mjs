@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { awayIn, BUSY, ClaudeLimitError } from '../../agent/claude.mjs';
 import {
-  addStory, change, answerAgain, answerScore, choosePace, editStory, exerciseNow, finish, listSessions, loadSession, loadStories, loadTarget, nextQuestion, planAhead, planId, removeStory, renameStory, resumeSession, roundsFor, saveAnswer, sessionScore, startPlan, startPractice, startReal, unconfirmedNumbers, viewSession, withoutUnconfirmed,
+  addStory, change, answerAgain, answerScore, choosePace, editStory, exerciseNow, finish, freshTurn, listSessions, loadSession, loadStories, loadTarget, nextQuestion, planAhead, planId, removeStory, renameStory, resumeSession, roundsFor, saveAnswer, sessionScore, startPlan, startPractice, startReal, unconfirmedNumbers, viewSession, withoutUnconfirmed,
 } from '../../agent/interview.mjs';
 import { loadApplications } from '../../agent/applications.mjs';
 import { cannotRun, checkCodeFeedback, checksFor, checkTested, proveTests, UNTESTED } from '../../agent/interview-code.mjs';
@@ -475,6 +475,16 @@ test('a coding round gives a problem, reads the code, and remembers the techniqu
   assert.equal(loadSession(next.id, root).language, 'Go');
   await thinkOfQuestion(next.id, root, async (options) => { asked = options; return problem; });
   assert.match(asked.system, /needs this technique: sliding window/);
+});
+
+test('a new round opens in the language of their newest answer', async (t) => {
+  const root = rootWith(t);
+  for (const [day, language] of [['01', 'Python'], ['20', 'Java']]) {
+    const { id } = startPractice({ round: 'dsa', track: 'backend' }, root);
+    await change(id, () => ({ at: `2026-12-${day}T10:00:00.000Z`, turns: [freshTurn({ question: 'q', tests: 't', follow_up: false })] }), root);
+    await saveAnswer(id, { text: '', code: { language, text: 'x' } }, root);
+  }
+  assert.equal(startPractice({ round: 'dsa', track: 'backend' }, root).language, 'Java');
 });
 
 test('a verdict on code has to agree with what was traced', () => {

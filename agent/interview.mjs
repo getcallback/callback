@@ -348,7 +348,8 @@ export const freshTurn = ({ question, tests, follow_up, shown = null, pattern = 
 const newId = () => `${localToday()}-${randomBytes(3).toString('hex')}`;
 const jobOf = (target) => target && { n: target.n, company: target.company, title: target.title };
 
-const lastLanguage = (root) => listSessions(root).flatMap((s) => s.turns ?? []).findLast((t) => t.code && t.code.language !== 'SQL')?.code.language;
+/** The newest practice comes first in the list. Its last answer is at the end. */
+const lastLanguage = (root) => listSessions(root).map((s) => s.turns?.findLast((t) => t.code && t.code.language !== 'SQL')).find(Boolean)?.code.language;
 
 /** `story` is the title of a saved story they want to practise telling. `short`: one short exercise, about `spot` when it is there: something that went badly before. `track` is the kind of work, when there is no job. `write` is the language they picked for code. `after` is the real interview it follows, in place of a round. */
 export function startPractice({ round: picked, after = null, n = null, story = null, short = false, spot = null, track = null, write = null }, root) {
