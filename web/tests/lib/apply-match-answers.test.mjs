@@ -34,6 +34,16 @@ test("prepared answers come first, then the letter, then the profile", () => {
   assert.deepEqual([q["Company name"].value, q["Company name"].yours], ["", true]);
 });
 
+test("the name, email and phone of another person are never the ones of the person who applies", () => {
+  const filled = (...labels) => matchFields({ fields: labels.map((label, i) => field(label, { id: i })), kit, profile }).map(({ value }) => value);
+  const [mail, phone] = [profile.candidate.email, profile.candidate.phone];
+  assert.deepEqual(filled("First name", "Last name", "Email", "Phone", "LinkedIn", "Reference name", "Company", "Email address", "Mobile"), ["Ada", "Test Person", mail, phone, "https://linkedin.com/in/ada-test", "", "", "", ""]);
+  assert.deepEqual(filled("Full name", "Email", "Phone number", "Name", "Email", "Phone"), ["Ada Test Person", mail, phone, "", "", ""]);
+  assert.deepEqual(filled("Your name", "Your email", "Name", "Email"), ["Ada Test Person", mail, "", ""]);
+  assert.deepEqual(filled("Last name", "First name", "Legal first name", "Email", "Phone", "City", "Emergency contact name", "Phone", "GitHub", "Your full name"), ["Test Person", "Ada", "Ada", mail, phone, "Testville", "", "", "", "Ada Test Person"]);
+  assert.deepEqual(filled("Name of the employee who referred you", "Preferred first name", "First name", "Last name", "Email"), ["", "", "Ada", "Test Person", mail]);
+});
+
 test("personal, legal and pay questions stay with the user unless the profile states the fact", () => {
   const yesNo = { type: "radio", options: ["Yes", "No"], required: true };
   const q = match([field("Expected CTC", { required: true }), field("Current CTC"), field("Gender", { type: "select", options: ["Woman", "Man"] }), field("Will you require visa sponsorship to work in Testland?", yesNo), field("Are you authorized to work in Elsewhere?", yesNo), field("Years of experience", { type: "number" })]);
