@@ -13,7 +13,7 @@ import { claimsWithoutProof } from '../../agent/letter.mjs';
 import { writeMessage } from '../../agent/message.mjs';
 import { loadAsks, saveConnections } from '../../agent/network.mjs';
 import { readOffer } from '../../agent/offer.mjs';
-import { privatePay } from '../../agent/person.mjs';
+import { noticeWords, privatePay } from '../../agent/person.mjs';
 import { writePitch } from '../../agent/pitch.mjs';
 import { aboutThem, theirWords } from '../../agent/told.mjs';
 import { inDigits } from '../../web/src/lib/money.mjs';
@@ -222,6 +222,7 @@ test('a long text without a full stop does not hold the queue', () => {
 
 test('what they keep out proves nothing', () => {
   assert.equal(theirWords('## Claims To Keep Out\n\n- Led a team of 12\n\n## What they told me\n\n- Built the export').trim(), '## What they told me\n\n- Built the export');
+  for (const notice of [{ notice_period_days: 60 }, { notice_period_days: 0 }, { start_from: '1 March' }].map((letter) => noticeWords({ cover_letter: letter }))) assert.equal(theirWords(`## Claims To Keep Out\n\n- Led a team of 12\n\n${notice} Based in Pune.`).trim(), `${notice} Based in Pune.`);
 });
 
 test('the lines of a CV are held to the same', () => {

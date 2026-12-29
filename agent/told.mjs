@@ -52,7 +52,8 @@ function aboutWhat(question, lines) {
 }
 /** The same without my questions and without what they keep out, because no fact about them comes from either. Only after a plain "Yes" is the question itself what they said, and "3" says how many years only with the question that asked for them. */
 export function theirWords(told) {
-  const known = told.replace(/^## Claims To Keep Out\n[\s\S]*?(?=^#{1,2} |^<|(?![\s\S]))/gm, '').replace(/^(\W*|- .+?: )Asked "(How many years\b[^"\d]*)" (?:Said by them on \S+ )?"([1-9][\d.]*)\+?(?: years?)?\.?"$/gim, '$1$3 years: $2').replace(/^(?:Asked:|- Not true of them:) .*$/gm, '');
+  // noticeWords() has no heading of its own, and what they keep out can stand right in front of it.
+  const known = told.replace(/^## Claims To Keep Out\n[\s\S]*?(?=^#{1,2} |^<|^(?:Notice period: |When they can start, |They have no notice )|(?![\s\S]))/gm, '').replace(/^(\W*|- .+?: )Asked "(How many years\b[^"\d]*)" (?:Said by them on \S+ )?"([1-9][\d.]*)\+?(?: years?)?\.?"$/gim, '$1$3 years: $2').replace(/^(?:Asked:|- Not true of them:) .*$/gm, '');
   const lines = historyLines(known).filter((line) => line.startsWith('- ') && !line.includes('Asked "'));
   return known.replace(/^(\W*|- .+?: )Asked "(.*?)" (?!"Yes\b[^"]{0,20}"$)(?=Said by them|")/gm, (_, about, question) => (/\w/.test(about) ? about : `${about}${aboutWhat(question, lines)}`));
 }
