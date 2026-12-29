@@ -32,6 +32,27 @@ test('running out of memory or time is said once, and what came out before it is
   assert.deepEqual([late[0].ok, late[1].error, late[2].skipped], [true, 'All the tests together took too long.', true]);
 });
 
+test('Python calls itself as often as on a computer, waits with asyncio, and lives on after a call that never ends', { timeout: 120_000 }, async () => {
+  const code = `import asyncio, sys
+from functools import lru_cache
+sys.setrecursionlimit(10 ** 9)
+@lru_cache(None)
+def steps(n):
+    return 0 if n == 0 else 1 + steps(n - 1)
+def endless(n):
+    return max(map(endless, [n + 1]))
+async def one(n):
+    await asyncio.sleep(0)
+    return n
+def both():
+    async def ask():
+        return await asyncio.gather(one(1), one(2))
+    return asyncio.run(ask())`;
+  const [deep, waits, over, after] = await runCases({ language: 'Python', code, cases: [['steps(900)', '900'], ['both()', '[1, 2]'], ['endless(1)', '1'], ['steps(5)', '5']].map(([run, expect]) => ({ run, expect })) });
+  assert.deepEqual([deep.got, waits.got, after.got], ['900', '[1, 2]', '5']);
+  assert.match(over.error, /^RecursionError: /);
+});
+
 test('their code cannot reach the network, this computer or the app', async (t) => {
   const asked = [];
   const server = createServer((req, res) => { asked.push(req.url); res.setHeader('access-control-allow-origin', '*').end('hello'); });

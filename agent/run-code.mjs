@@ -23,6 +23,8 @@ export const RUNS = Object.freeze({
 });
 
 const BOOT_MS = 30_000;
+/** In KB: the 8 MB that Python has on a Mac and on Linux. A browser gives an eighth, and a function with a cache that calls itself 300 times needs more. */
+const STACK = 8_000;
 const TOO_MUCH = 'It used more memory than I give it.';
 const PAGE = 'https://run.invalid'; // a name that can never exist, answered from the files below
 const RULES = `default-src 'none'; script-src ${PAGE} 'unsafe-eval'; connect-src ${PAGE}; worker-src ${PAGE}`;
@@ -57,6 +59,7 @@ function runInPage({ job, bootMs, eachMs }) {
       };
       worker.onerror = (event) => end({ ok: false, error: event.message });
       worker.onmessage = ({ data }) => {
+        if (data.over) return end(data.over);
         if ('next' in data) at = data.next;
         else tell(at = data.i, data.result);
         if (data.i === job.cases.length - 1) end();
@@ -104,7 +107,7 @@ export async function runCases({ language, code, solution = null, cases }, { eac
     job = { language, ...stripped };
   }
   if (/Script$/.test(language)) job = { ...job, code: plain(job.code), solution: job.solution && plain(job.solution) };
-  const browser = await chromium.launch(browserLaunchOptions({ headless: true, proxy: { server: 'http://127.0.0.1:9' }, args: ['--js-flags=--max-old-space-size=512'] }));
+  const browser = await chromium.launch(browserLaunchOptions({ headless: true, proxy: { server: 'http://127.0.0.1:9' }, args: [`--js-flags=--max-old-space-size=512 --stack-size=${STACK} --wasm-stack-switching-stack-size=${STACK}`] }));
   try {
     const context = await browser.newContext({ offline: true, serviceWorkers: 'block' });
     await context.route('**/*', (route) => {

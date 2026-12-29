@@ -58,13 +58,17 @@ self.onmessage = async ({ data: { job, from } }) => {
     const python = await loadPyodide({ indexURL: `${location.origin}/` });
     python.runPython(await (await fetch('/cases.py')).text());
     const call = python.globals.get('one');
-    one = (test, started) => JSON.parse(call(job.language, job.code, job.solution ?? undefined, test.run, test.expect ?? undefined, started));
+    // On a stack of its own Python can wait, as asyncio.run does, and has the room that `run-code.mjs` gives it. An old browser has none.
+    const ask = 'Suspending' in WebAssembly ? (...all) => call.callPromising(...all) : call;
+    one = async (test, started) => JSON.parse(await ask(job.language, job.code, job.solution ?? undefined, test.run, test.expect ?? undefined, started));
   }
   post({ next: from });
   for (let i = from; i < job.cases.length; i += 1) {
     try {
       post({ i, result: await one(job.cases[i], (right = 0) => post({ next: i, right })) });
     } catch (error) { // an answer that cannot be shown or compared, such as an object that holds itself
+      // Python does not live on after its stack is full, so the next test needs a new one.
+      if (job.language === 'Python' && /call stack/.test(error.message)) return post({ i, over: { ok: false, error: 'RecursionError: it calls itself too deep' } });
       post({ i, result: { ok: false, error: short(String(error.message).trim().split('\n').at(-1)) } });
     }
   }
