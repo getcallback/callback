@@ -10,7 +10,7 @@ import { askClaude } from './claude.mjs';
 import { whoHires } from './companies.mjs';
 import { run } from './evaluate.mjs';
 import { inventedNumber, plainPauses, problems, within } from './grounding.mjs';
-import { asOneStep, loadKit, readText, saveKit, writeWhole } from './kits.mjs';
+import { asOneStep, loadKit, readText, saveKit, seeKit, writeWhole } from './kits.mjs';
 import { knownOf, theirWords } from './told.mjs';
 import { readProfile } from './person.mjs';
 import { list, shape } from './schema.mjs';
@@ -22,7 +22,15 @@ const log = (root, ...args) => run(process.execPath, [path.join(HERE, '..', 'eng
 /** The tests not sent in yet, by report number, each with the hours left. */
 export function openTests(root = getCallbackRoot(), now = new Date()) {
   const { rows } = parseAssessments(readText(path.join(root, 'data', 'assessments.tsv')));
-  return new Map(openTakeHomes(rows, { now }).reverse().map((test) => [String(Number(test.reportNum)), test]));
+  return new Map(openTakeHomes(rows, { now }).reverse().map((test) => [String(Number(test.reportNum)), overBefore(test, root) ? { ...test, deadline: null, hoursLeft: null, overdue: false, warn: false } : test]));
+}
+
+/** The log keeps the last day of a test until they name another. One that was over before their newest test came is not the last day of that one. */
+function overBefore({ reportNum, deadline }, root) {
+  if (!deadline) return false;
+  const { test, replies = [] } = seeKit(reportNum, root) ?? {};
+  const newest = replies.find((reply) => reply.kept && reply.test);
+  return Boolean(newest) && !test?.starts && Date.parse(deadline) < Date.parse(newest.at);
 }
 
 /** @param {{ what: string, hand_in: string | null, on: string | null, at: string | null, starts: string | null }} test */

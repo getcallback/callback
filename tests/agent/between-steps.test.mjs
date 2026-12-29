@@ -164,6 +164,19 @@ test('a no after an invitation and a test', async () => {
   await x.says(); // they never met, so I do not ask how it went
 });
 
+test('another test without a last day is not past the last day of the one before it', async () => {
+  const x = await company('Paperlantern');
+  await setStatus(root, '--report', x.n, 'Applied');
+  clock(100, 12);
+  await x.wrote('test', { test: task(101) });
+  clock(101, 10);
+  await x.wrote('test', { test: task(null) });
+  clock(101, 20);
+  await x.says("X's test is past its deadline."); // a word about the same test, while its day still stood
+  await x.wrote('test', { test: { ...task(null), what: 'Review a small pull request.' } });
+  await x.says('X sent you a test.');
+});
+
 test('a test without a last day is still there after the talk, for two weeks', async () => {
   const x = await company('Paperlantern');
   await setStatus(root, '--report', x.n, 'Applied');
