@@ -234,9 +234,10 @@ function movedTool(part, { lines, parts, projects, given }) {
   const isOn = (line) => sharedWords(part, line, tools) > 1;
   const on = lines.filter(isOn);
   // Projects stand in one list, and each is a work of its own.
-  const ofProject = (line) => projects.find((name) => nameIn(name).test(line.slice(0, name.length + 10)));
-  const works = projects.filter((name) => nameIn(name).test(part) || on.some((line) => ofProject(line) === name));
-  const about = [...on, ...lines.filter((line) => works.some((name) => nameIn(name).test(line))), ...parts.filter((one) => one.split('\n').some((line) => isOn(line) && !ofProject(line)))];
+  const all = projects.map((name) => ({ name, at: nameIn(name) }));
+  const ofProject = (line) => all.find(({ name, at }) => at.test(line.slice(0, name.length + 10)));
+  const works = all.filter((one) => one.at.test(part) || on.some((line) => ofProject(line) === one));
+  const about = [...on, ...lines.filter((line) => works.some(({ at }) => at.test(line))), ...parts.filter((one) => one.split('\n').some((line) => isOn(line) && !ofProject(line)))];
   // "Next.js: I used it for the clinic board only" is about the tool, so one word of that work is enough.
   const ofTool = (line, tool) => extractSkills(line.match(/^[^:]+(?=: )/)?.[0] ?? '').has(tool) && sharedWords(part, line, tools) > 0;
   return about.length > 0 && tools.some((tool) => lines.some((line) => extractSkills(line).has(tool)) && !about.some((one) => extractSkills(one).has(tool) || SAYS[tool]?.test(one)) && !lines.some((line) => ofTool(line, tool)));
