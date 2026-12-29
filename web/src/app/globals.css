@@ -298,7 +298,7 @@ input:disabled { cursor: default; opacity: 0.5; }
 
 /* In the colours of the computer, as in a high contrast theme, every ground and shadow goes. What only they showed gets an edge, and a tick box is the browser's own. */
 @media (forced-colors: active) {
-  :is(button, a.press.justify-center):not(.link, .link-alone), select, dialog, [popover] { border: 1px solid; }
+  :where(button, a.press.justify-center):not(.link, .link-alone), select, dialog, [popover] { border: 1px solid; }
   :is([aria-pressed="true"], [aria-current]:not([aria-current="false"])) { border: 3px solid Highlight; }
   input:is([type="checkbox"], [type="radio"]) { appearance: auto; }
   input:is([type="checkbox"], [type="radio"])::before { content: none; }

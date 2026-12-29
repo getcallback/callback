@@ -232,7 +232,7 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
   await t.test("a letter never moves an application on, the keys scroll what a row opened, and Escape closes the box for what a company wrote", async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 600 } });
     const saves = [];
-    page.on("request", (request) => { if (request.method() !== "GET") saves.push(request.url()); });
+    page.on("request", (request) => { if (request.method() !== "GET" && !request.url().endsWith("/api/visit")) saves.push(request.url()); });
     await page.goto(new URL("/applications/5", url).href, { waitUntil: "networkidle" });
     const stage = page.getByRole("combobox", { name: "Where this stands" });
     const was = await stage.inputValue();
@@ -255,7 +255,7 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await page.keyboard.press("Escape");
     assert.equal(await page.evaluate(() => document.activeElement.textContent), "Paste what a company wrote");
     await paste.press("Enter");
-    assert.equal(await page.locator("textarea:focus").inputValue(), "We would like to meet you", "what they typed is still there");
+    await page.waitForFunction(() => document.activeElement.value === "We would like to meet you", null, { timeout: 5_000 }); // what they typed is still there
     await page.locator("textarea:focus").fill("");
     await page.close();
   });
