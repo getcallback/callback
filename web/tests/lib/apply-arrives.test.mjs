@@ -71,7 +71,7 @@ chrome("a form that the page loads or draws again gets its answers, and another 
   const drawn = `${form}<script>document.querySelector("[name=name]").oninput = ({ target }) => { target.setAttribute("value", target.value); document.forms[0].outerHTML = document.forms[0].outerHTML; };</script>`;
   assert.deepEqual((await fill(t, drawn, answers)).inForm, whole);
   const news = await fill(t, form, answers, { meanwhile: (page) => page.setContent('<h1>This took too long</h1><label>Email <input name="email"></label>') });
-  assert.deepEqual([news.inForm, news.steps.some((step) => step.ok)], [{ email: "" }, false]);
+  assert.deepEqual([news.inForm, news.steps.some((step) => step.ok), await news.page.locator("[data-co-field]").count()], [{ email: "" }, false, 0], "so it can be told that their next page is open");
 });
 
 chrome("of two fields with the same words, only the one that did not take its answer is told", async (t) => {

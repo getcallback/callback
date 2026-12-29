@@ -494,7 +494,7 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
       const again = left.length <= known.length / 2;
       fields.forEach((field, i) => {
         field.id = (again && ids[i]) || `new${i}`;
-        parts[i].forEach((el) => el.setAttribute("data-co-field", String(field.id)));
+        parts[i].forEach((el) => (again ? el.setAttribute("data-co-field", String(field.id)) : el.removeAttribute("data-co-field"))); // a page without a mark is one that nobody read yet
       });
       // Claude can have marked a control that this reading passes over.
       if (again) for (const [el, id] of tagged) if (!el.hasAttribute("data-co-field") && left.some((one) => one.id === id)) el.setAttribute("data-co-field", id);
