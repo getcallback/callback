@@ -7,8 +7,9 @@ import { htmlToText } from '../engine/providers/_html-to-text.mjs';
 import { DEFAULT_USER_AGENT } from '../engine/user-agent.mjs';
 import { isLetterLabel } from '../web/src/lib/apply/resume-label.mjs';
 import { onPage } from '../web/src/lib/cv-page/paper.mjs';
-import { plain } from './cv-text.mjs';
-import { isBreak } from './person.mjs';
+import { goesOn, plain } from './cv-text.mjs';
+import { oneOf } from './network.mjs';
+import { isBreak, noNotice } from './person.mjs';
 import { refusesSoftware } from './refused.mjs';
 
 const GREENHOUSE = /(?:boards|job-boards)(?:\.eu)?\.greenhouse\.io\/(?:embed\/job_app\?for=)?([a-z0-9_-]+)\/jobs\/(\d+)/i;
@@ -112,14 +113,17 @@ const spokenIn = (line) => line.split(/\s*[;,|]\s*(?![^(]*\))/).reduce((all, wor
 /**
  * What a form asks about their past, from the CV that goes with it, so both say the same.
  * @param {object} cv the page as `cvFiles().json` keeps it
+ * @param {object} [profile] a job they told me they left is over, also while its CV still says "Now"
  */
-export function pastOf(cv) {
+export function pastOf(cv, profile = {}) {
+  const gone = noNotice(profile) && profile.cover_letter.left_company;
+  const isOver = gone === true ? (_, i) => i === 0 : gone ? oneOf([gone]) : () => false;
   const [experience, education, skills] = ['experience', 'education', 'skills'].map((part) => (onPage(cv, part) ? cv[part] : []));
   const more = (cv.more ?? []).filter(({ id }) => onPage(cv, id));
   const items = ({ items: all }) => (Array.isArray(all) ? all : all.split(' | ')).map(plain).filter(Boolean);
   const tells = (name) => /languages?$/i.test(name ?? '');
   return {
-    jobs: experience.filter((job) => !isBreak(job)).map(({ role, company, location, dates, context, bullets = [] }) => ({ title: plain(role), company: plain(company), place: plain(location ?? ''), ...spanOf(dates ?? ''), did: [context, ...bullets.map((line) => `- ${line}`)].filter(Boolean).map(plain) })),
+    jobs: experience.filter((job) => !isBreak(job)).map(({ role, company, location, dates, context, bullets = [] }, i) => ({ title: plain(role), company: plain(company), place: plain(location ?? ''), ...spanOf(dates ?? ''), ...(goesOn(dates ?? '') && isOver(plain(company), i) && { now: false, left: true }), did: [context, ...bullets.map((line) => `- ${line}`)].filter(Boolean).map(plain) })),
     schools: education.map(({ title, org, year, description }) => {
       const { from, ...span } = spanOf(String(year ?? ''));
       // One year alone is the one they finished in.

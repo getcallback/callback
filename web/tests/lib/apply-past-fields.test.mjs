@@ -28,6 +28,11 @@ test("each job on the form gets one job of the CV, with its dates as each field 
   assert.deepEqual(said(fields("Company", "Title", "End date"), { jobs: 2, schools: 0 }), Array(3).fill("Your CV has 2 jobs, and this asks for one more."));
 });
 
+test("a job they told me they left is not where they work now, whatever the CV says", () => {
+  const { answers } = pastAnswers(fields("Company", "I currently work here", "To", "Current company"), { ...past, jobs: [{ ...past.jobs[0], now: false, left: true }] });
+  assert.deepEqual([...answers.values()].map(({ value, note }) => value ?? note), ["Farco", "No", "You told me that you left, and your CV does not say when."]);
+});
+
 test("the same words about something else are left alone", () => {
   assert.deepEqual(said(fields("Referee name", "Company", "Title", "Email")), Array(4).fill(undefined), "a referee has a company too");
   assert.deepEqual(said(fields("Start date", "Location", "Current company", "Skills")), [undefined, undefined, "Farco", "Python, Docker"]);

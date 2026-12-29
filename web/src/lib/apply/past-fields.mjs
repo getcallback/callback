@@ -4,7 +4,7 @@
  */
 
 /** @typedef {{ year: number, month: number | null } | null} Moment */
-/** @typedef {{ dates: string, from: Moment, to: Moment, now: boolean }} Span */
+/** @typedef {{ dates: string, from: Moment, to: Moment, now: boolean, left?: boolean }} Span `left`: they told me that they left, and the CV does not say when */
 /** @typedef {{ jobs: (Span & { title: string, company: string, place: string, did: string[] })[], schools: (Span & { school: string, degree: string, subject: string, result: string })[], languages: { name: string, level: string }[], skills: string }} Past what agent/form.mjs reads from the CV of this job */
 /** @typedef {{ jobs: number, schools: number }} Used how many of each the form has by now */
 
@@ -114,6 +114,7 @@ export function pastAnswers(fields, past, used = { jobs: 0, schools: 0 }) {
         : part === "where" ? { note: one.place ? `Your CV says “${one.place}”.` : `Your CV does not say where this ${what} is.` }
         : part === "now" ? { value: one.now ? "Yes" : "No" }
         : part === "to" && one.now ? { blank: true, note: kind === "jobs" ? "You work there now, so this stays empty." : "You are still there, so this stays empty." }
+        : part === "to" && one.left ? { note: "You told me that you left, and your CV does not say when." }
         : part === "from" || part === "to" ? (one.from || one.to ? day(field, key, one[part]) : { note: one.dates ? `Your CV says “${one.dates}”.` : undefined })
         : part === "did" ? lines(field, one.did) : { value: one[part] });
     }

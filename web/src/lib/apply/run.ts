@@ -78,7 +78,7 @@ async function pastOn(kit: Kit | null): Promise<Past | null> {
   const cv = kit?.cv?.json ? readOwn(inRoot(kit.cv.json)) : null;
   if (cv === null) return null;
   try {
-    return (await agent<{ pastOf(cv: object): Past }>("form")).pastOf(JSON.parse(cv));
+    return (await agent<{ pastOf(cv: object, profile: object): Past }>("form")).pastOf(JSON.parse(cv), readApplyProfile(callbackRoot()));
   } catch (err) {
     console.error(`apply ${kit!.n}: I cannot read ${kit!.cv!.json}:`, err);
     return null;

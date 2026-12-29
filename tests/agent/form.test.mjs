@@ -236,5 +236,8 @@ test('what a form asks about their past is read from the CV that goes with it, a
   assert.deepEqual([past.jobs[0].did, past.jobs[2].dates], [['Forms for shops', '- Built 9 forms', '- Cut errors'], 'A long time ago']);
   assert.deepEqual(past.schools.map(({ degree, subject, from, to, result }) => [degree, subject, from, to?.year, result]), [['B.Tech (Hons)', 'Computer Science', null, 2019, '8.4/10'], ['Bachelor of Arts', '', { year: 2012, month: null }, 2015, ''], ['MSc', 'Physics', null, undefined, '']]);
   assert.deepEqual([past.languages, past.skills], [[{ name: 'English', level: 'native' }, { name: 'Hindi', level: 'fluent' }, { name: 'German', level: 'B2' }], 'Python, Docker']);
+  const now = (cover_letter) => pastOf(cv, { cover_letter }).jobs.map((job) => [job.now, job.left === true]);
+  for (const left_company of ['Acme', true]) assert.deepEqual(now({ notice_period_days: 0, left_company }), [[false, true], [false, false], [false, false]], 'a job they told me they left is over, also while the CV still says Now');
+  for (const letter of [{ notice_period_days: 60 }, { notice_period_days: 0 }, { notice_period_days: 0, left_company: 'Farco' }]) assert.equal(now(letter)[0][0], true);
   assert.deepEqual(pastOf({ ...cv, hidden: ['education', 'm1'] }).schools, [], 'what they took off the page is not in the form either');
 });
