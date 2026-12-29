@@ -177,11 +177,20 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
       return normalize(words).length <= 300 ? words : "";
     }
 
-    /** The words right after a box to tick: <input type="radio"> Yes <input type="radio"> No */
+    /** The words right after a box to tick: <input type="radio"> Yes <input type="radio"> No. With "Yes" and "No" in front of their boxes there are none, or "No" would press Yes. */
     function wordsAfter(el: Element): string {
       let words = "";
-      for (let node = el.nextSibling; node && (node.nodeType === Node.TEXT_NODE || (node as Element).matches?.("b, i, em, strong, span, font, a")); node = node.nextSibling) words += node.textContent;
-      return words;
+      let last = "";
+      let next: HTMLInputElement | null = null;
+      for (let node = el.nextSibling as Element | null; node && (node.nodeType === Node.TEXT_NODE || node.matches?.("b, i, em, strong, span, font, a, input[type=radio], input[type=checkbox]")); node = node.nextSibling as Element | null) {
+        if (node.nodeName === "INPUT") [next, last] = [next ?? node as HTMLInputElement, ""];
+        else {
+          last += node.textContent;
+          if (!next) words += node.textContent;
+        }
+      }
+      const plain = (text = "") => normalize(text).toLowerCase();
+      return plain(last) && plain(words) !== plain(next?.value) ? words : "";
     }
 
     /** The control that a page hides behind another it draws in its place (Chosen, an editor), with its label. */
@@ -287,7 +296,9 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
           if (t && t.length > 2 && !optSet.has(t.toLowerCase()) && !isUuid(t) && !isGenericPh(t)) return t;
         }
       }
-      return named(wordsBefore(firstRadio));
+      const words = normalize(wordsBefore(firstRadio));
+      const [first] = options; // "Can you travel? Yes ( ) No ( )" asks "Can you travel?"
+      return named(first && words.toLowerCase().endsWith(first.toLowerCase()) ? words.slice(0, -first.length) : words);
     }
 
     const tagged = new Map(Array.from(document.querySelectorAll("[data-co-field]"), (el) => [el, el.getAttribute("data-co-field")!] as const));

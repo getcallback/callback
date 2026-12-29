@@ -138,6 +138,13 @@ chrome("words behind a box, or over the box beside it, are not taken for the nex
   assert.deepEqual(await read(`<p>Name</p>${box("one")}<p>Email</p>${box("two")} (we answer there)<br>Phone ${box("three")}`), ["Name", "Email", "Phone"]);
 });
 
+chrome("a No that stands in front of its box does not press the Yes before it", async (t) => {
+  const box = (name, value, type = "radio") => `<input type="${type}" name="${name}" value="${value}">`;
+  const { page, fields, issues } = await fill(t, `<form>Can you travel? Yes ${box("go", "yes")} No ${box("go", "no")}<br>Can you drive? ${box("car", "1")} Yes ${box("car", "0")} No<br>Skills: Java ${box("java", "on", "checkbox")} SQL ${box("sql", "on", "checkbox")}</form>`, { "Can you travel": "no", "Can you drive": "No", sql: "yes" });
+  assert.deepEqual(fields.map(({ label, options }) => [label, options]), [["Can you travel?", ["yes", "no"]], ["Can you drive?", ["Yes", "No"]], ["java", undefined], ["sql", undefined]]);
+  assert.deepEqual([await page.evaluate(() => [...new FormData(document.forms[0])]), issues], [[["go", "no"], ["car", "0"], ["sql", "on"]], []]);
+});
+
 chrome("a choice of many words is chosen in a list, and 'Please select' is none", async (t) => {
   const long = (end) => `${"I have worked with this for years. ".repeat(6)}${end}`;
   const { fields, inForm, issues } = await fill(t, `<form>${NAME}<label>How well do you know it? <select name="know"><option value="">Please select</option><option value="a">Not at all</option><option value="b">${long("I can teach it.")}</option></select></label></form>`, {}, { also: ([, know]) => ({ [know.id]: know.options.at(-1) }) });
