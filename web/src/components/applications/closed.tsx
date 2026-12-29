@@ -8,7 +8,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Filter } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
 import type { Application, Kit, Person } from "@/lib/agent/types";
-import { endedLate, pasteName, toWhom } from "@/lib/applications.mjs";
+import { endedLate, pasteName, theirNo, toWhom } from "@/lib/applications.mjs";
 import { Band, send } from "./band";
 import { Send, SentToday, unsent, Write } from "./message";
 
@@ -24,7 +24,7 @@ export function Closed({ application, kit, people, ending }: { application: Appl
   const [stage, setStage] = useState(kept?.stage ?? ending?.stage ?? "");
   const [problem, setProblem] = useState<string | null>(null);
   const no = status === "Rejected";
-  const last = kit?.replies?.find((reply) => reply.kind === "rejection");
+  const last = theirNo(kit);
   const said = last?.ended?.quote ?? last?.quote ?? null;
   if (!ending) return status === "Evaluated"
     ? <Band title="This job has closed." why="They stopped taking applications before you sent yours. What I wrote stays here in case it opens again." />

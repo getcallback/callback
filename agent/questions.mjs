@@ -8,7 +8,7 @@ import path from 'node:path';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
 import { getCallbackRoot, getProfilePath } from '../engine/path-resolver.mjs';
-import { doubtsOnce } from '../web/src/lib/applications.mjs';
+import { doubtsOnce, theirNo } from '../web/src/lib/applications.mjs';
 import { sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { tooLong } from '../web/src/lib/cv/upload.mjs';
 import { changeHistory } from '../web/src/lib/you/history.mjs';
@@ -990,10 +990,10 @@ const KINDS = {
   ended: {
     weight: 10,
     from: ({ applications, root }) => applications.filter((a) => a.status === 'Rejected' && (a.met || a.interview_on)).filter((a) => {
-      const { outcome, replies } = loadKit(a.n, root) ?? {};
-      const no = replies?.find((reply) => reply.kind === 'rejection');
+      const kit = loadKit(a.n, root);
+      const no = theirNo(kit);
       const met = a.met || a.interview_on <= localToday(no ? new Date(no.at) : new Date()); // a no can come before the day they would have met
-      return met && !outcome && !no?.ended?.reason && !(no && daysFrom(localToday(new Date(no.at)), localToday()) < LET_IT_BE);
+      return met && !kit?.outcome && !no?.ended?.reason && !(no && daysFrom(localToday(new Date(no.at)), localToday()) < LET_IT_BE);
     }).map((a) => ({
       id: `ended:${a.n}`, by: null, company: a.company, href: `/applications/${a.n}`, link: 'It was something else', what: `Do you know why ${a.company} said no?`, why: 'You met them. If we can practise it, we will.',
       choices: ["They did not say", 'How a round went', 'A skill I lack', 'Someone else fitted better'].filter((reason) => reasonsFor('Rejected').includes(reason)).map((value) => ({ value, say: value })),

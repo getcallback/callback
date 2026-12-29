@@ -37,6 +37,12 @@ Thank you.
 ${name}`.trim());
 }
 
+/** The no it ended with. A no from before they invited the person after all ended nothing, and took no later talk away. @param {Partial<Kit> | null} [kit] */
+export const theirNo = (kit) => {
+  const word = kit?.replies?.find(({ kept, scam, kind }) => kept && !scam && /^(?:rejection|interview|test|offer)$/.test(kind));
+  return word?.kind === "rejection" && !(kit?.interview?.told_at && kit.interview.told_at > word.at) ? word : null;
+};
+
 /** After a no in one of the last two of `STAGES` in agent/outcome.mjs they know each other, so a thank-you is worth a minute. @param {string} status @param {string} stage */
 export const endedLate = (status, stage) => status === "Rejected" && /^The (?:later rounds|last round)$/.test(stage);
 
