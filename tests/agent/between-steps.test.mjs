@@ -380,7 +380,13 @@ test('what they promised in an interview stays on Today until they say that it i
   assert.equal(promised().why, `${what}.`);
   clock(256);
   assert.match(promised().title, /, and that day has gone\.$/);
+  clock(262);
+  await x.says(`You promised X something by ${new Date(`${on(255)}T12:00`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}, and that day has gone.`); // they said they would write by now, and what they wait for goes before a note that asks for news
   keptPromise(x.n, what, true, root);
+  await x.says('Ask X for news.');
+  const news = today({ applications: [await x.find()], jobs: [], now: Date.now() }).next;
+  assert.deepEqual([news.why.match(/They said they would write/g).length, news.button], [1, 'Ask for news']);
+  clock(256);
   await x.says();
   keptPromise(x.n, what, false, root);
   assert.equal((await x.find()).promised.length, 1, 'a slip can be taken back');
