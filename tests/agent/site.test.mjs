@@ -35,6 +35,10 @@ test('the README, the website and Settings say the same about what leaves the co
   for (const note of LEAVES_NOTES.map(flat)) assert.ok(readme.includes(note) && site.includes(note), note);
 });
 
+test('the README and Settings say the same about the days they are away: messages that are due are still written', () => {
+  for (const file of ['README.md', 'web/src/components/settings/morning.tsx']) assert.match(read(file), /for more than three days, (?:it gets|I get) no more of them ready until you are back\./, file);
+});
+
 test('on a phone, which has no Terminal, the button passes the page on', async () => {
   const press = async (navigator) => {
     const button = { dataset: {}, textContent: 'Copy this page’s link', addEventListener(_, run) { this.click = run; } };

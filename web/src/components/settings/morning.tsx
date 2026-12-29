@@ -67,7 +67,7 @@ export function Morning({ schedule: loaded, signed }: { schedule: Schedule; sign
   if (!schedule.can) return <div><p>This computer cannot start me by itself, because on Linux that needs systemd. After the first search I look when you ask, with the button on <Link href="/jobs" className="link">Jobs</Link>.</p>{rest}</div>;
   return (
     <div className="space-y-4">
-      <p>{installed ? `Every day at ${clock(time)} I look for new jobs, read the 40 that suit you best, remove the ones that closed and get the best few ready, until six are waiting for you to send. When you have not been here for more than three days, I write nothing new until you are back.` : `I can look for new jobs every day at ${clock(time)}, read the 40 that suit you best and get the best few ready, until six are waiting for you to send. This is off now, so after the first search I look only when you ask.`}</p>
+      <p>{installed ? `Every day at ${clock(time)} I look for new jobs, read the 40 that suit you best, remove the ones that closed and get the best few ready, until six are waiting for you to send. When you have not been here for more than three days, I get no more of them ready until you are back.` : `I can look for new jobs every day at ${clock(time)}, read the 40 that suit you best and get the best few ready, until six are waiting for you to send. This is off now, so after the first search I look only when you ask.`}</p>
       {(next || last) && (
         <dl className="rows border-y border-line">
           {next && <div className="grid items-baseline gap-x-6 sm:grid-cols-names"><dt className="text-sm text-quiet">Next</dt><dd suppressHydrationWarning>{when(next)}</dd></div>}
