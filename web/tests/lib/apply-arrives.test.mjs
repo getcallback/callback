@@ -120,3 +120,11 @@ chrome("a box that the site starts with a country code or https:// gets the answ
     { Phone: "+351 900 000 000", "Second phone": "900 000 000", Website: "https://tara.example.test", City: "Lisbon" });
   assert.deepEqual([inForm, said], [{ phone: "+351 900 000 000", second: "+91", site: "https://tara.example.test", city: "Porto" }, { "fill-mismatch": ["Second phone", "City"] }]);
 });
+
+chrome("a plain form in a table, without one label, is read by the words beside its boxes", async (t) => {
+  const row = (words, box) => `<tr><td>${words}</td><td>${box}</td></tr>`;
+  const { fields, inForm, issues } = await fill(t, `<h2>Apply now</h2><form><table>${row("Full Name <font>*</font>", '<input name="fname">')}${row("Mobile No", '<input name="txt1">')}${row("Resume *", '<input name="file1" type="file">')}
+    ${row("Can you travel?", '<input name="r1" type="radio" value="1">Yes <input name="r1" type="radio" value="0"> No')}</table></form>`, { "Full Name": "Tara Quill", "Mobile No": "900 000 000", "Can you travel": "No" }, { cv });
+  assert.deepEqual(fields.map((field) => [field.label, field.required, field.options]), [["Full Name *", true, undefined], ["Mobile No", false, undefined], ["Resume *", true, undefined], ["Can you travel?", false, ["Yes", "No"]]]);
+  assert.deepEqual([inForm.fname, inForm.txt1, inForm.file1, issues], ["Tara Quill", "900 000 000", "C:\\fakepath\\Tara-Quill-CV.pdf", []]);
+});

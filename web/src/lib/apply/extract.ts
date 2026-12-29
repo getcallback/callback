@@ -147,6 +147,27 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
       return current === document.body;
     }
 
+    /** The words just before a control, on a plain page that has no labels. Not past another control, a label (it can be of either) or a heading of the page. */
+    function wordsBefore(el: Element): string {
+      const walk = document.createTreeWalker(document.body);
+      walk.currentNode = el;
+      let words = "";
+      for (let node = walk.previousNode(); node; node = walk.previousNode()) {
+        const at = node.nodeType === Node.TEXT_NODE ? node.parentElement! : node as Element;
+        if (at.closest("label, h1, h2, button, select, textarea, script, style") || (node === at && at.matches("input, form, table"))) break;
+        if (node !== at && isVisibleNode(at)) words = node.textContent + words;
+        else if (/[\p{L}\p{N}]/u.test(words) && getComputedStyle(at).display !== "inline") break;
+      }
+      return normalize(words).length <= 300 ? words : "";
+    }
+
+    /** The words right after a box to tick: <input type="radio"> Yes <input type="radio"> No */
+    function wordsAfter(el: Element): string {
+      let words = "";
+      for (let node = el.nextSibling; node && (node.nodeType === Node.TEXT_NODE || (node as Element).matches?.("b, i, em, strong, span, font, a")); node = node.nextSibling) words += node.textContent;
+      return words;
+    }
+
     function labelFor(el: Element): string {
       const isFile = (el as HTMLInputElement).type === "file";
       const ok = (s: string | null | undefined) => (isFile && onlyUpload(s || "") ? "" : named(s));
@@ -186,6 +207,8 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
       }
       const ph = (el as HTMLInputElement).placeholder;
       if (ok(ph)) return ph;
+      const beside = ["radio", "checkbox"].includes((el as HTMLInputElement).type) ? wordsAfter(el) : wordsBefore(el);
+      if (ok(beside)) return beside;
       return ok(readable((el as HTMLInputElement).name)); // "": the page gives it no name
     }
 
@@ -233,7 +256,7 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
           if (t && t.length > 2 && !optSet.has(t.toLowerCase()) && !isUuid(t) && !isGenericPh(t)) return t;
         }
       }
-      return "";
+      return named(wordsBefore(firstRadio));
     }
 
     const tagged = new Map(Array.from(document.querySelectorAll("[data-co-field]"), (el) => [el, el.getAttribute("data-co-field")!] as const));

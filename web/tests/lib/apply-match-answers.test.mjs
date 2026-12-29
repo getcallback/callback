@@ -38,6 +38,7 @@ test("the name, email and phone of another person are never the ones of the pers
   const filled = (...labels) => matchFields({ fields: labels.map((label, i) => field(label, { id: i })), kit, profile }).map(({ value }) => value);
   const [mail, phone] = [profile.candidate.email, profile.candidate.phone];
   assert.deepEqual(filled("First name", "Last name", "Email", "Phone", "LinkedIn", "Reference name", "Company", "Email address", "Mobile"), ["Ada", "Test Person", mail, phone, "https://linkedin.com/in/ada-test", "", "", "", ""]);
+  assert.deepEqual(filled("Email ID", "Mobile No."), [mail, phone], "as forms in India say it");
   assert.deepEqual(filled("Full name", "Email", "Phone number", "Name", "Email", "Phone"), ["Ada Test Person", mail, phone, "", "", ""]);
   assert.deepEqual(filled("Your name", "Your email", "Name", "Email"), ["Ada Test Person", mail, "", ""]);
   assert.deepEqual(filled("Last name", "First name", "Legal first name", "Email", "Phone", "City", "Emergency contact name", "Phone", "GitHub", "Your full name"), ["Test Person", "Ada", "Ada", mail, phone, "Testville", "", "", "", "Ada Test Person"]);
