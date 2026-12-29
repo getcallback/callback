@@ -39,7 +39,10 @@ export function fitted(field, answer) {
   if (field.type === "checkbox") return /^(yes|no)$/i.test(text) ? text.toLowerCase() : null;
   if (field.type === "number") return /^-?\d+(\.\d+)?$/.test(text) ? text : null;
   if (field.type === "date") return isDay(text) ? text : null;
-  return field.maxLength && text.length > field.maxLength ? null : text;
+  if (!field.maxLength || text.length <= field.maxLength) return text;
+  // A phone box of ten digits has no room for the country code, and wants the number after it.
+  const local = text.match(/^\+\d{1,3}[\s-]+([\d\s()-]+)$/)?.[1].replace(/\D/g, "");
+  return local && local.length <= field.maxLength ? local : null;
 }
 
 const words = (value) => (typeof value === "string" ? value.trim() : "");

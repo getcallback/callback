@@ -213,6 +213,7 @@ test("an answer has to fit its field", () => {
   assert.equal(fitted(field("", { type: "number" }), "45 days"), null);
   assert.deepEqual(["2027-02-28", "2027-02-31"].map((day) => fitted(field("", { type: "date" }), day)), ["2027-02-28", null]);
   assert.equal(fitted(field("", { maxLength: 5 }), "too long"), null);
+  assert.deepEqual([15, 10, 8].map((maxLength) => fitted(field("", { maxLength }), "+91 90000 00001")), ["+91 90000 00001", "9000000001", null], "a phone box without room for the country code");
   const q = match([field("Why do you want to work here?", { maxLength: 5 })])["Why do you want to work here?"];
   assert.deepEqual([q.value, q.why, q.suggestion], ["", "fit", "Your forms are honest."]);
 });
