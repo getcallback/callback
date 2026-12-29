@@ -225,6 +225,9 @@ test('permission to work comes from their country and the post, by the rule Call
   const card = { authorized_in: ['Germany'], needs_visa_in: ['Germany'] };
   assert.deepEqual([workAuth({ countries: ['Germany'] }, card), workAuth({ countries: ['Germany'], permission: 'refused' }, card)], ['unstated', 'no_sponsorship'], 'a permit that goes with the employer has to be sponsored again');
   assert.equal(workAuth({ countries: [] }, { ...card, country: 'Germany' }), 'unstated', 'a remote job that names no country is done from where they live');
+  const graduate = { country: 'Germany', authorized_in: [], needs_visa_in: ['Germany'] };
+  assert.deepEqual(['offered', 'refused', null].map((permission) => workAuth({ countries: ['Germany'], permission }, graduate)), ['sponsors', 'no_sponsorship', 'unstated'], 'somebody who may work nowhere yet hears what the post says too');
+  assert.equal(workAuth({ countries: ['Spain'], permission: 'refused' }, graduate), 'unstated', 'they told me nothing about Spain');
 });
 
 test('the report says what the post says about the place and the visa', () => {
