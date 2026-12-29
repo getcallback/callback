@@ -94,6 +94,12 @@ test('an export on a line of its own changes nothing', async () => {
   for (const [language, code] of [['JavaScript', 'const f = (n) => n + 1;\nexport default f;'], ['JavaScript', 'const f = (n) => n + 1;\nexport { f };'], ['TypeScript', 'const f = (n: number) => n + 1;\nexport { f };\nexport default f;']]) assert.deepEqual(oks(await runCases({ language, code, cases })), [true], code);
 });
 
+test('all of console works', async () => {
+  const code = 'function f() {\n  console.time("a");\n  console.dir({ a: 1 });\n  console.group("all");\n  console.count();\n  console.groupEnd();\n  return 1;\n}';
+  const [result] = await runCases({ language: 'JavaScript', code, cases: [{ run: 'f()', expect: '1' }] });
+  assert.deepEqual([result.ok, result.error, result.printed], [true, undefined, '{ a: 1 }\nall']);
+});
+
 test('their code cannot reach the network, this computer or the app', async (t) => {
   const asked = [];
   const server = createServer((req, res) => { asked.push(req.url); res.setHeader('access-control-allow-origin', '*').end('hello'); });

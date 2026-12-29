@@ -30,7 +30,7 @@ function same(a, b) {
 async function attempt(source, run) {
   const printed = [];
   const say = (...what) => { if (printed.length < 50) printed.push(what.map((v) => (typeof v === 'string' ? v : show(v))).join(' ').slice(0, 500)); };
-  const quiet = { log: say, info: say, warn: say, error: say, debug: say, table: say };
+  const quiet = { ...console, log: say, info: say, warn: say, error: say, debug: say, table: say, dir: say, group: say };
   const started = performance.now();
   const done = (rest) => ({ ...rest, printed: printed.join('\n').slice(0, 2000) });
   try {
