@@ -153,7 +153,9 @@ export function isAtHome(place, { candidate, location }) {
 function landOf(place) {
   if (!isKnown(place)) return '';
   const lands = COUNTRIES.filter((land) => { const codes = codesOf(land); return codes.size && !namesPlaceOutsideHome(place, codes); });
-  return lands.length === 1 ? lands[0] : '';
+  // The Caribbean Netherlands and the U.S. Virgin Islands have the code of the larger country beside their own.
+  const plain = lands.filter((land) => !lands.some((other) => other !== land && codesOf(land).isSupersetOf(codesOf(other))));
+  return plain.length === 1 ? plain[0] : '';
 }
 
 /**
