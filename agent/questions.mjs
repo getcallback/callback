@@ -173,6 +173,8 @@ const noticeKnown = (root) => /\d/.test(String(readProfile(root).cover_letter?.n
 const PRIVATE = /^(demographic|legal|consent|salary)$/;
 /** Asks for a story, which takes thought and room. It waits on the application's own page. */
 const STORY = /\b(?:tell us|describe|walk (?:us|me)|explain|share (?:an?|your)|an example|(?:hard|proud|bigg|great)est|how did you|why (?:do|are|did) you)\b/i;
+/** The box for the link that the question `linkedin` asks for, once for every form. */
+const LINKEDIN = /^(?:your )?linked ?in(?: profile)?(?: url| link)?$/;
 /** Something only they can answer, and safe to give again. Who they are, what they earn and what they agree to stay on the form. */
 const isFact = (q) => q.needs_you && sameQuestion(q.question) !== null && !PRIVATE.test(sensitiveCategory(q.question)) && !/\bnationality\b/i.test(q.question) && !(STORY.test(q.question) && !q.options?.length);
 function factQuestion({ same, question, options, company }) {
@@ -296,7 +298,7 @@ const KINDS = {
   fact: {
     weight: 80,
     from({ applications, ready, closes, root }) {
-      const open = ready.filter((a) => !a.doubt && !a.late).flatMap((a) => (seeKit(a.n, root)?.answers ?? []).filter((q) => isFact(q) && !q.answer).map((q) => ({ ...q, a })));
+      const open = ready.filter((a) => !a.doubt && !a.late).flatMap((a) => (seeKit(a.n, root)?.answers ?? []).filter((q) => isFact(q) && !q.answer && !LINKEDIN.test(sameQuestion(q.question))).map((q) => ({ ...q, a })));
       const asked = [...Map.groupBy(open, (q) => sameQuestion(q.question)).entries()].map(([same, all]) => {
         const names = all.map(({ a }) => a.company);
         return { ...factQuestion({ same, question: all[0].question, options: all[0].options, company: names[0] }), now: true, by: closes(all[0].a), href: `/applications/${all[0].a.n}`, why: `${few(names)} ${new Set(names).size === 1 ? 'asks' : 'ask'} on the form, and only you know.` };

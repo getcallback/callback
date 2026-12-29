@@ -297,6 +297,10 @@ test('every kind of question can be answered and taken back, and changes the rea
     const files = ['config/profile.yml', 'cv.md'];
     const [before, { cv }] = [files.map((name) => file(name)), loadKit(written, root)];
     files.forEach((name, i) => writeFileSync(path.join(root, name), before[i].replace(/^.*linkedin.*\n/gim, '')));
+    const { answers } = loadKit(written, root);
+    saveKit(written, { answers: [...answers, { question: 'LinkedIn Profile URL *', answer: '', needs_you: true, options: [] }] }, root);
+    assert.deepEqual((await open()).filter((one) => /linkedin/i.test(one.what)).map(({ id }) => id), ['linkedin'], 'a form that asks for it too makes no second question');
+    saveKit(written, { answers }, root);
     const q = await show('linkedin');
     saveKit(written, { cv: null }, root); // the one made up above has no page to print again
     await assert.rejects(answerQuestion(q.id, { value: '', words: 'https://example.com/tara' }, root), /linkedin\.com\/in\//);
