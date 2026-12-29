@@ -83,6 +83,9 @@ const PROFILES = { linkedin: "linkedin.com/in/", github: "github.com/" };
 export const tidyLink = (link, kind = "") => (kind in PROFILES && /^@?[\w-]+$/.test(link) ? `${PROFILES[/** @type {keyof typeof PROFILES} */ (kind)]}${link.replace("@", "")}`
   : (/^(?:linkedin|github|portfolio)$/.test(kind) ? link.replace(/[\s,;.]+$/, "") : link).replace(/((?:linkedin|github)\.com\/[^\s?#)]*?)\/*(?:[?#][^\s)]*)?(?=[\s)]|$)/gi, "$1"));
 
+/** @param {string} link */
+export const isLinkedIn = (link) => /^(?:https?:\/\/)?(?:[\w-]+\.)*linkedin\.com\/\S/i.test(link);
+
 /** The source of someone with no CV, who said what they did in their own words. */
 export const TOLD = "what you told me";
 

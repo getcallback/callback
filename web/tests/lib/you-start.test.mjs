@@ -5,7 +5,7 @@ import { loadYaml } from "../../../engine/lib/yaml-document.mjs";
 import { buildPortals, normalizeAnswers } from "../../../engine/onboard-write.mjs";
 import { buildTitleFilter } from "../../../engine/title-keywords.mjs";
 import { homeCurrency, readPay, sayMoney } from "../../src/lib/money.mjs";
-import { answersFor, companiesIn, contactFrom, isEmail, localTitles, notesFor, readForm, spacedPhone, tidyLink, TRACKS } from "../../src/lib/you/start.mjs";
+import { answersFor, companiesIn, contactFrom, isEmail, isLinkedIn, localTitles, notesFor, readForm, spacedPhone, tidyLink, TRACKS } from "../../src/lib/you/start.mjs";
 import { changeNote, readNotes } from "../../src/lib/you/notes.mjs";
 
 const form = { name: "Asha Example", email: "asha@example.com", country: "India", cities: ["Pune", "Pune"], remote: true, tracks: ["ai", "backend"], years: "4", goal: "40 LPA", floor: "30 LPA", rules: ["No regular night shifts"] };
@@ -15,6 +15,11 @@ test("reads contact lines from the top of a CV", () => {
   assert.equal(found.full_name, "Asha Example");
   assert.equal(found.github, "github.com/asha");
   assert.equal(found.phone, "");
+});
+
+test("the box for LinkedIn takes a link to LinkedIn only, because a form asks for that one", () => {
+  assert.deepEqual(["linkedin.com/in/asha", "https://in.linkedin.com/in/asha", "https://www.linkedin.com/in/asha"].map(isLinkedIn), [true, true, true]);
+  assert.deepEqual(["https://github.com/asha", "https://asha.example", "linkedin.com", "notlinkedin.com/in/asha"].map(isLinkedIn), [false, false, false, false]);
 });
 
 test("a pasted profile link loses what the share button added, and a name alone becomes the link", () => {

@@ -6,7 +6,7 @@ import { readPay, sayMoney, tellsOtherPay, tidyPay } from "@/lib/money.mjs";
 import { DETAILS, KEYS, LISTS, noSuchDay, startWhen, yearsOf } from "@/lib/you/notes.mjs";
 import { tooLoose } from "@/lib/you/search.mjs";
 import { followWish, listBusy, payCurrency, readUser, saveDetail, saveNote, savePicked } from "@/lib/you/server";
-import { isEmail, tidyLink } from "@/lib/you/start.mjs";
+import { isEmail, isLinkedIn, tidyLink } from "@/lib/you/start.mjs";
 import type { DetailKey, NoteKey, Notes, SearchWas } from "@/lib/you/types";
 
 export const runtime = "nodejs";
@@ -25,6 +25,7 @@ function wrongDetail(key: DetailKey, value: string): string | null {
   if (key === "email") return isEmail(value) ? null : "That email address does not look right.";
   if (!value) return null;
   if (key === "phone") return /^\+?[\d\s().-]+$/.test(value) && value.replace(/\D/g, "").length >= 7 ? null : "That phone number does not look right.";
+  if (key === "linkedin" && !isLinkedIn(value)) return "That is not a LinkedIn link. It looks like linkedin.com/in/your-name.";
   return isLink(value) ? null : "That does not look like a web address.";
 }
 
