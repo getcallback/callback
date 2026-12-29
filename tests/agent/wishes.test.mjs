@@ -111,11 +111,11 @@ test('a place abroad named later is one the posts are read for, and no longer on
   assert.doesNotMatch(prompt(), /places they picked/);
   assert.deepEqual(say(lagos, home, abroad, home, abroad).taken_out, [], 'named again');
 
-  const both = { ...lagos, city: 'Lagos and Hamburg and Berlin', work_in: ['Nigeria', 'Germany'] };
-  assert.deepEqual(say(both, 'Lagos, Hamburg or Berlin', 'Lagos or Hamburg'), { ...both, city: 'Lagos and Hamburg', taken_out: ['Berlin'] }, 'Hamburg could be in Germany, so Germany stays');
-  assert.deepEqual(say(both, 'Lagos, Hamburg or Berlin', 'Only Lagos'), { ...lagos, taken_out: ['Hamburg', 'Berlin'] });
-  assert.deepEqual(say(lagos, 'Lagos', 'Lagos or Hamburg'), { ...lagos, city: 'Lagos and Hamburg' }, 'kept, and no country guessed');
-  assert.match(prompt(), /places they picked: Lagos, Hamburg\./, 'and it still counts as abroad');
+  const both = { ...lagos, city: 'Lagos and Lüneburg and Berlin', work_in: ['Nigeria', 'Germany'] };
+  assert.deepEqual(say(both, 'Lagos, Lüneburg or Berlin', 'Lagos or Lüneburg'), { ...both, city: 'Lagos and Lüneburg', taken_out: ['Berlin'] }, 'Lüneburg could be in Germany, so Germany stays');
+  assert.deepEqual(say(both, 'Lagos, Lüneburg or Berlin', 'Only Lagos'), { ...lagos, taken_out: ['Lüneburg', 'Berlin'] });
+  assert.deepEqual(say(lagos, 'Lagos', 'Lagos or Lüneburg'), { ...lagos, city: 'Lagos and Lüneburg' }, 'kept, and no country guessed');
+  assert.match(prompt(), /places they picked: Lagos, Lüneburg\./, 'and it still counts as abroad');
   assert.equal(say({ country: 'India', city: 'Bengaluru' }, 'Bengaluru', 'Remote from India, Bangalore or worldwide').city, 'Bengaluru');
 });
 
