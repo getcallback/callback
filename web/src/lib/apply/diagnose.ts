@@ -347,7 +347,8 @@ export async function readAnswers(frame: Frame): Promise<Record<string, string>>
       const field = el as HTMLInputElement;
       const choice = flat(el.getAttribute("data-co-option")) || "yes";
       let says = "";
-      if (el.tagName === "BUTTON") says = el.getAttribute("aria-pressed") === "true" ? choice : "";
+      if (el.tagName === "BUTTON" && !el.hasAttribute("data-co-option")) says = /^(please )?(select|choose)|^--/i.test(flat(el.innerText)) ? "" : flat(el.innerText);
+      else if (el.tagName === "BUTTON") says = el.getAttribute("aria-pressed") === "true" ? choice : "";
       else if (field.type === "radio" || field.type === "checkbox") says = field.checked ? choice : "";
       else if (field.type === "file") says = field.files?.[0]?.name ?? "";
       else if (el.tagName === "SELECT") {
@@ -444,7 +445,8 @@ export async function verifyFill(frame: Frame, fields: ApplyField[], answers: Re
             const shell = el.closest('[class*="select-shell" i], [class*="select__container" i], [class*="select__control" i], [class*="value-container" i]') || el.parentElement?.parentElement || el.parentElement;
             const sv = shell?.querySelector('.select__single-value, [class*="single-value" i], [class*="singleValue" i], [class*="multi-value" i], [class*="value-label" i]');
             const ph = shell?.querySelector('.select__placeholder, [class*="placeholder" i]');
-            const svText = (sv?.textContent || (el as HTMLInputElement).value || "").trim();
+            const own = el.tagName === "BUTTON" ? el.innerText.replace(/^\s*((please )?(select|choose)|--).*/i, "") : (el as HTMLInputElement).value;
+            const svText = (sv?.textContent || own || "").trim();
             const intendedText = typeof intended === "string" ? intended : "";
             if (svText) comboboxes.push({ id: f.id, intended: intendedText, actual: svText, required: f.required });
             else if (ph && (ph as HTMLElement).offsetParent !== null) comboboxes.push({ id: f.id, intended: intendedText, actual: "", required: f.required });

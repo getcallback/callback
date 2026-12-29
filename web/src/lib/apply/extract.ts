@@ -194,7 +194,8 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
       if (ok(aria)) return aria!;
       const labelledby = el.getAttribute("aria-labelledby");
       if (labelledby) {
-        const t = labelledby.split(/\s+/).map((id) => document.getElementById(id)?.textContent || "").join(" ");
+        // A list can name itself after its label, with what it says now behind it.
+        const t = labelledby.split(/\s+/).map((id) => document.getElementById(id)).filter((node) => node && !el.contains(node)).map((node) => node!.textContent).join(" ");
         if (ok(t)) return t;
       }
       const id = (el as HTMLElement).id;
@@ -290,9 +291,11 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
     const fields: Array<Record<string, unknown>> = [];
     const seenRadio = new Set<Element>();
     const seenCheckbox = new Set<Element>();
+    // A list that is a button (Headless UI). Only with a name and in a form, because a page has other menus too. Radix keeps a real list beside it, which is read instead.
+    const listButton = (el: Element) => el.matches('button[role="combobox"], button[aria-haspopup="listbox"]') && !!el.closest("form") && !el.parentElement!.querySelector("select") && !!labelFor(el);
     // A box for text with its own bold and lists is no textarea. One without a name can be a chat window, so it is passed over.
     const rich = (el: Element) => (el as HTMLElement).isContentEditable && !el.parentElement?.isContentEditable;
-    const els = Array.from(document.querySelectorAll("input, textarea, select, [contenteditable]")).filter((el) => !el.hasAttribute("contenteditable") || (rich(el) && labelFor(el)));
+    const els = Array.from(document.querySelectorAll("input, textarea, select, [contenteditable], button")).filter((el) => (el.matches("button") ? listButton(el) : !el.hasAttribute("contenteditable") || (rich(el) && labelFor(el))));
     let n = 0;
 
     for (const el of els) {
@@ -307,7 +310,7 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
 
       // react-select renders an extra <input> next to the real role=combobox one, which carries the question's label.
       const inReactSelect = (el as Element).closest('[class*="select__"], .select-shell');
-      const isCombobox = el.getAttribute("role") === "combobox";
+      const isCombobox = el.getAttribute("role") === "combobox" || tag === "button";
       if (inReactSelect && tag === "input" && !isCombobox) continue;
 
       const domRequired = (el as HTMLInputElement).required || el.getAttribute("aria-required") === "true";

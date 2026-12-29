@@ -12,7 +12,7 @@ import "../helpers/web-ts-alias-loader.mjs";
 
 const { extractForm } = await import("../../src/lib/apply/extract.ts");
 const { fillSession } = await import("../../src/lib/apply/session.ts");
-const { classifyEmpty } = await import("../../src/lib/apply/diagnose.ts");
+const { classifyEmpty, readAnswers } = await import("../../src/lib/apply/diagnose.ts");
 
 const folder = mkdtempSync(join(tmpdir(), "apply-arrives-"));
 const cv = join(folder, "cv.pdf");
@@ -148,4 +148,19 @@ chrome("what a page hides behind a list or an editor of its own is listed, and t
     <div hidden><label for="old">Old *</label><select id="old"><option>1</option></select><p>x</p></div></form>`, { "Full name": "Tara Quill", Degree: "Master", Why: "Forms." });
   assert.deepEqual(fields.map(({ label, type, required, options }) => [label, type, required, options?.length ?? 0]), [["Full name", "text", false, 0], ["Degree *", "select", true, 2], ["Why *", "textarea", true, 0], ["Letter *", "textarea", true, 0]]);
   assert.deepEqual([await page.locator("[contenteditable]").innerText(), issues.map(({ code, labels }) => [code, labels])], ["Forms.", [["fill-unverified", ["Degree *", "Letter *"]]]]);
+});
+
+chrome("a list that is a button gets its answer, and is not taken for empty once they chose in it", async (t) => {
+  const list = (name) => `<div><span id="${name}">${name} *</span><button type="button" aria-haspopup="listbox" aria-labelledby="${name} ${name}-now" id="${name}-now">Select one</button></div>`;
+  const { page, fields, issues } = await fill(t, `<button aria-haspopup="listbox">English</button><form>${NAME}${list("Degree")}${list("Country")}
+    <div><label>Team</label><button type="button" role="combobox">Any</button><select aria-hidden="true" tabindex="-1" style="position: absolute; width: 1px; height: 1px"><option>Any</option><option>Web</option></select></div></form>
+    <script>for (const button of document.querySelectorAll("form [aria-haspopup]")) button.onclick = () => {
+      const menu = document.createElement("ul");
+      menu.innerHTML = '<li role="option">Bachelor</li><li role="option">Master of Arts</li>';
+      menu.onclick = (e) => { button.textContent = e.target.textContent; menu.remove(); };
+      document.body.append(menu);
+    };</script>`, { "Full name": "Tara Quill", Degree: "Master of Arts" });
+  assert.deepEqual(fields.map(({ label, type }) => [label, type]), [["Full name", "text"], ["Degree *", "select"], ["Country *", "select"], ["Team", "select"]]);
+  assert.deepEqual([await page.locator("#Degree-now").innerText(), issues.map(({ code, labels }) => [code, labels])], ["Master of Arts", [["fill-unverified", ["Country *"]]]]);
+  assert.deepEqual(await readAnswers(page.mainFrame()), { co0: "Tara Quill", co1: "Master of Arts" });
 });

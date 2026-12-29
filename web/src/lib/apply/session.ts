@@ -628,7 +628,7 @@ export async function fillSession(
         // No line breaks reach the keyboard: an Enter in a form can submit it.
         const typed = String(value).replace(/[\r\n]+/g, " ");
         // A list that can only be chosen from takes no letters. A space could choose in it.
-        if ((await loc.getAttribute("readonly")) === null) await loc.pressSequentially(typed, { delay: 15 }).catch(async () => {
+        if (await loc.isEditable().catch(() => false)) await loc.pressSequentially(typed, { delay: 15 }).catch(async () => {
           await s.page.keyboard.insertText(typed);
         });
         // Suggestions can come from the site's server, so they get a moment.
