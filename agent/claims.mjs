@@ -4,6 +4,7 @@
  */
 import { extractSkills } from '../engine/skill-extract.mjs';
 import { inDigits, moneyIn } from '../web/src/lib/money.mjs';
+import { changeCheck } from './figures.mjs';
 import { fullWords } from './full-words.mjs';
 import { yearsOn } from './grow.mjs';
 import { borrowedNumber, DAY, flat, foreignLines, historyLines, historyParts, inventedLink, inventedMotive, inventedNumber, knownNumbers, leakedPay, madeUpQuotes, MONTH, nameIn, newNames, numbers, overclaims, partsOf, plainNumber, plainPauses, problems, saysMore, saysTheyDid, sentences, sharedWords, speaksOfThem, standsIn, straight, toCheck, withoutGaps } from './grounding.mjs';
@@ -214,6 +215,12 @@ function movedFigure(sentence, { own, projects }) {
   const about = [...historyLines(own), ...historyParts(own).filter((part) => nameIn(here).test(part.split('\n')[0]))].filter((line) => nameIn(here).test(line)).join('\n');
   return numbers(inDigits(sentence)).map(plainNumber).some((n) => n > 12 && !/^(?:19|20)\d\d$/.test(n) && !knownNumbers(about).has(n) && knownNumbers(own).has(n));
 }
+/** A change or an amount of their work that their history gives otherwise. In a sentence about the company it is the company's. */
+function otherChange(sentence, { given, changes }) {
+  if (given === null || (!saysTheyDid(sentence) && /\b(?:I|you|yours?)\b/i.test(sentence))) return false;
+  const found = changes(sentence);
+  return found === 'turned' ? 'it turns the change round. Say it from what it was to what it is now, as their history does' : Boolean(found);
+}
 const SPOKEN = /\b(?:called|calls|said|says|told|wrote|described|praised)\b[^"\n]{0,40}"(?=\p{L})([^"\n]+)"/iu;
 /** What somebody said in two or three words. It can be a name they gave a thing. A longer passage is refused in `untrue`. */
 const shortQuote = (sentence, { said, given }) => { const [, words] = straight(sentence).match(SPOKEN) ?? []; return words && !standsIn(words, `${said}\n${given ?? ''}`); };
@@ -246,12 +253,12 @@ function claimed(text, { own, said = own, given = null, company = '', to = '', t
   const projects = (cv?.projects ?? []).map(({ name }) => name);
   const lines = [...historyLines(own).filter((line) => !/^#/.test(line)), ...(cv?.certifications ?? []).map(({ title }) => `Certificate: ${title}`), ...(cv?.awards ?? []).map(({ title, org }) => `Award: ${title}, ${org ?? ''}`), ...jobs.filter((job) => job.company && jobs.some((other) => other.company === job.company && other.role !== job.role)).map((job) => `Promoted at ${job.company}`)];
   // I cannot read a history in another language, so there nothing is wrong for sure.
-  const known = { cv, own, said, given, company, to: `${company} ${to}`, typed, offer, asked, root, jobs, lines, studied: (cv?.education ?? []).map((one) => Object.values(one).join(' ')), foreign: foreignLines(lines).length > lines.length / 2, leads: LED_TEAM.test(own), learned: onlyLearned(lines), projects, named: projects.filter((name) => nameIn(name).test(text)) };
+  const known = { cv, own, said, given, company, to: `${company} ${to}`, typed, offer, asked, root, jobs, lines, studied: (cv?.education ?? []).map((one) => Object.values(one).join(' ')), foreign: foreignLines(lines).length > lines.length / 2, leads: LED_TEAM.test(own), learned: onlyLearned(lines), projects, changes: changeCheck([...historyLines(own), ...sentences(typed.replaceAll('\\n', '\n'))]), named: projects.filter((name) => nameIn(name).test(text)) };
   const byPart = (part) => BY_PART.flatMap((check) => check(part, known)).filter(Boolean);
   return sentences(text).flatMap((sentence) => {
     const mine = fullWords(asMine(sentence));
     const [, want] = (given !== null && mine.match(ASKED)) || [];
-    return [...(given === null || speaksOfThem(mine) ? partsOf(mine) : []).flatMap(byPart), ...[businessResult, manyMore, movedFigure, shortQuote].map((check) => check(mine, known)), given !== null && offerTalk(mine, known), Boolean(want) && byPart(`I had been ${want}`).length > 0]
+    return [...(given === null || speaksOfThem(mine) ? partsOf(mine) : []).flatMap(byPart), ...[businessResult, manyMore, movedFigure, otherChange, shortQuote].map((check) => check(mine, known)), given !== null && offerTalk(mine, known), Boolean(want) && byPart(`I had been ${want}`).length > 0]
       .filter(Boolean).map((why) => ({ why: why !== true && why, claim: plainPauses(sentence).replace(/[.!?]+$/, '').trim() }));
   });
 }

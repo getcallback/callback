@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
@@ -229,6 +229,26 @@ test('the lines of a CV are held to the same', () => {
   assert.deepEqual(onPage(cv.experience.flatMap((job) => job.bullets), own, cv), { wrong: null, unsure: [] });
   assert.match(onPage(['Promoted to lead the front end after one year'], own, cv).wrong, /speaks of a promotion/);
   assert.deepEqual(onPage(['Built the timetable screen in react and kafka', 'Built the timetable screen, which won the company new customers'], own, cv).unsure.length, 2);
+});
+
+test('a change is theirs only as their history gives it: the same way round, in the same money and of the same thing', async () => {
+  put('cv.md', '# CV -- Nikhil Rao\n\n## Work Experience\n\n### Zorvex Pay -- Pune\n\n**Software Engineer**\nJul 2022 - Present\n\n- Cut the time to settle a refund from 3 days to 4 hours\n- Reduced AWS spend by 40%, about ₹18 lakh a year\n- Raised test coverage from 35% to 82%\n');
+  put('article-digest.md', '');
+  put('config/profile.yml', 'candidate:\n  years_of_experience: 4\n');
+  put('data/cv-approved.json', JSON.stringify(firstCv(readFileSync(path.join(root, 'cv.md'), 'utf8'))));
+  const own = theirWords(aboutThem());
+  const post = 'We cut fraud by half for 1,200 shops.';
+  const about = { own, given: `${own}\n${post}\nQuarrystone`, figures: own, secret: [], company: 'Quarrystone', to: 'Engineer' };
+  const inLetter = (said) => claimsWithoutProof(said, { kit: { company: 'Quarrystone', title: 'Engineer', place: 'Pune' }, post });
+  for (const said of ['I cut the time to settle a refund from 4 hours to 3 days.', 'Test coverage went from 82% to 35%.']) assert.match(untrue(said, about) ?? '', /turns the change round/, said);
+  for (const said of ['I cut the time to settle a refund to 3 days', 'I reduced AWS spend by half', 'I reduced AWS spend by three fifths', 'I closed two thirds of the tickets', 'I reduced AWS spend by $18 lakh a year', 'I raised test coverage by 82%', 'I reduced AWS spend by 40% and the time of a refund by 40%']) {
+    assert.deepEqual(toSettle(`${said}.`, about), [said]);
+    assert.deepEqual(await inLetter(`${said}.`), [said]);
+  }
+  for (const said of ['A refund took 3 days, and now it takes 4 hours.', 'I cut the AWS bill by two fifths, about ₹18,00,000 a year.', 'I more than doubled test coverage, from 35% to 82%.', 'You cut fraud by half, and I would like to work on that.', 'I would like to cut your bill by half.']) {
+    assert.equal(untrue(said, about), null, said);
+    assert.deepEqual([toSettle(said, about), await inLetter(said)], [[], []], said);
+  }
 });
 
 test('every text that goes out is held to it', async () => {

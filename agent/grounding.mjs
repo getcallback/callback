@@ -437,7 +437,7 @@ export function toCheck(draft, own, given = null) {
   const told = about.flatMap((sentence) => [
     ...[...extractSkills(sentence)].filter((skill) => !skills.has(skill) && !(skill === 'Node.js' && usesNode(own))),
     ...newNames(sentence, all).filter((word) => !I_AM.test(word) && !DAY.test(word) && !extractSkills(word).size),
-    ...(inDigits(given === null ? sentence : partsOf(sentence).join(', ')).match(/\d[\d,.]*(?:%|\s+\p{L}+)?/gu) ?? []).filter((said) => !sentence.includes(said) && !/^1\b/.test(said) && !numbered.has(plainNumber(numbers(said)[0]))), // "one of" counts nothing
+    ...(inDigits(given === null ? sentence : partsOf(sentence).join(', ')).match(/\d[\d,.]*(?:%|\s+\p{L}+)?/gu) ?? []).filter((said) => !sentence.includes(said) && !/^1\b|^\d (?:thirds|quarters|fifths)$/.test(said) && !numbered.has(plainNumber(numbers(said)[0]))), // "one of" counts nothing, and a part is for `changeCheck`
   ]);
   return [...new Set([
     ...told, ...about.flatMap(sentences).filter((sentence) => yearsUnproven(sentence, own)).map((sentence) => plainPauses(sentence).replace(/[.!?]+$/, '')), ...(String(text).match(CLOCK) ?? []).filter((hour) => !seen.includes(flat(hour))), ...addresses(text, false).filter((site) => !seen.includes(bareLink(site))),

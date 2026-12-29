@@ -38,6 +38,7 @@ const spelled = (text) => inDigits(unlinked(text).replaceAll('**', '').replace(/
   .replace(/\bhalv(?:ed|ing)\b|\b(?:by|in) half\b/gi, 'by ≈50%').replace(/\bhalf an? (?=(?:second|minute|hour|day|year)\b)/gi, '0.5 ')
   .replace(/(?<!\b(?:first|second|latter|other) )\bhalf(?= (?:the|as)\b)/gi, '≈50%').replace(part('half'), '≈50%')
   .replace(FOLD, (_, many) => (FOLDS.includes(many.toLowerCase()) ? `≈${FOLDS.indexOf(many.toLowerCase()) + 2}-fold` : '≳3-fold'))
+  .replace(part('(?:two|three|four)[ -]fifths'), (said) => `≈${{ tw: 40, th: 60, fo: 80 }[said.slice(0, 2).toLowerCase()]}%`)
   .replace(step('an? order of magnitude'), '≈10-fold').replace(step('a[ -]fifth'), '≈20%').replace(step('a[ -]tenth'), '≈10%')
   .replace(part('(?:a|one) third'), '≈33.3%').replace(part('two[ -]thirds'), '≈66.7%').replace(part('(?:a|one) quarter'), '≈25%').replace(part('three[ -]quarters'), '≈75%'))
   .replace(/\b(\d+) dozen\b/gi, (_, n) => n * 12).replace(/\b(\d+) and a half\b/gi, '$1.5')
@@ -309,4 +310,23 @@ export function wrongFigures(lines, source, history = historyLines(source)) {
   ].slice(0, 1).map((one) => (one.from ? `"${line}" puts ${one.said} on something else than their history does: “${one.from.replaceAll('"', '')}”. Keep a figure with what it was measured on.`
     : neverGiven(line, one))));
   return { wrong: wrong.join(' ') || null, unsure: found.filter(({ counted }) => counted.some(({ why }) => why === 'unsure')).map(({ line }) => line) };
+}
+
+/**
+ * For sentences of a letter or a message, which also speak of other things than their work: only a change, a part or an amount, such as "by half", "two thirds of", "from 3 days to 4 hours" or "₹18 lakh".
+ * A number that stands nowhere in their history is for `borrowedNumber` and the fact check. Each sentence gives null when their history gives it too, "turned" when it gives the same change the other way round, and "other" when it gives none, or gives it for something else.
+ * @param {string[]} history its lines
+ */
+export function changeCheck(history) {
+  const told = ({ role, kind, words }) => role || kind === 'money' || (words && kind === '%');
+  let own;
+  let known;
+  return (sentence) => {
+    if (!read(sentence).figures.some(told)) return null;
+    own ??= readHistory(history);
+    known ??= knownNumbers(history.join('\n'));
+    const odd = proofs(sentence, own).counted.filter(({ said, why }) => why && told(said) && (said.words || known.has(said.n)));
+    const turned = odd.some(({ said }) => said.was && own.some(({ figures }) => figures.some((one) => one.kind === said.kind && one.was && near(one.was, said.value) && near(one.value, said.was))));
+    return turned ? 'turned' : odd.length ? 'other' : null;
+  };
 }
