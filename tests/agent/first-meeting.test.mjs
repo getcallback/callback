@@ -605,6 +605,18 @@ test('years of doctoral research are work, they are named, and nobody with a doc
   assert.deepEqual([0.8, 0.02, 1.5, yearsWorked([{ dates: '', from: '2026-03', to: null }], now)].map((years) => yearsWords({ years })), ['10 months of experience', '1 month of experience', '18 months of experience', '9 months of experience'], 'under two years it is months, and March to the end of November is nine');
 });
 
+test('the lowest they take or what they earn now never stands as the pay I write on forms', async (t) => {
+  const root = await meeting(t);
+  const pay = () => viewMeeting(root).questions.find(({ id }) => id === 'pay').words;
+  for (const [said, read] of [['Not sure, but not below 35 lakh', { floor: '35 lakh' }], ['No idea, I get 32 lakh now', { current: '32 lakh' }]]) {
+    await saveAnswer({ id: 'pay', said }, root);
+    await understood(root, 'pay', { ...read, note: said });
+    assert.deepEqual([factsOf(loadMeeting(root)).goal, pay()], ['', 'Not decided yet']);
+  }
+  await saveAnswer({ id: 'pay', said: '45 lakh' }, root);
+  assert.equal(pay(), '₹45 lakh');
+});
+
 test('beside my figures the box asks for another amount, and "what is normal?" gets an answer from what I know', async (t) => {
   const root = await meeting(t, { intro: { ...intro, pay: [3_500_000, 4_500_000, 6_000_000] } });
   const pay = viewMeeting(root).questions.find(({ id }) => id === 'pay');

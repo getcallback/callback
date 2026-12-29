@@ -298,15 +298,18 @@ const startWords = (days) => (days === 0 ? 'Now' : days % 30 ? `In ${days} days`
 const workWords = (facts) => [facts.own?.role, ...facts.tracks.map(trackName)].filter(Boolean).join(', ');
 export const placeWords = ({ remote, from, cities, country, office }) => [[remote && (country ? `Remote from ${from.map(placeName).join(' or ')}` : 'Remote'), cities.length && cities.map((city) => (city === country ? `anywhere in ${placeName(country)}` : placeName(city))).join(' or ')].filter(Boolean).join(', or '), office && officeWords(office)].filter(Boolean).join(', ');
 
+/** With only the lowest they take, or what they earn now. Their own words hold that figure, and the page says of this row that I write it when an application asks. */
+const NO_GOAL = 'Not decided yet';
+
 /** What I understood from one answer, for the notes above the question. */
 function rowWords(m, id, facts = factsOf(m)) {
   const answer = m.answers?.[id];
   const [, country] = id.split('permit:');
   if (country) return `${rightWords({ where: placeName(country), ...RIGHTS.find((right) => right.id === facts.permits[country]) })}${facts.permitEnds && country === facts.country ? ` ${facts.permits[country] === 'need' ? 'The last day you gave me' : 'The last day of your permit'} is ${longDate(facts.permitEnds)}.` : ''}`;
-  if (answer?.skipped) return { work: workWords(facts) || 'From your CV', pay: 'Not decided yet', lowest: 'Not given', never: 'Nothing', start: 'Not decided yet' }[id] ?? 'Skipped';
+  if (answer?.skipped) return { work: workWords(facts) || 'From your CV', pay: NO_GOAL, lowest: 'Not given', never: 'Nothing', start: 'Not decided yet' }[id] ?? 'Skipped';
   // Not understood yet, so their own words stand beside what they ticked.
   if (answer?.said && !answer.read) return [...questionsOf(m).find((q) => q.id === id).options.filter(({ value }) => answer.picked.includes(value)).map(({ name }) => name), answer.said].join(', ');
-  const words = { work: [workWords(facts), !answer?.skipped && answer?.read?.note].filter(Boolean).join('. '), where: [placeWords(facts), !answer?.skipped && answer?.read?.note].filter(Boolean).join('. '), pay: facts.payWords ? `${facts.goal}. You said: “${facts.payWords}”` : facts.goal, lowest: facts.floor && answer?.said && needsReading('lowest', answer.said, facts.base) ? `${facts.floor}. You said: “${answer.said}”` : facts.floor, never: capital([...facts.avoid.map((name) => `jobs at ${name}`), ...facts.rules.map(ruledOut)].join(', ')), start: capital(facts.start) || (facts.notice === null ? '' : startWords(facts.notice)) }[id];
+  const words = { work: [workWords(facts), !answer?.skipped && answer?.read?.note].filter(Boolean).join('. '), where: [placeWords(facts), !answer?.skipped && answer?.read?.note].filter(Boolean).join('. '), pay: facts.payWords ? `${facts.goal}. You said: “${facts.payWords}”` : facts.goal || (answer && (facts.floor || facts.current) ? NO_GOAL : ''), lowest: facts.floor && answer?.said && needsReading('lowest', answer.said, facts.base) ? `${facts.floor}. You said: “${answer.said}”` : facts.floor, never: capital([...facts.avoid.map((name) => `jobs at ${name}`), ...facts.rules.map(ruledOut)].join(', ')), start: capital(facts.start) || (facts.notice === null ? '' : startWords(facts.notice)) }[id];
   const told = [answer, m.answers[`${id}+`]].filter((a) => a && !a.skipped).map((a) => a.read?.note || a.said || (a.picked ?? []).join(', ')).filter(Boolean);
   // A question of theirs goes once the answer after it is there.
   return words || told.filter((part, i) => i === told.length - 1 || !part.endsWith('?')).join('. ') || (answer ? 'Nothing' : '');
