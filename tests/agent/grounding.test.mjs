@@ -5,7 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { bannedPhrase, borrowedNumber, droppedCredit, employerLinks, foreignName, guessedPronoun, hidePay, inventedLink, inventedMotive, inventedNumber, inventedQuote, leakedPay, ledNobody, newNames, overclaims, plainPauses, problems, repeatedRun, sameCount, sentences, toCheck, unknownName } from '../../agent/grounding.mjs';
 import { unknownSource } from '../../agent/pitch.mjs';
-import { aboveGoal, privatePay, underMinimum } from '../../agent/person.mjs';
+import { aboveGoal, belowMinimum, privatePay, underMinimum } from '../../agent/person.mjs';
 
 /** Read the profile of the test, not of whoever runs it. */
 function hideProfile(t, root) {
@@ -201,6 +201,8 @@ test('pay is called too low only when the most it can mean is under their minimu
   for (const stated of [null, 'Competitive pay for 3+ years of experience', '₹30 lakh to ₹40 lakh', 'No base given, and a joining bonus of ₹2 lakh', '$35k to $40k', '₹3,50,000 a month']) assert.equal(underMinimum(stated, least), false, String(stated));
   assert.equal(underMinimum('$90k to $100k', { minimum: '120K', currency: 'USD' }), true);
   assert.equal(underMinimum('₹20 lakh', {}), false);
+  const low = belowMinimum({ minimum: '120K', currency: 'USD' });
+  assert.deepEqual(['$90k to $100k', '$130k', '€90k', null, '$90k to $100k'].map(low), [true, false, false, false, true], 'one after another, each by its own words');
   const plan = { target_range: '₹6 lakh', currency: 'INR' };
   assert.deepEqual(['about ₹22 LPA fixed pay for SDE 1', '₹5 to 8 lakh', '$90k', null].map((pay) => aboveGoal(pay, plan)), [true, true, false, false], 'a range that goes well above it counts, wherever it starts, and only in their own money');
   assert.equal(aboveGoal('₹4 to 6.2 lakh', plan), false);

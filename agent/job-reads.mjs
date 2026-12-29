@@ -7,6 +7,7 @@ import { guardPosting, unmarked } from '../engine/posting-guard.mjs';
 import { appendLedgerRows } from '../engine/tracker-utils.mjs';
 import { normalizeUrl } from '../engine/url-key.mjs';
 import { asOneStep, readShared, readText, writeWhole } from './kits.mjs';
+import { inPost } from './same-job.mjs';
 import { WEIGHTS } from './score.mjs';
 
 const dataDir = (root) => path.join(root ?? getCallbackRoot(), 'data');
@@ -65,6 +66,8 @@ export function savePost(id, text, root) {
   if (loadPost(id, root) !== clean) writeWhole(postFile(id, root), clean);
   return clean;
 }
+/** What of a post is compared with another. It is read once until it changes: the list of jobs looks into thousands, and is made again whenever something in it changes. */
+export const seePost = (id, root) => readShared(postFile(id, root), (file) => inPost(readText(file)));
 /** When the text of a post last changed, or 0 when I have none. */
 export const postChangedAt = (id, root) => statSync(postFile(id, root), { throwIfNoEntry: false })?.mtimeMs ?? 0;
 

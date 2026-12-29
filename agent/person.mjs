@@ -185,12 +185,21 @@ export function earnsNow(root = getCallbackRoot()) {
   return new Set(told.map(({ low, currency: money }) => `${low} ${money}`)).size === 1 ? told[0].words : null;
 }
 
-/** Whether the most that a stated pay can mean is still under the least they would take. Two currencies are never compared. */
-export function underMinimum(stated, { minimum, currency } = readProfile().compensation ?? {}, home = null) {
-  const pay = readPay(stated, { home });
-  const least = pay && theirPay(minimum, currency); // most posts state no pay
-  return Boolean(least && pay.currency === least.currency && pay.most < least.low);
+/** Whether the most that a stated pay can mean is still under the least they would take. Two currencies are never compared. This one is for many jobs: to read a pay takes long, so the same words are read once. @returns {(stated: string | null) => boolean} */
+export function belowMinimum({ minimum, currency } = readProfile().compensation ?? {}, home = null) {
+  const least = theirPay(minimum, currency);
+  const known = new Map();
+  return (stated) => {
+    if (!least) return false;
+    if (!known.has(stated)) {
+      const pay = readPay(stated, { home });
+      known.set(stated, Boolean(pay && pay.currency === least.currency && pay.most < least.low));
+    }
+    return known.get(stated);
+  };
 }
+/** The same for one job. */
+export const underMinimum = (stated, compensation, home) => belowMinimum(compensation, home)(stated);
 
 const CLEARLY = 1.1;
 /** Whether what a job pays reaches clearly above the most they plan to ask for. Two currencies are never compared. */

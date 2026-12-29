@@ -399,12 +399,21 @@ export const tidyPay = (text, options) => { const pay = readPay(text, options); 
 /** Whether a year's pay can be this at all. @param {number} low @param {number} high @param {string} currency */
 export const likely = (low, high, currency) => { const [least, most] = CURRENCY[currency]?.year ?? [0, Infinity]; return low >= least / 3 && high <= most && high >= low && high <= low * 5; };
 
+/** A formatter takes far longer to make than to use, and every figure needs one of the same few. */
+const FORMATS = /** @type {Map<string, Intl.NumberFormat>} */ (new Map());
+const written = (/** @type {number} */ n, /** @type {string} */ locale, /** @type {number} */ maximumFractionDigits) => {
+  const name = `${locale} ${maximumFractionDigits}`;
+  const format = FORMATS.get(name) ?? new Intl.NumberFormat(locale, { maximumFractionDigits });
+  FORMATS.set(name, format);
+  return format.format(n);
+};
+
 /** "₹45 to 60 lakh", "€85,000", "CHF 140’000", "S$9,000": the way the country itself writes it. @param {number} amount @param {string} currency @param {number} [high] */
 export function sayMoney(amount, currency, high = amount) {
   const { sign = `${currency} `, marks = ",." } = CURRENCY[currency] ?? {};
   if (currency === "INR" && amount < 1e7 && high >= 1e7) return `${sayMoney(amount, currency)} to ${sayMoney(high, currency)}`;
   const [size, name] = currency !== "INR" ? [1, ""] : high >= 1e7 ? [1e7, " crore"] : high >= 1e5 ? [1e5, " lakh"] : [1, ""];
-  const show = (/** @type {number} */ n) => (n / size).toLocaleString(currency === "INR" ? "en-IN" : "en-US", { maximumFractionDigits: size === 1e7 ? 4 : size === 1e5 || amount < 1000 ? 2 : 0 }).replace(/[,.]/g, (mark) => marks[",.".indexOf(mark)]);
+  const show = (/** @type {number} */ n) => written(n / size, currency === "INR" ? "en-IN" : "en-US", size === 1e7 ? 4 : size === 1e5 || amount < 1000 ? 2 : 0).replace(/[,.]/g, (mark) => marks[",.".indexOf(mark)]);
   return `${sign}${show(amount)}${high > amount ? ` to ${show(high)}` : ""}${name}`;
 }
 

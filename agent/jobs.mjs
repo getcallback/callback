@@ -11,10 +11,10 @@ import { normalizeCompany } from '../engine/tracker-utils.mjs';
 import { CITY, companyKey, companyRatings, loadNameBook } from './companies.mjs';
 import { corrector } from './corrections.mjs';
 import { ruler } from './habits.mjs';
-import { jobId, loadPost, loadReads } from './job-reads.mjs';
+import { jobId, loadPost, loadReads, seePost } from './job-reads.mjs';
 import { loadKit, neverAnswered, readText, studyDoubt } from './kits.mjs';
 import { knownByJob } from './network.mjs';
-import { profileSections, readProfile, underMinimum, wherePerson } from './person.mjs';
+import { belowMinimum, profileSections, readProfile, wherePerson } from './person.mjs';
 import { isAboveSenior, quality } from './quality.mjs';
 import { employerKey, hostOf, numberInUrl, openings, plainTitle, titleKey } from './same-job.mjs';
 import { DEALBREAKER_CAP, fitScore, fitWords, mostAgainst, scoreChange, WORTH_APPLYING } from './score.mjs';
@@ -151,6 +151,9 @@ const stampOf = (root) => [...MADE_FROM.map((file) => path.join(root, file)), re
 /** The lists made since one of those files last changed. */
 let made = { stamp: '', lists: new Map() };
 
+/** Which pays are under what they would take, for as long as that stays the same. */
+let lowest = { theirs: '', tooLow: null };
+
 /**
  * The same list comes back until a file it is made from changes, or the time is in another quarter of an hour, so an age is never old. It is shared: whoever wants a job to be different takes a copy.
  * @param {{ years?: number | null, now?: Date }} person `years`: null when I do not know them, and then no job is a stretch.
@@ -187,10 +190,12 @@ function makeJobs(root, { years, now }) {
   const tracker = trackerByJob(rows, openingKey, new Set(entries.flatMap((entry) => [entry.id, ...(entry.listed ? [jobId(entry.listed)] : [])])), lastChanges(root));
   const known = loadKnown(root);
   const today = now.toLocaleDateString('en-CA');
-  const { compensation: least = {}, location } = readProfile(root);
+  const { compensation, location } = readProfile(root);
+  const theirs = JSON.stringify(compensation);
+  if (lowest.theirs !== theirs) lowest = { theirs, tooLow: belowMinimum(compensation ?? {}) };
   const listings = entries.map((entry) => {
     // Older readings asked about India. The lowest pay they would take can change after I read a post.
-    const read = entry.read ? { ...entry.read, open_to_them: entry.read.open_to_them ?? entry.read.open_to_india, permit: aboutPermit(entry.read.permit), pay_below_floor: underMinimum(entry.read.pay, least) } : null;
+    const read = entry.read ? { ...entry.read, open_to_them: entry.read.open_to_them ?? entry.read.open_to_india, permit: aboutPermit(entry.read.permit), pay_below_floor: lowest.tooLow(entry.read.pay) } : null;
     const word = saidOf(entry);
     const company = nameOf(entry);
     const avoided = avoids(entry.read?.company || entry.company, entry.url) || avoids(company, entry.url); // or by the shorter name they see
@@ -214,7 +219,7 @@ function makeJobs(root, { years, now }) {
     };
   });
   const wanted = companyRatings(root, keyOf);
-  const jobs = openings(listings, { keyOf, post: (id) => loadPost(id, root) })
+  const jobs = openings(listings, { keyOf, post: (id) => seePost(id, root) })
     .map((copies) => asOneJob(copies, cityNames, outOf))
     .map(({ listed, judged, by_post, ...job }) => ({ ...job, ...afterStudy(job, by_post, root) }))
     .map(corrector(root));

@@ -23,15 +23,13 @@ function hanPairs(run) {
 }
 
 export function tokenize(text) {
-  const tokens = String(text ?? '')
-    .toLowerCase()
-    // "使用go和kubernetes" holds words of two scripts.
-    .replace(HAN_EDGE, ' ')
-    .match(/[\p{L}\p{N}+#./-]+/gu)
-    ?.map(token => token.replace(/^[./-]+|[./-]+$/g, ''))
-    .flatMap(token => (/^\p{Script=Han}+$/u.test(token) ? hanPairs(token) : [token]))
-    .filter(token => token && (token.length > 1 || /\d/.test(token)) && !STOP_WORDS.has(token));
-  return new Set(tokens || []);
+  const lower = String(text ?? '').toLowerCase();
+  // "使用go和kubernetes" holds words of two scripts. A text without Chinese has no such edge, and to look for one takes long.
+  const chinese = /\p{Script=Han}/u.test(lower);
+  // A word can hold "./-", and neither starts nor ends with one. Most words of a post come more than once.
+  const words = [...new Set((chinese ? lower.replace(HAN_EDGE, ' ') : lower).match(/[\p{L}\p{N}+#](?:[\p{L}\p{N}+#./-]*[\p{L}\p{N}+#])?/gu))];
+  const tokens = chinese ? words.flatMap(word => (/^\p{Script=Han}+$/u.test(word) ? hanPairs(word) : [word])) : words;
+  return new Set(tokens.filter(token => (token.length > 1 || /\d/.test(token)) && !STOP_WORDS.has(token)));
 }
 
 /** Jaccard similarity of two texts or two sets of words. */
