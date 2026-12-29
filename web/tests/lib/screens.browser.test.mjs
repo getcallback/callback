@@ -142,6 +142,21 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await page.close();
   });
 
+  await t.test("with larger letters the mark on More is whole on a phone", async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    await page.goto(new URL("/jobs", url).href, { waitUntil: "networkidle" });
+    await page.evaluate(() => { document.documentElement.style.fontSize = "32px"; });
+    await page.context().setOffline(true);
+    await page.locator("nav.bar a", { hasText: "Applications" }).click({ noWaitAfter: true });
+    const mark = page.locator("nav.bar button span[aria-hidden]");
+    await mark.waitFor({ state: "attached" });
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      assert.ok(await mark.evaluate((el) => el.getBoundingClientRect().right <= innerWidth), `${width}`);
+    }
+    await page.close();
+  });
+
   await t.test("a company with one very long word for a name stays inside its button and its row", async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
     for (const [screen, name] of [["/applications/call", '[aria-label="Which one is it?"] button'], ["/you", 'main li a[href^="/companies?company="] span']]) {
