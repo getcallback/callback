@@ -537,7 +537,11 @@ test('needing what I do not have is not a wrong answer', () => {
   assert.equal(cannotRun(stopped("ModuleNotFoundError: No module named 'numpy'"), 'Python'), 'it needs numpy, which I do not have here');
   assert.equal(cannotRun(stopped('OperationalError: no such function: DATE_TRUNC'), 'SQL'), 'SQLite said "no such function: DATE_TRUNC"');
   assert.equal(cannotRun(stopped('NameError: name x is not defined'), 'Python'), null);
-  assert.equal(cannotRun([{ ok: true }, { error: "ModuleNotFoundError: No module named 'numpy'" }], 'Python'), null);
+  assert.equal(cannotRun([{ ok: true }, { error: "RuntimeError: can't start new thread" }], 'Python'), 'it needs threads, which I do not have here');
+  assert.equal(cannotRun([{ error: 'IndexError: list index out of range' }, { error: "RuntimeError: can't start new thread" }], 'Python'), null);
+  assert.equal(cannotRun([{ ok: true }, { error: 'OperationalError: integer overflow' }], 'SQL'), null);
+  assert.equal(cannotRun([{ ok: true }, { ok: true }], 'Python'), null);
+  assert.equal(cannotRun(stopped('ReferenceError: process is not defined'), 'JavaScript'), 'it needs process, which I do not have here');
 });
 
 test('a tested round runs the code before it is judged, and keeps the tests to itself', async (t) => {
