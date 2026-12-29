@@ -45,7 +45,8 @@ export async function PATCH(req: Request) {
 export async function DELETE(req: Request) {
   const asked = new URL(req.url).searchParams;
   const id = asked.get("id") ?? "";
-  const { removeWork, stopWork } = await work();
+  const { listWork, removeWork, stopWork } = await work();
   if (asked.has("stop")) return await stopWork(id, callbackRoot()) ? NextResponse.json({ ok: true }) : NextResponse.json({ error: "It had already ended." }, { status: 409 });
-  return removeWork(id, callbackRoot()) ? NextResponse.json({ ok: true }) : NextResponse.json({ error: "It is still running, or it is already gone." }, { status: 409 });
+  const gone = removeWork(id, callbackRoot()) || !listWork(callbackRoot()).some((item) => item.id === id);
+  return gone ? NextResponse.json({ ok: true }) : NextResponse.json({ error: "It has started." }, { status: 409 });
 }

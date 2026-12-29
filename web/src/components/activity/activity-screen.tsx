@@ -86,7 +86,7 @@ export function ActivityScreen({ loaded, past, full, runs, morning, loadedAt }: 
     }
     if (!kept.length) return;
     setRemoved((before) => new Set([...before].filter((key) => !kept.some((item) => keyOf(item) === key))));
-    setProblem(gone ? STOPPED : kept.length === 1 ? `"${nameOf(kept[0])}" is still on the list. It has started, or it was already gone.` : `${kept.length} things are still on the list. Try again.`);
+    setProblem(gone ? STOPPED : kept.length === 1 ? `"${nameOf(kept[0])}" has started, so it is still on the list.` : `${kept.length} of them have started, so they are still on the list.`);
   };
 
   const by = (status: Work["status"]) => work.filter((item) => item.status === status);
