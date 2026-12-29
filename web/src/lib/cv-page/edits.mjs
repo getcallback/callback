@@ -394,8 +394,8 @@ export function byFacts(cv, quote) {
 
 export const tidy = (text) => String(text ?? "").replace(/\*\*(\s*)([^*]*?)(\s*)\*\*/g, (_, before, inner, after) => (inner ? `${before}**${inner}**${after}` : before || after)).replace(/\s+/g, " ").trim();
 const tidyAll = (entry, keys) => Object.fromEntries(keys.map((key) => [key, tidy(entry[key])]).filter(([, value]) => value));
-const lines = (all) => (Array.isArray(all) ? all : []).slice(0, 40).map(tidy).filter(Boolean);
-const list = (value) => (Array.isArray(value) ? value.slice(0, 40).filter((entry) => entry && typeof entry === "object") : []);
+const lines = (all) => (Array.isArray(all) ? all : []).map(tidy).filter(Boolean);
+const list = (value) => (Array.isArray(value) ? value.filter((entry) => entry && typeof entry === "object") : []);
 export const KEYS = { experience: ["company", "role", "dates"], education: ["title", "org", "year"], certifications: ["title", "org", "year"] };
 const keyOf = (kind, entry) => KEYS[kind].map((fact) => String(entry[fact] ?? "").toLowerCase().replace(/[–—]/g, "-").replace(/\s+/g, " ").trim()).join("|"); // their history may write a date with another dash
 const allSites = (value) => (value && typeof value === "object" ? { url: tidy(value.url), display: tidy(value.display || value.url).replace(/\/$/, "") } : tidy(value));

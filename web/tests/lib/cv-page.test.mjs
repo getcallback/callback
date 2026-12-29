@@ -185,6 +185,13 @@ test("a hidden section comes back where it was, after a move and after a save", 
   assert.deepEqual(orderOf(hide(withEdits(cv, moved, [cv]), "skills", false)), ["experience", "skills", "awards", "projects", "certifications", "education"]);
 });
 
+test("a save keeps every line, also of a long list", () => {
+  const awards = Array.from({ length: 60 }, (_, n) => ({ title: `Paper ${n + 1}` }));
+  const bullets = awards.map(({ title }) => title);
+  const saved = withEdits(CV, { ...CV, awards, more: [{ id: "own1", name: "Talks", lines: bullets }] }, [CV]);
+  assert.deepEqual([saved.awards, saved.more[0].lines], [awards, bullets]);
+});
+
 test("a design is only what can be set, and can be read", () => {
   assert.deepEqual(cleanDesign({ size: 99, margin: 1, lines: "x", bullet: "dash", top: "left", rule: "}body{", color: "#ffff00", ink: "#1e3a5f", font: "Comic Sans" }), { size: 12, margin: 5, bullet: "dash", ink: "#1e3a5f" });
   assert.deepEqual([cleanDesign({ top: "left" }), cleanDesign(null), readable("#ffffff"), readable("#008080"), readable("red")], [undefined, undefined, false, true, false]);
