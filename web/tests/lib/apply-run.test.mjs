@@ -287,6 +287,17 @@ describe("with a real form", { skip: !process.env.APPLY_UPLOAD_BROWSER_TEST, con
     assert.equal((await state()).shown, true);
   });
 
+  test("what a form asks only after an answer is listed, with my words when I have them", async () => {
+    await post({ do: "open" });
+    let now = await until("ready");
+    await page.evaluate(() => document.addEventListener("change", (e) => { if (e.target.name === "visa") e.target.closest("fieldset").insertAdjacentHTML("afterend", '<label>Your notice period * <input required></label><label>Email address <input></label><label>Your visa ends on <input value="2031"></label>'); }));
+    for (const q of now.questions.filter((one) => one.must && !one.value)) await post({ do: "answer", id: q.id, value: q.options[0] ?? "1" });
+    await post({ do: "fill" });
+    now = await until("filled");
+    assert.deepEqual(now.questions.slice(-2).map(({ label, required, value, missed }) => [label, required, value, missed]), [["Your notice period", true, "", false], ["Email address", false, "ada@example.test", true]]);
+    assert.equal(now.questions.find((q) => q.label === "First name").missed, false, "what I read before is still known");
+  });
+
   test("closing the form's window is noticed", async () => {
     await post({ do: "open" });
     await until("ready");

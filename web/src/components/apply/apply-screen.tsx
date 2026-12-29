@@ -248,9 +248,9 @@ export function ApplyScreen({ application, says }: { application: Application; /
 
   if (phase === "filled") {
     const { later } = state;
-    // On a later page they have not seen the questions, so each one I left is told.
+    // The questions of a later page, and those the form asked after an answer, they have not seen. So each one I left is told.
     const todo = questions.filter((q) => q.missed || (q.required && !q.value && !q.there));
-    const blank = later ? questions.filter((q) => q.yours && !q.value && !q.there && !todo.includes(q)) : [];
+    const blank = questions.filter((q) => (later || q.id.startsWith("new")) && q.yours && !q.value && !q.there && !todo.includes(q));
     const differs = questions.filter((q) => q.there && q.suggestion);
     const inForm = questions.filter((q) => (q.value || (later && !q.yours)) && !q.missed);
     const refused = state.cv.state === "refused";

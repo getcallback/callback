@@ -496,6 +496,14 @@ async function findAgain(s: Session, fields: ApplyField[]): Promise<void> {
   if (s.wall) await blockSending(s.id);
 }
 
+/** What the form asks only since my answers went in, such as the notice period of somebody who has a job, and what nothing stands in yet. */
+async function sinceAsked(s: Session, fields: ApplyField[]): Promise<ApplyField[]> {
+  const { fields: now } = await extractForm(s.frame, fields);
+  if (!now.some(({ id }) => fields.some((field) => field.id === id))) return []; // another page
+  const there = await readAnswers(s.frame);
+  return now.filter(({ id }) => id.startsWith("new") && !there[id]);
+}
+
 /** Do this with a file, and wait until the page is done with it: many sites send the CV off, read it, and write into the form what they found.
  *
  *  shortcut: a site that asks for the result less than once in a second is not waited for. The form is read back at the end, so that is told. */
@@ -525,7 +533,7 @@ async function settle(page: Page): Promise<void> {
 }
 
 /** Fill the real form with verified answers, and attach the CV (cvPath) and the letter to their own file fields.
- *  NEVER clicks a submit or apply control. */
+ *  NEVER clicks a submit or apply control. `more`: what the form asks beside `fieldsMeta` by the end. */
 export async function fillSession(
   id: string,
   answers: Record<string, string>,
@@ -533,11 +541,11 @@ export async function fillSession(
   cvPath?: string,
   cvUploadName?: string,
   letter?: { path: string; name: string } | null,
-): Promise<{ steps: FillStep[]; navigated: boolean; issues: ApplyIssue[] }> {
+): Promise<{ steps: FillStep[]; navigated: boolean; issues: ApplyIssue[]; more: ApplyField[] }> {
   const s = SESSIONS.get(id);
   if (!s) throw new Error("apply session not found (it may have expired)");
   if (formHasPassword({ title: s.title, url: s.url, fields: fieldsMeta }) || await pageHasPassword(s.page)) {
-    return { steps: [], navigated: false, issues: [{ level: "block", code: "login-wall" }] };
+    return { steps: [], navigated: false, issues: [{ level: "block", code: "login-wall" }], more: [] };
   }
   const byId = new Map(fieldsMeta.map((f) => [f.id, f]));
   const steps: FillStep[] = [];
@@ -594,7 +602,7 @@ export async function fillSession(
     // A page can turn into a sign-in while I type. Nothing more goes in then.
     if (await pageHasPassword(s.page)) {
       await settle(s.page);
-      return { steps, navigated: false, issues: [{ level: "block", code: "login-wall" }] };
+      return { steps, navigated: false, issues: [{ level: "block", code: "login-wall" }], more: [] };
     }
     let ok = false;
     let gaveUp = false;
@@ -719,11 +727,12 @@ export async function fillSession(
       return s.frame.url();
     }
   })();
+  const more = await sinceAsked(s, fieldsMeta).catch(() => []);
   // Read the form back, so the person hears of an answer that did not land before they take over.
   const issues = await verifyFill(s.frame, fieldsMeta, { ...answers, ...attached }).catch(() => [
     { level: "warn" as const, code: "fill-unverified" },
   ] as ApplyIssue[]);
-  return { steps, navigated: endPath !== startPath, issues };
+  return { steps, navigated: endPath !== startPath, issues, more };
 }
 
 /** Hand the filled form to the person, who reviews and submits it. The window was kept off the screen during the first fill,
