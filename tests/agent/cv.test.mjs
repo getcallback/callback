@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { awardsForRoom, buildCv, changesWork, countedThere, cvPayload, cvSchema, factFixes, headlineProblem, isMade, joined, largerType, longHeadline, lookOf, mixed, notProven, overTwoLines, publishCv, roomFor, roomForMore, saidTwice, sameNeeds, sameOpening, toldAfter, unheldTitles, unproven, unprovenVerbs, whyNoCv, withAwards, withoutLines, withoutLong, withTold, workLeft, writeCv, yearsOfTools } from '../../agent/cv.mjs';
+import { awardsForRoom, buildCv, changesWork, countedThere, cvPayload, cvSchema, draftFiles, factFixes, headlineProblem, isMade, joined, largerType, longHeadline, lookOf, mixed, notProven, overTwoLines, publishCv, roomFor, roomForMore, saidTwice, sameNeeds, sameOpening, toldAfter, unheldTitles, unproven, unprovenVerbs, whyNoCv, withAwards, withoutLines, withoutLong, withTold, workLeft, writeCv, yearsOfTools } from '../../agent/cv.mjs';
 import { firstCv, sectionOrder, withDates } from '../../agent/grow.mjs';
 import { approvedCv, pagesFor, pagesOf } from '../../agent/person.mjs';
 import { goesOn, jobsOf, pageText } from '../../agent/cv-text.mjs';
@@ -173,6 +173,16 @@ test('the reviewer reads the page as a person would, without its markup', () => 
   assert.equal(page, 'Engineer\nEngineer, Lumen, 2024 - Present\nA lab.\n- Built agents for Kite\nOrbit (team of 3): Fast\nTools: Go | SQL\nCloud exam\nBSc, Example College, 2021');
   // Nothing stops at a colon or a comma that has nothing after it.
   assert.equal(pageText({ candidate: { title: 'Engineer' }, experience: [{ role: 'Engineer', company: 'Lumen', dates: '', bullets: [] }], projects: [{ name: 'Orbit', description: '' }], skills: [{ category: '', items: 'Go' }] }), 'Engineer\nEngineer, Lumen\nOrbit\nGo');
+});
+
+test('a draft that was stopped in the middle is cleared a day later, and one of today is not', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'cb-draft-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const name of ['.draft-old', '.draft-now', 'cv-old']) mkdirSync(path.join(root, 'output', name), { recursive: true });
+  for (const name of ['.draft-old', 'cv-old']) utimesSync(path.join(root, 'output', name), new Date(Date.now() - 2 * 864e5), new Date(Date.now() - 2 * 864e5));
+  const { dir } = draftFiles(root);
+  assert.deepEqual(['.draft-old', '.draft-now', 'cv-old'].map((name) => existsSync(path.join(root, 'output', name))), [false, true, true]);
+  assert.ok(existsSync(dir));
 });
 
 test('a finished CV replaces its draft in the index, under its report number', async (t) => {

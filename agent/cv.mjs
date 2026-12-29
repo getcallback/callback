@@ -1,5 +1,5 @@
 /** The one-page CV for one job: Opus chooses and words it, the engine's own checks decide if it passes. */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { renameSyncWithRetry } from '../engine/lib/rename-retry.mjs';
@@ -705,7 +705,10 @@ export async function publishCv(from, to, { root = getCallbackRoot(), format = '
 }
 
 export function draftFiles(root = getCallbackRoot()) {
-  const dir = mkdtempSync(path.join(root, 'output', '.draft-'));
+  const output = path.join(root, 'output');
+  // Work that was stopped in the middle could not clear its own. No draft takes a day.
+  for (const left of readdirSync(output).filter((name) => name.startsWith('.draft-')).map((name) => path.join(output, name))) if (Date.now() - (statSync(left, { throwIfNoEntry: false })?.mtimeMs ?? Date.now()) > 864e5) rmSync(left, { recursive: true, force: true, maxRetries: 5 });
+  const dir = mkdtempSync(path.join(output, '.draft-'));
   return { dir, json: path.join(dir, 'cv.json'), html: path.join(dir, 'cv.html'), pdf: path.join(dir, 'cv.pdf'), clear: () => rmSync(dir, { recursive: true, force: true, maxRetries: 5 }) };
 }
 
