@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { statusLogAppliedDates } from '../engine/followup-cadence.mjs';
 import { confirmedResults } from '../engine/negotiation-roi.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
@@ -147,22 +148,25 @@ export function shortfall({ paid, whole, currency }, stated, { minimum, currency
   return post && `${post.what} is ${post.by} under the least their post named, which was ${post.words}.`;
 }
 
-/** The pay they already named to this company: in the form, in the engine's own notes for this row of the tracker, or on the phone. */
-export function namedPay(kit, row, root = getCallbackRoot()) {
+/** The pay they already named to this company, the last word first: on the phone, in the form, or in the engine's own notes for this row of the tracker. */
+function namedPays(kit, row, root) {
   const noted = getStatedObservations(parseObservations(readText(observationsPath(root))), row).at(-1);
   const { question, answer } = kit?.answers?.find((a) => asksFigure(a.question) && /ctc|salary|compensation|\bpay\b/i.test(a.question) && /\d/.test(a.answer)) ?? {};
-  if (!answer && !noted) return kit?.replies?.find(({ call, kept, scam, told_pay: pay }) => call && kept && !scam && pay)?.told_pay ?? null;
   // A number box names its currency in the question: "Expected salary (USD)".
   const home = question && currencyIn(question);
-  if (answer) return (home && readPay(answer, { home, own: true })?.words) || answer;
-  const words = `${noted.amount} ${noted.currency === 'UNKNOWN' ? '' : noted.currency ?? ''}`.trim();
-  return readPay(words, { own: true })?.words ?? words;
+  const words = !answer && noted && `${noted.amount} ${noted.currency === 'UNKNOWN' ? '' : noted.currency ?? ''}`.trim();
+  const written = answer ? (home && readPay(answer, { home, own: true })?.words) || answer : words && (readPay(words, { own: true })?.words ?? words);
+  const call = kit?.replies?.find(({ call: phone, kept, scam, told_pay: pay }) => phone && kept && !scam && pay);
+  // A form that went out after the call holds the later word.
+  const later = call && written && localToday(new Date(call.at)) < ((answer ? statusLogAppliedDates(readText(path.join(root, 'data', 'status-log.tsv'))).get(Number(row)) : noted.date) ?? '');
+  return (later ? [written, call.told_pay] : [call?.told_pay, written]).filter(Boolean);
 }
+export const namedPay = (kit, row, root = getCallbackRoot()) => namedPays(kit, row, root)[0] ?? null;
 
 /** The one figure that every letter and every practice for this company asks for: what they named to it, or else what I told them to ask for, or null. Never one of their private figures. `low` is for a year. */
 export function payToAsk(kit, row, root = getCallbackRoot(), secret = privatePay(root)) {
   const talk = payTalk(kit, root, secret);
-  for (const words of [namedPay(kit, row, root), talk.on && talk.asks]) {
+  for (const words of [...namedPays(kit, row, root), talk.on && talk.asks]) {
     const pay = words && theirPay(words, talk.currency);
     if (pay && !leakedPay(words, secret, 0)) return { words: pay.per === 'year' && words !== talk.asks ? `${sayMoney(pay.low, pay.currency, pay.high)}${pay.covers === 'fixed' ? ' fixed' : ''}` : words, low: pay.low, currency: pay.currency };
   }

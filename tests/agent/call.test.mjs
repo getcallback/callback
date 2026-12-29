@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -241,6 +241,14 @@ test('the pay they named on a call is the figure for that company from then on, 
   const after = (told_pay) => payToAsk({ replies: [{ at: '2027-01-02T09:00:00Z', kept: '2027-01-02T09:01:00Z', call: true, kind: 'other', text: 'x', facts: [], told_pay }] }, null, root)?.words;
   assert.equal(after('₹58 lakh fixed'), '₹58 lakh fixed');
   assert.equal(after('₹42 lakh'), undefined);
+});
+
+test('a figure they named on a call stands before the one in a form they had sent already, and not before a form they sent later', () => {
+  appendFileSync(path.join(root, 'data', 'status-log.tsv'), '901\t2027-01-02\tEvaluated\tApplied\tweb\t\n902\t2027-01-08\tEvaluated\tApplied\tweb\t\n');
+  const kit = (told_pay) => ({ answers: [{ question: 'What pay do you expect a year?', answer: '₹60 lakh fixed' }], replies: [{ at: '2027-01-05T09:00:00Z', kept: '2027-01-05T09:01:00Z', call: true, kind: 'other', text: 'x', facts: [], told_pay }] });
+  const asks = (row, told_pay) => payToAsk(kit(told_pay), row, root)?.words;
+  assert.deepEqual([asks('901', '64 lakh fixed'), asks('902', '64 lakh fixed')], ['₹64 lakh fixed', '₹60 lakh fixed']);
+  assert.equal(asks('901', '₹42 lakh'), '₹60 lakh fixed', 'a figure they keep private is never one I ask for, so the form holds');
 });
 
 test('a day that is taken stands in the middle of a sentence', () => {
