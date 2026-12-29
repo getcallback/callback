@@ -17,8 +17,9 @@ export type ExtractedForm = { title: string; url: string; fields: ApplyField[] }
 
 // Read the form's STRUCTURE and TAG each control with a `data-co-field` id on the LIVE page, which the session keeps
 // open, so the fill can find each field again. Runs in the page, so it cannot import anything.
-export async function extractForm(ctx: Page | Frame): Promise<ExtractedForm> {
-  const data = await ctx.evaluate(() => {
+// `known`: what I read here before. Such a field keeps its id, also when the page drew it anew, and the id of any other one starts with "new".
+export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): Promise<ExtractedForm> {
+  const data = await ctx.evaluate((known) => {
     const normalize = (s: string | null | undefined) => (s || "").replace(/\s+/g, " ").trim();
     // Only for what is shown. A trailing star is read on the full text, before this cut.
     const clean = (s: string | null | undefined) => normalize(s).slice(0, 160);
@@ -235,6 +236,7 @@ export async function extractForm(ctx: Page | Frame): Promise<ExtractedForm> {
       return "";
     }
 
+    const tagged = new Map(Array.from(document.querySelectorAll("[data-co-field]"), (el) => [el, el.getAttribute("data-co-field")!] as const));
     // Tags of an earlier pass point at controls this pass may not offer, and an old co0 would share its id with the new.
     for (const stale of Array.from(document.querySelectorAll("[data-co-field], [data-co-option], [data-co-consent], [data-co-trap]"))) {
       stale.removeAttribute("data-co-field");
@@ -414,8 +416,24 @@ export async function extractForm(ctx: Page | Frame): Promise<ExtractedForm> {
         nativeName,
       });
     }
+    if (known.length) {
+      const plain = (label: unknown) => String(label).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+      const parts = fields.map((field) => document.querySelectorAll(`[data-co-field="${field.id}"]`));
+      const left = known.map(({ id, label }) => ({ id, label: plain(label) }));
+      const take = (is: (one: { id: string; label: string }) => boolean) => { const at = left.findIndex(is); return at < 0 ? null : left.splice(at, 1)[0].id; };
+      const same = parts.map(([el]) => take(({ id }) => !!el && id === tagged.get(el)));
+      const ids = same.map((id, i) => id ?? take(({ label }) => label === plain(fields[i].label)));
+      // With less than half of it here, this is another page, and an answer for "Email" is not for every box of that name.
+      const again = left.length <= known.length / 2;
+      fields.forEach((field, i) => {
+        field.id = (again && ids[i]) || `new${i}`;
+        parts[i].forEach((el) => el.setAttribute("data-co-field", String(field.id)));
+      });
+      // Claude can have marked a control that this reading passes over.
+      if (again) for (const [el, id] of tagged) if (!el.hasAttribute("data-co-field") && left.some((one) => one.id === id)) el.setAttribute("data-co-field", id);
+    }
     return { title: document.title, fields };
-  });
+  }, known.map(({ id, label }) => ({ id, label })));
 
   return { title: data.title, url: ctx.url(), fields: data.fields as ApplyField[] };
 }

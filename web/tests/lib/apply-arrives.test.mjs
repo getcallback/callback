@@ -22,7 +22,7 @@ before(async () => { browser = await chromium.launch({ channel: "chrome", headle
 after(async () => { await browser?.close(); rmSync(folder, { recursive: true, force: true }); });
 
 /** Open a page, and fill in the answers by the first words of each label. `said`: what the app is told of each label. */
-async function fill(t, html, answers, { cv, server } = {}) {
+async function fill(t, html, answers, { cv, server, meanwhile } = {}) {
   const page = await browser.newPage();
   t.after(() => page.close());
   page.setDefaultTimeout(1500);
@@ -30,6 +30,7 @@ async function fill(t, html, answers, { cv, server } = {}) {
   await page.goto("https://jobs.example.test/7");
   const { fields } = await extractForm(page.mainFrame());
   const values = Object.fromEntries(Object.entries(answers).map(([label, value]) => [fields.find((f) => f.label.startsWith(label)).id, value]));
+  await meanwhile?.(page);
   globalThis.__coApplySessions.set("one", { id: "one", url: "about:blank", title: "", fields, page, frame: page.mainFrame(), context: page.context(), createdAt: Date.now() });
   t.after(() => globalThis.__coApplySessions.delete("one"));
   const done = await fillSession("one", values, fields, cv, cv && "Tara-Quill-CV.pdf");
@@ -60,4 +61,15 @@ chrome("an answer that a page throws away a moment later is not told as filled i
   const html = '<label>Current location <input name="place" onblur="setTimeout(() => { this.value = \'\'; }, 200)"></label>';
   const { inForm, said } = await fill(t, html, { "Current location": "Lisbon" });
   assert.deepEqual([inForm.place, said], ["", { "fill-mismatch": ["Current location"] }]);
+});
+
+chrome("a form that the page loads or draws again gets its answers, and another page with the same word gets none", async (t) => {
+  const form = `<form>${NAME}<label>Email <input name="email"></label><label>Phone <input name="phone"></label></form>`;
+  const answers = { "Full name": "Tara Quill", Email: "tara@example.test", Phone: "+351 900 000 000" };
+  const whole = { name: "Tara Quill", email: "tara@example.test", phone: "+351 900 000 000" };
+  assert.deepEqual((await fill(t, form, answers, { meanwhile: (page) => page.reload() })).inForm, whole);
+  const drawn = `${form}<script>document.querySelector("[name=name]").oninput = ({ target }) => { target.setAttribute("value", target.value); document.forms[0].outerHTML = document.forms[0].outerHTML; };</script>`;
+  assert.deepEqual((await fill(t, drawn, answers)).inForm, whole);
+  const news = await fill(t, form, answers, { meanwhile: (page) => page.setContent('<h1>This took too long</h1><label>Email <input name="email"></label>') });
+  assert.deepEqual([news.inForm, news.steps.some((step) => step.ok)], [{ email: "" }, false]);
 });

@@ -114,14 +114,14 @@ export function looksLikeApplicationForm(form: ExtractedForm): boolean {
 
 /** Career sites often embed the form in an <iframe>, and the main frame then has 0 fields. Extract from EVERY frame and
  *  keep the richest one. */
-async function pickFormFrame(page: Page): Promise<{ frame: Frame; form: ExtractedForm }> {
+async function pickFormFrame(page: Page, known?: ApplyField[]): Promise<{ frame: Frame; form: ExtractedForm }> {
   let best: { frame: Frame; form: ExtractedForm } = {
     frame: page.mainFrame(),
     form: { title: "", url: page.url(), fields: [] },
   };
   for (const fr of page.frames()) {
     try {
-      const form = await extractForm(fr);
+      const form = await extractForm(fr, known);
       if (form.fields.length > best.form.fields.length) best = { frame: fr, form };
     } catch {
       /* detached frame, or closed to us: skip it */
@@ -442,10 +442,12 @@ function sends(request: Request, form: Set<Frame>): boolean {
 export async function blockSending(id: string): Promise<void> {
   const s = SESSIONS.get(id);
   if (!s) throw new Error("apply session not found (it may have expired)");
-  const form = new Set<Frame>();
-  for (let at: Frame | null = s.frame; at; at = at.parentFrame()) form.add(at);
   if (!s.wall) {
-    s.wall = (route) => (sends(route.request(), form) ? route.abort("aborted") : route.fallback());
+    s.wall = (route) => {
+      const form = new Set<Frame>();
+      for (let at: Frame | null = s.frame; at; at = at.parentFrame()) form.add(at);
+      return sends(route.request(), form) ? route.abort("aborted") : route.fallback();
+    };
     await s.context.route("**/*", s.wall);
   }
   // A page around the form can submit it too. A frame that cannot be held is one I do not type in.
@@ -483,6 +485,16 @@ export async function readOpenPage(id: string): Promise<OpenPage | { code: "noth
 }
 
 type FillStep = { fieldId: string; ok: boolean };
+
+/** A page can load or draw its form again, and what I marked goes away with the old one. Finds it again, and holds it as the one before. */
+async function findAgain(s: Session, fields: ApplyField[]): Promise<void> {
+  const there = await s.frame.evaluate((ids) => ids.every((id) => document.querySelector(`[data-co-field="${id}"]`)), fields.map(({ id }) => id)).catch(() => false);
+  if (there) return;
+  const { frame } = await pickFormFrame(s.page, fields);
+  if (await unsupportedInAppAts(frame.url(), { handoffHosts: s.handoffHosts })) return;
+  s.frame = frame;
+  if (s.wall) await blockSending(s.id);
+}
 
 /** Do this with a file, and wait until the page is done with it: many sites send the CV off, read it, and write into the form what they found.
  *
@@ -538,6 +550,7 @@ export async function fillSession(
     }
   })();
 
+  await findAgain(s, fieldsMeta);
   // 1) Attach the CV and the letter, each to its own file fields. setInputFiles works even when the job board hides the
   //    real <input type=file> behind a dropzone. Other file fields (portfolio) are left to the person.
   const attached: Record<string, string> = {};
@@ -563,6 +576,7 @@ export async function fillSession(
         steps.push({ fieldId: field, ok });
       }
     });
+    await findAgain(s, fieldsMeta);
     const now = s.handedOff ? {} : await readAnswers(s.frame).catch(() => ({}));
     siteWrote = Object.fromEntries(Object.entries(now).filter(([field, text]) => text !== before[field]));
   }
@@ -585,7 +599,9 @@ export async function fillSession(
     let ok = false;
     let gaveUp = false;
     try {
-      const loc = s.frame.locator(`[data-co-field="${cssAttr(fid)}"]`).first();
+      const find = () => s.frame.locator(`[data-co-field="${cssAttr(fid)}"]`).first();
+      if (!(await find().count())) await findAgain(s, fieldsMeta);
+      const loc = find();
       if (!(await loc.count())) throw new Error("the page took this field away"); // waiting does not bring it back
       if (meta.combobox) {
         // react-select: type to filter, then CLICK the matching option. Never press Enter: in a form it can submit.
