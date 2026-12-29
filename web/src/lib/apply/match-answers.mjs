@@ -13,7 +13,7 @@ import { pickComboboxOption } from "./option-match.mjs";
 import { monthName, questionKey, twoDigits } from "./past-fields.mjs";
 import { isLetterLabel, isResumeLabel } from "./resume-label.mjs";
 import { asksPresentPay, isSensitiveQuestion, sensitiveCategory } from "./sensitive-questions.mjs";
-import { namesAnother, namesPlace, noticeAnswer, officeAnswer, othersIn, payAnswer } from "./told-once.mjs";
+import { asksNotice, namesAnother, namesPlace, noticeAnswer, officeAnswer, othersIn, payAnswer } from "./told-once.mjs";
 import { isDay } from "../you/start.mjs";
 
 /** Lever's place box carries its own menu's messages in its label, and forms mark required fields with a star. */
@@ -199,9 +199,10 @@ const placeOf = (kit) => [kit?.evaluation?.where?.quote, kit?.evaluation?.role?.
  * @param {{ question: string, answer: string, options?: string[], needs_you: boolean }[]} answers
  */
 export function answeredBefore(answers, { kit, profile }) {
-  const open = (a) => a.needs_you && !a.answer;
+  // Their last form is no better source for their notice: what they gave there is in the profile too, and may have changed since.
+  const open = (a) => a.needs_you && (!a.answer || (a.from_last && asksNotice(a.question)));
   const known = new Map(matchFields({ kit: { ...kit, answers }, profile, fields: answers.map((a, i) => ({ id: i, type: a.options?.length ? "select" : "text", label: a.question, options: a.options })) }).map((q) => [q.id, q]));
-  return answers.map((a, i) => { const q = known.get(i); return open(a) && q?.value && q.from === "profile" ? { ...a, answer: q.value, needs_you: false } : a; });
+  return answers.map((a, i) => { const q = known.get(i); return open(a) && q?.value && q.from === "profile" ? { ...a, answer: q.value, needs_you: false, from_last: undefined } : a; });
 }
 
 /**
