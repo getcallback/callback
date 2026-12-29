@@ -51,7 +51,8 @@ function trackerByJob(rows, openingKey, listed, changed) {
     const url = extractCellUrl(row.url) || '';
     const report = soleMarkdownLink(row.report)?.text ?? row.report?.match(/\[(\d+)\]/)?.[1];
     const entry = { n: String(row.num), report: report ? String(Number.parseInt(report, 10)) : null, status: row.status, score: parseScore(row.score), date: row.date, changed: changed.get(String(row.num)) ?? row.date, url };
-    if (!url || !listed.has(jobId(url))) byJob.set(openingKey({ company: row.company, title: row.role }), entry);
+    const key = openingKey({ company: row.company, title: row.role });
+    if (key && (!url || !listed.has(jobId(url)))) byJob.set(key, entry);
     if (url) byJob.set(jobId(url), entry);
   }
   return byJob;
@@ -177,7 +178,7 @@ function makeJobs(root, { years, now }) {
   const plain = new Map(entries.map(said).filter((name) => companyKey(name) === keyOf(name) && !name.includes('(')).sort((a, b) => written(a) - written(b)).map((name) => [keyOf(name), name]));
   const nameOf = (entry) => { const name = said(entry); return name.includes('(') ? name : plain.get(keyOf(name)) ?? name; };
   const employer = employerKey(keyOf);
-  const openingKey = ({ company, title }) => `${employer(company)}|${titleKey(title)}`;
+  const openingKey = ({ company, title }) => employer(company) && `${employer(company)}|${titleKey(title)}`; // empty without an employer: a title alone is no proof
   const avoids = avoider(readText(path.join(root, 'data', 'blacklist.md')), keyOf);
   const rules = ruler(root);
   const outOf = outOfPlace(root);
