@@ -285,7 +285,7 @@ export function rowOf(entry, today, work = null) {
   if (entry.signed_with && !yours) return say(null, null);
   if (after) return say(next);
   const since = waits?.since ?? null;
-  if (test && !wrote && !test.later && next !== "Thank them") return say(test.hours_left < 0 ? "Past its deadline" : test.due ? `Due ${test.due}` : since);
+  if (test && !wrote && !test.later && next !== "Thank them") return say(test.hours_left < 0 ? "Past its deadline" : test.due && test.hours_left !== null ? `Due ${test.due}` : since);
   // Their day runs also while the company has the word.
   if (stage === "offer") return say(waits?.on === "them" && !yours ? by && by >= today && !signed(entry) ? `They want to hear by ${answerWords(entry, new Date(`${today}T12:00`))}` : waits.since : by && !signed(entry) ? by >= today ? `Answer by ${answerWords(entry, new Date(`${today}T12:00`))}` : `They wanted to hear by ${midSentence(dayWords(by, new Date(`${today}T12:00`)))}` : waits?.since ?? null);
   if (wrote) return say(since);
