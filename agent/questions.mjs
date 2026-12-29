@@ -9,6 +9,7 @@ import { localToday } from '../engine/lib/local-today.mjs';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
 import { getCallbackRoot, getProfilePath } from '../engine/path-resolver.mjs';
 import { doubtsOnce, theirNo } from '../web/src/lib/applications.mjs';
+import { answeredBefore } from '../web/src/lib/apply/match-answers.mjs';
 import { sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { tooLong } from '../web/src/lib/cv/upload.mjs';
 import { changeHistory } from '../web/src/lib/you/history.mjs';
@@ -144,7 +145,12 @@ function changeYou(root, edit) {
   const after = { ...before, ...edit(before) };
   for (const [name, file] of Object.entries(YOU_FILES)) if (after[name] !== before[name]) writeWhole(file(root), after[name]);
 }
-const setProfile = (root, section, fields) => changeYou(root, ({ profile }) => ({ profile: Object.entries(fields).reduce((text, [name, value]) => setField(text, section, name, value), profile) }));
+/** `said`: their own words for it, when they gave them on a form. */
+function setProfile(root, section, fields, said) {
+  const before = readText(getProfilePath(root));
+  changeYou(root, ({ profile }) => ({ profile: Object.entries(fields).reduce((text, [name, value]) => setField(text, section, name, value), profile) }));
+  formsFollow(before, root, said);
+}
 const setRules = (root, edit) => changeYou(root, (files) => changeNote(files, 'rules', edit(readNotes(files.profile, files.notes).rules)).files);
 
 const NOTICE = 'notice period'; // as sameQuestion() calls it
@@ -186,6 +192,23 @@ function onForms(root, same, edit) {
   const asks = (q) => q.needs_you && sameQuestion(q.question) === same;
   for (const { n, stage } of loadApplications(root)) {
     if (stage === 'ready' && loadKit(n, root)?.answers?.some(asks)) saveKit(n, ({ answers = [] }) => ({ answers: answers.map((q) => (asks(q) ? edit(q) : q)) }), root);
+  }
+}
+
+/** What I put on a form from their profile, such as the pay to ask for, follows the profile until that form goes out. What they wrote to one employer stays. Only their notice is one fact for all, and the last they said of it holds. `before`: the text of the profile before the change. */
+export function formsFollow(before, root = getCallbackRoot(), said = null) {
+  const [was, now] = [loadYaml(before) ?? {}, readProfile(root)];
+  for (const { n, stage } of loadApplications(root)) {
+    const kit = stage === 'ready' && loadKit(n, root);
+    if (!kit?.answers) continue;
+    const from = (profile, q) => answeredBefore([{ ...q, answer: '', needs_you: true, from_you: undefined, from_last: undefined }], { kit, profile })[0];
+    const follow = (q) => {
+      const notice = sameQuestion(q.question) === NOTICE;
+      if (!q.answer || q.answer === said || (q.from_you && !notice)) return q;
+      const [old, next] = [from(was, q), from(now, q)];
+      return old.answer === next.answer || (!notice && q.answer !== old.answer) ? q : next;
+    };
+    if (kit.answers.some((q) => follow(q) !== q)) saveKit(n, ({ answers = [] }) => ({ answers: answers.map(follow) }), root);
   }
 }
 
@@ -1054,7 +1077,7 @@ function keepNotice(root, same, said) {
   if (when === null) return {};
   const { notice_period_days = '', start_from = '', left_company = '' } = readProfile(root).cover_letter ?? {};
   // The button gives a form "None", and only here does it say why.
-  setProfile(root, 'cover_letter', startFields(said === 'None' ? 'I have already left' : said, notice_period_days));
+  setProfile(root, 'cover_letter', startFields(said === 'None' ? 'I have already left' : said, notice_period_days), said);
   return { before: { notice_period_days, start_from, left_company } };
 }
 /** In the profile, in their history and on every CV that has not gone out, as the You page changes it. */

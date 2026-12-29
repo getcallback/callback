@@ -126,6 +126,7 @@ type QuestionsModule = {
   takeBack(id: string, root: string): Promise<boolean>;
   studyQuestion(application: Application, root: string): Question | null;
   leaveOut(lines: string[], root: string): Promise<void>;
+  formsFollow(before: string, root: string): void;
   toldOnForm(said: { question: string; options?: string[]; company: string; answer: string }, root: string): void;
   tellOnCv(said: { n: string; need: string | null; doubt: string | null; words: string }, root: string): Promise<Question>;
   tellOfLine(said: { line: string; of: string; words: string }, root: string): Promise<Question>;

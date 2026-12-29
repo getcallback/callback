@@ -48,7 +48,7 @@ async function saveWish(now: Notes, change: { roles: string[] } | { places: stri
     const searched = await followWish(now, change, back);
     const [[key, value]] = Object.entries(change);
     const picked = "places" in change ? await savePicked(now.places, change.places, back) : {};
-    return NextResponse.json({ ...saveNote(key as NoteKey, value), searched: searched && { ...searched, was: { ...searched.was, ...picked } } });
+    return NextResponse.json({ ...(await saveNote(key as NoteKey, value)), searched: searched && { ...searched, was: { ...searched.was, ...picked } } });
   } catch (err) {
     if (listBusy(err)) return NextResponse.json({ error: listBusy(err) }, { status: 503 });
     throw err;
@@ -77,19 +77,19 @@ export async function POST(req: Request) {
   if (key === "years") {
     const years = yearsOf(line(body?.value));
     if (years === null) return no("Give your years of experience as a number.");
-    return NextResponse.json(saveNote(key, years));
+    return NextResponse.json(await saveNote(key, years));
   }
-  if (key === "pages") return body?.value === 1 || body?.value === 2 ? NextResponse.json(saveNote(key, body.value)) : no("A CV is one page or two.");
+  if (key === "pages") return body?.value === 1 || body?.value === 2 ? NextResponse.json(await saveNote(key, body.value)) : no("A CV is one page or two.");
   if (key === "notice") {
     const said = line(body?.value);
     if (startWhen(said) === null) return no(noSuchDay(said) || "Write when you can start, such as now or June 2027. If you have a job to leave, write your notice, such as 60 days or 2 months.");
-    return NextResponse.json(saveNote(key, said));
+    return NextResponse.json(await saveNote(key, said));
   }
   if (LISTS.includes(key)) {
     const list = Array.isArray(body?.value) ? [...new Set(body.value.map(line).flatMap((text) => (key === "roles" ? text.split(/\s*[,;]\s*/) : text)).filter(Boolean))] : null;
     if (!list || (!list.length && key === "roles")) return no("Keep at least one, so I know what to look for.");
     if (list.length > MOST) return no(`That is more than I can go by. Keep the ${MOST} that matter most.`);
-    if (key !== "roles") return NextResponse.json(saveNote(key, list));
+    if (key !== "roles") return NextResponse.json(await saveNote(key, list));
     const loose = tooLoose(list);
     return loose ? no(`I cannot search for “${loose}”. Write the whole job title.`) : saveWish(now, { roles: list }, listsIn(body?.back));
   }
@@ -103,7 +103,7 @@ export async function POST(req: Request) {
   if (key === "goal" || key === "floor" || key === "happy") {
     const wrong = wrongPay(key, value, now);
     if (wrong) return no(wrong);
-    return NextResponse.json(saveNote(key, tidyPay(value, { home: payCurrency(), own: true })));
+    return NextResponse.json(await saveNote(key, tidyPay(value, { home: payCurrency(), own: true })));
   }
-  return NextResponse.json(saveNote(key, value));
+  return NextResponse.json(await saveNote(key, value));
 }
