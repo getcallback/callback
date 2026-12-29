@@ -88,6 +88,9 @@ test("a second no does not keep the reason of the first one, and Undo of an invi
   await post({ n: "7", status: "Interview" });
   await post({ n: "7", status: "Rejected" });
   assert.deepEqual([rowStatus(), reason()], ["Rejected", undefined]);
+  writeFileSync(kit, JSON.stringify({ n: "007", company: "Fixture Alpha", outcome: { reason: "Pay", stage: "No call yet", said: null, at: "2026-02-06T10:00:00Z" } }));
+  await post({ n: "7", undo: true });
+  assert.deepEqual([rowStatus(), reason()], ["Interview", undefined], "a no that is taken back leaves no reason");
 });
 
 test("a status write still needs a status", async () => {

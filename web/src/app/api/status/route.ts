@@ -97,11 +97,11 @@ async function seenBySending(row: string) {
 }
 
 const ENDED = /^(Rejected|Discarded)$/;
-/** The reason kept from an ending before this one is not the reason now. The status is saved by then, so a failure here is only told. */
-async function askWhyAgain(row: string) {
+/** The reason belongs to one ending: it goes when that ending is taken back, and when they open it again and it ends once more. The status is saved by then, so a failure here is only told. */
+async function forgetWhy(row: string) {
   try {
     const { agent } = await import("@/lib/agent/server");
-    (await agent<{ endsAgain(row: string, root: string): void }>("outcome")).endsAgain(row, callbackRoot());
+    (await agent<{ forgetWhy(row: string, root: string): void }>("outcome")).forgetWhy(row, callbackRoot());
   } catch (error) {
     console.error("/api/status: the reason of an earlier ending is still kept", error);
   }
@@ -196,7 +196,8 @@ async function writeStatus(n: unknown, canon: string | null, expect: string | nu
 
   if ([parsed.oldStatus, parsed.newStatus].includes("Offer")) await weighAgain();
   if (canon && canon !== "Evaluated") await seenBySending(row);
-  if (canon && ENDED.test(canon) && !ENDED.test(canonicalizeStatus(String(parsed.oldStatus)) ?? "")) await askWhyAgain(row);
+  const [was, now] = [parsed.oldStatus, parsed.newStatus].map((state) => ENDED.test(canonicalizeStatus(String(state)) ?? ""));
+  if (was !== now && now === Boolean(canon)) await forgetWhy(row);
   // `parsed` stays out of the answer: on a failed follow-up seed it carries an absolute path.
   const signing = [canon, expect].some((state) => state && canonicalizeStatus(state) === "Hired");
   return Response.json({

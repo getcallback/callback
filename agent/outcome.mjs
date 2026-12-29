@@ -25,8 +25,8 @@ export function whyEnded(kit, status) {
   const at = kit?.out_since ?? (last?.purpose === 'withdraw' ? last.at : null);
   return kit?.outcome ?? (at && status === 'Discarded' ? { stage: null, reason: kit.messages?.some(({ stays }) => stays) ? 'I stayed in my job' : 'I took another job', said: null, at } : undefined);
 }
-/** It ends a second time, after they opened it again: the reason from the first time is not the reason now. `row`: its number in the tracker. */
-export function endsAgain(row, root = getCallbackRoot()) {
+/** The reason belongs to one ending. After that one was taken back, or before another one, it is the reason for nothing. `row`: its number in the tracker. */
+export function forgetWhy(row, root = getCallbackRoot()) {
   const n = loadApplications(root).find((entry) => entry.row === String(row))?.n;
   if (n && loadKit(n, root)?.outcome) saveKit(n, { outcome: undefined }, root);
 }

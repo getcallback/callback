@@ -23,7 +23,7 @@ import { loadKit, neverAnswered, readText, saveKit } from './kits.mjs';
 import { filledIn, TIME_GAP, writeMessage } from './message.mjs';
 import { presentJobs } from './network.mjs';
 import { comeBack } from './no-answer.mjs';
-import { endsAgain, reasonsFor } from './outcome.mjs';
+import { forgetWhy, reasonsFor } from './outcome.mjs';
 import { houseRules, hidePrivatePay, profileSections, readProfile } from './person.mjs';
 import { list, shape } from './schema.mjs';
 import { postSigns } from './signs.mjs';
@@ -423,7 +423,7 @@ async function saveNo(n, at, status, root = getCallbackRoot()) {
   } catch (err) {
     return console.error('A clear no', n, err);
   }
-  endsAgain(rowOf(n, root)?.num, root);
+  forgetWhy(rowOf(n, root)?.num, root);
   keptAs(n, at, { kept: new Date().toISOString(), by_itself: true }, root);
 }
 
