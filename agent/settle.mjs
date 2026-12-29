@@ -118,12 +118,14 @@ function letters({ country, now, company, name, dates: { last_day: last, gap }, 
 
 /** The country the new job is in, as the rules name it: the offer says it best, then my study, then the post. '' when none of them does. */
 function jobCountry(kit, home, root) {
-  const words = (country) => [...locationNameVariants(country), ...(country === home ? wherePerson(root).cities : [])];
+  const studied = (kit.evaluation?.where?.countries ?? []).map(ruleCountry);
+  // They can look for work in a city abroad too, so one of their cities is no home when my study names another country.
+  const cities = studied.length && !studied.includes(home) ? [] : wherePerson(root).cities;
+  const words = (country) => [...locationNameVariants(country), ...(country === home ? cities : [])];
   const inPlace = (place) => {
     const found = place ? [...new Set([home, ...RULED])].filter((country) => country && (ruleCountry(countryOf(place)?.name) === country || words(country).some((word) => hasWholeWord(place, word)))) : [];
     return found.length === 1 ? found[0] : null;
   };
-  const studied = (kit.evaluation?.where?.countries ?? []).map(ruleCountry);
   const post = kit.job_id ? loadReads(root).get(kit.job_id) : null;
   return inPlace(kit.offer?.package?.place?.says) ?? (studied.includes(home) ? home : studied.length === 1 ? studied[0] : null) ?? inPlace(post?.read?.city) ?? inPlace(post?.place) ?? '';
 }
