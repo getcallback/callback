@@ -37,7 +37,7 @@ async function attempt(source, run) {
     const value = await (0, eval)(`(async (console, module, exports, theTest) => {${source}\n; return eval(theTest); })\n//# sourceURL=code.js`)(quiet, { exports: {} }, {}, run);
     return done({ value, ms: Math.round(performance.now() - started) });
   } catch (error) {
-    return done({ error: short(error instanceof Error ? `${error.name}: ${error.message}` : show(error)), line: Number(error?.stack?.match(/code\.js:(\d+)/)?.[1]) || undefined });
+    return done({ error: short(error instanceof Error ? `${error.name}: ${error.message}` : show(error)), line: [...String(error?.stack).matchAll(/code\.js:(\d+)/g)].map((at) => Number(at[1])).find((line) => line <= source.split('\n').length) });
   }
 }
 

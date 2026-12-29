@@ -100,6 +100,11 @@ test('all of console works', async () => {
   assert.deepEqual([result.ok, result.error, result.printed], [true, undefined, '{ a: 1 }\nall']);
 });
 
+test('a mistake in the test, such as a name they did not use, has no line of their code', async () => {
+  const [result] = await runCases({ language: 'JavaScript', code: 'function g() {\n  return 1;\n}', cases: [{ run: 'f()', expect: '1' }] });
+  assert.deepEqual([result.error, result.line], ['ReferenceError: f is not defined', undefined]);
+});
+
 test('their code cannot reach the network, this computer or the app', async (t) => {
   const asked = [];
   const server = createServer((req, res) => { asked.push(req.url); res.setHeader('access-control-allow-origin', '*').end('hello'); });
