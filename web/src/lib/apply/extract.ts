@@ -168,7 +168,21 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
       return words;
     }
 
+    /** The control that a page hides behind another it draws in its place (Chosen, an editor), with its label. */
+    function behind(el: Element): { label: string; over: Element } | null {
+      const over = el.nextElementSibling;
+      const label = Array.from((el as HTMLSelectElement).labels ?? []).find(isVisibleNode);
+      return label && over && !drawn(el) && drawn(over) ? { label: pure(label), over } : null;
+    }
+    const editors = new Map<Element, { label: string; of: Element }>();
+    for (const of of Array.from(document.querySelectorAll("textarea"))) {
+      const hidden = behind(of);
+      const inside = hidden ? of.parentElement!.querySelectorAll("[contenteditable]") : [];
+      if (hidden && inside.length === 1) editors.set(inside[0], { label: hidden.label, of });
+    }
+
     function labelFor(el: Element): string {
+      if (editors.has(el)) return editors.get(el)!.label;
       const isFile = (el as HTMLInputElement).type === "file";
       const ok = (s: string | null | undefined) => (isFile && onlyUpload(s || "") ? "" : named(s));
       const group = isFile && el.closest('[role="group"]');
@@ -270,6 +284,9 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
     // Claude may be asked to read this form too, and it must not see them either.
     for (const node of Array.from(document.querySelectorAll("input, textarea, select"))) if (isTrap(node)) node.setAttribute("data-co-trap", "1");
 
+    // Only a star at an end, or "(required)", is the required mark, read on the full label.
+    const starred = (label: string) => /^[*\u2731](?!\s*(required|indicates|mandatory|=))|[*\u2731]$|\(required\)$/i.test(normalize(label));
+    const choices = (el: Element) => Array.from((el as HTMLSelectElement).options ?? []).map((o) => clean(o.textContent)).filter((o) => o && !/^((please )?(select|choose)|--)/i.test(o));
     const fields: Array<Record<string, unknown>> = [];
     const seenRadio = new Set<Element>();
     const seenCheckbox = new Set<Element>();
@@ -281,7 +298,12 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
     for (const el of els) {
       const tag = el.tagName.toLowerCase();
       const itype = ((el as HTMLInputElement).type || "").toLowerCase();
-      if (!isEligibleControl(el)) continue;
+      if (!isEligibleControl(el)) {
+        // Listed without a mark on it: what is written behind the drawn one would not be seen, so this one is theirs to do.
+        const hidden = el.matches("select, textarea") && ![...editors.values()].some(({ of }) => of === el) ? behind(el) : null;
+        if (hidden) fields.push({ id: `co${n++}`, type: tag === "select" ? "select" : "textarea", label: title(hidden.label), required: (el as HTMLSelectElement).required || starred(hidden.label), options: choices(el) });
+        continue;
+      }
 
       // react-select renders an extra <input> next to the real role=combobox one, which carries the question's label.
       const inReactSelect = (el as Element).closest('[class*="select__"], .select-shell');
@@ -289,12 +311,11 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
       if (inReactSelect && tag === "input" && !isCombobox) continue;
 
       const domRequired = (el as HTMLInputElement).required || el.getAttribute("aria-required") === "true";
-      // Only a star at an end, or "(required)", is the required mark, read on the full label. Ashby draws the mark with CSS, so there
-      // only a class on the question's label says it.
+      // Ashby draws the mark with CSS, so there only a class on the question's label says it.
       const mark = fieldGroup(el)?.querySelector("label, legend");
       const marked = !!mark && /(^|[_\s-])required([_\s-]|$)/i.test(mark.getAttribute("class") || "")
         && [null, el].includes(document.getElementById((mark as HTMLLabelElement).htmlFor || ""));
-      const requiredFor = (label: string) => domRequired || marked || /^[*\u2731](?!\s*(required|indicates|mandatory|=))|[*\u2731]$|\(required\)$/i.test(normalize(label));
+      const requiredFor = (label: string) => domRequired || marked || starred(label);
       const nativeId = (el as HTMLElement).id || undefined;
       const nativeName = (el as HTMLInputElement).name || undefined;
       const fid = `co${n++}`;
@@ -420,7 +441,7 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
       el.setAttribute("data-co-field", fid);
 
       if (tag === "select") {
-        const options = Array.from((el as HTMLSelectElement).options).map((o) => clean(o.textContent)).filter((o) => o && !/^((please )?(select|choose)|--)/i.test(o));
+        const options = choices(el);
         const selectRaw = labelFor(el);
         const selectLabel = title(selectRaw);
         fields.push({ id: fid, type: "select", label: selectLabel, required: requiredFor(selectRaw), options, nativeId, nativeName });

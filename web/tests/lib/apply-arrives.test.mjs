@@ -141,3 +141,11 @@ chrome("a rich text box is a question like any other, and what stands in it stay
   assert.deepEqual(fields.map(({ label, type, required }) => [label, type, required]), [["Full name", "text", false], ["Why this work? *", "textarea", true], ["Anything else?", "textarea", false]]);
   assert.deepEqual([(await page.locator("#why-box").innerText()).split(/\n+/), await page.locator("#more-box").innerText(), said], [["Forms.", "And more forms."], "I am theirs.", { "fill-mismatch": ["Anything else?"] }]);
 });
+
+chrome("what a page hides behind a list or an editor of its own is listed, and told as not filled in when I cannot write there", async (t) => {
+  const hidden = (label, control, over) => `<div><label for="${label}">${label} *</label>${control.replace(">", ` id="${label}" name="${label}" required style="display: none">`)}<div style="height: 40px">${over}</div></div>`;
+  const { page, fields, issues } = await fill(t, `<form>${NAME}${hidden("Degree", "<select><option>Select</option><option>Bachelor</option><option>Master</option></select>", "<a>Select</a>")}${hidden("Why", "<textarea></textarea>", '<div contenteditable="true" aria-label="Rich text editor, main">')}${hidden("Letter", "<textarea></textarea>", "<iframe></iframe>")}
+    <div hidden><label for="old">Old *</label><select id="old"><option>1</option></select><p>x</p></div></form>`, { "Full name": "Tara Quill", Degree: "Master", Why: "Forms." });
+  assert.deepEqual(fields.map(({ label, type, required, options }) => [label, type, required, options?.length ?? 0]), [["Full name", "text", false, 0], ["Degree *", "select", true, 2], ["Why *", "textarea", true, 0], ["Letter *", "textarea", true, 0]]);
+  assert.deepEqual([await page.locator("[contenteditable]").innerText(), issues.map(({ code, labels }) => [code, labels])], ["Forms.", [["fill-unverified", ["Degree *", "Letter *"]]]]);
+});
