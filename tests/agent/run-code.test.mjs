@@ -53,6 +53,12 @@ def both():
   assert.match(over.error, /^RecursionError: /);
 });
 
+test('a query that ends in a comment gives its rows, and a quote that never ends is a mistake', async () => {
+  const run = async (code) => (await runCases({ language: 'SQL', code, cases: [{ run: 'CREATE TABLE t (id INT); INSERT INTO t VALUES (1);', expect: '[[1]]' }] }))[0];
+  assert.deepEqual([(await run('SELECT id FROM t -- all of them')).got, (await run('SELECT id FROM t /* all of them')).got], ['[[1]]', '[[1]]']);
+  assert.match((await run("SELECT id FROM t WHERE 'a = 1")).error, /^OperationalError: unrecognized token/);
+});
+
 test('their code cannot reach the network, this computer or the app', async (t) => {
   const asked = [];
   const server = createServer((req, res) => { asked.push(req.url); res.setHeader('access-control-allow-origin', '*').end('hello'); });

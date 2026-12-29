@@ -45,10 +45,10 @@ def sql(source, tables):
     """The rows of the last statement that gives any."""
     base = sqlite3.connect(':memory:')
     base.executescript(tables)
-    rows, statement = None, ''
-    for piece in [*re.split(r'(?<=;)', source), ';']:
+    rows, statement, last = None, '', '\n;'  # on its own line, because the query can end in a comment
+    for piece in [*re.split(r'(?<=;)', source), last]:
         statement += piece
-        if sqlite3.complete_statement(statement):
+        if sqlite3.complete_statement(statement) or piece is last:  # what is not complete even now has a mistake, and SQLite says which
             cursor = base.execute(statement)
             rows = [list(row) for row in cursor] if cursor.description else rows
             statement = ''
