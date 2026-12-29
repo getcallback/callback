@@ -80,8 +80,11 @@ const PROFILES = { linkedin: "linkedin.com/in/", github: "github.com/" };
  * A LinkedIn or GitHub link without what a share button adds to it. When it is only their name there, the whole link. A link of theirs also loses a comma behind it.
  * @param {string} link @param {string} [kind] which of the two it was asked for as
  */
-export const tidyLink = (link, kind = "") => (kind in PROFILES && /^@?[\w-]+$/.test(link) ? `${PROFILES[/** @type {keyof typeof PROFILES} */ (kind)]}${link.replace("@", "")}`
-  : (/^(?:linkedin|github|portfolio)$/.test(kind) ? link.replace(/[\s,;.]+$/, "") : link).replace(/((?:linkedin|github)\.com\/[^\s?#)]*?)\/*(?:[?#][^\s)]*)?(?=[\s)]|$)/gi, "$1"));
+export const tidyLink = (link, kind = "") => {
+  const bare = /^(?:linkedin|github|portfolio)$/.test(kind) ? link.replace(/[\s,;.]+$/, "") : link;
+  return kind in PROFILES && /^@?[\w-]+$/.test(bare) ? `${PROFILES[/** @type {keyof typeof PROFILES} */ (kind)]}${bare.replace("@", "")}`
+    : bare.replace(/((?:linkedin|github)\.com\/[^\s?#)]*?)\/*(?:[?#][^\s)]*)?(?=[\s)]|$)/gi, "$1");
+};
 
 /** @param {string} link */
 export const isLinkedIn = (link) => /^(?:https?:\/\/)?(?:[\w-]+\.)*linkedin\.com\/\S/i.test(link);
