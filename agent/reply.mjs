@@ -461,9 +461,11 @@ export function fromWhereTheyWork(received, root = getCallbackRoot()) {
   return job ? { company: job.company, title: job.role } : null;
 }
 
-/** "We have an open role" is not from Open: a name of one word that stands in the message only as that word, and in no address there. */
+// shortcut: companies named after an everyday word of such messages. One that is missing here is found too often, never too rarely.
+const WORDS = /^(?:Apple|Best|Block|Bolt|Box|Chime|Circle|Clear|Common|Compass|Current|Delta|Discord|Figure|Flow|Front|Gap|Harness|Indeed|Level|Linear|Match|Meta|Modal|Monday|Next|Notion|Open|Oracle|Post|Ramp|Range|Remote|Render|Scale|Segment|Sense|Shell|Simple|Slack|Slice|Snap|Square|Stripe|Target|Together|Unity|Visa|Wise|Workday|Zoom)$/;
+/** "We have an open role" is not from Open: a name that stands in the message only as an everyday word, and in no address there. */
 function onlyAWord(company, received) {
-  if (!/^\p{Lu}\p{Ll}+$/u.test(company)) return false;
+  if (!WORDS.test(company)) return false;
   const [word, end] = [company.toLowerCase(), '(?![\\p{L}\\p{N}])'];
   return new RegExp(`(?<![\\p{L}\\p{N}])${word}${end}`, 'u').test(received)
     && !new RegExp(`(?<![\\p{L}\\p{N}])(?:${company}|${company.toUpperCase()})${end}|[@./]${word}|${word}\\.[a-z]|\\b(?:from|at|join|team|appl\\w+ to) ${word}${end}`, 'u').test(received);
