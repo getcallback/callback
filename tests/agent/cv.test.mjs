@@ -260,6 +260,12 @@ test('a line of one employer under another one is refused, in its own words or i
   assert.doesNotMatch(wrong('Zorvex Pay', 'Wrote the route planner in Python and Django', '\n\n- At Zorvex I also wrote the route planner in Python again'), /stands under/, 'what they told me can be of any job');
 });
 
+test('"built" is their "wrote" when it is of the same thing', () => {
+  const theirs = ['- Wrote the route planner in Python that 300 drivers use every day', '- Wrote tests for the payment service', '- Wrote the specification for the service'];
+  const left = (line, i) => unprovenVerbs({ line, sourceLine: theirs[i].slice(2), added: ['built'] }, theirs);
+  assert.deepEqual([left('Built a route planner in Python that 300 drivers use daily', 0), left('Built the payment service with tests', 1), left('Built the service', 2)], [[], ['built'], ['built']]);
+});
+
 test('"brought down by 60%" is their "cut by 60%", and never the other way', () => {
   const own = ['- Cut the baking time by 60% with a second oven', '- Raised the baking time by 60% with a slower oven'];
   const left = (line, i) => unprovenVerbs({ line, sourceLine: own[i].slice(2), added: ['brought'] }, own);
