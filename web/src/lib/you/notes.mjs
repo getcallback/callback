@@ -68,6 +68,7 @@ const inDays = (/** @type {string[]} */ [length, count, half, unit]) => {
 export function noticeDays(said) {
   if (hasLeft(said)) return 0;
   const words = inDigits(inEnglish(said)).replace(new RegExp(`${LENGTH.source}\\s+ago\\b`, "gi"), "") // "2 weeks ago" is no notice
+    .replace(/\b(\d+) ?\( ?\1 ?\)/g, "$1") // "three (3) months", as a contract says it
     .replace(/\ban? (day|week|month) or 2\b/gi, "2 $1s");
   const first = words.match(LENGTH);
   if (!first && AT_ONCE.test(said)) return 0;

@@ -162,6 +162,7 @@ test("notice and years are read the way people write them", () => {
 
 test("two lengths beside each other are one notice, and of a range the longer end counts", () => {
   assert.deepEqual(["1 month 15 days", "one month and two weeks", "2 weeks to 1 month", "a week or two", "2 months, 1 month if I buy it out", "30 days and 60 days"].map(noticeDays), [45, 44, 30, 14, 60, 30]);
+  assert.deepEqual(["three (3) months", "3 (three) months", "sixty (60) days"].map(noticeDays), [90, 90, 60], "said twice, as a contract does");
   assert.deepEqual(startFields("1 month 15 days"), { notice_period_days: 45, start_from: "" });
 });
 
