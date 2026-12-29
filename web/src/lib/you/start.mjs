@@ -271,8 +271,9 @@ ${rules || "- None given."}
   return { profile, brief };
 }
 
-/** The companies in lines they typed. "Acme, Globex and Initech" are three, or none of them would be avoided. "Acme, Inc." and "Stone and Reed" are one. @param {string[]} lines */
-export const companiesIn = (lines) => [...new Set(lines.flatMap((line) => {
+/** The companies in lines they typed. "Acme, Globex and Initech" are three, or none of them would be avoided. "Acme, Inc." and "Stone and Reed" are one. @param {string[]} lines @param {string[]} [kept] the names on the list already, which stay whole */
+export const companiesIn = (lines, kept = []) => [...new Set(lines.flatMap((line) => {
+  if (kept.includes(line.trim())) return [line];
   const names = line.split(/[,;](?!\s*(?:inc|incorporated|corp|corporation|co|company|llc|llp|lp|ltd|limited|pvt|private|pte|pty|plc|gmbh|ag|s\.?a|b\.?v|n\.?v)\b)/i);
   return names.length > 1 ? [...names.slice(0, -1), ...names[names.length - 1].split(/\s+and\s+/i)] : names;
 }).map((name) => name.trim()).filter(Boolean))];
