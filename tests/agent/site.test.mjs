@@ -13,7 +13,7 @@ import { LEAVES, LEAVES_NOTES } from '../../web/src/lib/leaves.mjs';
 
 const read = (name) => readFileSync(new URL(`../../${name}`, import.meta.url), 'utf8');
 const page = read('site/index.html');
-const text = (html) => html.replace(/<[^>]+>/g, '').replaceAll('’', "'").trim();
+const text = (html) => html.split(/<[^>]+>/).join('').replaceAll('’', "'").trim();
 
 const demo = mkdtempSync(path.join(tmpdir(), 'callback-site-'));
 after(() => rmSync(demo, { recursive: true, force: true }));

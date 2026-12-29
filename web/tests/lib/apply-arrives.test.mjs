@@ -237,6 +237,8 @@ chrome("a heading over the first box is of the part when the box says what it is
   const labels = async (html) => (await fill(t, `<form>${html}<div><input name="email"></div></form>`, {})).fields.map(({ label }) => label);
   assert.deepEqual(await labels('<div><h3>Personal details</h3><input name="full_name"></div>'), ["full_name", "email"]);
   assert.deepEqual(await labels('<div><h3>Your reference</h3><input name="full_name"></div>'), ["Your reference", "email"], "that is somebody else");
+  assert.deepEqual(await labels('<div><h3>Step 1: About you</h3><input name="full_name"></div>'), ["full_name", "email"]);
+  assert.deepEqual(await labels(`<div><h3>${"0".repeat(60)}x</h3><input name="full_name"></div>`), [`${"0".repeat(60)}x`, "email"], "a page cannot keep me busy for ever");
   assert.deepEqual(await labels('<div><h4>Why us?</h4><textarea name="question"></textarea></div>'), ["Why us?", "email"]);
 });
 
