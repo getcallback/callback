@@ -117,7 +117,8 @@ export async function saveCopy({ fresh = false } = {}, { base = backupFolder(), 
   if (!result?.ok) {
     const files = result?.failed?.map((file) => file.path) ?? [];
     console.error(`backup.mjs did not copy everything: ${files.length} files failed, code ${ran.code ?? 'none'}`); // no names of files, because one can hold theirs
-    throw new Error(`${files.length ? `I copied everything except ${files.slice(0, 2).join(' and ')}${files.length > 2 ? ` and ${files.length - 2} more` : ''}.` : "I could not save the copy."} Check that there is room on this computer, then try again.`);
+    const closed = files.length && result.failed.every(({ error }) => /^E(ACCES|PERM)\b/.test(error));
+    throw new Error(`${files.length ? `I copied everything except ${files.slice(0, 2).join(' and ')}${files.length > 2 ? ` and ${files.length - 2} more` : ''}.` : "I could not save the copy."} Check that ${closed ? 'your account may read and write there' : 'there is room on this computer'}, then try again.`);
   }
   writeFileSync(path.join(folder, NOTE), noteFor(folder));
   const gone = fresh ? filesIn(folder).filter((file) => !existsSync(path.join(root, file))) : [];
