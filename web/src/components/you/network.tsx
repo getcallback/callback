@@ -56,7 +56,7 @@ export function PeopleWhoCanHelp({ network }: { network: Network | null }) {
       {companies.length > 0 && (
         <ul className="-mx-3 mt-1">
           {(all ? companies : companies.slice(0, SHOWN)).map(({ name, people }) => (
-            <li key={name}><Link href={`/companies?company=${encodeURIComponent(name)}`} className="row grid min-h-11 items-baseline gap-x-6 text-sm sm:grid-cols-names"><span className="font-medium">{name}</span><span className="text-quiet">{named(people)}</span></Link></li>
+            <li key={name}><Link href={`/companies?company=${encodeURIComponent(name)}`} className="row grid min-h-11 items-baseline gap-x-6 text-sm sm:grid-cols-names"><span className="font-medium wrap-anywhere">{name}</span><span className="text-quiet wrap-anywhere">{named(people)}</span></Link></li>
           ))}
         </ul>
       )}

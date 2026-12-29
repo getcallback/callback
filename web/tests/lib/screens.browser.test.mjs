@@ -120,6 +120,33 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     });
   }
 
+  const tooWide = (page) => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+
+  await t.test("with letters twice as large, a phone still shows every page and the whole menu", { timeout: 90_000 }, async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    const bad = [];
+    for (const screen of screens) {
+      await page.goto(new URL(screen, url).href, { waitUntil: "load" });
+      await page.locator("h1").first().waitFor({ state: "attached", timeout: 15_000 });
+      await page.locator(".skeleton").first().waitFor({ state: "detached", timeout: 15_000 });
+      await page.evaluate(() => { document.documentElement.style.fontSize = "32px"; });
+      const over = await tooWide(page);
+      if (over > 0) bad.push(`${screen}: ${over}px too wide`);
+    }
+    assert.deepEqual(bad, []);
+    await page.close();
+  });
+
+  await t.test("a company with one very long word for a name stays inside its button and its row", async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    for (const [screen, name] of [["/applications/call", '[aria-label="Which one is it?"] button'], ["/you", 'main li a[href^="/companies?company="] span']]) {
+      await page.goto(new URL(screen, url).href, { waitUntil: "networkidle" });
+      await page.locator(name).first().evaluate((el) => { el.textContent = "Donaudampfschiff".repeat(6); });
+      assert.equal(await tooWide(page), 0, screen);
+    }
+    await page.close();
+  });
+
   await t.test("for somebody who wants less movement the page turns dark at once, with every text", { timeout: 30_000 }, async () => {
     const page = await browser.newPage({ colorScheme: "light", reducedMotion: "reduce" });
     await page.goto(url, { waitUntil: "networkidle" });
@@ -254,6 +281,13 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await page.goto(new URL(`/interviews/${finished}`, url).href);
     await page.getByRole("button", { name: "Practise again" }).click();
     assert.equal((await asked).postDataJSON().story, "The night the queue filled");
+    await page.close();
+  });
+
+  await t.test("a practice that is deleted is said to be gone", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(new URL("/interviews?past=2020-01-01-000000", url).href, { waitUntil: "networkidle" });
+    assert.match(await page.locator("main").innerText(), /This one is not in your list any more\. It has been deleted\./);
     await page.close();
   });
 

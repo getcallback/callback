@@ -137,7 +137,7 @@ async function lookOnce(want, root, step, { script = runIn(lookDir(root), root),
     // One that is no longer on the list is in a place they do not want now.
     for (const read of kept) if (waiting.some(({ id }) => id === read.id)) saveRead(read, dir);
     stage(root, 'choose', { found: found.length });
-    step(`Choosing the best of ${found.length} openings`);
+    step(`Choosing the best of ${found.length} ${found.length === 1 ? 'opening' : 'openings'}`);
     const chosen = found.length ? await pick(found, { work: [setup.want.tracks.map((track) => track.name).join(', '), ...facts.wish.map(({ words }) => `In their own words: "${words}"`)].join('. '), working: setup.want.working, place: placeWords(facts), years: facts.years, doctorate: facts.doctorate }) : [];
     if (moved()) return;
     // The rest stay on the list, for the full search to read.
@@ -151,7 +151,7 @@ async function lookOnce(want, root, step, { script = runIn(lookDir(root), root),
     const left = waitingJobs(readText(list)).slice(0, count).filter(({ id }) => !reads.has(id) || worthAnotherTry(reads.get(id))).length;
     // Some that I read for the wish before this one can stand further down the list, and the page counts those too.
     stage(root, 'read', { chosen: Math.max(count, left + [...reads.values()].filter(({ state }) => state === 'read').length) });
-    step(`Reading ${count} posts`);
+    step(`Reading ${count} ${count === 1 ? 'post' : 'posts'}`);
     if (left) await script('agent/read-jobs.mjs', ['--picked', '--parallel', String(READ_AT_ONCE), '--limit', String(left)]).catch((err) => { throw limitIn(err); });
     return ranked(dir, facts.years).filter(canBeFirst);
   };

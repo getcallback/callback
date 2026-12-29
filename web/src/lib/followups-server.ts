@@ -36,7 +36,7 @@ export function withFollowupsWrite<T>(file: string, fn: () => T | Promise<T>): P
 export async function followupsWriteError(e: unknown, fallback = "write failed"): Promise<Response> {
   if (e instanceof FollowupsBusyError) {
     return Response.json(
-      { error: "follow-ups file is busy — try again in a moment" },
+      { error: "I am saving something else in that list. Try again in a moment." },
       { status: 409, headers: { "Retry-After": "1" } },
     );
   }

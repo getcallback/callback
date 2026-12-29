@@ -255,7 +255,7 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed, a
       head={<>
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
           <h1 className="text-2xl font-semibold">Jobs</h1>
-          <span className="flex gap-2">
+          <span className="flex flex-wrap gap-2">
             <a href="#add-job" className={buttonVariants({ variant: "secondary", size: "sm" })}>Add a job</a>
             {canLook && <Button variant="secondary" size="sm" disabled={busy} onClick={look}>Look for new jobs</Button>}
           </span>

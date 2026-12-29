@@ -81,7 +81,7 @@ export function Search({ className, ...props }: React.InputHTMLAttributes<HTMLIn
 /** A choice no wider than its words. It turns green while it is narrowing a list. `wide` is as tall as the button beside it. */
 export function Filter({ on = false, wide = false, className, disabled, onChange, ...props }: React.SelectHTMLAttributes<HTMLSelectElement> & { on?: boolean; wide?: boolean }) {
   return (
-    <span className={cn("relative inline-block min-w-0", on ? "text-link" : wide ? "text-ink" : "text-quiet", className)}>
+    <span className={cn("relative inline-block min-w-0 max-w-full", on ? "text-link" : wide ? "text-ink" : "text-quiet", className)}>
       <select className={cn("press field-sizing-content h-8 max-w-full cursor-pointer appearance-none truncate rounded-lg pl-3 pr-8 text-sm font-medium finger:h-11", wide && "h-10 rounded-xl pl-4 pr-8", on ? "bg-wash hover:bg-[color-mix(in_srgb,var(--accent)_12%,var(--wash))]" : wide ? "bg-fill hover:bg-fill-strong" : "hover:bg-fill hover:text-ink")} {...props} {...waits({ disabled, onChange })} />
       <ChevronDown aria-hidden className="pointer-events-none absolute right-2 top-1/2 size-4 -translate-y-1/2" />
     </span>

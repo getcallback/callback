@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { Note } from "@/components/ui/note";
 import { Source } from "@/components/ui/source";
-import { clock, gradeWords, noStop, scoreWords, testsWords } from "@/lib/interviews/words.mjs";
+import { clock, gradeWords, lengthWords, noStop, scoreWords, testsWords } from "@/lib/interviews/words.mjs";
 import type { CodeFeedback, Feedback, Problem, Reported, Turn } from "@/lib/interviews/types";
 import { whenBack } from "@/lib/when-back.mjs";
 import { CodeLines } from "./code-box";
@@ -31,10 +31,7 @@ export const Words = ({ turn }: { turn: Turn }) => (
   </div>
 );
 
-export function Length({ turn }: { turn: Turn }) {
-  const words = turn.answer?.match(/\S+/g)?.length ?? 0;
-  return <>{turn.code ? turn.code.language : `${words} words`}{turn.seconds ? <>, said in {clock(turn.seconds)}</> : ""}</>;
-}
+export const Length = ({ turn }: { turn: Turn }) => <>{turn.code ? turn.code.language : lengthWords(turn.answer)}{turn.seconds ? <>, said in {clock(turn.seconds)}</> : ""}</>;
 
 const Said = ({ turn }: { turn: Turn }) => <div><Words turn={turn} /><p className="mt-1 pl-4 text-xs text-quiet"><Length turn={turn} /></p></div>;
 

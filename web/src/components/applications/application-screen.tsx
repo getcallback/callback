@@ -232,7 +232,7 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
     <article>
       <ToPart />
       <Head back={{ href: "/applications", label: "Applications" }} tile={company} title={title} titleRef={top} under={unnamed(company)} {...(before && !ready ? { score: application.score, words: application.words } : {})} facts={<>
-        <label className={before || stage === "closed" ? "-ml-3" : undefined}>
+        <label className={before || stage === "closed" ? "-ml-3 min-w-0" : "min-w-0"}>
           <span className="sr-only">Where this stands</span>
           <Filter on={!before && stage !== "closed"} value={status} disabled={saving} onChange={(e) => setStatus(e.target.value)}>
             {!STATUSES.some(([id]) => id === status) && <option value={status}>{status}</option>}
