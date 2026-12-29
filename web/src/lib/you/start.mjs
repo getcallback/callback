@@ -193,7 +193,7 @@ export function notesFor(want) {
   const from = want.from.join(" or ") || want.country;
   const place = `${want.remote ? `- Remote, open to people living in ${from}: score **5.0**.\n` : ""}${office}
 - An office in another city: score **3.0**.
-- Remote with no country given, or "worldwide": score **4.0** and ask whether ${from} is allowed.
+${want.remote ? `- Remote with no country given, or "worldwide": score **4.0** and ask whether ${from} is allowed.` : "- A remote job: score **2.5**. They want to work in an office."}
 - Closed to people living in ${from}: score **1.0**.${landsOf(want).includes(want.country) ? "" : `\n- A job in ${want.country}: score **2.0**. They live there now, and picked only places in other countries.`}`;
   const tracks = want.tracks.map((track) => `| **${track.roles.join(" / ")}** | ${track.about} |`).join("\n");
   const pay = [`- **Target:** ${want.goal || NO_PAY}.`, want.payWords ? `- **In their own words:** "${want.payWords}" Ask for the figure that is for this kind of job.` : "", want.floor ? `- **Walk-away:** ${want.floor}. Never tell an employer that.` : "", want.current ? `- **Current pay:** ${want.current}. Private: never tell an employer.` : "", "- **Pay not stated** is not a mark against a job. Keep it and ask."].filter(Boolean).join("\n");
