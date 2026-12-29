@@ -1,6 +1,6 @@
 // The website in a real browser, with the headers it has online: it fits every screen, asks no other site for anything, and what can be tried on it works.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -11,6 +11,8 @@ import { browserLaunchOptions } from '../engine/lib/browser-launch.mjs';
 import { toolRequired } from './required-tools.mjs';
 
 const SITE = fileURLToPath(new URL('../site/', import.meta.url));
+/** What the server gives, by its address. */
+const FILES = new Map(readdirSync(SITE, { recursive: true }).map((name) => [name.replaceAll(path.sep, '/'), path.join(SITE, name)]));
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png' };
 const [{ headers }] = JSON.parse(readFileSync(path.join(SITE, 'vercel.json'), 'utf8')).headers;
 
@@ -24,7 +26,7 @@ test('the website in a browser', { skip }, async (t) => {
     const name = url.split('?')[0].slice(1) || 'index.html';
     for (const { key, value } of headers) answer.setHeader(key, value);
     let file = null;
-    try { file = readFileSync(path.join(SITE, name)); } catch { wrong.push(`${name} is not there`); }
+    try { file = readFileSync(FILES.get(name)); } catch { wrong.push(`${name} is not there`); }
     sent.push({ name, size: (file && /html|css|js$|svg/.test(name) ? gzipSync(file) : file)?.length ?? 0 });
     answer.writeHead(file ? 200 : 404, { 'content-type': TYPES[path.extname(name)] ?? 'text/plain' }).end(file ?? '');
   });

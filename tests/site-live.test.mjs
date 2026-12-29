@@ -1,7 +1,7 @@
 // The window on the website (site/live.html, live.css, live.js): it says what the app says, survives every order of presses, and fits every screen.
 // The first moment stands in live.html as well, for a page without a script. After a change in live.js: UPDATE=1 node --test tests/site-live.test.mjs
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -17,6 +17,8 @@ import { monthly } from '../web/src/lib/offers.mjs';
 import { toolRequired } from './required-tools.mjs';
 
 const SITE = fileURLToPath(new URL('../site/', import.meta.url));
+/** What the server gives, by its address. */
+const FILES = new Map(readdirSync(SITE, { recursive: true }).map((name) => [name.replaceAll(path.sep, '/'), path.join(SITE, name)]));
 const read = (name) => readFileSync(path.join(SITE, name), 'utf8');
 const words = (html) => html.replace(/<[^>]+>/g, ' ').replaceAll('’', "'").replaceAll('&quot;', '"');
 const STOPS = [1, 2, 3, 4, 5, 6, 7, 8];
@@ -109,7 +111,7 @@ test('the window in a browser', async (t) => {
   const types = { '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
   const server = createServer(({ url }, answer) => {
     for (const { key, value } of headers) answer.setHeader(key, value);
-    const file = url === '/' ? page : (() => { try { return readFileSync(path.join(SITE, url.slice(1))); } catch { wrong.push(`${url} is not there`); return ''; } })();
+    const file = url === '/' ? page : (() => { try { return readFileSync(FILES.get(url.slice(1))); } catch { wrong.push(`${url} is not there`); return ''; } })();
     answer.writeHead(200, { 'content-type': url === '/' ? 'text/html; charset=utf-8' : types[path.extname(url)] ?? 'text/plain' }).end(file);
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));

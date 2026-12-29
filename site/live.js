@@ -319,7 +319,7 @@ function reply(S) {
   if (S.mail > 2) return `<div class="live-view live-reply" data-k="reply" data-g="reply">${head(co, `${co} wants to meet ${onDay("you on", ".")}`, "This is an invitation.", "meet")}
   <dl class="live-facts"><div><dt data-m="f1">With</dt><dd><span data-m="with">Imran Vale</span></dd></div><div><dt data-m="f2">How long</dt><dd><span data-m="long">45 minutes</span></dd></div><div><dt data-m="f3">They ask for</dt><dd>Your <span data-m="ask">notice period</span></dd></div></dl>
   <div class="live-two"><section><h4 data-m="mine-h">Your reply</h4><blockquote class="live-quote" data-m="mine-q">Hello Priya, thank you. ${WHEN.replace("19 ", "19&nbsp;")} works for me, and I look forward to meeting Imran. My notice period is 30 days. Tara</blockquote></section>
-  <section class="live-theirs"><h4 data-m="theirs-h">What they wrote</h4><blockquote class="live-quote" data-m="words">${letter().replace(/<.*?>/g, "")}</blockquote></section></div>
+  <section class="live-theirs"><h4 data-m="theirs-h">What they wrote</h4><blockquote class="live-quote" data-m="words">${letter().split(/<[^>]*>/).join("")}</blockquote></section></div>
   <div class="live-acts">${S.mail === 3 ? go("Save it and add it to my calendar", "save") : go("Practise for it", "see practice")}</div></div>`;
   return `<div class="live-view live-reply" data-k="wait" data-g="wait">${head(co, S.mail === 2 ? "I am reading what they wrote." : `Now ${co} has to answer.`, S.mail === 2 ? "I tell you what it means and write your reply." : "You applied on Monday 4 January.")}
   <section class="live-paste" data-m="paste"><h4>Did ${co} write to you?</h4><p>Paste it here and I will tell you what it means and write your reply.</p>

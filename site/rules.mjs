@@ -34,7 +34,7 @@ const LED = new RegExp(String.raw`\b(?:led|managed|headed|supervised|directed)${
 const LEADS = new RegExp(String.raw`\b(?:led|leads?|leading|managed|manages?|managing|headed|heads?|ran|runs?|running|supervised|directed)${WHOM}`, 'iu');
 /** Every number in Tara's history, also those that stand there as words. */
 const NUMBERS = '1 2 2.4 3 5 6 9 11 12 14 40 50 70 88 97 200 300 310 640 1800 2000 2021 2024 2025 4000 9000 25000 2400000';
-const named = (names, flags = 'iu') => new RegExp(`(?<![\\p{L}\\p{N}])(?:${[names].flat().map((name) => name.replace(/[.+]/g, '\\$&')).join('|')})(?![\\p{L}\\p{N}+])`, flags);
+const named = (names, flags = 'iu') => new RegExp(`(?<![\\p{L}\\p{N}])(?:${[names].flat().map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![\\p{L}\\p{N}+])`, flags);
 const ANY_TOOL = named(TOOLS, 'giu'); // one for all of them, because this runs on every key they press
 
 /**

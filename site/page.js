@@ -78,7 +78,7 @@ please.addEventListener('click', () => {
 });
 
 /** Text with some of it marked, built without HTML, because people write in it. */
-const say = (where, ...parts) => where.replaceChildren(...parts.map((one) => (Array.isArray(one) ? Object.assign(document.createElement(one[0]), { textContent: one[1], className: one[2] ?? '' }) : one)));
+const say = (where, ...parts) => where.replaceChildren(...parts.map((one) => (Array.isArray(one) ? Object.assign(document.createElement(one[0] === 'b' ? 'b' : 'mark'), { textContent: one[1], className: one[2] ?? '' }) : one)));
 
 // Twenty-four posts against three wishes.
 const wish = document.querySelector('.wish');
