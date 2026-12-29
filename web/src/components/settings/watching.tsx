@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/field";
 import { send } from "@/components/you/post";
 import type { BrokenBoard } from "@/lib/agent/types";
+import { searchFor } from "@/lib/search.mjs";
 import { inLine } from "@/lib/unsaved.mjs";
 import type { Search, Watched } from "@/lib/you/types";
 import { BrokenBoards, LookWider, NewCompanies } from "./more-companies";
@@ -41,8 +42,9 @@ function SwitchList({ title, list, entries, onChange }: { title: string; list: "
   const [atFirst] = useState(() => new Set(entries.filter((entry) => entry.enabled).map((entry) => entry.name)));
   const isOn = (entry: Watched) => Number(entry.enabled || atFirst.has(entry.name));
   const on = entries.filter((entry) => entry.enabled).length;
-  const words = find.trim().toLowerCase();
-  const matches = words ? entries.filter((entry) => `${entry.name} ${entry.host}`.toLowerCase().includes(words)) : [...entries].sort((a, b) => isOn(b) - isOn(a) || a.name.localeCompare(b.name));
+  const words = find.trim();
+  const fits = searchFor(words);
+  const matches = words ? entries.filter((entry) => fits(`${entry.name} ${entry.host}`)) : [...entries].sort((a, b) => isOn(b) - isOn(a) || a.name.localeCompare(b.name));
   const flip = async (entry: Watched) => {
     setSaving(entry.name);
     const { data, error } = await turn(() => send<Search>("/api/you/search", { list, name: entry.name, on: !entry.enabled }));

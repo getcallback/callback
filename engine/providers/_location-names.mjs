@@ -55,7 +55,7 @@ const LOCATION_NAME_GROUPS = Object.freeze([
   ['bruges', 'brügge', 'brugge', 'brujas', 'bruges'],
   ['antwerp', 'antwerpen', 'amberes', 'anvers', 'anversa', 'antuérpia', 'antuerpia'],
   // the new name and the old one
-  ['bengaluru', 'bangalore'],
+  ['bengaluru', 'bangalore', 'blr'],
   ['gurugram', 'gurgaon'],
   ['kochi', 'cochin'],
   ['thiruvananthapuram', 'trivandrum'],
