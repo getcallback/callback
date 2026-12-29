@@ -19,7 +19,7 @@ const { whyEnded } = await import('../../agent/outcome.mjs');
 const { howFar } = await import('../../agent/stuck.mjs');
 const { alertText } = await import('../../agent/morning.mjs');
 const { plus } = await import('../../agent/timeline.mjs');
-const { rowOf } = await import('../../web/src/lib/applications.mjs');
+const { grouped, rowOf } = await import('../../web/src/lib/applications.mjs');
 test.after(() => { mock.timers.reset(); rmSync(root, { recursive: true, force: true }); });
 
 const put = (file, content) => { mkdirSync(path.dirname(path.join(root, file)), { recursive: true }); writeFileSync(path.join(root, file), typeof content === 'string' ? content : JSON.stringify(content)); };
@@ -91,6 +91,8 @@ test('two offers at once: what I sent, who waits, and the no to the second one',
   const asked = { 1: [['2027-01-07', 'Asking for more time']] };
   const turn = (sent) => { const { waits, yours } = list(sent).find(({ company }) => company === 'Brindle'); return [waits.on, yours]; };
   assert.deepEqual(turn(asked), ['them', false]);
+  const group = (sent) => grouped(list(sent)).find(({ items }) => items.some(({ company }) => company === 'Brindle')).title;
+  assert.deepEqual([turn(sent), group(sent), group(asked)], [['them', true], 'Waiting for you', 'Waiting for them'], 'Applications says the same as Today: the last day is theirs');
   saveKit('1', { replies: [{ at: '2027-01-07T04:31:00Z', logged: 1, kept: '2027-01-07T04:31:00Z', kind: 'other', answer_by: '2027-01-20' }] }, root);
   assert.deepEqual([turn(asked), turn({ 1: [...asked[1], ['2027-01-07', 'Asking for more time']] }), turn({ 1: [...asked[1], ['2027-01-07', 'Your reply to the offer']] })], [['you', true], ['them', false], ['them', false]], 'they gave more time, so it is my turn again, until I write again');
   const note = { at: '2027-01-07T04:00:00Z', purpose: 'more_time', channel: 'Email', subject: '', body: 'Could I answer by 20 January?', logged: 0 };

@@ -102,6 +102,9 @@ test('the round to start with is the one the plan has for today, until it is don
   assert.equal(dueRound(plan, [tried('pay', true), tried('manager', true)], '2026-03-02'), null);
   assert.equal(dueRound(plan, [], '2026-03-04'), null);
   assert.equal(dueRound(null, [], '2026-03-02'), null);
+  // The evening before, the round their message named goes before what the plan has.
+  const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toLocaleDateString('en-CA'); };
+  assert.deepEqual([[1, 'manager'], [2, 'manager'], [1, null]].map(([away, booked]) => dueRound(plan, [], '2026-03-02', { booked, day: inDays(away) })), [null, 'pay', 'pay']);
 });
 
 test('the title of the page names what is open, so two tabs and the way back can be told apart', () => {

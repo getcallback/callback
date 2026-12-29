@@ -98,8 +98,10 @@ export const stillOpen = (shown, saved) => !saved.ended && saved.turns[shown.tur
  * @template {string} R
  * @param {{ days: { date: string, tasks: { round: R | null }[] }[] } | null | undefined} plan
  * @param {{ kind: string, round: string | null, ended: string | null }[]} past @param {string} day
+ * @param {{ booked: string | null, day: string | null } | null} [target] the interview itself. From the day before, only the round the company named is worth the evening.
  */
-export function dueRound(plan, past, day) {
+export function dueRound(plan, past, day, target = null) {
+  if (target?.booked && restWords(target.day, false)) return null;
   const done = past.filter((entry) => entry.kind === "practice" && entry.ended === day).map(({ round }) => round);
   return plan?.days.find(({ date }) => date === day)?.tasks.find(({ round }) => round && !done.includes(round))?.round ?? null;
 }

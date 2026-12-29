@@ -62,7 +62,7 @@ export function JobPane({ n, row, past, tracks, problem, onStart, onDebrief }: {
   // Once the day is over, so is its plan.
   const plan = found.plan && found.plan.date >= today() ? found.plan : null;
   // One round to start with: the one they stopped in, or what their plan has for today, or the likely one.
-  const due = rounds.carry_on ? null : dueRound(plan?.plan, past, today());
+  const due = rounds.carry_on ? null : dueRound(plan?.plan, past, today(), target);
   const next = every.find((round) => round.id === (due ?? rounds.start.id))!;
   // An hour of practice helps the evening before, and a second one does not.
   const done = past.find((entry) => entry.kind === "practice" && entry.ended === today());

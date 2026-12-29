@@ -67,7 +67,7 @@ export function nextStep({ stage, status, score, skip = false, due = null, offer
   return doubt || (score !== null && score < WORTH_APPLYING) ? 'Decide if you want it' : 'Get ready to apply';
 }
 
-/** Is the next move the user's? The rest is waiting on the employer, or over. `theirs`: they answered this offer, and its last day is not today. */
+/** Is the next move the user's? The rest is waiting on the employer, or over. `theirs`: they answered this offer, and its last day is not today or tomorrow. */
 const isYours = ({ stage, status, due, test, wrote, been, owes, scam, asked, signed_with, theirs, promised }) => wrote || promised || (signed_with ? Boolean(due) || (/^interview$/i.test(status) && !been) : Boolean(scam) || owes || (stage === 'ready' && !asked?.wait) || Boolean(due) || Boolean(test) || (/^interview$/i.test(status) && !been) || (stage === 'offer' && !/hired/i.test(status) && !theirs));
 
 /** What a person there is waiting to read comes before a note that only asks for news. */
@@ -282,7 +282,8 @@ export function loadApplications(root = getCallbackRoot(), { followUps = new Map
     const answer_at = (answer_by && kit?.replies?.find((reply) => reply.answer_by === answer_by)?.answer_at) || null;
     const applied = entry?.appliedDate ?? row.date;
     const waits = scam || rests ? null : whoWaits({ status: at, entry, kit, applied, owes, wrote, been, test, answer_by, today });
-    const theirs = Boolean(offer) && waits?.on === 'them' && answer_by !== today;
+    // Tomorrow counts too, unless they have asked for more time: Today says then that the company wants the answer.
+    const theirs = Boolean(offer) && waits?.on === 'them' && answer_by !== today && !(answer_by === plus(today, 1) && !waits.time);
     // The day that comes first goes first. An offer they have answered has nothing left for them before its last day.
     if (test && stage === 'offer') test.later = answer_by >= today && !(test.on <= answer_by) && !(offer && answer_by !== today && offerAnswered(kit, entry));
     const reading = stage === 'offer' && !offer && listWork(root).filter(isWork('offer', n)).some((item) => UNDER_WAY.test(item.status));
