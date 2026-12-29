@@ -5,7 +5,7 @@ import { loadYaml } from "../../../engine/lib/yaml-document.mjs";
 import { buildPortals, normalizeAnswers } from "../../../engine/onboard-write.mjs";
 import { buildTitleFilter } from "../../../engine/title-keywords.mjs";
 import { homeCurrency, readPay, sayMoney } from "../../src/lib/money.mjs";
-import { answersFor, contactFrom, localTitles, notesFor, readForm, spacedPhone, tidyLink, TRACKS } from "../../src/lib/you/start.mjs";
+import { answersFor, companiesIn, contactFrom, localTitles, notesFor, readForm, spacedPhone, tidyLink, TRACKS } from "../../src/lib/you/start.mjs";
 import { changeNote, readNotes } from "../../src/lib/you/notes.mjs";
 
 const form = { name: "Asha Example", email: "asha@example.com", country: "India", cities: ["Pune", "Pune"], remote: true, tracks: ["ai", "backend"], years: "4", goal: "40 LPA", floor: "30 LPA", rules: ["No regular night shifts"] };
@@ -144,4 +144,9 @@ test("where jobs are posted in another language, the usual titles there are look
 
 test("ten figures of a phone number in a row get spaces, and any other number stays", () => {
   assert.deepEqual(["4165550142", "+14165550142", "+919000000001", "+91 90000 00001", "+49 1512 0004170", "0123456789", "(416) 555-0142"].map(spacedPhone), ["416 555 0142", "+1 416 555 0142", "+91 90000 00001", "+91 90000 00001", "+49 1512 0004170", "0123456789", "(416) 555-0142"]);
+});
+
+test("companies to avoid written on one line are more than one, and a legal form is part of its name", () => {
+  assert.deepEqual(companiesIn(["Acme, Globex and Initech", "Hooli; Umbra", " "]), ["Acme", "Globex", "Initech", "Hooli", "Umbra"]);
+  assert.deepEqual(companiesIn(["Acme, Inc.", "Globex, Pvt Ltd", "Stone and Reed", "Acme, Inc."]), ["Acme, Inc.", "Globex, Pvt Ltd", "Stone and Reed"]);
 });
