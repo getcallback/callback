@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url";
 import type { Browser, BrowserContext, Page, Frame, Request, Response, Route } from "playwright-core";
 import { extractForm, type ApplyField, type ExtractedForm } from "./extract";
 import { parseGreenhouse, fetchGreenhouseSchema } from "./greenhouse";
-import { statusBlock, dismissConsent, tryApplyTrigger, blockedAfterAction, waitForBlankPopup, dropNewTabs, classifyEmpty, captchaWarning, multiStepInfo, readAnswers, verifyFill, type ApplyIssue } from "./diagnose";
+import { statusBlock, dismissConsent, tryApplyTrigger, blockedAfterAction, waitForBlankPopup, dropNewTabs, giveNewTabsBack, classifyEmpty, captchaWarning, multiStepInfo, readAnswers, verifyFill, type ApplyIssue } from "./diagnose";
 import { interpretForm } from "./agent-interpret";
 import type { Ask } from "./types";
 import { armSubmitBlock, handOver, releaseSubmitBlock, SUBMIT_WORDING } from "./drive-action.mjs";
@@ -463,7 +463,7 @@ export async function blockSending(id: string): Promise<void> {
 export async function allowSending(id: string): Promise<void> {
   const s = SESSIONS.get(id);
   if (!s) return;
-  await Promise.all(s.page.frames().map((frame) => releaseSubmitBlock(frame)));
+  await Promise.all([giveNewTabsBack(s.page), ...s.page.frames().map((frame) => releaseSubmitBlock(frame))]);
   if (s.wall) await s.context.unroute("**/*", s.wall).catch(() => {});
   s.wall = undefined;
 }

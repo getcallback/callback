@@ -65,15 +65,20 @@ export async function dismissConsent(page: Page): Promise<void> {
   }
 }
 
-/** Keep every click in OUR page: many "Apply" links are <a target="_blank">, and a new tab is not followed. */
+/** Keep every click in OUR page: many "Apply" links are <a target="_blank">, and a new tab is not followed. What it takes away, giveNewTabsBack brings back. */
 export async function dropNewTabs(page: Page): Promise<void> {
   for (const fr of page.frames()) {
     await fr
       .evaluate(() => {
-        document.querySelectorAll('a[target="_blank"], a[target="_new"], form[target]').forEach((el) => el.removeAttribute("target"));
+        document.querySelectorAll('a[target="_blank"], a[target="_new"], form[target]').forEach((el) => {
+          el.setAttribute("data-co-target", el.getAttribute("target")!);
+          el.removeAttribute("target");
+        });
         // a script's "apply" handler opens a window itself
         try {
-          (window as unknown as { open: (u?: string) => Window | null }).open = (u?: string) => {
+          const own = window as unknown as { open: unknown; __coOpen?: unknown };
+          own.__coOpen ??= own.open;
+          own.open = (u?: string) => {
             if (u) location.href = u;
             return null;
           };
@@ -83,6 +88,19 @@ export async function dropNewTabs(page: Page): Promise<void> {
       })
       .catch(() => {});
   }
+}
+
+/** The page is theirs now. Its privacy notice opens beside the filled form again, and not in place of it. */
+export async function giveNewTabsBack(page: Page): Promise<void> {
+  await Promise.all(page.frames().map((frame) => frame.evaluate(() => {
+    for (const el of document.querySelectorAll("[data-co-target]")) {
+      el.setAttribute("target", el.getAttribute("data-co-target")!);
+      el.removeAttribute("data-co-target");
+    }
+    const own = window as unknown as { open: unknown; __coOpen?: unknown };
+    if (own.__coOpen) own.open = own.__coOpen;
+    delete own.__coOpen;
+  }).catch(() => {})));
 }
 
 /** The posting URL when this href is a refused host: Workday, iCIMS, UKG or one in apply.handoff_hosts. Without

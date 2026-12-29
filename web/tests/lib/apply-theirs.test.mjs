@@ -55,3 +55,15 @@ chrome("a question that the page asks after Submit waits for them, and one it as
   await page.waitForURL("**/sent");
   assert.deepEqual(sent, ["/sent"]);
 });
+
+chrome("a link that opens beside the form does so again, and does not take the place of the filled form", async (t) => {
+  const { id, page } = await open(t, '<a href="/privacy" target="_blank">Privacy notice</a> <button type="button" onclick="window.open(\'/pick\')">Pick a file</button>');
+  await blockSending(id);
+  await allowSending(id);
+  await handoffSession(id);
+  for (const [role, name] of [["link", "Privacy notice"], ["button", "Pick a file"]]) {
+    const [tab] = await Promise.all([page.context().waitForEvent("page", { timeout: 3000 }), page.getByRole(role, { name }).click()]);
+    await tab.close();
+  }
+  assert.equal(new URL(page.url()).pathname, "/7");
+});
