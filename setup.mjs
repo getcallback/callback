@@ -141,6 +141,9 @@ function loginEntry() {
   try { return argsIn(readFileSync(definitionPath({ platform: process.platform, home: homedir(), xdgConfigHome: process.env.XDG_CONFIG_HOME }), 'utf8')); } catch { return []; } // it is not there
 }
 
+/** What such an entry gives to the script, by name. */
+const namesGiven = (entry) => Object.fromEntries(entry.filter((_, at) => entry[at - 1] === '--env').map((pair) => [pair.slice(0, pair.indexOf('=')), pair.slice(pair.indexOf('=') + 1)]));
+
 /** Who starts Callback at login: 'ours', 'gone' (a folder that was moved or deleted), 'other' (another folder), 'none', or 'never' when this system cannot. */
 function atLogin() {
   const { status, printed } = service('status');
@@ -158,13 +161,21 @@ const personalFolder = async () => (await import('./engine/path-resolver.mjs')).
 function carryOver() {
   const who = atLogin();
   if (!['ours', 'gone'].includes(who) || process.env.CALLBACK_ROOT || process.env.CALLBACK_DATA_DIR) return;
-  const given = Object.fromEntries(loginEntry().filter((_, at, all) => all[at - 1] === '--env').map((pair) => [pair.slice(0, pair.indexOf('=')), pair.slice(pair.indexOf('=') + 1)]));
+  const given = namesGiven(loginEntry());
   const folder = given.CALLBACK_ROOT ?? given.CALLBACK_DATA_DIR;
   if (who === 'gone' && folder && !existsSync(path.resolve(HERE, folder))) return; // it moved along with the rest
   if (who === 'gone' && ['cv.md', 'data/applications.md'].some((file) => existsSync(path.join(HERE, file)))) return; // that was another copy, and this one has files of its own
   // An empty proxy in the terminal says that there is none any more.
   const unknown = (name) => (/_proxy$/i.test(name) ? process.env[name] === undefined : !process.env[name]);
   for (const name of CARRIED_ENV) if (name !== 'PORT' && given[name] && unknown(name)) env[name] = process.env[name] = given[name];
+}
+
+/** After an update that did not finish: the version that is put back does not start when it is given a name that only this one knows. */
+function loginAsBefore(had) {
+  if (!had.length || String(had) === String(loginEntry())) return;
+  const given = namesGiven(had);
+  for (const name of CARRIED_ENV) if (!(name in given)) delete env[name];
+  service('install');
 }
 
 /** Whether this process is still what it was when its number was written down: numbers are used again. */
@@ -669,7 +680,10 @@ async function main() {
     if (state.by) putBack({ stop: false }); // what asked for this is the server itself
     return;
   }
-  if (has('--updated')) return install(); // the script that called this one puts things back
+  if (has('--updated')) { // the script that called this one puts things back
+    const had = loginEntry();
+    return install().catch((err) => { loginAsBefore(had); throw err; });
+  }
   if (busy()) throw new Stop('Callback is being installed or updated already, in another window. Wait until that is done.');
   const { before } = state;
   const was = running();

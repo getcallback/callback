@@ -913,6 +913,20 @@ test('what starts at login keeps the proxy of the terminal it was installed from
   assert.equal(proxy(), undefined);
 });
 
+test('an update that is not kept leaves what starts at login as the version before it wrote it', ON_A_MAC, (t) => {
+  const it = whole(t);
+  const loaded = launchd(it);
+  it.env.PORT = '3100';
+  assert.equal(it.run(process.execPath, 'web/scripts/web-service.mjs', 'install').status, 0);
+  delete it.env.PORT;
+  const had = argsIn(readFileSync(loaded, 'utf8')).filter((word) => !word.startsWith('PORT='));
+  it.env.HTTPS_PROXY = 'http://127.0.0.1:9'; // versions until 1.7 do not start with this name
+  it.put('web/server.mjs', readFileSync(path.join(it.app, 'web', 'server.mjs'), 'utf8').replace('(_, answer) => {', "(_, answer) => { mkdirSync(`${process.env.CALLBACK_ROOT}/data/work`, { recursive: true }); appendFileSync(`${process.env.CALLBACK_ROOT}/data/work/app.log`, 'TypeError\\n');").replace(/^/, "import { appendFileSync, mkdirSync } from 'node:fs';\n"));
+  it.put('.callback/setup.json', JSON.stringify({ before: it.worked, worked: ['/jobs'] }));
+  assert.match(it.install('--updated').stderr, /This version cannot show \/jobs/);
+  assert.deepEqual(argsIn(readFileSync(loaded, 'utf8')).filter((word) => !word.startsWith('PORT=')), had);
+});
+
 test('an update keeps the folder that the service had, and takes the place of one whose folder is gone', ON_A_MAC, async (t) => {
   const it = whole(t);
   const { app, env, run, setup, install, put } = it;
