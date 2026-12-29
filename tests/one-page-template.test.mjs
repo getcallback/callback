@@ -12,6 +12,7 @@ console.log('\nOne-page template — clean text, one page, and the line check');
 const { onOneRow, paint, spread } = await import('../web/src/lib/cv-page/one-row.mjs');
 const { findLineProblems, layOutAsPrinted, injectPrintPageCss, inlineLocalFonts, measurePageFill, normalizeTextForATS } =
   await import(pathToFileURL(join(ROOT, 'engine/generate-pdf.mjs')).href);
+const { letterHtml } = await import('../agent/letter.mjs');
 const TEMPLATE = join(ROOT, 'templates', 'one-page', 'cv-template.one-page.html');
 
 const check = (ok, name, detail) => (ok ? pass(name) : fail(`${name}: ${JSON.stringify(detail)}`));
@@ -142,6 +143,13 @@ try {
     const five = { ...LONG, email: 'maximiliane.theodora.wackernagel@engineering.example.com', linkedin: site('linkedin.com/in'), github: site('github.com'), portfolio: { url: 'https://maximiliane-theodora-wackernagel.example.com' } };
     const most = [await header(five), await header(five, { size: 12 })];
     check(most.every(({ rows }) => rows === 1), 'five long details still take one row, also in large type', most);
+    // A letter has the same head, in a narrower column.
+    const [page, paper] = [join(dir, 'their-letter.html'), join(dir, 'their-letter.pdf')];
+    writeFileSync(page, letterHtml({ company: 'Pine Lab', letter: 'Good day.' }, { full_name: 'Maximiliane Theodora Wackernagel-Hohenlohe', email: five.email, phone: five.phone, linkedin: five.linkedin.url }));
+    execFileSync(NODE, ['engine/generate-pdf.mjs', page, paper, '--kind=cover', '--skip-fact-check'], { cwd: ROOT, stdio: 'pipe', env: { ...process.env, CALLBACK_ROOT: dir } });
+    let head = null;
+    try { head = execFileSync('pdftotext', ['-raw', paper, '-'], { encoding: 'utf-8' }).split('\n'); } catch { warn('letter: head check skipped, pdftotext is not installed'); }
+    if (head) check(head[1].startsWith(five.email) && head[2].startsWith('Hi Pine Lab'), 'the name and the contact details of a letter take one row each', head.slice(0, 4));
     // A name that they made larger is as tall as two rows, and still one.
     const larger = await header({ name: 'Jane Smith' }, { name: 4 });
     check(larger.nameSize > usual.nameSize * 1.4, 'a name they make larger gets larger', { larger: larger.nameSize, usual: usual.nameSize });

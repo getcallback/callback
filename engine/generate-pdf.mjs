@@ -1790,10 +1790,12 @@ async function renderInPage(browser, html, outputPath, opts = {}) {
 
     // How full it is counts before its lines move apart: that is how much more could stand on it.
     let filled = null;
-    const height = artifactKind === 'cv' ? await layOutAsPrinted(page, format).catch(() => null) : null;
+    const height = await layOutAsPrinted(page, format).catch(() => null);
     if (height !== null) {
       await page.evaluate(paint);
-      await page.evaluate(onOneRow);
+      await page.evaluate(onOneRow); // the name and the contact details of a letter too
+    }
+    if (height !== null && artifactKind === 'cv') {
       filled = await measurePageFill(page, format);
       await page.evaluate(spread, height);
     }

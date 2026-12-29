@@ -40,13 +40,16 @@ export function onOneRow(doc = document) {
     el.style.fontSize = sizes[low] ?? "";
   };
   const name = /** @type {HTMLElement | null} */ (doc.querySelector("h1"));
-  if (name) {
-    name.style.fontSize = "";
-    const full = parseFloat(getComputedStyle(name).fontSize);
+  for (const one of [name, /** @type {HTMLElement | null} */ (doc.querySelector(".contact"))]) { // the second is the row of a letter
+    if (!one) continue;
+    one.style.fontSize = "";
+    const full = parseFloat(getComputedStyle(one).fontSize);
     // By its width: a part that they made larger is as tall as two rows.
-    name.style.whiteSpace = "nowrap";
-    largest(name, Array.from({ length: 20 }, (_, n) => `${(full * (0.98 - n * 0.02)).toFixed(2)}px`), () => box(name).width > name.clientWidth);
-    name.style.whiteSpace = "";
+    one.style.whiteSpace = "nowrap";
+    largest(one, Array.from({ length: 20 }, (_, n) => `${(full * (0.98 - n * 0.02)).toFixed(2)}px`), () => box(one).width > one.clientWidth);
+    one.style.whiteSpace = "";
+  }
+  if (name) {
     // Print cuts off what stands over the margin, and the accents of a tall letter do: the "Ź" of a Polish name, a Vietnamese and a Hindi one. The name goes down by as much.
     name.style.paddingTop = "";
     const pen = doc.createElement("canvas").getContext("2d");
