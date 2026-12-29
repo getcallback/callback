@@ -147,6 +147,21 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
       return current === document.body;
     }
 
+    /** Whether these words stand beside this control or above it. Behind the control before it, or over the next column, they are for another one. */
+    function standsBy(words: Node, el: Element): boolean {
+      const range = document.createRange();
+      range.selectNode(words);
+      const [at, box] = [range.getBoundingClientRect(), el.getBoundingClientRect()];
+      const middle = (at.top + at.bottom) / 2;
+      const inLine = (one: DOMRect) => one.top < middle && middle < one.bottom;
+      if (box.width < 2 || inLine(box)) return true; // a file box is often hidden under its button
+      if (at.left >= box.right) return false;
+      const all = Array.from(document.querySelectorAll("input:not([type=hidden]), textarea, select"));
+      const before = all[all.indexOf(el) - 1]?.getBoundingClientRect();
+      if (!before || before.width < 2) return true;
+      return inLine(before) ? at.left < before.left : box.top - at.bottom <= at.top - before.bottom + 8;
+    }
+
     /** The words just before a control, on a plain page that has no labels. Not past another control, a label (it can be of either) or a heading of the page. */
     function wordsBefore(el: Element): string {
       const walk = document.createTreeWalker(document.body);
@@ -156,17 +171,26 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
         const at = node.nodeType === Node.TEXT_NODE ? node.parentElement! : node as Element;
         if ((el as HTMLInputElement).type === "file" && at.closest("label, button") && onlyUpload(at.closest("label, button")!.textContent || "")) continue; // its own button
         if (at.closest("label, h1, h2, button, select, textarea, script, style, [contenteditable]") || (node === at && at.matches("input, form, table"))) break;
-        if (node !== at && isVisibleNode(at)) words = node.textContent + words;
+        if (node !== at && isVisibleNode(at)) words = (standsBy(node, el) ? node.textContent : "") + words;
         else if (/[\p{L}\p{N}]/u.test(words) && getComputedStyle(at).display !== "inline") break;
       }
       return normalize(words).length <= 300 ? words : "";
     }
 
-    /** The words right after a box to tick: <input type="radio"> Yes <input type="radio"> No */
+    /** The words right after a box to tick: <input type="radio"> Yes <input type="radio"> No. With "Yes" and "No" in front of their boxes there are none, or "No" would press Yes. */
     function wordsAfter(el: Element): string {
       let words = "";
-      for (let node = el.nextSibling; node && (node.nodeType === Node.TEXT_NODE || (node as Element).matches?.("b, i, em, strong, span, font, a")); node = node.nextSibling) words += node.textContent;
-      return words;
+      let last = "";
+      let next: HTMLInputElement | null = null;
+      for (let node = el.nextSibling as Element | null; node && (node.nodeType === Node.TEXT_NODE || node.matches?.("b, i, em, strong, span, font, a, input[type=radio], input[type=checkbox]")); node = node.nextSibling as Element | null) {
+        if (node.nodeName === "INPUT") [next, last] = [next ?? node as HTMLInputElement, ""];
+        else {
+          last += node.textContent;
+          if (!next) words += node.textContent;
+        }
+      }
+      const plain = (text = "") => normalize(text).toLowerCase();
+      return plain(last) && plain(words) !== plain(next?.value) ? words : "";
     }
 
     /** The control that a page hides behind another it draws in its place (Chosen, an editor), with its label. */
@@ -272,7 +296,9 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
           if (t && t.length > 2 && !optSet.has(t.toLowerCase()) && !isUuid(t) && !isGenericPh(t)) return t;
         }
       }
-      return named(wordsBefore(firstRadio));
+      const words = normalize(wordsBefore(firstRadio));
+      const [first] = options; // "Can you travel? Yes ( ) No ( )" asks "Can you travel?"
+      return named(first && words.toLowerCase().endsWith(first.toLowerCase()) ? words.slice(0, -first.length) : words);
     }
 
     const tagged = new Map(Array.from(document.querySelectorAll("[data-co-field]"), (el) => [el, el.getAttribute("data-co-field")!] as const));
@@ -292,8 +318,9 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
     const fields: Array<Record<string, unknown>> = [];
     const seenRadio = new Set<Element>();
     const seenCheckbox = new Set<Element>();
-    // A list that is a button (Headless UI). Only with a name and in a form, because a page has other menus too. Radix keeps a real list beside it, which is read instead.
-    const listButton = (el: Element) => el.matches('button[role="combobox"], button[aria-haspopup="listbox"]') && !!el.closest("form") && !el.parentElement!.querySelector("select") && !!labelFor(el);
+    // A list that is a button (Headless UI). Only with a name and in a form, because a page has other menus too, and not the flag at a phone box, which follows
+    // the number. Radix keeps a real list beside it, which is read instead.
+    const listButton = (el: Element) => el.matches('button[role="combobox"], button[aria-haspopup="listbox"]') && !!el.closest("form") && !el.closest('.iti, [class*="phone" i]') && !el.parentElement!.querySelector("select") && !!labelFor(el);
     // A box for text with its own bold and lists is no textarea. One without a name can be a chat window, so it is passed over.
     const rich = (el: Element) => (el as HTMLElement).isContentEditable && !el.parentElement?.isContentEditable;
     const els = Array.from(document.querySelectorAll("input, textarea, select, [contenteditable], button")).filter((el) => (el.matches("button") ? listButton(el) : !el.hasAttribute("contenteditable") || (rich(el) && labelFor(el))));
@@ -487,10 +514,12 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
     if (known.length) {
       const plain = (label: unknown) => String(label).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
       const parts = fields.map((field) => document.querySelectorAll(`[data-co-field="${field.id}"]`));
-      const left = known.map(({ id, label }) => ({ id, label: plain(label) }));
-      const take = (is: (one: { id: string; label: string }) => boolean) => { const at = left.findIndex(is); return at < 0 ? null : left.splice(at, 1)[0].id; };
+      const left = known.map(({ id, label, name }) => ({ id, label: plain(label), name }));
+      const take = (is: (one: (typeof left)[number]) => boolean) => { const at = left.findIndex(is); return at < 0 ? null : left.splice(at, 1)[0].id; };
       const same = parts.map(([el]) => take(({ id }) => !!el && id === tagged.get(el)));
-      const ids = same.map((id, i) => id ?? take(({ label }) => label === plain(fields[i].label)));
+      // A new question can have the words of an old one, such as "Email" for a referee. So the one with the same name in the page goes first.
+      const byName = same.map((id, i) => id ?? take(({ label, name }) => label === plain(fields[i].label) && name === (fields[i].nativeName ?? fields[i].nativeId)));
+      const ids = byName.map((id, i) => id ?? take(({ label }) => label === plain(fields[i].label)));
       // With less than half of it here, this is another page, and an answer for "Email" is not for every box of that name.
       const again = left.length <= known.length / 2;
       fields.forEach((field, i) => {
@@ -501,7 +530,7 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
       if (again) for (const [el, id] of tagged) if (!el.hasAttribute("data-co-field") && left.some((one) => one.id === id)) el.setAttribute("data-co-field", id);
     }
     return { title: document.title, fields };
-  }, known.map(({ id, label }) => ({ id, label })));
+  }, known.map(({ id, label, nativeName, nativeId }) => ({ id, label, name: nativeName ?? nativeId })));
 
   return { title: data.title, url: ctx.url(), fields: data.fields as ApplyField[] };
 }

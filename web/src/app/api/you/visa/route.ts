@@ -3,7 +3,7 @@ import { findCompany, readDesk } from "@/app/api/companies/load";
 import { readJobs } from "@/lib/agent/server";
 import { callbackRoot } from "@/lib/callback";
 import { readJsonObject } from "@/lib/json-body";
-import { readLocation, readVisas, savePermitEnd, saveVisa, sponsor } from "@/lib/you/server";
+import { readLocation, readPortals, readVisas, savePermitEnd, saveVisa, sponsor } from "@/lib/you/server";
 import { isDay, RIGHTS } from "@/lib/you/start.mjs";
 import type { Sponsor, Visa } from "@/lib/you/types";
 
@@ -41,6 +41,8 @@ export async function GET(req: Request) {
 /** Keep how they may work in one country: the one a company's job is in, or one already on the You page. Or, with `ends`, the last day of their permit where they live. */
 export async function PUT(req: Request) {
   const [body, company] = [await readJsonObject<{ country?: unknown; right?: unknown; ends?: unknown }>(req), nameIn(req)];
+  const search = await readPortals(); // the forms follow what is saved here, and with a search I cannot read that would stop halfway
+  if (search && "error" in search) return no(search.error, 409);
   if (typeof body?.ends === "string") return body.ends && !isDay(body.ends) ? no("I need the whole day: day, month and year.") : NextResponse.json({ visas: await savePermitEnd(body.ends) });
   const known = [...(await readVisas()).map((row) => row.name), company && (await visaAt(company))?.name];
   if (!RIGHTS.some(({ id }) => id === body?.right) || typeof body?.country !== "string" || !known.includes(body.country)) return no("There is nothing to answer here.");

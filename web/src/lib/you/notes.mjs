@@ -217,7 +217,8 @@ function setRules(notes, rules) {
 // A figure can be both the goal and the lowest: each change stays on the lines about its own.
 const LOWEST = /walk-?\s?away|never (?:go )?below|at least|minimum|floor|lowest/i;
 /** What they earn, or would accept, can be the same figure as the goal. */
-const OTHER_PAY = /\b(?:current|present|last|previous) (?:ctc|pay|salary|package|compensation)\b/i;
+const OTHER_PAY = /\b(?:current|present|last|previous) (?:ctc|pay|salary|package|compensation)\b|\bI(?: now| still| currently| only)* (?:earn|make|get|draw)\b|\b(?:earned|earning|drew|drawing|last drawn|in[- ]hand|take[- ]home|now (?:at|on)|offered)\b|^\W*ctc\b/i;
+const ASKED = /\b(?:target|want|ask|expect|looking|hoping)/i;
 /** A change of a line that leaves the words in quotes alone: they said those on a day, and they stay as they were said. @param {string} line @param {(part: string) => string} edit */
 const besideQuotes = (line, edit) => line.split(/("[^"]*")/).map((part, i) => (i % 2 ? part : edit(part))).join("");
 
@@ -232,7 +233,8 @@ function movePay(text, from, to, isAbout) {
   let moved = 0;
   let old = false;
   const lines = text.split("\n").map((line) => {
-    if (!isAbout(line)) return line;
+    // "Now at 40 LPA, want 40 LPA" is about both, so it stays, and the new figure gets a line of its own.
+    if (!isAbout(line)) { old ||= ASKED.test(line) && bare.test(line); return line; }
     const next = besideQuotes(line, (part) => {
       const whole = was.bare ? part : part.replaceAll(from, to);
       return whole !== part ? whole : moneyIn(part).filter(same).reduceRight((all, one) => all.slice(0, one.at) + now.said + all.slice(one.at + one.said.length), part);

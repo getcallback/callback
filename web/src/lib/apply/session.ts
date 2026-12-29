@@ -219,6 +219,12 @@ type UnsupportedApplySession = { unsupported: { vendor: string; label: string; p
 /** Why a form could not be opened, with diagnose.ts's code so a page can say it in its own words. */
 const openError = (code: string) => Object.assign(new Error(code), { code });
 
+/** Without this Playwright closes every dialog with "no", also the "Send it now?" they asked for themselves, here or in a window that their form opened. */
+export const leaveDialogs = (context: BrowserContext, page: Page) => context.on("dialog", (dialog) => {
+  const theirs = [...SESSIONS.values()].some((s) => s.page === page && s.handedOff && !s.wall);
+  if (!theirs) void (dialog.type() === "beforeunload" ? dialog.accept() : dialog.dismiss()).catch(() => {});
+});
+
 export async function openSession(url: string, onPageOpen?: () => void): Promise<OpenedApplySession | UnsupportedApplySession> {
   // Read apply.handoff_hosts once, before any window opens: a broken profile throws here with nothing to clean up,
   // and every later check in this session uses the same list.
@@ -235,11 +241,7 @@ export async function openSession(url: string, onPageOpen?: () => void): Promise
   await installApplyEgressGuard(context);
   context.setDefaultTimeout(8000); // no single action hangs the whole open/fill
   const page = await context.newPage();
-  // Without this Playwright closes every one with "no", also the "Send it now?" they asked for themselves.
-  page.on("dialog", (dialog) => {
-    const theirs = [...SESSIONS.values()].some((s) => s.page === page && s.handedOff && !s.wall);
-    if (!theirs) void (dialog.type() === "beforeunload" ? dialog.accept() : dialog.dismiss()).catch(() => {});
-  });
+  leaveDialogs(context, page);
   const abort = async (code: string): Promise<never> => {
     await context.close().catch(() => {});
     if (SESSIONS.size === 0) scheduleIdleClose();
@@ -463,7 +465,7 @@ export async function blockSending(id: string): Promise<void> {
 /** Submit is the person's to press again. Opening the form can have blocked its page too. */
 export async function allowSending(id: string): Promise<void> {
   const s = SESSIONS.get(id);
-  if (!s) return;
+  if (!s || (s.handedOff && !s.wall)) return; // theirs already. It can be asking them "Send it now?", and says nothing to me until they answer
   await Promise.all([giveNewTabsBack(s.page), ...s.page.frames().map((frame) => releaseSubmitBlock(frame))]);
   if (s.wall) await s.context.unroute("**/*", s.wall).catch(() => {});
   s.wall = undefined;
@@ -490,8 +492,9 @@ export async function readOpenPage(id: string): Promise<OpenPage | { code: "noth
   return { fields: form.fields, there: await readAnswers(frame), url: frame.url(), notes: [...issues.flatMap((issue) => issue?.code ?? []), ...(form.fields.some((f) => !(f.label || "").trim()) ? ["unlabeled-fields"] : [])] };
 }
 
-/** The choices of a list that is open: react-select, and any other that says what they are. */
-const CHOICES = '.select__menu .select__option:visible, [role="option"]:visible';
+/** The choices of the list I just opened: react-select, and any other that says what they are. One that was on the page before is of another question. */
+const CHOICES = ".select__menu .select__option:visible:not([data-co-seen]), [role=option]:visible:not([data-co-seen])";
+const markSeen = (frame: Frame) => frame.evaluate(() => { for (const one of document.querySelectorAll(".select__option, [role=option]")) one.toggleAttribute("data-co-seen", one.getClientRects().length > 0); });
 
 type FillStep = { fieldId: string; ok: boolean };
 
@@ -623,6 +626,7 @@ export async function fillSession(
       if (meta.combobox) {
         // react-select: type to filter, then CLICK the matching option. Never press Enter: in a form it can submit.
         await loc.scrollIntoViewIfNeeded().catch(() => {});
+        await markSeen(s.frame);
         await loc.click();
         await s.page.waitForTimeout(150);
         // No line breaks reach the keyboard: an Enter in a form can submit it.
@@ -767,10 +771,11 @@ export async function handoffSession(id: string): Promise<void> {
     try {
       const cdp = await s.context.newCDPSession(s.page);
       const { windowId, bounds } = await cdp.send("Browser.getWindowForTarget");
-      const [wide, high] = await s.page.evaluate(() => [screen.availWidth, screen.availHeight]).catch(() => [0, 0]);
-      if (!s.handedOff) await cdp.send("Browser.setWindowBounds", { windowId, bounds: { left: 80, top: 60, width: Math.min(1280, (wide || 1360) - 80), height: Math.min(920, (high || 980) - 60), windowState: "normal" } });
-      else if (bounds.windowState === "minimized") await cdp.send("Browser.setWindowBounds", { windowId, bounds: { windowState: "normal" } });
-      await cdp.detach().catch(() => {});
+      if (!s.handedOff) {
+        const [wide, high] = await s.page.evaluate(() => [screen.availWidth, screen.availHeight]).catch(() => [0, 0]);
+        await cdp.send("Browser.setWindowBounds", { windowId, bounds: { left: 80, top: 60, width: Math.min(1280, (wide || 1360) - 80), height: Math.min(920, (high || 980) - 60), windowState: "normal" } });
+      } else if (bounds.windowState === "minimized") await cdp.send("Browser.setWindowBounds", { windowId, bounds: { windowState: "normal" } });
+      void cdp.detach().catch(() => {}); // it waits while the page asks them something
     } catch {
       /* no CDP: bringToFront still raises it */
     }

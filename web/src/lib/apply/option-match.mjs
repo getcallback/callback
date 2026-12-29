@@ -4,6 +4,9 @@
  * leaves the field for the person.
  */
 
+/** Words that make the option say something else than the answer behind them: "Less than 30 days" is not 30 days. */
+const TURNS = /(?:\b(?:less|fewer|more|greater|longer) than|\b(?:under|over|below|above)|\bnot(?: in| an?| the)*|[<>]) ?$/;
+
 const norm = (s) => String(s ?? "").replace(/\s+/g, " ").trim().toLowerCase();
 
 /**
@@ -19,9 +22,10 @@ export function pickComboboxOption(optionTexts, value) {
   if (exact >= 0) return exact;
   const esc = want.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const word = new RegExp(`(^|[^\\p{L}\\p{N}])${esc}($|[^\\p{L}\\p{N}])`, "u");
+  const says = (t) => { const at = t.search(word); return at >= 0 && !TURNS.test(t.slice(0, at + 1)); };
   const [first, ...rest] = want.split(/ ?, ?/);
   const place = (t) => { const parts = t.split(/ ?, ?/); return rest.length > 0 && parts[0] === first && rest.every((part) => parts.includes(part)); };
-  const hits = texts.flatMap((t, i) => (word.test(t) || place(t) ? [i] : []));
+  const hits = texts.flatMap((t, i) => (says(t) || place(t) ? [i] : []));
   return hits.length === 1 ? hits[0] : -1;
 }
 

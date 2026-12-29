@@ -165,6 +165,7 @@ function careerPageLandingOn(landsOn, closed, onGoto) {
     route: async () => {},
     routeWebSocket: async () => {},
     setDefaultTimeout() {},
+    on() {},
     pages: () => [],
     newPage: async () => page,
     close: async () => {
@@ -254,6 +255,7 @@ function careerPageMovingOnScroll(movesTo, closed, fields = APPLICATION_FIELDS, 
     route: async () => {},
     routeWebSocket: async () => {},
     setDefaultTimeout() {},
+    on() {},
     pages: () => [],
     newPage: async () => page,
     close: async () => {
@@ -379,6 +381,7 @@ function careerPageEmbedding(frameUrl, closed, { pageFields = [], frameFields = 
     route: async () => {},
     routeWebSocket: async () => {},
     setDefaultTimeout() {},
+    on() {},
     pages: () => [],
     newPage: async () => page,
     close: async () => {
