@@ -121,6 +121,8 @@ test('puts a line at the end of the right job, a project in its section, and not
   assert.match(placeEntry(CV, { section: 'Projects', role: null, title: 'Lark', entry: '- **Lark** -- Another' }), /## Projects[\s\S]*\*\*Lark\*\*/);
   assert.equal(placeEntry(CV, { section: 'Work Experience', role: 'Northwind -- Pune | Engineer', title: 'x', entry: '- Wrote tests' }), null);
   assert.throws(() => placeEntry(CV, { section: 'Work Experience', role: 'Gone', title: 'x', entry: '- New' }), /no longer on your CV/);
+  const long = placeEntry(CV, { section: 'Work Experience', role: 'Northwind -- Pune | Engineer', title: 'x', entry: '- Built the search, alone and in a week' });
+  assert.match(placeEntry(long, { section: 'Work Experience', role: null, title: 'x', entry: '- Built the search', instead: '- Built the search, alone and in a week' }), /\n- Built the search\n/, 'words they cut from an older line are gone from it');
 });
 
 test('a line about one project of a job goes under that project, and on the approved CV beside the same lines', async () => {

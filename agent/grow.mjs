@@ -277,7 +277,8 @@ export function thinLines(cv, told = '') {
 export function placeEntry(cv, { section, role, title, entry, instead = null }) {
   const [open] = entry.match(BLANKS) ?? [];
   if (open) throw new Error(`Fill in ${open} first, or take it out. Nothing goes on your CV with a blank in it.`);
-  if (flat(cv).includes(flat(entry))) return null;
+  const others = cv.split('\n').filter((line) => line !== instead || line === entry.trim());
+  if (flat(others.join('\n')).includes(flat(entry))) return null;
   if (instead && cv.split('\n').includes(instead)) return cv.split('\n').map((line) => (line === instead ? entry.trim() : line)).join('\n');
   if (!role) return addEntry(cv, { section, dedupKey: title, entry });
   const block = blocks(cv).find((b) => b.role === role);
