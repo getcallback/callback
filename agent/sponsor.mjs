@@ -45,7 +45,10 @@ export function countryNamed(place) {
   return (homeCountryCodes([name]).size ? canonicalCountryName(name).replace(/ SAR .*$/, '') : parts.length > 1 && countryOf(name)?.name) || null;
 }
 /** The country in a box that asks for nothing else, by its usual name, so that their pay and their permits go by it. Null when I know none by that name. */
-export const countryTyped = (said) => countryNamed(said) ?? (canonicalCountryName(said) || countryOf(said)?.name || null);
+export function countryTyped(said) {
+  const listed = said.replace(/^(?:the )?republic of (?!the )/i, '').replace(/^saint\b/i, 'St.').replace(/ and (?:the )?/gi, ' & ').replace(/'/g, '\u2019'); // as the list of countries writes it
+  return countryNamed(said) ?? (canonicalCountryName(said) || canonicalCountryName(listed) || countryOf(said)?.name || null);
+}
 const named = (list) => (Array.isArray(list) ? list.map((name) => String(name).trim()).filter(Boolean) : []);
 const inWords = (name) => countryOf(name)?.where ?? (/^(?:United|Netherlands|Philippines|UAE|EU\b|European)/.test(name) ? `the ${name}` : name);
 

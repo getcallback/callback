@@ -250,6 +250,7 @@ test('the country follows the place they live in only when that names one', () =
   for (const place of ['Berlin', 'London', 'Atlanta, GA', 'Atlanta, Georgia', 'Goa, IN', 'Remote', '']) assert.equal(countryNamed(place), null, place);
   assert.deepEqual(['india', 'Deutschland', 'England', 'usa', 'Pune, India', 'Georgia', 'Scotland', 'Viet Nam', 'the Democratic Republic of the Congo'].map(countryTyped), ['India', 'Germany', 'United Kingdom', 'United States', 'India', 'Georgia', 'United Kingdom', 'Vietnam', 'Congo - Kinshasa'], 'as the only thing in a box');
   assert.deepEqual(['Inida', 'Dubai', 'Earth'].filter(countryTyped), []);
+  assert.deepEqual(['Bosnia and Herzegovina', 'Saint Lucia', "Côte d'Ivoire", 'Republic of Ireland'].filter((name) => !countryTyped(name)), [], 'the usual names of countries that the list writes in another way');
 });
 
 test('what I had for the old country alone goes when they move', () => {
