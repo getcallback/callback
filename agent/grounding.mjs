@@ -451,7 +451,7 @@ export function toCheck(draft, own, given = null) {
 }
 
 /** "The cutover was done by me" says that they did it. */
-const SAME_VERB = { did: 'do', done: 'do', wrote: 'writ', written: 'writ', ran: 'run', took: 'tak', taken: 'tak', gave: 'giv', given: 'giv', drove: 'driv', driven: 'driv', grew: 'grow', grown: 'grow', began: 'begin', begun: 'begin' };
+const SAME_VERB = { did: 'do', done: 'do', wrote: 'writ', written: 'writ', ran: 'run', took: 'tak', taken: 'tak', gave: 'giv', given: 'giv', drove: 'driv', driven: 'driv', grew: 'grow', grown: 'grow', began: 'begin', begun: 'begin', chose: 'choos', spoke: 'speak', oversaw: 'overse', undertook: 'undertak' };
 const stem = (word) => SAME_VERB[word] ?? word.replace(/(?:ing|ed|es|s|e)$/, '');
 /** Whether every one of these words is in their history, in this form or another: "removed" is in "by removing a lock". */
 export const inHistory = (some, own) => { const known = new Set(words(own).map(stem)); return some.every((word) => known.has(stem(flat(word)))); };
@@ -510,7 +510,7 @@ export function copiedFrom(quote, source) {
   return parts.length > 0 && parts.every((part) => standsIn(part, source) || standsIn(inOneWay(part), inOneWay(source)) || flat(source).includes(flat(part))); // Japanese has no spaces between words
 }
 /** Whether a sentence says what they did: "I built", "we had", "I will show how I built". Not "I would build", and not "the README will say how I built". */
-export const saysTheyDid = (sentence) => [...sentence.replace(/(?<!\b(?:I|[Ww]e) )(\bwill\b.*?\b(?:how|what|why|where)) I\b/g, '$1 it').matchAll(/\b(?:I|[Ww]e)\s+((?:\p{L}+\s+){0,2}\p{L}+)/gu)].some(([, next]) => { const all = next.toLowerCase().split(/\s+/); return all.some(isPast) && !all.some((word) => /^(?:would|will|could|should|might|may|can|do)$/.test(word)); });
+export const saysTheyDid = (sentence) => [...sentence.replace(/(?<!\b(?:I|[Ww]e) )(\bwill\b.*?\b(?:how|what|why|where)) I\b/g, '$1 it').matchAll(/\b(?:I|[Ww]e)\s+((?:\p{L}+\s+){0,2}\p{L}+)/gu)].some(([, next]) => { const all = next.toLowerCase().split(/\s+/); return all.some(isDone) && !all.some((word) => /^(?:would|will|could|should|might|may|can|do)$/.test(word)); });
 
 /** Punctuation is code's job: a dash used as a pause becomes a comma. Ranges such as 2022–2024 stay. */
 export const plainPauses = (text) => String(text).replace(/(?<=\d)\s+–\s+(?=[₹$€£]?\d|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? \d{4}|[Pp]resent\b)/g, '–').replace(/\s+[—–]\s+|—/g, ', ');

@@ -83,6 +83,7 @@ test('whoever they will meet is no client that the post names', async () => {
   const doubts = async (body) => (await writeMessage({ job: { company: 'Sol', title: 'AI Engineer', choice: { with: ['Rhea Castellan'] } }, post: 'You work with Harbourline.', purpose: 'reply', channel: 'Email', received: 'You would talk with Rhea Castellan.', ask: async () => ({ subject: null, note: null, body }) })).doubts;
   assert.deepEqual(await doubts('I can walk Rhea through the assistant I built at Kitebird Labs.'), []);
   assert.deepEqual(await doubts('I built the assistant for Harbourline.'), ['I built the assistant for Harbourline']);
+  for (const did of ['wrote', 'ran', 'took over', 'gave', 'grew', 'chose']) assert.deepEqual(await doubts(`I ${did} the assistant for Harbourline.`), [`I ${did} the assistant for Harbourline`]); // "wrote" is as much in the past as "built"
   rmSync(cv);
 });
 
