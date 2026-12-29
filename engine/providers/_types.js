@@ -92,6 +92,8 @@
  * @property {(url: string, opts?: FetchOptions) => Promise<Response>} fetchResponse  For a provider that needs the response headers.
  * @property {number} [maxPages] Stop after this many pages. verify-portals.mjs passes 1: the first page is enough to
  *   tell a live board from a broken one. It also caps the requests itself.
+ * @property {number | null} [sinceMs] The last look, in epoch ms. A provider that goes from new to old may stop there. It is
+ *   only a hint: scan.mjs drops what is too old.
  * @property {(ms: number) => Promise<void>} [sleep] The pause between pages. Without it a provider uses `setTimeout`.
  * @property {(title: string) => boolean} [titleWanted] Whether this scan's title filter keeps a title. A provider that
  *   pays an extra request per posting spends it only on these. It still returns every posting: scan.mjs does the filtering.

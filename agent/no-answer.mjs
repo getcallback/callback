@@ -4,7 +4,7 @@ import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { applicationsNow, FIRST, loadApplications, QUIET_DAYS } from './applications.mjs';
 import { inParallel } from './claude.mjs';
 import { loadNameBook } from './companies.mjs';
-import { loadKit, NO_ANSWER, saveKit } from './kits.mjs';
+import { NO_ANSWER, saveKit, seeKit } from './kits.mjs';
 import { wroteThere } from './network.mjs';
 import { STAGES } from './outcome.mjs';
 import { setStatus } from './status.mjs';
@@ -18,7 +18,7 @@ const newest = (days) => days.filter(Boolean).sort().at(-1);
 function isSilent(a, root, today, asked) {
   // Without its dates I do not know when it went out, or what went out since.
   if (!a.dated || !/^applied$/i.test(a.status) || a.wrote || a.owes || a.scam || a.signed_with || FIRST.test(a.message?.purpose)) return false;
-  const kit = loadKit(a.n, root);
+  const kit = seeKit(a.n, root);
   const heard = newest([a.applied, kit?.hear_by, kit?.waits_from, ...(kit?.replies ?? []).map(({ at }) => localToday(new Date(at)))]);
   const wrote = newest([...a.sent.map(({ date }) => date), ...(kit?.people?.found ?? []).map(({ message }) => message?.sent), asked(a.company)]);
   return !kit?.outcome && daysFrom(heard, today) > QUIET_DAYS && !(wrote && daysFrom(wrote, today) <= FOR_A_NOTE);

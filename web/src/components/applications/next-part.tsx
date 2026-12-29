@@ -8,6 +8,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
 import { sends } from "@/components/ui/press";
+import { Takes } from "@/components/ui/takes";
 import type { Application, Kit, Person } from "@/lib/agent/types";
 import { pasteAt, pasteName, toWhom } from "@/lib/applications.mjs";
 import { useCommand } from "@/lib/use-command";
@@ -45,7 +46,7 @@ function DayForm({ n, day, at, onSaved }: { n: string; day: string; at: string; 
     <>
       <form onSubmit={sends(save)} className="flex max-w-field flex-wrap items-end gap-3">
         <Field label="Day" className="min-w-0 flex-1 basis-40"><Input type="date" required value={date} onChange={(e) => setWhen([e.target.value, time])} /></Field>
-        <Field label="Your time" className="min-w-24 flex-1"><Input type="time" value={time} onChange={(e) => setWhen([date, e.target.value])} /></Field>
+        <Field label="Your time" className="min-w-0 flex-1 basis-40"><Input type="time" value={time} onChange={(e) => setWhen([date, e.target.value])} /></Field>
         <Button type="submit" variant="secondary" className="min-h-11">Save the day</Button>
       </form>
       {problem && <Note kind="problem" title={problem} />}
@@ -56,7 +57,7 @@ function DayForm({ n, day, at, onSaved }: { n: string; day: string; at: string; 
 /** While the company still has to name a day: they may have heard it on the phone, or picked it on a page of theirs. */
 function NextDay({ n }: { n: string }) {
   const [open, setOpen] = useState(false);
-  return open ? <DayForm n={n} day="" at="" onSaved={() => setOpen(false)} /> : <button type="button" onClick={() => setOpen(true)} className="link min-h-11 text-sm">We agreed on a day to talk</button>;
+  return open ? <DayForm n={n} day="" at="" onSaved={() => setOpen(false)} /> : <button type="button" onClick={() => setOpen(true)} className="link block min-h-11 text-sm">We agreed on a day to talk</button>;
 }
 
 /** What they told the company they would send or do. Only they know when it is done, so it stays until they say so. */
@@ -154,7 +155,7 @@ export function NextPart({ application, kit, people, practice, planned, saving, 
   // I write the reply right after I have read their message.
   const writing = /^(queued|running)$/.test(reading?.status ?? "");
   const answer = application.owes && (
-    <Band title={application.called ? `Confirm what you agreed with ${company}.` : WRITE.reply(company)} why={writing ? "I am writing it now. It takes about half a minute." : draft && application.clash ? `${application.clash.say}${application.clash.asked ? "" : " This reply does not, so change it before you send it."}` : undefined}>
+    <Band title={application.called ? `Confirm what you agreed with ${company}.` : WRITE.reply(company)} why={writing ? <p className="at-work">I am writing it now. <Takes seconds={30} /></p> : draft && application.clash ? `${application.clash.say}${application.clash.asked ? "" : " This reply does not, so change it before you send it."}` : undefined}>
       {application.drafted && draft ? <Send key={draft.at} application={application} replies={kit?.replies} message={draft} people={people} main={!meeting} name={application.called ? "Your note after the call" : undefined} />
         : !writing && <Write n={n} company={company} purpose="reply" people={people} received={kit?.replies?.find((reply) => reply.kept && reply.answer)?.text} main={!meeting} />}
     </Band>

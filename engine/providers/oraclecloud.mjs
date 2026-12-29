@@ -242,6 +242,7 @@ export default {
           redirect: 'error',
           headers: { Accept: 'application/json' },
         }, RETRY_POLICY);
+        if (!Array.isArray(json?.items?.[0]?.requisitionList) && json?.items?.[0]?.TotalJobsCount !== 0) throw new Error('oraclecloud: the answer has no list of jobs');
       } catch (err) {
         // A failed first page is a broken board, and a probe needs the error as it is.
         if (page === 0 || ctxCap !== Infinity) throw err;

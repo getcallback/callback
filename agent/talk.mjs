@@ -78,7 +78,7 @@ export function checkPlan(questions, { works, cv, told, asked }) {
 export async function planTalk(step = () => {}, root = getCallbackRoot(), ask = askClaude) {
   step('Reading your CV for what it does not say');
   const cv = readText(path.join(root, 'cv.md'));
-  const works = [...rolesOf(cv), ...(firstCv(cv)?.projects ?? []).map(({ name }) => name)];
+  const works = [...rolesOf(cv), ...(firstCv(cv)?.projects ?? []).map(({ name }) => plain(name))];
   const told = everythingTold(root);
   const before = Object.values(loadAsked(root)).filter(({ q }) => /^(result|talk|skill|study|proof)$/.test(q?.kind)).map(({ q }) => [q.quote, q.what].filter(Boolean).join(' '));
   const heard = new Set(inTalk(loadAsked(root)).map(({ answer }) => answer?.at));

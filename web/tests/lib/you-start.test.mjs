@@ -5,7 +5,7 @@ import { loadYaml } from "../../../engine/lib/yaml-document.mjs";
 import { buildPortals, normalizeAnswers } from "../../../engine/onboard-write.mjs";
 import { buildTitleFilter } from "../../../engine/title-keywords.mjs";
 import { homeCurrency, readPay, sayMoney } from "../../src/lib/money.mjs";
-import { alsoSays, answersFor, companiesIn, contactFrom, isEmail, isLinkedIn, localTitles, looser, notesFor, readForm, spacedPhone, tidyLink, TRACKS } from "../../src/lib/you/start.mjs";
+import { alsoSays, answersFor, companiesIn, contactFrom, isEmail, isLinkedIn, localTitles, looser, notesFor, placeName, readForm, spacedPhone, tidyLink, TRACKS } from "../../src/lib/you/start.mjs";
 import { changeNote, readNotes } from "../../src/lib/you/notes.mjs";
 
 const form = { name: "Asha Example", email: "asha@example.com", country: "India", cities: ["Pune", "Pune"], remote: true, tracks: ["ai", "backend"], years: "4", goal: "40 LPA", floor: "30 LPA", rules: ["No regular night shifts"] };
@@ -157,6 +157,10 @@ test("where jobs are posted in another language, the usual titles there are look
   assert.ok(search("Nigeria", "data", { Germany: null, "United Kingdom": "need" }).positive.includes("Datenanalyst"), "also for a country they would move to");
   assert.deepEqual(search("Nigeria", "data", { "United Kingdom": "need" }).positive, TRACKS.find(({ id }) => id === "data").titles);
   for (const track of TRACKS) assert.deepEqual(localTitles([track]).filter(buildTitleFilter({ positive: track.titles })), [], "a word that finds nothing new");
+});
+
+test("a country has \"the\" only where a sentence gives it one", () => {
+  assert.deepEqual(["Czechia", "Czech Republic", "Netherlands", "the Netherlands", "United States", "India"].map(placeName), ["Czechia", "the Czech Republic", "the Netherlands", "the Netherlands", "the United States", "India"]);
 });
 
 test("a title they name brings its kind of work, also when they picked none", () => {

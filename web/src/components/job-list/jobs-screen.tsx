@@ -8,6 +8,8 @@ import { Filter, Search } from "@/components/ui/field";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ListHead, ListLine, ListLines, PickList, PickRow } from "@/components/ui/pick-list";
 import { send } from "@/components/you/post";
+import { readAhead } from "@/lib/ahead";
+import { askWhileSeen } from "@/lib/once.mjs";
 import { searchable, searchFor } from "@/lib/search.mjs";
 import { useAddress } from "@/lib/use-address";
 import { useCommand } from "@/lib/use-command";
@@ -17,7 +19,7 @@ import { youKnow } from "@/lib/you/known-words.mjs";
 import { MOVES, PutRight, takeBack, tell, type Wrong } from "@/components/corrections/wrong";
 import { Empty, Note } from "@/components/ui/note";
 import { Looking } from "@/components/today/looking";
-import { JobDetail } from "./job-detail";
+import { detailOf, JobDetail } from "./job-detail";
 import { arrange, countOf, EVERY, listIn, listOf, openOn, REST, restOf, type JobRow, type Jobs, type Show } from "./job-row";
 import { LeftOut } from "./left-out";
 import { LOOK, LookLine } from "./look-line";
@@ -128,12 +130,11 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed, a
   const growing = useAdding() || busy;
   const wasGrowing = useRef(growing);
   useEffect(() => {
-    const again = () => { setHeld(chosenId); void reload(); };
-    if (wasGrowing.current && !growing) again(); // what the end of the look found, and when that was
+    const again = () => { setHeld(chosenId); return reload(); };
+    if (wasGrowing.current && !growing) void again(); // what the end of the look found, and when that was
     wasGrowing.current = growing;
     if (!growing) return;
-    const timer = setInterval(again, REFRESH_MS);
-    return () => clearInterval(timer);
+    return askWhileSeen(again, REFRESH_MS);
   }, [growing, chosenId, reload]);
   const preparing = usePreparing();
   const wasPreparing = useRef(preparing.length);
@@ -259,7 +260,7 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed, a
     <PickList
       alone={!rows.length && !gone}
       label={label}
-      asked={narrowed ? `${query} ${place}` : ""}
+      asked={search || place !== "any" ? `${search} ${place}` : ""}
       back={label}
       parts={parts}
       whole={whole}
@@ -267,6 +268,7 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed, a
       open={Boolean(picked) || gone}
       hrefOf={(id) => (id ? `/jobs?job=${id}` : "/jobs")}
       onPick={pick}
+      onNear={(id) => readAhead(detailOf(id))}
       onRead={(id) => markOpened(rows.find((row) => row.id === id)!.ids)}
       head={<ListHead title={label} about={list?.about} back={list && { href: hrefTo("first"), label: "Jobs", onGo: () => setHeld(null) }} action={!list && <a href="#add-job" className={buttonVariants({ variant: "secondary", size: "sm" })}>Add a job</a>}>
         {short && !whole && <Note kind="problem" title="I could not load all of your jobs." action={<Button size="sm" variant="secondary" onClick={() => { setShort(false); void reload(); }}>Try again</Button>} className="mt-3" />}

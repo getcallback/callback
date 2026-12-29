@@ -3,6 +3,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { useRouter } from "@/lib/use-router";
 import type { Work } from "@/lib/agent/types";
+import { forget } from "@/lib/ahead";
 import { STOPPED } from "@/lib/stopped";
 import { isLook, newsIn } from "@/lib/work-result.mjs";
 import { askWho } from "@/components/shell/use-account";
@@ -32,6 +33,7 @@ export async function refresh() {
       if (back || why !== blocked || JSON.stringify(next) !== JSON.stringify(work)) {
         blocked = why;
         if (waits(next) !== waits(work)) askWho(); // it stopped for Claude, or Claude is back
+        if (work.some((was) => isLive(was) && !next.some((now) => now.id === was.id && isLive(now)))) forget(); // what was read ahead does not have what I just finished
         work = next;
         listeners.forEach((tell) => tell());
       }
@@ -41,8 +43,15 @@ export async function refresh() {
     missed += 1;
     if (missed === 2) listeners.forEach((tell) => tell());
   }
-  if (listeners.size) timer = setTimeout(refresh, work.some(isLive) ? 2_000 : 15_000);
+  if (listeners.size && isSeen()) timer = setTimeout(refresh, work.some(isLive) ? 2_000 : 15_000);
 }
+
+/** A page left open behind others asks for nothing, for days if need be, and at once when they are back at it. */
+const isSeen = () => document.visibilityState === "visible";
+const turned = () => {
+  if (isSeen()) void refresh();
+  else if (timer) clearTimeout(timer);
+};
 
 /** Something else found out first that the app does not answer. */
 export function isGone() {
@@ -52,13 +61,16 @@ export function isGone() {
 
 function subscribe(tell: () => void) {
   listeners.add(tell);
-  if (listeners.size === 1) void refresh();
+  if (listeners.size === 1) {
+    void refresh();
+    document.addEventListener("visibilitychange", turned);
+  }
   return () => {
     listeners.delete(tell);
-    if (!listeners.size && timer) {
-      clearTimeout(timer);
-      timer = null;
-    }
+    if (listeners.size) return;
+    document.removeEventListener("visibilitychange", turned);
+    if (timer) clearTimeout(timer);
+    timer = null;
   };
 }
 

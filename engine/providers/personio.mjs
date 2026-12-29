@@ -129,6 +129,7 @@ export default {
     const feedUrl = assertPersonioUrl(`https://${host}/xml${languageQuery(language)}`);
     try {
       const text = await fetchTextWithRetry(ctx, feedUrl, { redirect: 'error' });
+      if (!/<workzag-jobs\b/i.test(text)) throw new Error('personio: the answer is not a feed');
       return parsePersonioXml(text, entry.name, host);
     } catch (err) {
       if (err?.status !== 404) throw err;

@@ -8,6 +8,7 @@ import { Changed } from "@/components/ui/changed";
 import { Fold } from "@/components/ui/fold";
 import { Note } from "@/components/ui/note";
 import { sends } from "@/components/ui/press";
+import { onSaveKey } from "@/lib/use-mac";
 import { useOpener } from "@/lib/use-opener";
 import { unfold, useRewrite } from "@/lib/use-rewrite";
 import { useRouter } from "@/lib/use-router";
@@ -88,7 +89,7 @@ function Thing({ part, item, beside: { nth, others, twin }, shut, onSaved }: { p
   }
   return (
     <li>
-      <form ref={unfold} aria-label={item.title} onSubmit={sends(() => save())} onKeyDown={(event) => { if (event.key === "Escape") setOpen(false); }} className="py-3">
+      <form ref={unfold} aria-label={item.title} onSubmit={sends(() => save())} onKeyDown={(event) => { const form = event.currentTarget; if (event.key === "Escape") setOpen(false); onSaveKey(event, () => { if (!state.saving) form.requestSubmit(); }); }} className="py-3">
         <WorkFields fields={fields} part={part} onChange={(now) => { if (!sending.current) write(JSON.stringify(now)); }} />
         {state.now !== undefined ? <Changed now={readable(state.now, part)} onMine={() => void save(state.now)} onOther={() => done()} /> : state.problem && <p role="alert" className="mt-4 text-sm font-medium text-problem">{state.problem}</p>}
         <div className="mt-4 flex flex-wrap gap-2">

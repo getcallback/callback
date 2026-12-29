@@ -141,6 +141,7 @@ test('another offer is a reason for more, with only what is better in it, and ne
   assert.deepEqual(reason(held('2', 'Fern', { fixed: 4_800_000 }), held('3', 'Lumen Labs', { fixed: 6_800_000, sure: 6_800_000 })), { n: '3', company: 'Lumen Labs', better: '₹68 lakh fixed a year' });
   assert.equal(reason(held('2', 'Fern', { fixed: 4_800_000, sure: 5_000_000, whole: 6_500_000 })).better, null, 'less pay is no figure to say, whatever a bonus could make of it');
   assert.equal(reason(held('2', 'Fern', { fixed: 90_000, currency: 'EUR' })).better, null, 'two currencies are never compared');
+  assert.deepEqual([held('2', 'Fern', { fixed: 90_000, currency: 'EUR' }), held('2', 'Fern', null), held('2', 'Fern', { fixed: 4_800_000 })].map((one) => reason(one).cannot_compare), [true, true, undefined], 'the page says so, and not that it pays less');
   assert.equal(reason(held('2', 'Fern', { fixed: 6_800_000 }, { answer_by: '2020-01-01' })), null, 'its day has gone');
   assert.equal(reason(held('2', 'Kite', { fixed: 6_800_000 })), null, 'their own second offer is no other offer');
 

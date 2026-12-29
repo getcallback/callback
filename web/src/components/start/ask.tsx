@@ -21,7 +21,7 @@ export function Choice({ on, many, className, children, ...props }: React.Button
   return (
     <Press type="button" aria-pressed={on} className={cn("press inline-flex min-h-11 max-w-full items-center gap-3 rounded-xl px-4 py-2 text-left font-medium active:scale-[0.98] aria-disabled:opacity-60", on ? "bg-wash text-link shadow-[inset_0_0_0_1.5px_var(--accent)]" : "bg-fill hover:bg-fill-strong", className)} {...props}>
       {many && <span aria-hidden className={cn("grid size-5 shrink-0 place-items-center rounded-sm", on ? "bg-action text-action-ink" : "shadow-[inset_0_0_0_1.5px_var(--edge)]")}>{on && <Check strokeWidth={3} className="size-3" />}</span>}
-      <span className="min-w-0">{children}</span>
+      <span className="min-w-0 text-pretty">{children}</span>
     </Press>
   );
 }

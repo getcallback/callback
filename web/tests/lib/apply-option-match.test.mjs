@@ -36,6 +36,14 @@ test("the place where they live is found under its other name, or as only its ci
   assert.equal(pickOption("Which of these do you know?", ["Python", "Cobol"], "Python, Kafka"), -1, "only a place can be told by a part of it");
 });
 
+test("a state of the United States is found under its whole name", () => {
+  const pick = (value, ...options) => options[pickOption("Location (City)", options, value)];
+  assert.equal(pick("Austin, TX", "Austin, Minnesota, United States", "Austin, Texas, United States", "Austin County, Texas, United States"), "Austin, Texas, United States");
+  assert.equal(pick("Austin, Texas", "Austin, MN, USA", "Austin, TX, USA"), "Austin, TX, USA");
+  assert.equal(pick("New York, NY", "New York, New York, United States", "Albany, New York, United States"), "New York, New York, United States");
+  assert.deepEqual([pick("Austin, TX", "Austin, Minnesota, United States"), pick("Dallas, TX", "Texas, United States"), pick("Salem, India", "Salem, Indiana, United States")], [undefined, undefined, undefined]);
+});
+
 test("a list that takes several choices has to show all of them", () => {
   assert.equal(sameChoices(["Kafka", "Python"], "Python, Kafka"), true);
   assert.equal(sameChoices(["Python"], "Python, Kafka", ["Python", "Kafka"]), false);

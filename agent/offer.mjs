@@ -91,11 +91,11 @@ const toMention = (...of) => elsewhere(...of).filter((a) => !a.keeps);
 /** The other offers that still stand, for a text that may speak of them. `pays` is null while I have not read one. */
 export const inHand = (applications, except = null) => toMention(applications, except).map((a) => ({ n: a.n, company: a.company, pays: (a.offer && pays(a.offer.figures)) || null }));
 
-/** The other offer that says most when they ask this company for more: the best paid one that still stands. `better`: what in it is more than here, which is all that is worth saying. Null without another offer. */
+/** The other offer that says most when they ask this company for more: the best paid one that still stands. `better`: what in it is more than here, which is all that is worth saying. `cannot_compare`: it is in another currency, or I have not read it. Null without another offer. */
 export function reasonToGive({ n, offer }, applications) {
   const here = offer?.figures;
   const more = ({ figures }, part) => (here && figures.currency === here.currency && here[part] && figures[part] > here[part] ? figures[part] : null);
-  return toMention(applications, n).map(({ n: other, company, offer: held }) => ({ n: other, company, better: (held && pays({ currency: held.figures.currency, fixed: more(held, 'fixed'), sure: more(held, 'sure') })) || null, by: held ? more(held, 'fixed') ?? more(held, 'sure') ?? 0 : 0 }))
+  return toMention(applications, n).map(({ n: other, company, offer: held }) => ({ n: other, company, better: (held && pays({ currency: held.figures.currency, fixed: more(held, 'fixed'), sure: more(held, 'sure') })) || null, by: held ? more(held, 'fixed') ?? more(held, 'sure') ?? 0 : 0, ...(held?.figures.currency !== here?.currency && { cannot_compare: true }) }))
     .sort((a, b) => b.by - a.by).map(({ by, ...reason }) => reason)[0] ?? null;
 }
 

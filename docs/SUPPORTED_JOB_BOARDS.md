@@ -17,6 +17,7 @@ large board, what it cannot see, and which settings it takes.
 
 | Board | Read as | Found by |
 | --- | --- | --- |
+| [4 Day Week](#4-day-week) | API | `provider: 4dayweek` under `job_boards:` |
 | [a16z speedrun talent network](#a16z-speedrun-talent-network) | API | `speedrun-talent-network.com`, or `provider: a16z-speedrun-talent` |
 | [ADP Recruiting Management (myjobs)](#adp-recruiting-management-myjobs) | API | `myjobs.adp.com/{site}/cx/...` |
 | [ADP Workforce Now](#adp-workforce-now) | API | `workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?cid=...&ccId=...` |
@@ -32,6 +33,7 @@ large board, what it cannot see, and which settings it takes.
 | [Deel](#deel) | Parser | `https://jobs.deel.com/<slug>` |
 | [Eightfold AI](#eightfold-ai) | API | `<tenant>.eightfold.ai` |
 | [Gem](#gem) | API | `https://jobs.gem.com/<boardId>` |
+| [Get on Board](#get-on-board) | API | `provider: getonbrd` under `job_boards:` |
 | [Google](#google) | XML | `google: { feed: true }` in the entry |
 | [Greenhouse](#greenhouse) | API | Public Greenhouse boards, or their address in `api:` |
 | [Hacker News (Who is hiring?)](#hacker-news-who-is-hiring) | API | `provider: hackernews` under `job_boards:` |
@@ -57,6 +59,7 @@ large board, what it cannot see, and which settings it takes.
 | [Paycom](#paycom) | API | `www.paycomonline.net/v4/ats/web.php/portal/<client-key>/...` |
 | [Personio](#personio) | Parser | `<slug>.jobs.personio.de` or `.com` |
 | [Phenom People](#phenom-people) | API | `provider: phenom` |
+| [Platsbanken (JobTech)](#platsbanken-jobtech) | API | `provider: jobtech` under `job_boards:` |
 | [Polymer](#polymer) | API | `https://jobs.polymer.co/<slug>` or `https://api.polymer.co/v1/hire/organizations/<slug>/jobs` |
 | [Recruitee](#recruitee) | API | `<slug>.recruitee.com` |
 | [Remote (remote.com)](#remote-remotecom) | API | `https://apply.remote.com` |
@@ -80,6 +83,15 @@ large board, what it cannot see, and which settings it takes.
 | [Zoho Recruit](#zoho-recruit) | Parser | `<tenant>.zohorecruit.<tld>` |
 
 ## Details
+
+### 4 Day Week
+
+Jobs of employers in many countries. Its terms keep software off its pages and let it use the public API, `https://4dayweek.io/api/v2/jobs`, when each job links to its page there.
+
+- `country:` is a code or a name. Without it the remote jobs of all countries are read. `category:` takes one or more of the site's own, such as `engineering`, `data`, `devops` and `security`.
+- The newest come first, from the last 60 days. Pages: 40, at most 100, with 100 jobs each and a little more than a second between two, because the site allows 60 requests a minute.
+- A job shows there two days after its date, so a later scan goes back three days more than the last one.
+- A job without the name of its employer is left out. The text of a job comes from the API too.
 
 ### a16z speedrun talent network
 
@@ -179,6 +191,13 @@ Not the same product as ADP Workforce Now.
 
 - Reads the board through the public GraphQL address of Gem.
 - For the documented Job Board API instead, put its exact address in `api:`, `https://api.gem.com/job_board/v0/<vanity_path>/job_posts/`. It needs no key and only reads. A guessed name is not accepted.
+
+### Get on Board
+
+A board for technology jobs in Chile and the rest of Latin America. Its terms let a program show its public data with a link to each job.
+
+- Reads `https://www.getonbrd.com/api/v0/categories/<category>/jobs`. `categories:` chooses among them. Without it the six for software, data and security are read, about 7 requests.
+- A job has its cities or its region, its date, and whether it is done from home.
 
 ### Google
 
@@ -306,6 +325,13 @@ Not the same product as ADP Workforce Now.
 
 - Every employer has it on a domain of its own, such as `careers.allianz.com`, so it is never recognised by its address. Reads `/widgets` on that host, 100 jobs a page. Pages: 20, at most 300, with a warning when there was more.
 
+### Platsbanken (JobTech)
+
+The job board of the Swedish employment service, from its open data: `https://jobsearch.api.jobtechdev.se/search`.
+
+- `field:` is the id of a field of work. Without it, data and IT. The first scan goes back 21 days. Pages: 20 with 100 ads each, because the service gives no more of one search.
+- Many ads link to an empty application form. Only a link to the post itself is taken. Every other job links to its ad, and its text comes from the API, with where to apply.
+
 ### Polymer
 
 - Reads the public jobs API with `?page=N`. Pages: 20, at most 100. The site ignores `per_page`, `meta.total` can say 1 on a board with more jobs, and a page after the end can still say that another one follows (`is_last` is false, and `next_page` is set). So it stops at an empty page, at one it has seen, at `is_last: true`, or when `meta.count` is reached.
@@ -353,8 +379,9 @@ For an employer without a public API, or whose API closes itself to software, su
 
 - One index of the boards of more than 100 hiring systems, built again every day and free for everybody (CC0, `kalil0321/ats-scrapers`).
 - `systems:` chooses among them. Without it, the 37 with software and AI jobs are read.
-- Of each `storage.stapply.ai/jobs/v1/<system>/jobs.parquet` only the columns with title, place and date are read, about 90 MB in all. A job stays when its title is wanted and its date is in the days the scan looks at (60 when there are none). One without a date, or marked as old, is left out.
-- A job links to the page of the employer. A system that cannot be read makes the board partial.
+- Of each `storage.stapply.ai/jobs/v1/<system>/jobs.parquet` only the columns with title, place and date are read, about 100 MB in all. In a few countries more systems of the same index are read, up to 5 MB: see [agent/sources.yml](../agent/sources.yml). A job stays when its title is wanted and its date is in the days the scan looks at (60 when there are none). One without a date is left out, unless it is on SuccessFactors, which hardly ever gives one. One marked as old is always left out.
+- A job links to the page of the employer. A system that cannot be read, or whose file is more than two days old, makes the board partial.
+- When the index or one of its systems is away, Callback reads the employers that the index showed this person before on their own boards, up to 400, once a day (`agent/found-boards.mjs`).
 
 ### Taleez
 
@@ -455,6 +482,9 @@ LinkedIn, Naukri and Indeed.
 | SmartRecruiters | `smartrecruiters` | robots.txt on api.smartrecruiters.com closes every address. |
 | iCIMS | `icims` | Its terms of use forbid any robot, spider or other automatic device. |
 | BambooHR | `bamboohr` | Its terms forbid copying content with any robot, spider or other automated device. |
+| Paycor | `paycor` | Its terms of use forbid any robot, spider or other automatic device. |
+| Gupy | `gupy` | Its terms forbid to collect, copy or repeat any part of it, and to link to its jobs. |
+| CATS | `catsone` | Its terms forbid to crawl, scrape or spider any page, by hand or by machine. |
 | Apple | `apple` | The site's terms forbid robots. |
 | Amazon | `amazon` | Amazon's terms forbid robots and data mining. |
 | Meta | `meta` | robots.txt forbids automated collection without written permission. |

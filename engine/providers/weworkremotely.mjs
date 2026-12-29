@@ -27,6 +27,7 @@ export default {
   async fetch(entry, ctx) {
     const feedUrl = assertWwrUrl(FEED_URL);
     const text = await ctx.fetchText(feedUrl, { redirect: 'error' });
+    if (!/<(?:rss|channel)\b/i.test(text)) throw new Error('weworkremotely: the answer is not a feed');
     return parseWwrFeed(text, fallbackCompany(entry));
   },
 };

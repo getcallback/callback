@@ -67,7 +67,7 @@ export function SettingsScreen({ search: loaded, schedule, signed, broken, copy,
   return (
     <div className="gap-x-6 @two/page:grid @two/page:grid-cols-names">
       <nav aria-label="Parts of Settings" className="mb-10 flex flex-wrap gap-x-6 in-data-[window=mac]:hidden @two/page:sticky @two/page:top-10 @two/page:-mt-1 @two/page:mb-0 @two/page:flex-col @two/page:self-start">
-        {PARTS.map(([id, name]) => <a key={id} href={`#${id}`} className="press flex min-h-9 items-center text-sm font-medium text-quiet hover:text-link finger:min-h-11">{name}</a>)}
+        {PARTS.map(([id, name]) => <a key={id} href={`#${id}`} className="dims flex min-h-9 items-center text-sm font-medium text-quiet hover:text-link finger:min-h-11">{name}</a>)}
       </nav>
       <div className="max-w-reading">
         {part("general", <>

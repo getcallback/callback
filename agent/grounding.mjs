@@ -586,7 +586,7 @@ export const tooWordy = (text, most, what = 'message') => { const { length } = S
 /** Every problem at once, so one retry can fix them all. */
 export const problems = (...found) => [...new Set(found.filter(Boolean))].join(' Also: ') || null;
 
-const PAY_WORDS = /\b(?:pay|paid|salary|c?ctc|compensation|remuneration|per annum|earn(?:s|ing|ings)?|floor|minimum|in-hand|bottom line|walk[- ]away|lowest|would (?:not |never )?(?:take|accept|(?:move|work) for)|\w*gehalt|gehalts(?:vorstellung|wunsch|erwartung|untergrenze)\w*|salaires?|sal[aá]rios?)\b/i;
+const PAY_WORDS = /\b(?:pay|paid|salary|c?ctc|compensation|remuneration|per annum|earn(?:s|ing|ings)?|floor|minimum|in-hand|bottom line|walk[- ]away|lowest|would (?:not |never )?(?:take|accept|(?:move|work) for)|schmerzgrenze|\w*gehalt|gehalts(?:vorstellung|wunsch|erwartung|untergrenze)\w*|salaires?|sal[aá]rios?)\b/i;
 /** "My salary is 62,000 of the 75,000 in my band" is pay, and "at a minimum 28 of the 40 teams" is not. */
 const PAY_IS = /\b(?:salary|c?ctc|compensation|remuneration|earn(?:s|ing)?|my pay|\w*gehalt)\b[^.;:\n\d]{0,25}$/i;
 const MAYBE_PAY = /\b(?:base|fixed|offer|package|accept)\b/i; // enough beside a whole figure such as 31,00,000
@@ -594,9 +594,9 @@ const MAYBE_PAY = /\b(?:base|fixed|offer|package|accept)\b/i; // enough beside a
 // "Never go below 62k for any job" has no word for pay. It is a limit when nothing that is counted follows: "at least 62,000 users" is not one.
 const NOT_UNDER = /(?:\b(?:never|nothing|(?<!\bdoes )not|cannot|no|nie|niemals|nichts?|kein\w*)|(?<!\bdoes)n['’]t)(?: (?:to|go|going|move|sign|work|take|accept|settle|consider|want|look|at|for|any|anything|anyone|ever|jobs?|roles?|offers?|gehen?|arbeiten?|annehmen|nehmen|für|etwas|stellen?|angebote?))* (?:below|under|less than|lower than|unter|weniger als)\s+$/i;
 const AT_LEAST = /(?:(?:^|\n)[\s*>•-]*|[.!?]\s+|["“]|\bI(?:['’]d| would| will| do)? (?:want|need|expect|like|ask for) |\b(?:ich (?:will|brauche|möchte|erwarte)|(?:will|brauche|möchte|erwarte) ich) )(?:at least|no less than|mindestens|wenigstens)\s+$/i;
-const LIMIT_ENDS = /^(?:\s*(?:$|[\n.,;:!?)"”–—]|- )| (?:gross|net|brutto|netto|fixed|fix|base|please|bitte|(?:a|per|pro|im) (?:year|annum|jahr)|p\.? ?a|if|unless|whatever|no matter|egal|gehen|arbeiten|annehmen|(?:for|für) (?:(?:an?|any|every|the|this|new|remote|jede[nrs]?|eine[nr]?|diese[nr]?) )*(?:jobs?|roles?|positions?|offers?|company|stelle|rolle|firma|angebot))\b)/i;
+const LIMIT_ENDS = /^(?:\s*(?:$|[\n.,;:!?)"”–—]|- )| (?:gross|net|brutto|netto|fixed|fix|base|please|bitte|(?:a|per|pro|im) (?:year|annum|jahr)|p\.? ?a|if|unless|whatever|no matter|egal|gehen|arbeiten|annehmen|wechseln|anfangen|unterschreiben|(?:for|für) (?:(?:an?|any|every|the|this|new|remote|jede[nrs]?|eine[nr]?|diese[nr]?) )*(?:jobs?|roles?|positions?|offers?|company|stelle|rolle|firma|angebot))\b)/i;
 const isLimit = (before, after) => ((NOT_UNDER.test(before) || AT_LEAST.test(before)) && (LIMIT_ENDS.test(after) || /^ in \p{Lu}[\p{L}-]+(?: \p{Lu}[\p{L}-]+)*(?:$|[\n.,;:!?)"”])/u.test(after)))
-  || (/\b(?:below|under|unter|für weniger als)\s+$/i.test(before) && /^(?: (?:gross|brutto|netto))? (?:I (?:say no|walk away|decline)\b|(?:gehe?|mache?|arbeite|nehme|komme|unterschreibe) ich\b[^.\n]*\b(?:nichts?|nie|kein\w*)\b)/i.test(after));
+  || (/\b(?:below|under|unter|für weniger als)\s+$/i.test(before) && /^(?: (?:gross|brutto|netto))? (?:I (?:say no|walk away|decline|turn (?:it |them )?down)\b|(?:gehe?|mache?|arbeite|nehme|komme|unterschreibe|wechs(?:el|le|ele)|würde|werde|will|möchte|kann) ich\b[^.\n]*\b(?:nichts?|nie|kein\w*)\b|lehne ich\b[^.\n]*\bab\b)/i.test(after));
 /** "Never below 62" is a limit, and "The score was not below 62" is not. */
 const LIMIT_ALONE = /(?:^|[\n.!?"“])\W*(?:never|not|nothing|nie|nicht)\b[^.!?\n]*$/i;
 const A_MONTH = '(?:jan|feb|mar|mär|apr|ma[iy]|jun|jul|aug|sep|o[ck]t|nov|de[cz])[a-zä]*\\.?';

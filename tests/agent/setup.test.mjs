@@ -904,6 +904,16 @@ const child = spawn(process.execPath, argsIn(readFileSync(process.argv[2], 'utf8
 }
 const free = () => new Promise((go) => { const server = createServer().listen(0, '127.0.0.1', () => { const { port } = server.address(); server.close(() => go(port)); }); });
 
+test('after an update the new window opens beside the old one, which it then asks to go', ON_A_MAC, async (t) => {
+  const { env, put, install, opened } = whole(t);
+  const app = path.join(env.HOME, 'Applications', 'Callback.app');
+  put('.callback/setup.json', JSON.stringify({ app }));
+  put('desktop/build.mjs', '');
+  const { status, stderr } = install();
+  assert.equal(status, 0, stderr);
+  assert.equal(await opened(), `-n ${app}`);
+});
+
 test('a service that was stopped to look at its port runs again when setup cannot go on', ON_A_MAC, async (t) => {
   const it = whole(t);
   const loaded = launchd(it);

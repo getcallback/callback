@@ -6,6 +6,7 @@ import { GripVertical, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Filter } from "@/components/ui/field";
 import { cn } from "@/lib/cn";
+import { isForALetter, letterOn } from "@/lib/commands.mjs";
 import { say } from "@/lib/keep-focus";
 import { fits as hasRoom } from "@/lib/room";
 import { VARIABLES, styleOf, tighter } from "@/lib/cv-page/design.mjs";
@@ -16,6 +17,7 @@ import { between, onOneRow, paint, shortPlace, spread } from "@/lib/cv-page/one-
 import { copiedHtml, dressed, runsFrom } from "@/lib/cv-page/pasted.mjs";
 import type { Cv, CvFile, Format, Row, Run, Together } from "@/lib/cv-page/types";
 import { runCommand } from "@/lib/use-command";
+import { isMac } from "@/lib/use-mac";
 import { useRouter } from "@/lib/use-router";
 import { caretIn, length, lineOf, pickedIn, select, selectAcross, spotAt, textLines, type Part } from "./caret";
 import { Toolbar, type NewPart, type Now } from "./toolbar";
@@ -48,7 +50,12 @@ body { position: relative; width: var(--sheet); padding: var(--page-margin); ove
 [data-check] { text-decoration: underline dotted #9a5b00; text-underline-offset: 3px; }
 [data-path][data-ask] { background: #fbeccb; box-shadow: -3px 0 0 #9a5b00, 3px 0 0 #fbeccb; border-radius: 0; }
 ::selection { background: #cfe6db; color: #0c2b20; }
-@media (forced-colors: active) { [data-path]:focus { outline: 2px solid; } }`;
+@media (forced-colors: active) { [data-path]:focus { outline: 2px solid; } }
+[data-lift] { position: relative; z-index: 2; background: #fff; }
+[data-path][data-lift]:focus { background: #e2ece9; }
+[data-lift="held"] { border-radius: 2px; box-shadow: 0 0 0 5px #fff, 0 2px 12px 5px rgb(0 0 0 / 0.16); }
+[data-drop] { position: absolute; z-index: 1; inset-inline: 4%; height: 2px; border-radius: 1px; background: #0f5f47; transition: top 160ms ease; }
+@media (prefers-reduced-motion: reduce) { [data-drop] { transition: none; } }`;
 
 const HINTS: [RegExp, string][] = [
   [/\.bullets\./, "What you did, how, and what it changed"], [/^more\.\d+\.lines/, "What is true of you"], [/^more/, "Name of the section"], [/context/, "What the company does"], [/^projects.*name/, "Project: what it is"], [/^projects.*badge/, "Its date or kind"], [/^projects/, "What it does, and the proof it works"],
@@ -119,8 +126,42 @@ function asPrinter(page: HTMLElement) {
   blocks.forEach((el, n) => { el.style.paddingBlockEnd = `${lacks[n]}px`; });
 }
 
+/** Lines that are a row, or some rows, of their own. All the others share theirs, and there each letter can move something. */
+const OWN_ROWS = /^summary$|^more\.\d+\.lines\.|\.bullets\.|\.description$|\.context$/;
 const lineLimit = (el: Element) => Number(getComputedStyle(el).getPropertyValue("--max-lines")) || 0;
-const boxOf = (el: Element): Box => { const { top, left, width, height } = el.getBoundingClientRect(); return { top, left, width, height }; };
+const boxOf = (el: Element): Box => { const { top, left, width, height } = el.getBoundingClientRect(); return { top: top - toGo(el), left, width, height }; };
+
+/** What moves as one, and where it is on the page now. A thing is the same one after a change when its words are. */
+function thingsOn(doc: Document) {
+  const seen = new Map<string, number>();
+  return [...doc.querySelectorAll<HTMLElement>("[data-item]")].map((el) => {
+    const words = el.textContent!;
+    seen.set(words, (seen.get(words) ?? 0) + 1);
+    const { left, top } = el.getBoundingClientRect();
+    return { el, name: `${words} ${seen.get(words)}`, left, top };
+  });
+}
+/** How far something still is from its place while it glides there. */
+function toGo(el: Element | null) {
+  let by = 0;
+  if (el?.ownerDocument.getAnimations().length) for (let at = el.closest("[data-item]"); at; at = at.parentElement!.closest("[data-item]")) by += new DOMMatrix(getComputedStyle(at).transform).m42;
+  return by;
+}
+/** Each thing goes to its new place from where it stood, so the eye can follow. A change that comes meanwhile goes on from there. `lead`: the one they moved, which goes over the others. */
+function glide(doc: Document, was: ReturnType<typeof thingsOn>, lead: string | null) {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const before = new Map(was.map((one) => [one.name, one]));
+  const by = new Map<Element | null, [number, number]>([[null, [0, 0]]]);
+  for (const { el, name, left, top } of thingsOn(doc)) {
+    const from = before.get(name);
+    const [x, y] = from ? [from.left - left, from.top - top] : [0, 0];
+    by.set(el, [x, y]);
+    const [alongX, alongY] = by.get(el.parentElement!.closest("[data-item]"))!; // what it stands in takes it along
+    if (Math.abs(x - alongX) < 0.5 && Math.abs(y - alongY) < 0.5) continue;
+    if (el.dataset.item === lead) el.dataset.lift = "";
+    el.animate([{ transform: `translate(${x - alongX}px, ${y - alongY}px)` }, { transform: "none" }], { duration: 200, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" }).onfinish = () => el.removeAttribute("data-lift");
+  }
+}
 const CLIP = "application/x-callback-lines"; // what they copied here, with its bold and its looks
 /** Lines from the clipboard. Any page can put something there, so only what a line can hold is taken. */
 function linesFrom(json: string): Run[][] {
@@ -180,7 +221,10 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
   const coming = useRef<{ path: string; at: number; formats: Format[] } | null>(null);
   /** The page that did not fit, however tight. */
   const [stuck, setStuck] = useState<Cv | null>(null);
-  const [drag, setDrag] = useState<{ item: string; to: number; y: number } | null>(null);
+  /** What they drag by its grip: where it lands if they let go now, and how far it is from its place. */
+  const [drag, setDrag] = useState<{ item: string; to: number; by: number } | null>(null);
+  /** The things it can go between, as they stood when they took it, where on the screen the hand is, and the line that shows its new place. */
+  const taken = useRef<{ boxes: Box[]; from: number; hand: number; line?: HTMLElement }>({ boxes: [], from: 0, hand: 0 });
 
   const sheet = SHEETS[cv.page_format ?? "a4"];
   const scale = !room ? 0 : zoom === "fit" ? Math.min(1.5, room / sheet.width) : zoom;
@@ -208,9 +252,12 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
   const within = (el: Element | null, item: string) => `${itemOf(el)}.`.startsWith(`${item}.`);
   const itemOf = (el: Element | null) => el?.closest<HTMLElement>("[data-item]")?.dataset.item ?? null;
 
+  const calm = useRef<ReturnType<typeof setTimeout>>(undefined);
   const measure = useCallback(() => {
+    clearTimeout(calm.current);
     const page = doc?.querySelector<HTMLElement>(".page");
     if (!doc || !page) return 0;
+    for (const one of doc.getAnimations()) one.finish(); // everything is measured in its place
     doc.documentElement.toggleAttribute("data-bare", true);
     const design = drawn.current?.design;
     // The look the PDF gets, chosen as `buildCv` in agent/cv.mjs does.
@@ -266,9 +313,11 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
     const parts = doc && drawnIn.current === doc ? pickedIn(doc) : [];
     if (parts.length) spots.current.set(drawn.current!, parts);
   }, [doc]);
-  const draw = useCallback((next: Cv) => {
+  /** `moves`: the things on the page go to their new places, and `lead` over the others. */
+  const draw = useCallback((next: Cv, moves = false, lead: string | null = null) => {
     if (!doc) return 0;
     keepSpot();
+    const was = moves ? thingsOn(doc) : null;
     const root = doc.documentElement;
     for (const name of VARIABLES) root.style.removeProperty(name);
     root.dataset.marks = JSON.stringify(next.marks ?? {});
@@ -294,6 +343,7 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
     }
     setHover(null);
     setTip(null);
+    if (was) queueMicrotask(() => glide(doc, was, lead)); // once the caret stands there, or a browser scrolls to where the line was
     return measure();
   }, [doc, measure, keepSpot]);
 
@@ -303,7 +353,7 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
     if (!doc || (same && cv === drawn.current)) return;
     if (same && by === "saved") { drawn.current = cv; return; } // only what a fact was before is new, and they may be typing
     const before = same ? drawn.current : null;
-    draw(cv);
+    draw(cv, before !== null && JSON.stringify(before.design) === JSON.stringify(cv.design)); // sizes they try out follow the hand
     if (!before) {
       void doc.fonts.ready.then(measure);
       // It opens as a document does, with the caret in the first line of their work.
@@ -351,7 +401,7 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
     if (el && last) onLine(active!, { rows: rows.length, last: (last.right - last.left) / el.getBoundingClientRect().width });
   });
   useEffect(() => tellLine(), [active, fit]);
-  const tellPlace = useEffectEvent(() => { const el = follow ? lineAt(follow) : null; if (el) onFollow(frame.current!.getBoundingClientRect().top + el.getBoundingClientRect().top * scale); });
+  const tellPlace = useEffectEvent(() => { const el = follow ? lineAt(follow) : null; if (el) onFollow(frame.current!.getBoundingClientRect().top + (el.getBoundingClientRect().top - toGo(el)) * scale); });
   useEffect(() => tellPlace(), [follow, fit, scale]);
   useEffect(() => {
     if (!doc) return;
@@ -368,10 +418,10 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
   }, [doc]);
 
   /** Show a new CV and put the caret in one of its lines. */
-  const commit = (next: Cv, path?: string, start = 0, end = start, typedIn: string | null = null) => {
+  const commit = (next: Cv, path?: string, start = 0, end = start, typedIn: string | null = null, moves = false, lead: string | null = null) => {
     const paths = () => lines().map((line) => line.dataset.path!);
     const before = paths();
-    draw(next);
+    draw(next, moves, lead);
     const el = path ? lineAt(path) ?? itemAt(path)?.querySelector<HTMLElement>("[data-path]") ?? itemAt(path) : null;
     const near = path && !el ? lineNear(before, paths(), path) : undefined;
     if (near) select(lineAt(near)!, length(lineAt(near)!));
@@ -379,18 +429,22 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
     else el?.focus();
     onChange(next, typedIn);
   };
+  /** The same for a change of places: everything goes to its new one, so they see what went where. */
+  const shift = (next: Cv, path?: string, at = 0, lead: string | null = null) => commit(next, path, at, at, null, true, lead);
 
   const now = () => drawn.current!;
   const lines = () => [...doc!.querySelectorAll<HTMLElement>("[data-path]")];
   const focused = () => { const el = doc?.activeElement as HTMLElement | null; return el?.dataset.path ? el : active ? lineAt(active) : null; };
 
-  const move = (item: string, to: number, keep = true) => {
+  /** It is the one they are at then, and the caret stays where it was in it. */
+  const move = (item: string, to: number) => {
     const moved = moveItem(now(), item, to);
-    if (!moved) return;
+    if (!moved) return false;
     say("Moved.");
     const el = focused();
-    const inside = el?.dataset.path?.startsWith(item) ? el.dataset.path.slice(item.length) : "";
-    commit(moved.cv, keep ? moved.item + inside : undefined, (keep && el && caretIn(el)?.end) || 0);
+    const here = el && within(el, item) ? el : null;
+    shift(moved.cv, here && item.startsWith("order.") ? here.dataset.path : moved.item + (here?.dataset.path!.slice(item.length) ?? ""), (here && caretIn(here)?.end) || 0, moved.item);
+    return true;
   };
   /** Several lines move as one, and stay picked. */
   const moveThose = (block: Together, by: number) => {
@@ -398,7 +452,7 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
     const moved = moveTogether(now(), block, by);
     if (!moved) return;
     say("Moved.");
-    commit(moved);
+    shift(moved);
     // A section keeps its name in the CV, so only the places in a list are new.
     pickAcross(block.list === "order" ? parts : parts.map((part) => ({ ...part, path: part.path.replace(/\d+/g, (n, at) => (at === block.list.length + 1 ? String(Number(n) + by) : n)) })));
   };
@@ -410,14 +464,14 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
     const above = all[all.findIndex((el) => itemOf(el) === item) - 1]?.dataset.path;
     const first = at === 0 && list !== "order" && (getAt(next, list) as unknown[]).length > 0;
     say("Removed.");
-    commit(next, first ? `${list}.0` : above ?? `${list}.${at - 1}`, first ? 0 : Infinity);
+    shift(next, first ? `${list}.0` : above ?? `${list}.${at - 1}`, first ? 0 : Infinity);
   };
 
   const removeThose = (block: Together) => {
     const all = lines();
     const above = all[all.findIndex((el) => el.dataset.path!.startsWith(`${block.list}.${block.from}`)) - 1]?.dataset.path;
     say("Removed.");
-    commit(removeTogether(now(), block), above, Infinity);
+    shift(removeTogether(now(), block), above, Infinity);
   };
 
   /** While they pick more than one line, the whole page can be edited, or a browser lets nothing leave the line it began in. Every change is made in the CV then, and the page is drawn again, each line on its own. */
@@ -507,10 +561,10 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
   };
   const add = (part: NewPart) => {
     const added = part === "bullet" ? addBullet(now(), active ?? "") : addTo(now(), part);
-    if (added) commit(added.cv, added.item);
+    if (added) shift(added.cv, added.item);
   };
   const off = useMemo(() => offPage(cv, history), [cv, history]);
-  const bringBack = (one: Off) => { const put = putBack(now(), history, one); commit(put.cv, put.item); };
+  const bringBack = (one: Off) => { const put = putBack(now(), history, one); shift(put.cv, put.item); };
   /** Closer together, and no closer than it has to be. */
   const makeFit = () => {
     const before = now();
@@ -521,6 +575,16 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
     draw(before);
     setStuck(before);
   };
+
+  const highOf = (el: HTMLElement) => `${el.getBoundingClientRect().height} ${doc!.querySelector(".page")!.getBoundingClientRect().height}`;
+  /** The line they write in, and how high it and the page stood before this key. While both stay, nothing else on the page moves, and measuring all of it can wait until they pause. */
+  const stood = useRef<{ el: HTMLElement; high: string } | null>(null);
+  const measureTyped = (el: HTMLElement) => {
+    if (stood.current?.el !== el || fit?.long.length || stood.current.high !== highOf(el)) return void measure();
+    clearTimeout(calm.current);
+    calm.current = setTimeout(measure, 250);
+  };
+  useEffect(() => () => clearTimeout(calm.current), [doc]);
 
   /** Keep the line exactly as it will print, whatever the browser did to it, with the caret where it was. */
   const typed = (el: HTMLElement) => {
@@ -546,7 +610,7 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
     }
     if (text === before) return;
     drawn.current = changed;
-    measure();
+    measureTyped(el);
     setHover(null);
     onChange(changed, path);
   };
@@ -642,15 +706,15 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     const target = event.target as HTMLElement;
     const el = target.dataset?.path ? target : null;
-    const command = event.metaKey || event.ctrlKey;
-    const key = event.key.toLowerCase();
-    if (event.isComposing) return;
+    const command = isMac() ? event.metaKey : event.ctrlKey; // on a Mac Ctrl with a letter walks in the text and changes it, as in every app
+    const key = letterOn(event);
+    if (isForALetter(event)) return;
     const done = () => event.preventDefault();
     const sheet = closeSheet();
     if (command && key === "z") { done(); return event.shiftKey ? onRedo() : onUndo(); }
     if (command && key === "y") { done(); return onRedo(); }
     if (command && key === "s") { done(); return onSave(); }
-    const look: Format | null = !command ? null : key === "b" ? { bold: true } : key === "i" ? { italic: true } : key === "u" ? { underline: true } : key === "\\" ? { clear: true } : event.shiftKey && event.code === "Period" ? { scale: 1.08 } : event.shiftKey && event.code === "Comma" ? { scale: 1 / 1.08 } : null;
+    const look: Format | null = !command ? null : key === "b" ? { bold: true } : key === "i" ? { italic: true } : key === "u" ? { underline: true } : key === "\\" ? { clear: true } : event.shiftKey && (key === "." || (event.code === "Period" && key !== "/")) ? { scale: 1.08 } : event.shiftKey && event.code === "Comma" ? { scale: 1 / 1.08 } : null;
     if (look) { done(); return act(look); }
     if (command && key === "k") { // for a link when words are picked where one can stand, and otherwise for "Go to"
       done();
@@ -706,6 +770,7 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
   const onBefore = useEffectEvent((event: InputEvent) => {
     keepSpot();
     const el = lineOf(doc!.getSelection()?.anchorNode);
+    if (!event.isComposing) stood.current = el && OWN_ROWS.test(el.dataset.path!) ? { el, high: highOf(el) } : null;
     const look: Record<string, Format> = { formatBold: { bold: true }, formatItalic: { italic: true }, formatUnderline: { underline: true } };
     const breaks = event.inputType === "insertParagraph" || event.inputType === "insertLineBreak";
     if (event.inputType === "historyUndo") onUndo();
@@ -848,14 +913,60 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
     return () => stop.abort();
   }, [doc]);
 
-  const dragTo = (item: string, clientY: number) => {
-    const { list, at } = placeOf(item);
-    const y = (clientY - frame.current!.getBoundingClientRect().top) / scale;
+  const onSheet = (clientY: number) => (clientY - frame.current!.getBoundingClientRect().top) / scale;
+  const take = (item: string, clientY: number) => {
+    const { list } = placeOf(item);
     const boxes = [...doc!.querySelectorAll<HTMLElement>("[data-item]")].filter((el) => placeOf(el.dataset.item!).list === list).map(boxOf);
+    const line = doc!.createElement("div");
+    line.dataset.drop = "";
+    doc!.body.append(line);
+    taken.current = { boxes, from: onSheet(clientY), hand: clientY, line };
+    clearTimeout(calm.current);
+    itemAt(item)!.dataset.lift = "held";
+    dragTo(item, clientY);
+  };
+  const dragTo = (item: string, clientY: number) => {
+    const { boxes, from, line } = taken.current;
+    const { at } = placeOf(item);
+    const y = onSheet(clientY);
+    taken.current.hand = clientY;
     const to = boxes.filter((box, n) => n !== at && box.top + box.height / 2 < y).length;
     const edge = boxes[to];
-    setDrag({ item, to, y: to > at ? edge.top + edge.height : edge.top });
+    const el = itemAt(item);
+    if (el) el.style.transform = `translateY(${y - from}px)`;
+    line!.style.top = `${to > at ? edge.top + edge.height : edge.top - 2}px`;
+    setDrag({ item, to, by: y - from });
   };
+  /** It goes to its new place from the hand, or back to its old one. */
+  const letGo = (stays: boolean) => {
+    if (!drag) return;
+    setDrag(null);
+    taken.current.line?.remove();
+    if (stays && move(drag.item, drag.to)) return;
+    const [was, el] = [thingsOn(doc!), itemAt(drag.item)];
+    el?.style.removeProperty("transform");
+    el?.removeAttribute("data-lift");
+    glide(doc!, was, drag.item);
+  };
+  const hold = useEffectEvent((event?: KeyboardEvent) => {
+    if (!drag) return;
+    if (event) { if (event.key === "Escape") { event.preventDefault(); event.stopImmediatePropagation(); letGo(false); } return; }
+    // Near an edge the page comes along.
+    const { top, bottom } = scroller.current!.getBoundingClientRect();
+    const { hand } = taken.current;
+    const past = Math.min(0, hand - top - 48) + Math.max(0, hand - bottom + 48);
+    const before = scroller.current!.scrollTop;
+    if (past) scroller.current!.scrollTop += Math.max(-14, Math.min(14, past / 4));
+    if (scroller.current!.scrollTop !== before) dragTo(drag.item, hand);
+  });
+  const dragging = drag !== null;
+  useEffect(() => {
+    if (!dragging || !doc) return;
+    let frame = requestAnimationFrame(function next() { hold(); frame = requestAnimationFrame(next); });
+    const stop = new AbortController();
+    for (const place of [window, doc]) place.addEventListener("keydown", (event) => hold(event as KeyboardEvent), { capture: true, signal: stop.signal });
+    return () => { cancelAnimationFrame(frame); stop.abort(); };
+  }, [dragging, doc]);
 
   /** The next of the lines I put there in new words. */
   const toCheck = () => {
@@ -909,16 +1020,15 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
                   <span className="absolute bottom-0 right-0 rounded-tl-lg bg-problem px-2 py-1 text-xs font-semibold text-page">Past the end of the page</span>
                 </div>
               )}
-              {drag && <div className="absolute inset-x-[4%] h-[3px] rounded-full bg-[#0f5f47]" style={{ top: drag.y * scale }} />}
               {hover && !/^(certifications|competencies)/.test(hover.item) && (
                 <span
                   aria-hidden title="Drag to move"
                   className="pointer-events-auto absolute grid h-6 w-5 cursor-grab touch-none place-items-center rounded-sm bg-raised text-quiet shadow-ring hover:text-ink active:cursor-grabbing"
-                  style={{ top: hover.box.top * scale, left: Math.max(2, hover.box.left * scale - (isBullet(hover.item) ? 34 : 24)) }}
-                  onPointerDown={(event) => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); dragTo(hover.item, event.clientY); }}
+                  style={{ top: (hover.box.top + (drag?.by ?? 0)) * scale, left: Math.max(2, hover.box.left * scale - (isBullet(hover.item) ? 34 : 24)) }}
+                  onPointerDown={(event) => { if (event.button) return; event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); take(hover.item, event.clientY); }}
                   onPointerMove={(event) => { if (drag) dragTo(drag.item, event.clientY); }}
-                  onPointerUp={() => { if (drag) move(drag.item, drag.to, false); setDrag(null); }}
-                  onPointerCancel={() => setDrag(null)}
+                  onPointerUp={() => letGo(true)}
+                  onPointerCancel={() => letGo(false)}
                 ><GripVertical className="size-4" /></span>
               )}
               {tip && <span aria-hidden className={cn("absolute z-10 max-w-field rounded-lg bg-ink px-2 py-1 text-xs font-medium text-page", tip.stays && "pointer-events-auto")} style={{ top: (tip.box.top + tip.box.height) * scale + 4, left: Math.max(4, tip.box.left * scale) }} onMouseDown={(event) => event.preventDefault()}>{tip.text}{tip.stays && tip.to && <> <Link href={tip.to} tabIndex={-1} className="inline-flex items-center underline underline-offset-2 finger:min-h-11">Open it</Link></>}</span>}

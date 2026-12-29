@@ -3,12 +3,16 @@
 // Imports nothing that npm brings, so setup.mjs can use it before the parts are there.
 
 import { spawn, spawnSync } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { stableNodePath } from '../../web/src/lib/web-service.mjs';
 import { releaseOrWarn, tryAcquireDirLockSync } from './dir-lock.mjs';
 import { renameSyncWithRetry } from './rename-retry.mjs';
+
+// `brew upgrade` deletes the folder of the Node that runs this, and Callback runs for weeks. So all that it starts, it starts through the link that stays.
+process.execPath = stableNodePath(process.execPath, { exists: existsSync, realpath: realpathSync });
 
 export const [MAC, WIN] = [process.platform === 'darwin', process.platform === 'win32'];
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');

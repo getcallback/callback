@@ -8,10 +8,11 @@ import { Field, Filter, Input, Search } from "@/components/ui/field";
 import { Empty } from "@/components/ui/note";
 import { ListHead, ListLine, ListLines, PickList, PickRow } from "@/components/ui/pick-list";
 import { midSentence, onDay } from "@/lib/interviews/words.mjs";
+import { readAhead } from "@/lib/ahead";
 import { searchFor } from "@/lib/search.mjs";
 import { useAddress } from "@/lib/use-address";
 import { useTitle } from "@/lib/use-title";
-import { CompanyDetail } from "./company-detail";
+import { CompanyDetail, detailOf } from "./company-detail";
 import { arrange, dateWords, LISTS, type Avoided, type CompanyRow, type ListId } from "./company-row";
 
 /** The one word that sets a company apart, and what it does. */
@@ -77,7 +78,7 @@ export function CompaniesScreen({ rows: loaded, country, open }: { rows: Company
   return (
     <PickList
       alone={none}
-      label={label} asked={filtered ? `${query} ${place}` : ""} back={label} chosenId={chosen?.id} open={Boolean(picked)} hrefOf={(id) => hrefOf(names.get(id ?? ""))} onPick={pick}
+      label={label} asked={search || place ? `${search} ${place}` : ""} back={label} chosenId={chosen?.id} open={Boolean(picked)} hrefOf={(id) => hrefOf(names.get(id ?? ""))} onPick={pick} onNear={(id) => readAhead(detailOf(names.get(id)!))}
       parts={[{ id: listId ?? "first", name: listId || searches ? undefined : suits ? `Look at ${first.length === 1 ? "this one" : "these"} first` : "None suits you well yet. These I know.", rows: shown }]}
       head={(
         <ListHead title={label} about={list?.about} back={list && { href: hrefTo(), label: "Companies" }}>

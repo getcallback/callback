@@ -613,6 +613,35 @@ export function normalizeWorkableJob(json, shortcode, postingUrl, textCap = JD_T
   };
 }
 
+/**
+ * 4 Day Week, whose text is Markdown.
+ * @param {any} json
+ * @param {string} slug
+ * @param {string} postingUrl
+ * @param {number} [textCap]
+ */
+export function normalizeFourDayWeekJob(json, slug, postingUrl, textCap = JD_TEXT_CAP) {
+  const text = typeof json?.description === 'string' ? json.description.trim() : '';
+  return json?.slug === slug && text ? { url: postingUrl, title: compactText(String(json.title ?? ''), 300), text: compactText(text, textCap) } : null;
+}
+
+/**
+ * Platsbanken, the job board of the Swedish employment service.
+ * @param {any} json
+ * @param {string} id
+ * @param {string} postingUrl
+ * @param {number} [textCap]
+ */
+export function normalizeJobtechJob(json, id, postingUrl, textCap = JD_TEXT_CAP) {
+  const text = typeof json?.description?.text === 'string' ? json.description.text.trim() : '';
+  if (String(json?.id) !== id || (!text && json.removed !== true)) return null;
+  const title = compactText(String(json.headline ?? ''), 300);
+  if (json.removed === true) return closedPosting(postingUrl, title, 'Platsbanken says the ad was taken down', text);
+  const how = json.application_details ?? {};
+  const meta = [['Work model', json.workplace_model?.label], ['Last day to apply', String(json.application_deadline ?? '').slice(0, 10)], ['Apply at', how.url || how.email]];
+  return { url: postingUrl, title, text: compactText([meta.filter(([, said]) => said).map((line) => line.join(': ')).join('\n'), text].filter(Boolean).join('\n\n'), textCap) };
+}
+
 /** The address of a posting's text. Two sites have it at an address that nothing else needs. */
 export function resolveJdApi(url) {
   const himalayas = resolveHimalayasPosting(url);
@@ -673,6 +702,18 @@ const workable = (resolved, url, textCap, timeoutMs) => askApi(resolved, timeout
 // Without `content=true` Greenhouse leaves the text out.
 const greenhouse = (resolved, url, textCap, timeoutMs) => askApi(resolved, timeoutMs, (json) => normalizeGreenhouseJob(json, url, textCap), { query: '?content=true' });
 
+/** A site that answers 404 for a job it took down. */
+const goneAt = (postingUrl, site) => async (res) => {
+  const refused = await discard(res);
+  return res.status === 404 ? closedPosting(postingUrl, '', `${site} answers 404: the job is gone`) : refused;
+};
+// The terms of 4 Day Week keep software off its pages. null would open the page, so no clear answer is an error here.
+const fourDayWeek = async (resolved, url, textCap, timeoutMs) => {
+  const job = await askApi(resolved, timeoutMs, (json) => normalizeFourDayWeekJob(json, resolved.parts.slug, url, textCap), { onError: goneAt(url, '4 Day Week') });
+  if (!job) throw new Error('4 Day Week gave no clear answer');
+  return job;
+};
+
 /** How each system's posting is read. A test holds its keys to JD_TEXT_API_ATS. */
 export const JD_FETCHERS = {
   bamboohr: fetchBambooHrJd,
@@ -689,6 +730,8 @@ export const JD_FETCHERS = {
   ultipro: (resolved, url, textCap, timeoutMs) => askApi(resolved, timeoutMs, (html) => normalizeUltiproJob(html, resolved.parts.id, url, textCap)),
   hirehive: (resolved, url, textCap, timeoutMs) => askApi(resolved, timeoutMs, (json) => normalizeHireHiveJob(json, resolved.parts.id, url, textCap)),
   hibob: (resolved, url, textCap, timeoutMs) => askApi(resolved, timeoutMs, (json) => normalizeHibobJob(json, url, textCap)),
+  '4dayweek': fourDayWeek,
+  jobtech: (resolved, url, textCap, timeoutMs) => askApi(resolved, timeoutMs, (json) => normalizeJobtechJob(json, resolved.parts.id, url, textCap), { onError: goneAt(url, 'Platsbanken') }),
 };
 
 /**

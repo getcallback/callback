@@ -59,7 +59,7 @@ const START_WORDS = "what is s your the a an my current currently official stand
 const YES_OR_NO = /^\W*(?:are|can|could|do|does|has|have|is|will|would)\b/i;
 const plainly = (question) => !YES_OR_NO.test(question) && !othersIn(question, START_WORDS).length;
 export const asksNotice = (question) => /notice period/i.test(question) && plainly(question);
-const ASKS_START = /\b(?:how soon|when) (?:can|could|would) you (?:be able to )?(?:start|join)\b|\bearliest (?:possible )?(?:start|joining)\b|\bdate you can (?:start|join)\b|^\W*(?:start|joining) date\b/i;
+const ASKS_START = /\b(?:how soon|when) (?:can|could|would) you (?:be able to )?(?:start|join)\b|\bearliest (?:possible )?(?:start|joining)\b|\bdate you can (?:start|join)\b|^\W*(?:start|joining) date\b|^\W*available to (?:start|join)\b/i;
 /** The day they started where they are now. */
 const ANOTHER_START = /\bcurrent|\bemployer\b/i;
 
@@ -88,7 +88,8 @@ export function noticeAnswer({ label, type, options = [] }, profile, today) {
   const permitFirst = notice === 0 && profile?.location?.needs_visa_in?.length > 0; // nobody starts now where a permit comes first
   if (options.length) {
     const fits = options.map((option) => [option, daysOf(option)]).filter(([, range]) => range && range[0] <= notice && notice <= range[1]);
-    const [option] = fits.find(([, [from, to]]) => from === to) ?? fits[0] ?? [];
+    // Of "90 days or less" and "60 days or less" both are true, and the closer one says it better.
+    const [option] = fits.sort(([, a], [, b]) => (a[1] - a[0]) - (b[1] - b[0]) || 0)[0] ?? [];
     return option ? { value: option } : { note: `${yours} None of their choices fits.` };
   }
   if (type === "date") return { suggestion: new Date(Date.parse(today) + notice * 86_400_000).toISOString().slice(0, 10), note: notice ? `This is today and your ${days(notice)} of notice.` : "This is today, because you told me that you have no notice to serve." };
@@ -121,7 +122,8 @@ function payFor({ label, type, options = [] }, said, home, wrote = false) {
   const wants = currencyIn(label, home) ?? currencyIn(label); // the second knows that "CTC" is India's word
   if (wants && pay && pay.currency !== wants) return null;
   if (options.length) {
-    const holds = options.filter((option) => { const range = readPay(option, { home, own: true }); return pay?.low && range?.low && range.low <= pay.low && pay.low <= (range.open ? Infinity : range.high); });
+    // "$200,000+" is no place for ₹38 lakh, and neither is a "200k+" that may be dollars.
+    const holds = options.filter((option) => { const range = readPay(option, { home, own: true }); return pay?.low && range?.low && range.currency === pay.currency && range.low <= pay.low && pay.low <= (range.open ? (pay.currency === "INR" && !(wants ?? currencyIn(option)) ? 0 : Infinity) : range.high); });
     return holds.length === 1 ? holds[0] : null;
   }
   // "Expected CTC (In LPA)" is one number in lakhs, and of a range that is the one they ask for first.

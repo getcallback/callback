@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { clearNextPin, pinLines, replaceNextPin, restorePins } from '../engine/followup-seed.mjs';
 import { extractConstraints, isAIInterviewerPlatform } from '../engine/invite-match.mjs';
-import { findMeetingUrl, isValidZone, parseIcs, wallToInstant } from '../engine/ics-interview.mjs';
+import { findMeetingUrl, isMeetingUrl, isValidZone, parseIcs, wallToInstant } from '../engine/ics-interview.mjs';
 import { inviteEvidence } from '../engine/lib/invite-evidence.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { normalizeCandidate, parseFileInput } from '../engine/paste-reply.mjs';
@@ -194,7 +194,7 @@ function fromInvite(said, zone = null) {
   const event = said.includes('BEGIN:VCALENDAR') ? parseIcs(said.slice(said.indexOf('BEGIN:VCALENDAR'))).event : null;
   if (!event?.start?.utc || event.cancelled) return null;
   const named = event.start.tzid ?? zone;
-  return { ...onThisClock({ at: event.display.start.time, starts: event.start.utc, zone: zoneOf(isValidZone(named) ? named : null) }), minutes: event.durationMinutes, link: event.meetingUrl };
+  return { ...onThisClock({ at: event.display.start.time, starts: event.start.utc, zone: zoneOf(isValidZone(named) ? named : null) }), minutes: event.durationMinutes, link: event.meetingUrl ?? findMeetingUrl(said.replace(/BEGIN:VCALENDAR[\s\S]*?(?:END:VCALENDAR|$)/g, ' ')) }; // the file of an invite has addresses that are no room, such as the one of its time zone
 }
 
 /** @param {{ company: string, title: string, status: string, received: string, call?: boolean, wrong?: string, real?: boolean, kit?: object | null, today?: string, ask?: typeof askClaude }} input `call`: it is no message, but their own notes of a phone call. `wrong`: what I got wrong when I read it before, in their words. `real`: they say it is no scam, and they decide. `kit`: the test and the talk I know of already */
@@ -286,10 +286,13 @@ const followUps = (root) => path.join(root, 'data', 'follow-ups.md');
 /** They said they would write by this day, so asking for news waits until it has passed. */
 const waitFor = (row, day, root, kit) => replaceNextPin(Number(row.num), { date: workingDayAfter(day, countriesOf(kit)), why: `they said they would write by ${day}`, followupsPath: followUps(root) });
 
+/** Where they meet. Another link, such as one under their name, does not take the place of the room they gave. */
+const roomOf = (now, before) => (isMeetingUrl(before.link) && !isMeetingUrl(now.link) ? before.link : now.link ?? before.link);
+
 /** A call that moves keeps what I knew about it, until the new message says otherwise. After an earlier one, or for another kind of round, it is a new call. */
 function carriedOver(before, now) {
   if (!(before?.on >= localToday()) || (before.round && now.round && before.round !== now.round)) return now;
-  return { ...now, ...(now.on === before.on && !now.at && { at: before.at, starts: before.starts, zone: before.zone, there: before.there }), minutes: now.minutes ?? before.minutes, link: now.link ?? before.link, round: now.round ?? before.round, round_name: now.round_name ?? before.round_name, with: now.with.length ? now.with.map((name) => before.with.find((full) => full.startsWith(`${name} `)) ?? name) : before.with, notes: now.notes.length ? now.notes : before.notes };
+  return { ...now, ...(now.on === before.on && !now.at && { at: before.at, starts: before.starts, zone: before.zone, there: before.there }), minutes: now.minutes ?? before.minutes, link: roomOf(now, before), round: now.round ?? before.round, round_name: now.round_name ?? before.round_name, with: now.with.length ? now.with.map((name) => before.with.find((full) => full.startsWith(`${name} `)) ?? name) : before.with, notes: now.notes.length ? now.notes : before.notes };
 }
 
 /** The talk they had, once the next one takes its place: its day, its kind and who was there stay known. One that a no took away was none. */
@@ -308,7 +311,7 @@ export async function keepReply(n, at, { date = null, time = null, none = false,
   // The day as they left it on the screen, which may not be the one I read.
   const part = read.interview ? 'interview' : 'test';
   const picked = date && read.interview?.times?.find((one) => one.on === date && one.at === time);
-  const set = none ? { none, on: null, at: null, starts: null } : picked ? { on: picked.on, at: picked.at, starts: picked.starts, zone: picked.zone, there: picked.there ?? null, picked: picked.theirs } : date && !(date === read[part]?.on && time === read[part]?.at) ? momentOf({ date, time }, part === 'test') : null;
+  const set = none ? { none, on: null, at: null, starts: null } : picked ? { on: picked.on, at: picked.at, starts: picked.starts, zone: picked.zone, there: picked.there ?? null, picked: picked.theirs } : date && !(date === read[part]?.on && time === read[part]?.at) ? onThisClock({ ...momentOf({ date, time }, part === 'test'), ...(read[part]?.zone && { zone: read[part].zone }) }) : null; // another hour stands on the company's clock too, because the answer proposes it
   const reply = { ...read, ...(set?.on && !picked && { clash: null }), ...(read[part] && set && { [part]: { ...read[part], ...set } }), ...(promised && { hear_by: promised }) };
   // The answer I wrote says yes to what they wrote. With another time, or none, the page asks me for a new one.
   const anew = none || Boolean(set?.on && !picked && read.interview?.on && read.answer && !read.call);
@@ -330,7 +333,7 @@ export async function keepReply(n, at, { date = null, time = null, none = false,
     ...(next && kit.interview_on && heldBefore(kit)),
     ...(picked && now.messages && { messages: now.messages.map((message) => (message.at > at ? withTime(message, picked.theirs) : message)) }),
     ...(anew && now.messages && { messages: now.messages.filter((message) => message.purpose !== 'reply' || message.at < at) }),
-    ...(on ? { interview_on: on, interview: carriedOver(next ? null : kit.interview, reply.interview) } : next || (off && ahead && (!was || was === kit.interview_on)) ? { interview_on: null, interview: null } : link && ahead && kit.interview ? { interview: { ...kit.interview, link } } : {}),
+    ...(on ? { interview_on: on, interview: carriedOver(next ? null : kit.interview, reply.interview) } : next || (off && ahead && (!was || was === kit.interview_on)) ? { interview_on: null, interview: null } : link && ahead && kit.interview ? { interview: { ...kit.interview, link: roomOf(reply.interview, kit.interview) } } : {}),
     ...(rounds && { told_rounds: rounds }),
     ...(start && read.start_on && { settle: { ...now.settle, start_on: read.start_on.on } }),
     ...(reply.hear_by || reply.status ? { hear_by: reply.hear_by } : {}), // a receipt leaves an earlier promise standing

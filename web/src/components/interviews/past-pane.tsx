@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Note } from "@/components/ui/note";
+import { read } from "@/lib/ahead";
 import { byQuestion, dayWords } from "@/lib/interviews/words.mjs";
 import type { Practice, Real } from "@/lib/interviews/types";
 import { unnamed } from "@/lib/applications.mjs";
@@ -14,7 +15,7 @@ import { DeleteButton } from "./delete-button";
 import { Coded, Grade } from "./feedback";
 import { Pane, PaneLoading } from "./pane";
 import { SessionReading } from "./session-reading";
-import { send, useSession } from "./use-session";
+import { DID_NOT_WORK, useSession } from "./use-session";
 
 /** One past round or interview, opened from the list. `days`: when they meet each company, by the number of its application. */
 export function PastPane({ id, name, days, onGone }: { id: string; name: string | null; days: Record<string, string | null>; onGone: () => void }) {
@@ -24,11 +25,7 @@ export function PastPane({ id, name, days, onGone }: { id: string; name: string 
   useEffect(() => {
     let live = true;
     setProblem(null);
-    void send<{ session: Practice | Real }>(`/api/interviews/${id}`, undefined, "GET").then(({ data, error }) => {
-      if (!live) return;
-      if (data) setSession(data.session);
-      else setProblem(error);
-    });
+    read<{ session: Practice | Real }>(`/api/interviews/${id}`).then(({ session }) => { if (live) setSession(session); }, (err: Error) => { if (live) setProblem(err.message || DID_NOT_WORK); });
     return () => { live = false; };
   }, [id, tries]);
   if (problem) return <div className="page-edge page-top"><Note kind="problem" title={problem} action={<Button size="sm" variant="secondary" onClick={() => setTries((n) => n + 1)}>Try again</Button>} /></div>;

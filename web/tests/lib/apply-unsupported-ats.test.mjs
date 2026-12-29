@@ -14,6 +14,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import "../helpers/web-ts-alias-loader.mjs";
+import { standInControls } from "../helpers/stand-in-controls.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const stubUrl = pathToFileURL(join(here, "../fixtures/playwright-launch-stub.mjs")).href;
@@ -58,21 +59,7 @@ function quietPage(current = "https://careers.acme.test/role") {
 function pageForTrigger({ atsHref = null, applyHref = null } = {}) {
   const gotos = [];
   const clicks = [];
-  const atsLink = {
-    count: async () => (atsHref ? 1 : 0),
-    getAttribute: async () => atsHref,
-  };
-  const apply = {
-    count: async () => (applyHref ? 1 : 0),
-    isVisible: async () => true,
-    innerText: async () => "Apply",
-    // What factsOf reads from a posting's Apply link: not a submit control.
-    evaluate: async () => ({ tag: "a", type: "", role: "link", inForm: false, text: "Apply" }),
-    getAttribute: async (name) => (name === "href" ? applyHref : null),
-    click: async () => {
-      clicks.push("apply");
-    },
-  };
+  const apply = standInControls(applyHref ? [{ text: "Apply", href: applyHref, facts: { tag: "a", type: "", role: "link", inForm: false, text: "Apply" }, click: () => clicks.push("apply") }] : []);
   return {
     gotos,
     clicks,
@@ -84,8 +71,9 @@ function pageForTrigger({ atsHref = null, applyHref = null } = {}) {
       goto: async (href) => {
         gotos.push(href);
       },
-      locator: () => ({ first: () => atsLink, evaluateAll: async () => (atsHref ? [atsHref] : []) }),
-      getByRole: () => ({ or: () => ({ first: () => apply }) }),
+      locator: () => standInControls(atsHref ? [{ text: "Apply now", href: atsHref }] : []),
+      getByRole: () => apply,
+      frames() { return [this]; },
     },
   };
 }
@@ -204,6 +192,7 @@ function careerPage(careerUrl, blockedHref, closed, options = {}) {
       throw new Error("document is not defined");
     },
     waitForSelector: async () => null,
+    getByRole: (...asked) => page.getByRole(...asked),
   };
   const context = {
     route: async () => {},
@@ -269,32 +258,14 @@ function careerPage(careerUrl, blockedHref, closed, options = {}) {
     mainFrame: () => frame,
     locator(selector) {
       const hit = !options.noAtsLink && /myworkdayjobs|myworkdaysite|icims\.com|ultipro/.test(String(selector));
-      const node = {
-        count: async () => (hit ? 1 : 0),
-        getAttribute: async () => (hit ? blockedHref : null),
-        isVisible: async () => false,
-        click: async () => {},
-        first() { return this; },
-      };
-      return { first: () => node, evaluateAll: async () => (hit ? [blockedHref] : []) };
+      return standInControls(hit ? [{ text: "Apply now", href: blockedHref }] : []);
     },
     getByRole(_role, roleOptions) {
       const wantsApply = Boolean(options.applyClick) && /apply/i.test(String(roleOptions?.name ?? ""));
-      const node = {
-        count: async () => (wantsApply ? 1 : 0),
-        isVisible: async () => wantsApply,
-        innerText: async () => "Apply",
-        evaluate: async () => ({ tag: "button", type: "button", role: "button", inForm: false, text: "Apply" }),
-        getAttribute: async () => null,
-        click: async () => {
-          if (!wantsApply) return;
-          applyClicked = true;
-          if (options.popupUrl && !options.popupOnWait) popupPages.push({ url: () => options.popupUrl });
-        },
-        first() { return this; },
-        or() { return this; },
-      };
-      return node;
+      return standInControls(wantsApply ? [{ text: "Apply", facts: { tag: "button", type: "button", role: "button", inForm: false, text: "Apply" }, click: () => {
+        applyClicked = true;
+        if (options.popupUrl && !options.popupOnWait) popupPages.push({ url: () => options.popupUrl });
+      } }] : []);
     },
   };
   return {

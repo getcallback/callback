@@ -306,21 +306,22 @@ title_filter:
     # Work in security, now that a plain "Tester" is looked for.
     - "Penetration Test"
     # Engineers of another trade, now that a plain "Senior Engineer" or "Engineer II" is looked for.
-    - "Mechanical Engineer"
-    - "Civil Engineer"
-    - "Electrical Engineer"
-    - "Structural Engineer"
-    - "Chemical Engineer"
-    - "Process Engineer"
-    - "Manufacturing Engineer"
+    # "Software Engineer, Manufacturing Engineering" is none, and nor is "Website Engineer".
+    - "Mechanical Engineer unless Software | Developer"
+    - "Civil Engineer unless Software | Developer"
+    - "Electrical Engineer unless Software | Developer"
+    - "Structural Engineer unless Software | Developer"
+    - "Chemical Engineer unless Software | Developer"
+    - "Process Engineer unless Software | Developer"
+    - "Manufacturing Engineer unless Software | Developer"
     - "Field Service Engineer"
     - "HVAC"
-    - "Site Engineer"
+    - "Site Engineer unless Website | Software"
     - "word:Lecturer"
-    - "Data Centre Engineer"
-    - "Data Center Engineer"
-    - "Maintenance Engineer"
-    - "Industrial Engineer"
+    - "Data Centre Engineer unless Software | Developer"
+    - "Data Center Engineer unless Software | Developer"
+    - "Maintenance Engineer unless Software | Developer"
+    - "Industrial Engineer unless Software | Developer"
     # It sells. It stays in for somebody who wants to work with customers.
     - "Sales Engineer"
     # -- Jobs that lead people --
@@ -351,10 +352,12 @@ title_filter:
     - "Business Development"
     - "Product Development Manager"
     - "Property Development"
-    - "Land Development"
-    - "Learning & Development"
+    - "word:Land Development"
+    - "Learning & Development unless Machine"
     - "Training & Development"
     - "Talent Acquisition unless word:Engineer | Developer"
+    - "採用担当"
+    - "Technical Recruiter"
     - "Facilities unless Software"
     - "Mechanical unless word:Engineer | Developer | Software"
     - "Civil unless word:Engineer | Developer | Software"
@@ -627,6 +630,17 @@ title_filter:
 #     # geo: latam                     # a geoSlug from https://jobicy.com/api/v2/remote-jobs?get=locations
 #     # industry: engineering          # an industrySlug from https://jobicy.com/api/v2/remote-jobs?get=industries
 #     # tag: python                    # a word in the title
+#
+#   - name: 4 Day Week
+#     provider: 4dayweek
+#     # country: DE                    # a code or a name; without it, remote jobs everywhere
+#     # category: [engineering, data]  # engineering, data, devops, security, product, design
+#
+#   - name: Platsbanken               # Sweden
+#     provider: jobtech
+#
+#   - name: Get on Board              # Chile and Latin America
+#     provider: getonbrd
 #
 #   - name: a16z speedrun talent network
 #     provider: a16z-speedrun-talent

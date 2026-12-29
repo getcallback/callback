@@ -14,7 +14,8 @@
 //       max_sitemaps: 50       # optional: child sitemaps read from an index (1..1000)
 //
 // `job_path` is matched against the path of each <loc>. (?<slug>…) is required and gives the title, (?<posting_id>…)
-// tells two addresses of one posting apart from two postings, and (?<req_id>…) is the requisitionId.
+// tells two addresses of one posting apart from two postings, (?<req_id>…) is the requisitionId, and (?<place>…) is where
+// the job is. `ends_with_place: true` is for a slug that ends in its country, state and city: "…-greece-attica-athens".
 //
 // The site's robots.txt (RFC 9309) is asked before every sitemap.
 // The protocol: at most 50,000 URLs and 50 MB in a file, every address on the sitemap's own host, no index inside an
@@ -22,14 +23,15 @@
 
 import { robotsAllows } from '../robots-check.mjs';
 import { intInRange } from './_config-utils.mjs';
+import { countryName } from './_country.mjs';
 import { decodeEntities } from './_html-entities.mjs';
 import { fetchTextWithRetry, sleep } from './_http.mjs';
 
-const ACRONYMS = new Map([
-  ['ai', 'AI'], ['api', 'API'], ['cio', 'CIO'], ['cto', 'CTO'], ['eu', 'EU'],
-  ['hcm', 'HCM'], ['hr', 'HR'], ['it', 'IT'], ['ml', 'ML'], ['qa', 'QA'],
-  ['uk', 'UK'], ['ui', 'UI'], ['ux', 'UX'],
-]);
+/** What an address writes small and a title does not. */
+const WRITTEN = new Map([
+  ...'AI API APAC ASIC AWS CIO CPU CRM CSS CTO DDR DFT EDA EMEA ERP EU FPGA GCP GPU HCM HPC HR HTML II III IOT IP IT IV LLM LPDDR ML NLP PHP QA RTL SAP SEO SOC SQL SRE UI UK USB UX VP'.split(' '),
+  'and', 'DevOps', 'for', 'iOS', 'MLOps', 'of', 'PCIe', 'SaaS', 'to', 'with',
+].map((word) => [word.toLowerCase(), word]));
 
 /** @param {string} slug */
 export function titleFromSlug(slug) {
@@ -40,14 +42,27 @@ export function titleFromSlug(slug) {
     .replace(/\s+/g, ' ')
     .trim()
     .split(' ')
-    .map((word) => {
-      const acronym = ACRONYMS.get(word.toLowerCase());
-      return acronym || (word ? word[0].toUpperCase() + word.slice(1) : '');
-    })
+    .map((word) => WRITTEN.get(word.toLowerCase()) ?? (word && word[0].toUpperCase() + word.slice(1)))
     .join(' ')
-    .trim())
+    .replace(/^\p{Ll}(?!OS)/u, (first) => first.toUpperCase()))
     .filter(Boolean)
-    .join(' - ');
+    .join(' - ')
+    .replace(/ *\([^()]*$/, ''); // a site that cuts its addresses leaves "(all" of "(all genders)"
+}
+
+const plain = (/** @type {string} */ text) => [...text.normalize('NFC')].map((sign) => sign.normalize('NFD')[0]).join('').toLowerCase();
+/** Every country as an address writes it, the longest first. */
+const COUNTRY_SLUGS = [...new Set([...Array(26 * 26).keys()].map((at) => countryName(String.fromCharCode(65 + Math.floor(at / 26), 65 + (at % 26)))).filter(Boolean)
+  .map((name) => plain(name).replace(/[^a-z]+/g, '-')).concat('czech-republic', 'hong-kong-sar', 'hong-kong', 'korea', 'turkey'))].sort((a, b) => b.length - a.length);
+const ENDS_WITH_PLACE = new RegExp(`^(.+?)-+(${COUNTRY_SLUGS.join('|')})-([^/]+)$`);
+/** "ai-engineer-greece-attica-athens" is "ai-engineer" in "Attica Athens, Greece". @param {string} slug @returns {{ slug: string, location: string }} */
+export function placeInSlug(slug) {
+  let text; try { text = decodeURIComponent(slug); } catch { text = slug; }
+  const [, title, country, place] = plain(text).match(ENDS_WITH_PLACE) ?? [];
+  if (!title) return { slug, location: '' };
+  // A country can also end the title: "Manager, Singapore" in "singapore-singapore-singapore".
+  const rest = place.replace(new RegExp(`^(?:${country}-)+(?=.)`), '');
+  return { slug: text.slice(0, title.length), location: `${titleFromSlug(text.slice(text.length - rest.length)).replace(/^(.+) \1$/, '$1')}, ${titleFromSlug(country)}` };
 }
 
 const MAX_URLS_PER_SITEMAP = 50_000;
@@ -177,6 +192,7 @@ export function parseSitemapConfig(entry) {
     url,
     jobPath,
     indexFilter: text(cfg.index_filter) ? compileRegex(cfg.index_filter, 'index_filter') : null,
+    endsWithPlace: cfg.ends_with_place === true,
     maxSitemaps: intInRange(cfg.max_sitemaps, DEFAULT_MAX_SITEMAPS, 1, MAX_SITEMAPS_CAP),
   };
 }
@@ -259,7 +275,7 @@ export function parseSitemapDocument(raw) {
  * One row for each posting id, or for each address when it has none.
  *
  * @param {string[]} locs
- * @param {{ url: URL, jobPath: RegExp }} cfg
+ * @param {{ url: URL, jobPath: RegExp, endsWithPlace?: boolean }} cfg
  * @param {string} company
  */
 export function jobsFromLocs(locs, cfg, company) {
@@ -270,8 +286,8 @@ export function jobsFromLocs(locs, cfg, company) {
     try { parsed = new URL(loc); } catch { continue; }
     if (!isSameSiteUrl(parsed, cfg.url)) continue;
     const match = parsed.pathname.match(cfg.jobPath);
-    const slug = match?.groups?.slug;
-    if (!slug) continue;
+    if (!match?.groups?.slug) continue;
+    const { slug, location } = cfg.endsWithPlace ? placeInSlug(match.groups.slug) : { slug: match.groups.slug, location: titleFromSlug(match.groups.place ?? '') };
     const title = titleFromSlug(slug);
     if (!title) continue;
     const postingId = text(match.groups?.posting_id);
@@ -281,7 +297,7 @@ export function jobsFromLocs(locs, cfg, company) {
     if (seen.has(key)) continue;
     seen.add(key);
     /** @type {any} */
-    const job = { title, url: parsed.href, company, location: '' };
+    const job = { title, url: parsed.href, company, location };
     if (reqId) job.requisitionId = reqId;
     jobs.push(job);
   }

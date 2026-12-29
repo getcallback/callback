@@ -25,5 +25,5 @@ export function Quick() {
       </section>
     );
   }
-  return view.planning && quick.length > 0 && <p data-said data-wait className="mt-10 text-quiet">Thank you. I am thinking about what else to ask.</p>;
+  return view.planning && quick.length > 0 && <p data-said data-wait className="at-work mt-10 text-quiet">Thank you. I am thinking about what else to ask.</p>;
 }

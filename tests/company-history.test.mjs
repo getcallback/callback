@@ -1,7 +1,7 @@
 // tests/company-history.test.mjs: the rows of the tracker, and none before there is a tracker.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadTrackerRows } from '../engine/company-history.mjs';
@@ -34,6 +34,30 @@ test('a status in other letters, in bold, with a date or in another language is 
       ...written.map((status, i) => `| ${i + 1} | 2026-01-01 | Acme ${i + 1} | Engineer | 4/5 | ${status} | ❌ | — | |`),
     ].join('\n'));
     assert.deepEqual(loadTrackerRows(root).rows.map(({ status }) => status), ['Applied', 'Applied', 'Applied', 'Applied', 'Rejected', 'SKIP', 'Phone screen']);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the tracker is read again as soon as it changed, and only then', () => {
+  const root = mkdtempSync(join(tmpdir(), 'company-history-'));
+  try {
+    mkdirSync(join(root, 'data'));
+    const file = join(root, 'data', 'applications.md');
+    const save = (company, secondsAgo) => {
+      writeFileSync(file, `| # | Date | Company | Role | Score | Status | PDF | Report | Notes |\n|---|---|---|---|---|---|---|---|---|\n| 1 | 2026-01-01 | ${company} | Engineer | 4/5 | Applied | ❌ | — | |`);
+      const at = Math.floor(Date.now() / 1000) - secondsAgo;
+      utimesSync(file, at, at);
+      return loadTrackerRows(root).rows;
+    };
+    const [mine] = save('Acme', 60);
+    mine.company = 'Mine'; // an own copy
+    assert.equal(loadTrackerRows(root).rows[0].company, 'Acme');
+    assert.equal(save('Bolt', 60)[0].company, 'Acme', 'same time and same size, so it is not opened');
+    assert.equal(save('Bolt', 30)[0].company, 'Bolt');
+    assert.equal(save('Globex', 30)[0].company, 'Globex');
+    rmSync(file);
+    assert.deepEqual(loadTrackerRows(root).rows, []);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

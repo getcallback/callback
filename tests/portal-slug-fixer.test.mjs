@@ -22,6 +22,7 @@ try {
     '',
     '  - name: Migrated Co',
     '    careers_url: https://jobs.lever.co/migratedco',
+    '    provider: lever',
     '    notes: "Old lever board."',
     '    enabled: true',
     '',
@@ -98,6 +99,8 @@ try {
     byNameFixed['Live Co'].notes === 'Some notes here.' &&
     byNameFixed['Migrated Co'].careers_url === 'https://jobs.ashbyhq.com/top-hat' &&
     !('api' in byNameFixed['Migrated Co']) &&
+    byNameFixed['Migrated Co'].provider === 'ashby' &&
+    !('provider' in byNameFixed['No Notes Co']) &&
     byNameFixed['Migrated Co'].notes.includes('slug migrated lever->ashby 2026-07-08, verify-portals') &&
     byNameFixed['Unresolved Co'].careers_url === 'https://job-boards.greenhouse.io/typo-slug' &&
     byNameFixed['No Notes Co'].careers_url === 'https://job-boards.greenhouse.io/nonotesnew' &&

@@ -4,8 +4,9 @@ import { pathToFileURL } from "node:url";
 import type { Browser, BrowserContext, Page, Frame, Locator, Request, Response, Route } from "playwright-core";
 import { extractForm, type ApplyField, type ExtractedForm } from "./extract";
 import { parseGreenhouse, fetchGreenhouseSchema } from "./greenhouse";
-import { statusBlock, dismissConsent, tryApplyTrigger, blockedAfterAction, waitForBlankPopup, dropNewTabs, giveNewTabsBack, classifyEmpty, captchaWarning, multiStepInfo, readAnswers, verifyFill, type ApplyIssue } from "./diagnose";
+import { statusBlock, dismissConsent, applyControls, isSignIn, tryApplyTrigger, blockedAfterAction, waitForBlankPopup, dropNewTabs, giveNewTabsBack, classifyEmpty, captchaWarning, multiStepInfo, readAnswers, verifyFill, type ApplyIssue } from "./diagnose";
 import { interpretForm } from "./agent-interpret";
+import { asksWhoApplies } from "./match-answers.mjs";
 import type { Ask } from "./types";
 import { armSubmitBlock, handOver, releaseSubmitBlock, SUBMIT_WORDING } from "./drive-action.mjs";
 import { asksPlace, ONLY_A_START, pickOption, pickPlace, placeSearches } from "./option-match.mjs";
@@ -66,7 +67,8 @@ async function gotoResilient(page: Page, url: string): Promise<Response | null> 
     try {
       const resp = await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30_000 });
       await assertSafeApplyUrl(page.url());
-      await page.waitForLoadState("load", { timeout: 8_000 }).catch(() => {});
+      // A chat or a captcha that never finishes loading holds up nothing: the form is waited for on its own.
+      await page.waitForLoadState("load", { timeout: 3_000 }).catch(() => {});
       await assertSafeApplyUrl(page.url());
       return resp;
     } catch (e) {
@@ -94,6 +96,32 @@ async function pageHasPassword(page: Page): Promise<boolean> {
   return false;
 }
 
+const aboutApplying = (f: ApplyField) => /^name\b|first name|last name|full name|resume|résumé|\bcv\b|cover letter|phone|linkedin|github|why |portfolio|sponsorship|relocat/i.test(f.label || "") || asksWhoApplies(f.label || "");
+
+/** A posting can have boxes of its own: an email address for new jobs, a CV for suggestions, a chat. The form is then behind Apply. */
+function surelyApplicationForm(form: ExtractedForm): boolean {
+  const file = form.fields.some((f) => f.type === "file"), email = form.fields.some((f) => f.type === "email" || /e-?mail/i.test(f.label || ""));
+  return looksLikeApplicationForm(form) && ((file && email) || form.fields.some(aboutApplying));
+}
+
+const FORM_CONTROLS = 'form input, form textarea, input[type=file], [role=combobox], [class*="application-form" i], #application_form';
+
+/** Does any frame show it within so many seconds? Asked again each second, because a posting in a frame of its own comes late. */
+async function inAnyFrame(page: Page, seconds: number, seen: (frame: Frame) => Promise<unknown>): Promise<boolean> {
+  for (let i = 0; i < seconds; i++) {
+    if (await Promise.any(page.frames().map(seen)).then(() => true, () => false)) return true;
+  }
+  return false;
+}
+const showsForm = (page: Page, seconds: number) => inAnyFrame(page, seconds, (frame) => frame.waitForSelector(FORM_CONTROLS, { timeout: 1000 }));
+
+/** Wait until a form shows, or until an Apply control has been there for a moment without one. Says whether a form shows. */
+async function formOrApply(page: Page): Promise<boolean> {
+  const form = showsForm(page, 12);
+  const apply = inAnyFrame(page, 12, (frame) => applyControls(frame).first().waitFor({ timeout: 1000 })).then((is) => is && page.waitForTimeout(1500).then(() => true, () => true));
+  return Promise.race([form, apply.then((is) => (is ? false : form))]);
+}
+
 /** A closed posting can lead to the list of jobs, and the filters there are no application form. */
 export function looksLikeApplicationForm(form: ExtractedForm): boolean {
   if (formHasPassword(form)) return false;
@@ -102,8 +130,7 @@ export function looksLikeApplicationForm(form: ExtractedForm): boolean {
   const lab = (f: ApplyField) => (f.label || "").toLowerCase();
   const hasFile = fs.some((f) => f.type === "file");
   const hasEmail = fs.some((f) => f.type === "email" || /e-?mail/.test(lab(f)));
-  const hasAppish = fs.some((f) => /first name|last name|full name|resume|résumé|\bcv\b|cover letter|phone|linkedin|github|why |portfolio|sponsorship|relocat/.test(lab(f)));
-  if (hasFile || hasEmail || hasAppish) return true; // clearly an application
+  if (hasFile || hasEmail || fs.some(aboutApplying)) return true; // clearly an application
   const allSearch = fs.every(
     (f) => /search|buscar|filtr|keyword|palabra|department|departa|office|oficina|location|ubicaci|remote|category|categor/.test(lab(f)) || /filter|search|keyword/.test((f.nativeId || "").toLowerCase()),
   );
@@ -129,6 +156,19 @@ async function pickFormFrame(page: Page, known?: ApplyField[]): Promise<{ frame:
   }
   // The posting title is on the main frame when an iframe won the form.
   if (best.frame !== page.mainFrame() && !best.form.title) best.form.title = await page.title().catch(() => best.form.title);
+  return best;
+}
+
+/** The form once it has stopped growing: many sites draw it in steps, and the box for a CV comes before the name. */
+async function wholeForm(page: Page): Promise<{ frame: Frame; form: ExtractedForm }> {
+  let best = await pickFormFrame(page);
+  for (let i = 0; i < 12; i++) {
+    await page.waitForTimeout(400);
+    const next = await pickFormFrame(page);
+    const same = next.form.fields.length === best.form.fields.length;
+    best = next;
+    if (same && (i > 4 || (i > 1 && best.form.fields.some((f) => f.type !== "file")))) break;
+  }
   return best;
 }
 
@@ -197,7 +237,7 @@ function scheduleIdleClose() {
       globalThis.__coHeadedBrowser = undefined;
       void b?.close().catch(() => {});
     }
-  }, 5 * 60_000);
+  }, 5 * 60_000).unref(); // a test that opened a form does not wait for it
 }
 
 function prune() {
@@ -241,6 +281,10 @@ export async function openSession(url: string, onPageOpen?: () => void): Promise
   const context = await browser.newContext({ viewport: null });
   await installApplyEgressGuard(context);
   context.setDefaultTimeout(8000); // no single action hangs the whole open/fill
+  // They close the window of a form that is theirs, and without this the browser behind it stays open until the next form, or for weeks.
+  context.on("page", (tab) => tab.on("close", () => {
+    if (!context.pages().length) for (const [id, s] of SESSIONS) if (s.context === context && s.handedOff) void closeSession(id);
+  }));
   const page = await context.newPage();
   leaveDialogs(context, page);
   const abort = async (code: string): Promise<never> => {
@@ -279,24 +323,22 @@ export async function openSession(url: string, onPageOpen?: () => void): Promise
   // 2) Clear a cookie or consent overlay that hides the form (never a hard block).
   await dismissConsent(page);
 
-  // 3) Wait for form controls to render in ANY frame, then settle.
-  const formSel = 'form input, form textarea, input[type=file], [role=combobox], [class*="application-form" i], #application_form';
-  await Promise.race(page.frames().map((f) => f.waitForSelector(formSel, { timeout: 12_000 }).catch(() => null))).catch(() => {});
-  await page.waitForTimeout(1200);
+  // 3) Wait for form controls to render in ANY frame, then settle. A posting whose form is behind Apply has none to wait for.
+  const shows = await formOrApply(page);
   await dropNewTabs(page); // an Apply link has to open in OUR tab
   const settledAts = await refuseAt(page.url());
   if (settledAts) return settledAts;
 
   // 4) Extract from the richest frame. Nothing yet: (a) scroll, for fields that render late, then (b) click an "Apply"
   //    button (never a submit), and extract again after each.
-  let { frame, form } = await pickFormFrame(page);
+  let { frame, form } = await (shows ? wholeForm(page) : pickFormFrame(page));
   // Checked before the password: a refused host gets its own panel, not the login-wall message.
   const embeddedAts = await refuseAt(frame.url());
   if (embeddedAts) return embeddedAts;
   // A password box is a login wall. Stop here, so nothing is typed into it.
   if (formHasPassword(form)) return abort("login-wall");
   // A search box on a job page is no application form either, so this is not only for 0 fields.
-  if (!looksLikeApplicationForm(form)) {
+  if (!surelyApplicationForm(form)) {
     await nudgeScroll(page);
     await page.waitForTimeout(400);
     ({ frame, form } = await pickFormFrame(page));
@@ -305,7 +347,7 @@ export async function openSession(url: string, onPageOpen?: () => void): Promise
     if (moved) return moved;
     if (formHasPassword(form)) return abort("login-wall");
   }
-  if (!looksLikeApplicationForm(form)) {
+  if (!surelyApplicationForm(form)) {
     const trigger = await tryApplyTrigger(page, handoffHosts);
     // The Apply control points at a refused host. Close this window instead of following it.
     if (trigger && typeof trigger === "object" && "blocked" in trigger) {
@@ -314,17 +356,28 @@ export async function openSession(url: string, onPageOpen?: () => void): Promise
       if (SESSIONS.size === 0) scheduleIdleClose();
       if (hit) return { unsupported: hit };
     } else if (trigger && typeof trigger === "object" && "followed" in trigger) {
-      await Promise.race(page.frames().map((f) => f.waitForSelector(formSel, { timeout: 6_000 }).catch(() => null))).catch(() => {});
-      await page.waitForTimeout(800);
-      await dropNewTabs(page);
-      await waitForBlankPopup(page, trigger.followed);
-      const lateUrl = await blockedAfterAction(page, trigger.followed, false, handoffHosts);
-      const lateAts = lateUrl ? await refuseAt(lateUrl) : null;
-      if (lateAts) return lateAts;
-      ({ frame, form } = await pickFormFrame(page));
-      const followedAts = await refuseAt(page.url(), frame.url());
-      if (followedAts) return followedAts;
-      if (formHasPassword(form)) return abort("login-wall");
+      const arrive = async (before: typeof trigger.followed) => {
+        await showsForm(page, 6);
+        await page.waitForTimeout(800);
+        await dropNewTabs(page);
+        await waitForBlankPopup(page, before);
+        const lateUrl = await blockedAfterAction(page, before, false, handoffHosts);
+        const lateAts = lateUrl ? await refuseAt(lateUrl) : null;
+        if (lateAts) return lateAts;
+        ({ frame, form } = await wholeForm(page));
+        // MyNextHire puts its form into a frame of a page that shows a cookie box long before.
+        for (let i = 0; i < 12 && !surelyApplicationForm(form) && !isSignIn(page.url()); i++) {
+          await page.waitForTimeout(500);
+          ({ frame, form } = await pickFormFrame(page));
+        }
+        return refuseAt(page.url(), frame.url());
+      };
+      let elsewhere = await arrive(trigger.followed);
+      // A click can also do nothing, on a page that is still putting itself together. The link leads there all the same.
+      if (!elsewhere && trigger.link && trigger.followed.get(page) === page.url() && !surelyApplicationForm(form) && (await gotoResilient(page, trigger.link).catch(() => null))) elsewhere = await arrive(new Map([[page, page.url()]]));
+      if (elsewhere) return elsewhere;
+      // A form of theirs asks for a name or a file. A sign-in asks for the email first, and for the password on its next page.
+      if (formHasPassword(form) || (isSignIn(page.url()) && !form.fields.some((f) => f.type === "file" || /name/i.test(f.label || "")))) return abort("login-wall");
     }
   }
   // The page can move on its own while the form is recovered, so check where it is now, before the form is used. The

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
-import { ariaKeys, commandFor, keysOf } from "./commands.mjs";
+import { ariaKeys, commandFor, isForALetter, keysOf } from "./commands.mjs";
 import { isMac, useMac } from "./use-mac";
 
 export type Command = {
@@ -67,10 +67,17 @@ function press(event: KeyboardEvent) {
   command.run();
 }
 
+/** Nothing of ours hears a key of a letter that is still being put together, or Return would send half a word and Escape would close the box. */
+const leaveLetters = (event: KeyboardEvent) => { if (isForALetter(event)) event.stopPropagation(); };
+
 /** The keys of every command, once for the whole app. */
 export function useKeys() {
   useEffect(() => {
+    addEventListener("keydown", leaveLetters, true);
     addEventListener("keydown", press);
-    return () => removeEventListener("keydown", press);
+    return () => {
+      removeEventListener("keydown", leaveLetters, true);
+      removeEventListener("keydown", press);
+    };
   }, []);
 }

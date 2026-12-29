@@ -835,10 +835,10 @@ try {
       // Far past the window. Without the early stop this would be asked for 100 pages.
       return { total: 1_000_000, jobPostings: Array.from({ length: 20 }, (_, i) => ({ title: `Stale ${i}`, externalPath: `/job/board/stale-${i}`, postedOn: 'Posted 20 Days Ago' })) };
     }, { sinceMs })));
-  if (earlyStopRequests === 2 && earlyStopJobs.length === 40) {
-    pass('workday.fetch() stops paginating once a page is past --since (early-stop)');
+  if (earlyStopRequests === 6 && earlyStopJobs.length === 120) {
+    pass('workday.fetch() stops four pages after one that is past --since (early-stop)');
   } else {
-    fail(`workday early-stop: requests=${earlyStopRequests}, jobs=${earlyStopJobs.length} (expected 2/40)`);
+    fail(`workday early-stop: requests=${earlyStopRequests}, jobs=${earlyStopJobs.length} (expected 6/120)`);
   }
   // A search by words has no known order: one old job says nothing about the next page.
   let wordRequests = 0;
@@ -863,12 +863,14 @@ try {
     return { asked, jobs };
   };
   const byPlace = '{"a":["in"]}';
-  const inOrder = await askByPlace([[2, 3], [4, 20], [21, 22], [23, 24]]);
+  const inOrder = await askByPlace([[2, 3], [4, 20], [21, 22], [23, 24], [25, 26], [27, 28], [29, 30], [31, 32]]);
+  const featured = await askByPlace([[6, 25], [26, 27], [0, 1], [3, 20], [21, 22], [23, 24]]);
   const mixed = await askByPlace([[20, 2], [21, 3], [2, 22]]);
   const turnedAway = await askByPlace([[2, 3], [4, 5]], { refuse: true });
   const allOfIt = await askByPlace([[2, 3], [21, 22], [23, 24]], { refuseFrom: 2, since: null });
   for (const [what, got, want] of [
-    ['asks by the filter for the country and ends at an old page', inOrder.asked, ['India 0', `${byPlace} 0`, `${byPlace} 1`]],
+    ['asks by the filter for the country and ends four pages after an old one', inOrder.asked, ['India 0', ...[0, 1, 2, 3, 4, 5].map((page) => `${byPlace} ${page}`)]],
+    ['finds the new jobs that come after old ones of the choice of the employer, and ends at the next old page', featured.asked, ['India 0', ...[0, 1, 2, 3].map((page) => `${byPlace} ${page}`)]],
     ['reads all pages when the newest job is not first', mixed.asked, ['India 0', `${byPlace} 0`, `${byPlace} 1`, `${byPlace} 2`]],
     ['asks nothing more after a refusal, and keeps the page it has', [...turnedAway.asked, turnedAway.jobs.length, turnedAway.jobs.workdayTruncated], ['India 0', `${byPlace} 0`, 20, 'transient']],
     ['asks for the newest first also when it reads all of the board, so a refusal later on costs no new job', [...allOfIt.asked, allOfIt.jobs.length], ['India 0', `${byPlace} 0`, `${byPlace} 1`, `${byPlace} 2`, 40]],

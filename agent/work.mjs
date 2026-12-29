@@ -488,11 +488,19 @@ export async function isBack({ error, resets = null, held = 1, endedAt, waitMs =
 }
 
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+/** To see these two I start Claude Code. After an hour of that I do it every five minutes, because nobody may sign in for days, on a battery. */
+const STARTS_CLAUDE = [OUT, OLD];
+const [OFTEN, SELDOM] = [180, 15];
 /** Until Claude can be asked again for one of these: what waits for Opus can wait days longer than the rest. `mine`: whether this worker is still the one that waits. When it is not, false comes back. */
 export async function claudeBack(items, { everyMs = 20_000, wait = sleep, mine = () => true, ...look } = {}) {
   // One for each reason, and of those the one that had to stop most often.
   const reasons = [...new Map(items.toSorted((a, b) => (a.held ?? 0) - (b.held ?? 0)).map((item) => [item.error, item])).values()];
-  const back = async () => (await Promise.all(reasons.map((item) => isBack(item, look)))).some(Boolean);
+  let looks = 0;
+  const back = async () => {
+    looks += 1;
+    const due = reasons.filter(({ error }) => looks <= OFTEN || looks % SELDOM === 0 || !STARTS_CLAUDE.includes(error));
+    return (await Promise.all(due.map((item) => isBack(item, look)))).some(Boolean);
+  };
   do await wait(everyMs); while (mine() && !(await back()));
   return mine();
 }

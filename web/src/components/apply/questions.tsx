@@ -30,8 +30,7 @@ export function hintFor(q: ApplyQuestion) {
   if (q.why === "ai") return "They wrote this one for AI tools, so I left it alone.";
   if (q.why === "ai_rule") return AI_IS_THEIRS;
   if (q.why === "fit") return q.maxLength && q.suggestion && q.suggestion.length > q.maxLength ? `${q.maxLength} characters here, so my answer has to be shorter.` : "What I wrote is not one of the form’s choices.";
-  const list = !q.options.length && q.type === "select" && "This is a list on the form. Type it the way the list would say it.";
-  return [q.yours && q.note, list].filter(Boolean).join(" ") || undefined;
+  return (q.yours && q.note) || undefined;
 }
 
 /** One question with the control the form has for it. It saves itself. What could not be saved stays in this browser and is saved when the app is back. */
@@ -89,7 +88,8 @@ export function QuestionField({ question: q, save, missing, focus }: { question:
   const error = problem ?? (missing && !text ? "The form cannot be filled in without this." : undefined);
   const alert = problem ? "alert" : undefined; // the keyboard goes to an empty field, which says so itself
   const control = { autoFocus: focus, "aria-required": q.required || undefined, "aria-invalid": error ? true : undefined, onBlur: () => void store() };
-  const hint = hintFor(q);
+  const list = !q.options.length && q.type === "select" && "This is a list on the form. Type it the way the list would say it."; // in the form itself they choose
+  const hint = [hintFor(q), list].filter(Boolean).join(" ") || undefined;
   const canType = !q.options.length && !["checkbox", "number", "date"].includes(q.type);
 
   return (

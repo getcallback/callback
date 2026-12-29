@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { jobId } from '../../agent/job-reads.mjs';
 import { loadJobs } from '../../agent/jobs.mjs';
 import { loadSources, refusedEntry } from '../../agent/refused.mjs';
-import { boardFacts, dueSources, givesLess, placesIRead, readsAfter, scanList, scanSources } from '../../agent/sources.mjs';
+import { boardFacts, dueSources, givesLess, isOnIndex, placesIRead, readsAfter, scanList, scanSources } from '../../agent/sources.mjs';
 import { buildStaffingAgencyFilter } from '../../engine/lib/staffing-agency-filter.mjs';
 import { loadYaml } from '../../engine/lib/yaml-document.mjs';
 import { fetchText } from '../../engine/providers/_http.mjs';
@@ -88,6 +88,11 @@ test("a feed for one country is only read for someone who lives there", () => {
   const names = (country) => dueSources(TODAY, {}, country).map((feed) => feed.name);
   assert.ok(names('india').includes('a16z network: India'));
   assert.ok(!names('Germany').some((name) => /India/.test(name)) && names('Germany').includes('Open job index'));
+});
+
+test('a feed for several countries is read for someone who lives in any of them, however they write it', () => {
+  const list = { sources: [{ name: 'Example jobs', country: ['Austria', 'United States', 'Netherlands'], every: 1, quality: 3, read: { provider: 'nodesk' } }] };
+  assert.deepEqual(['austria', 'USA', 'the Netherlands', 'India', 'Atlantis', ''].map((country) => dueSources(TODAY, {}, country, list).length), [1, 1, 1, 0, 0, 0]);
 });
 
 test('Himalayas is read for the country they live in, the newest first, and for the whole world when I do not know the country', () => {
@@ -247,6 +252,47 @@ test('a board that breaks off each time is asked for its new jobs, and for all o
   assert.deepEqual([await look('2026-11-28', true), await look('2026-11-29'), await look('2026-11-30')], ['2026-11-14', 'all', '2026-11-16'], 'and once it was read to its end, as any other');
 });
 
+test('when the open index is away, the employers it showed me before are read on their own boards, once a day', async () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'sources-'));
+  mkdirSync(path.join(root, 'data'));
+  mkdirSync(path.join(root, 'config'));
+  writeFileSync(path.join(root, 'config/profile.yml'), 'location:\n  country: India\n');
+  writeFileSync(path.join(root, 'portals.yml'), 'tracked_companies:\n  - name: Acme\n    careers_url: https://jobs.ashbyhq.com/acme\n');
+  const row = (url, company, { on = '2026-12-20', from = 'stapply-api', status = 'added' } = {}) => [url, on, from, 'Engineer', company, status, 'Pune'].join('\t');
+  writeFileSync(path.join(root, 'data/scan-history.tsv'), ['url\tfirst_seen\tportal\ttitle\tcompany\tstatus\tlocation',
+    row('https://jobs.ashbyhq.com/heron/1', 'Heron'), row('https://otter.wd3.myworkdayjobs.com/en-US/careers/job/Pune/Engineer_R-1', 'Otter'), row('https://otter.wd3.myworkdayjobs.com/careers/job/Pune/Engineer_R-2', 'Otter'),
+    row('https://jobs.ashbyhq.com/acme/1', 'Acme'), row('https://jobs.lever.co/wren/1', 'Wren', { from: 'nodesk-api' }), row('https://jobs.lever.co/egret/1', 'Egret', { on: '2026-08-01' }), row('https://jobs.lever.co/plover/1', 'Plover', { status: 'skipped_title' }),
+    row('https://careers.smartrecruiters.com/Rook/1', 'Rook'), row('https://jobs.example.com/1', 'Unknown')].join('\n'));
+  const look = async (today, index, own = {}) => {
+    const lists = [];
+    const { added, warnings } = await scanSources({ root, today, scan: async (_root, file) => {
+      lists.push(loadYaml(readFileSync(file, 'utf8')));
+      return lists.length === 1 ? { scanned: 2, added: 1, board_counts: [{ company: 'Acme', jobs: 1 }], ...index } : { scanned: 2, added: 2, board_counts: [{ company: 'Otter', jobs: 5 }, { company: 'Heron', jobs: 5 }], ...own };
+    } });
+    return { added, said: warnings.filter(isOnIndex), own: lists[1]?.tracked_companies.map(({ name, careers_url: url, since, keywords }) => [name, url, since, ...(keywords ?? [])]), feeds: lists[1]?.job_boards };
+  };
+  const INDEX = 'Open job index';
+  const works = { board_counts: [{ company: 'Acme', jobs: 1 }, { company: INDEX, jobs: 50 }] };
+  const down = { failed_boards: [{ company: INDEX, kind: 'server' }] };
+  const says = (what) => [`My largest source, the open job index, ${what} I try it again on the next search.`];
+  assert.deepEqual(await look('2026-12-21', works), { added: 1, said: [], own: undefined, feeds: undefined });
+  assert.deepEqual(await look('2026-12-22', down), { added: 3, feeds: [], said: says('did not answer. So I looked at 2 employers from it on their own pages.'),
+    own: [['Otter', 'https://otter.wd3.myworkdayjobs.com/careers', '2026-12-08', 'India'], ['Heron', 'https://jobs.ashbyhq.com/heron', '2026-12-08']] });
+  assert.deepEqual(await look('2026-12-22', down), { added: 1, own: undefined, feeds: undefined, said: says('did not answer. Today I looked at its employers on their own pages already.') });
+  assert.equal((await look('2026-12-23', { failed_boards: [{ company: INDEX, kind: 'rate_limited' }] }, { board_counts: [], failed_boards: [{ company: 'Heron', kind: 'rate_limited' }] })).own.length, 2);
+  const rest = await look('2026-12-24', {});
+  assert.deepEqual([rest.own.map(([name]) => name), rest.said], [['Otter'], ['My largest source, the open job index, turned software away. So I looked at 2 employers from it on their own pages. I try it again in a few days.']], 'while the index rests, and without a board that turned me away');
+  assert.ok(!readsAfter({ ...down, board_counts: [{ company: 'Acme', jobs: 1 }] }, { [INDEX]: { fails: 5, jobs: [50] } }, '2026-12-25', INDEX).warnings.some(givesLess), 'it is said once, and not with the advice to switch it off');
+  // One hiring system of the index is missing, or all of it is some days old.
+  const part = (reason, away) => ({ ...works, partial: [{ company: INDEX, reason, away }] });
+  assert.deepEqual(await look('2026-12-27', part('could not read ashby (HTTP 404)', ['ashby'])).then(({ own, said }) => [own.map(([name]) => name), said]), [['Heron'], []]);
+  const { said } = await look('2026-12-28', part('old', everyIndexSystem()));
+  assert.deepEqual(said, says('is some days old. So I looked at 2 employers from it on their own pages.'));
+  writeFileSync(path.join(root, 'portals.yml'), 'tracked_companies:\n  - name: Acme\njob_boards:\n  - name: Open job index\n    enabled: false\n');
+  assert.equal((await look('2026-12-29', {})).own, undefined, 'they switched the index off');
+});
+const everyIndexSystem = () => scanList({}, loadSources().sources).job_boards.find(({ provider }) => provider === 'stapply').systems;
+
 test('a job that was never seen is not dropped for its age, up to the oldest the person wants', () => {
   const root = mkdtempSync(path.join(tmpdir(), 'sources-'));
   mkdirSync(path.join(root, 'local'));
@@ -264,6 +310,9 @@ test('the board says whose it is and when the job was first posted', async () =>
   const ashby = 'https://jobs.ashbyhq.com/acme/bf036b23-cd23-46d0-a02f-4b1483f4698a';
   assert.deepEqual(await boardFacts(ashby, page(ld({ name: 'Acme Labs' }))), { company: 'Acme Labs', posted: '2026-04-09' });
   assert.deepEqual(await boardFacts('https://job-boards.greenhouse.io/acme/jobs/12', { fetchJson: async () => ({ company_name: 'Acme Corporation', first_published: '2026-04-03T10:00:00-04:00', updated_at: '2026-12-20T10:00:00-04:00' }) }), { company: 'Acme Corporation', posted: '2026-04-03' });
+  const marked = (type) => page(`<div itemscope itemtype="http://schema.org/${type}"><meta itemprop="datePosted" content="Thu Dec 24 08:00:00 UTC 2026"><meta itemprop="hiringOrganization" content="acmesons"><h1 itemprop="title">Engineer</h1></div>`);
+  assert.deepEqual(await boardFacts('https://jobs.acme.example/job/Pune-Engineer/1234567800/', marked('JobPosting')), { company: null, posted: '2026-12-24' }, 'SuccessFactors marks the day in the page itself');
+  assert.deepEqual(await boardFacts('https://blog.example.com/jobs/5', marked('Article')), { company: null, posted: null });
   const header = (name) => page(`<meta property="og:site_name" content="${name}">`);
   assert.deepEqual(await boardFacts('https://acme.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/4', header('Acme &amp; Sons')), { company: 'Acme & Sons', posted: null });
   assert.equal((await boardFacts('https://apply.workable.com/acme/j/0A1B2C3D4E', header('Workable Recruiting'))).company, null, "the hiring system's own name is not the employer's");

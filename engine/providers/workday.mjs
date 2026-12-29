@@ -99,6 +99,13 @@ function wdFetchJson(ctx, url, opts, policy = RETRY_POLICY) {
   });
 }
 
+/** One page of postings. An answer without the list is a changed API or a page in front of it, never an empty board. */
+async function wdFetchPage(ctx, url, opts, policy) {
+  const json = await wdFetchJson(ctx, url, opts, policy);
+  if (!Array.isArray(json?.jobPostings) && json?.total !== 0) throw new Error('workday: the answer has no list of jobs');
+  return json;
+}
+
 // The pause between two requests to one tenant, so that a large board is not asked for page after page at once.
 const INTER_PAGE_DELAY_MS = 150;
 
@@ -126,6 +133,9 @@ const MIN_SPLIT_FACET_COVERAGE = 0.5;
 // Without a search text the newest postings come first, so a page whose oldest date is well before sinceMs ends the read.
 // On some tenants neighbours are out of order by a day. The margin is twice that.
 const EARLY_STOP_MARGIN_MS = 2 * 86_400_000;
+// Some employers put jobs of their choice first, old ones too, and the newest come after those: from the 24th, 28th and 44th job
+// on at three large ones (December 2026). So an old page is no end until this many pages after it brought nothing newer.
+const FEATURED_PAGES = 4;
 
 // A gone board and a live one can answer with the same 422, so the status alone proves nothing.
 // The careers page of a gone board leads to this address.
@@ -301,14 +311,14 @@ export function pageIsPastWindow(pageJobs, sinceMs) {
   return Math.min(...dated) < sinceMs - EARLY_STOP_MARGIN_MS;
 }
 
-/** Whether the days only go down, give or take the margin. */
-function newestFirst(jobs) {
+/** Where the days go up again, give or take the margin, or 0 when they only go down. */
+function restartOf(jobs) {
   let oldest = Infinity;
-  for (const { postedAt } of jobs) {
-    if (postedAt > oldest + EARLY_STOP_MARGIN_MS) return false;
+  for (const [i, { postedAt }] of jobs.entries()) {
+    if (postedAt > oldest + EARLY_STOP_MARGIN_MS) return i;
     if (postedAt < oldest) oldest = postedAt;
   }
-  return true;
+  return 0;
 }
 
 /** The filter for the place with exactly this name. A filter can hold groups of filters. */
@@ -771,10 +781,12 @@ export default {
       return trueTotal !== null && trueTotal > WORKDAY_OFFSET_CEILING;
     };
 
+    // Once one query found none, the others of this board do not look for them again.
+    let noneFeatured = false;
     /** One read of one query, page by page. The facets come back too: they show whether it is clamped and what to split it on. */
     const runQuery = async (appliedFacets, searchText = '', label = '') => {
       pagesSpent++;
-      const first = await wdFetchJson(ctx, ep.api, { ...postOpts, body: makeBody(0, appliedFacets, searchText) }, pagePolicy);
+      const first = await wdFetchPage(ctx, ep.api, { ...postOpts, body: makeBody(0, appliedFacets, searchText) }, pagePolicy);
       const jobs = parseWorkdayResponse(first, entry);
 
       const total = typeof first?.total === 'number' ? first.total : null;
@@ -802,7 +814,18 @@ export default {
       }
       // With a search text the order is not known, so an old page says nothing about the next one.
       const windowMs = searchText ? null : sinceMs;
-      const isPast = (pageJobs) => pageIsPastWindow(pageJobs, windowMs) && newestFirst(jobs);
+      let oldPages = 0;
+      const isPast = (pageJobs) => {
+        const start = restartOf(jobs);
+        const inOrder = jobs.slice(start);
+        if (restartOf(inOrder)) return false;
+        const past = pageIsPastWindow(pageJobs.slice(-inOrder.length), windowMs);
+        if (start) return past;
+        if (past || oldPages) oldPages++;
+        if (oldPages <= (noneFeatured ? 0 : FEATURED_PAGES)) return false;
+        noneFeatured = true;
+        return true;
+      };
       if (isPast(jobs)) stopReason = STOP_REASON.EARLY_STOP;
       // A clamped query is still read up to the ceiling: those postings are real, and the split only adds to them.
       const clamped = stopReason === STOP_REASON.COMPLETE && isClamped(total, facets, appliedFacets);
@@ -819,7 +842,7 @@ export default {
           pagesSpent++;
           let json;
           try {
-            json = await wdFetchJson(ctx, ep.api, { ...postOpts, body: makeBody(page * PAGE_SIZE, appliedFacets, searchText) }, pagePolicy);
+            json = await wdFetchPage(ctx, ep.api, { ...postOpts, body: makeBody(page * PAGE_SIZE, appliedFacets, searchText) }, pagePolicy);
           } catch (err) {
             stopReason = STOP_REASON.FETCH_ERROR;
             if (boardAborted()) break;

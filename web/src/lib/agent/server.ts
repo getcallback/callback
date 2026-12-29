@@ -43,14 +43,19 @@ type WorkModule = {
   WorkBusyError: new () => Error;
 };
 
-// Every screen starts from this list. The agent gives the same one back until something in it can be different.
+// Every screen starts from this list. The agent gives the same one back until something in it can be different, and then every job in it that is as before.
 let cache: { from: LoadedJob[]; jobs: AgentJob[] } | null = null;
+const seen = new WeakMap<LoadedJob, AgentJob>();
+const asShown = (job: LoadedJob, viewOf: JobsModule["viewOf"]) => {
+  if (!seen.has(job)) seen.set(job, { ...typeset(job), view: viewOf(job), home: viewOf({ ...job, passed: false }) });
+  return seen.get(job)!;
+};
 
 export async function readJobs(): Promise<AgentJob[]> {
   const root = callbackRoot();
   const [{ loadJobs, viewOf }, { yearsOfExperience }] = await Promise.all([agent<JobsModule>("jobs"), agent<PersonModule>("person")]);
   const from = loadJobs(root, { years: yearsOfExperience(root) });
-  if (cache?.from !== from) cache = { from, jobs: from.map((job) => ({ ...typeset(job), view: viewOf(job), home: viewOf({ ...job, passed: false }) })) };
+  if (cache?.from !== from) cache = { from, jobs: from.map((job) => asShown(job, viewOf)) };
   return cache.jobs;
 }
 

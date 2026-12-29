@@ -26,6 +26,7 @@ export default {
   async fetch(entry, ctx) {
     const feedUrl = assertNodeskUrl(FEED_URL);
     const text = await ctx.fetchText(feedUrl, { redirect: 'error' });
+    if (!/<(?:rss|channel)\b/i.test(text)) throw new Error('nodesk: the answer is not a feed');
     return parseNodeskFeed(text, fallbackCompany(entry));
   },
 };

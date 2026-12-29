@@ -12,7 +12,7 @@ export function Page({ back, title, intro, action, children }: {
       {back && <Back {...back} />}
       <header className="mb-10 flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
         <div className="max-w-reading">
-          <h1 className="text-2xl font-semibold in-data-[window=mac]:sr-only">{title}</h1>
+          <h1 className="text-2xl font-semibold finger:min-h-11 finger:content-center in-data-[window=mac]:sr-only">{title}</h1>
           {intro && <p className="mt-1 text-quiet">{intro}</p>}
         </div>
         {action}

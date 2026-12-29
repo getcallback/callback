@@ -13,6 +13,8 @@ import { fileURLToPath } from 'node:url';
 import { atsVendorOf, KNOWN_ATS_VENDORS } from '../engine/ats-vendor.mjs';
 import { validateFlags } from '../engine/lib/cli-flags.mjs';
 import { isMainModule } from '../engine/lib/is-main-module.mjs';
+import { dedupeAgainstPortals } from '../engine/discover-ats.mjs';
+import { portalEntriesForDedupe } from '../engine/lib/portal-entries.mjs';
 import { fromTheirFiles, notASite } from '../engine/lib/scan-settings.mjs';
 import { resolveAtsApi } from '../engine/liveness-api.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
@@ -26,7 +28,10 @@ import { SYSTEMS } from '../engine/providers/stapply.mjs';
 import { isAggregatorUrl } from '../engine/url-key.mjs';
 import { DEFAULT_USER_AGENT } from '../engine/user-agent.mjs';
 import { searchSettings } from './boards.mjs';
+import { inCountry } from './employers.mjs';
+import { boardsFound } from './found-boards.mjs';
 import { readJson, writeWhole } from './kits.mjs';
+import { NO_BOARDS } from './online.mjs';
 import { wherePerson } from './person.mjs';
 import { KEEP_OUT, loadSources, refusedEntry, refusesSoftware } from './refused.mjs';
 import { sayWhy } from './work.mjs';
@@ -41,13 +46,15 @@ const daysBetween = (from, to) => (from ? Math.abs(Math.round((Date.parse(to) - 
 /** One that turned us away is left alone for a few days. */
 const rests = (read, today) => daysBetween(read?.refused, today) < REST_AFTER_REFUSAL;
 
+/** The code of a country as a person writes it: "USA", "the Netherlands". '' when I do not know it. */
+const codeOf = (country) => countryCodeOf(country.replace(/^the /i, ''));
 /** Where a feed looks for someone who lives there. A site refuses a country it does not know, so without a known one it is the jobs open to everybody. */
 function atHome({ country: _, ...read }, country) {
-  const code = countryCodeOf(country.replace(/^the /i, ''));
+  const code = codeOf(country);
   return code ? { ...read, country: code } : { ...read, worldwide: true };
 }
 /** The feeds that can have a job for someone who lives there. */
-const feedsFor = (country, { sources }) => sources.filter((feed) => !feed.country || feed.country.toLowerCase() === country.toLowerCase())
+const feedsFor = (country, { sources }) => sources.filter((feed) => !feed.country || [feed.country].flat().some((name) => codeOf(name) === codeOf(country)))
   .map((feed) => (feed.read?.country === 'home' ? { ...feed, read: atHome(feed.read, country) } : feed));
 
 /** The sources to read today, best first. */
@@ -95,8 +102,8 @@ const FAILED_TOO_OFTEN = 3;
 const middle = (counts) => counts.toSorted((a, b) => a - b)[counts.length >> 1] ?? 0;
 const GIVES_LESS = 'I get fewer jobs than before, or none, from ';
 export const givesLess = (line) => line.startsWith(GIVES_LESS);
-/** A board cut at a limit of its reader, or read whole but for some descriptions. Any other reason means I missed jobs. */
-const AS_PLANNED = /^(?:(?:(?:page|job|item)-)?cap|(?:page|time)-budget|structural|counted|descriptions-omitted)$/;
+/** A board cut at a limit of its reader, or read whole but for some descriptions, or an index that was not built again since (`old`). Any other reason means I missed jobs. */
+const AS_PLANNED = /^(?:(?:(?:page|job|item)-)?cap|(?:page|time)-budget|structural|counted|descriptions-omitted|old)$/;
 
 export const partOf = (company) => `I could read only part of ${company} this time.`;
 const OLD_SETTINGS = 'I do not use some of your settings any more.';
@@ -109,8 +116,8 @@ const lately = (day, today) => daysBetween(day, today) < SHORTEST_LOOK;
 /** One that was never read to its end and broke off twice. Until two weeks after the first time (`cut`), I ask only for its new jobs. */
 const onlyNew = (read, today) => Boolean(read && !read.whole && read.cut !== read.day && lately(read.cut, today));
 
-/** What this scan learned about each place, and what the person should hear about. */
-export function readsAfter(receipt, before, today) {
+/** What this scan learned about each place, and what the person should hear about. The bad days of `index` have a line of their own (scanSources). */
+export function readsAfter(receipt, before, today, index) {
   const reads = { ...before };
   const warnings = [];
   // The next look at one of these starts where the last whole one did, so that no day is left out.
@@ -122,7 +129,7 @@ export function readsAfter(receipt, before, today) {
   const reached = Boolean(receipt.board_counts?.length && !receipt.no_connection);
   const failed = ({ fails = 0, jobs } = {}, company) => {
     const times = fails + (reached ? 1 : 0);
-    if (reached && times >= FAILED_TOO_OFTEN) less.push({ usual: middle([jobs ?? []].flat()), say: `${company} (could not be read the last ${times} times)` });
+    if (reached && times >= FAILED_TOO_OFTEN && company !== index) less.push({ usual: middle([jobs ?? []].flat()), say: `${company} (could not be read the last ${times} times)` });
     return times && { fails: times };
   };
   for (const { company, jobs, only_new: news } of receipt.board_counts ?? []) {
@@ -199,10 +206,49 @@ export async function scanSources({ root = getCallbackRoot(), today = new Date()
   const awake = (entries) => entries.filter(({ name }) => !rests(before[name], today)).map((entry) => ({ ...entry, ...since(entry) }));
   const list = { ...all, ...(all.tracked_companies && { tracked_companies: awake(all.tracked_companies) }), job_boards: awake(all.job_boards) };
   const receipt = await scan(root, listFile('scan-list.yml', list, root));
-  const { reads, warnings, reached } = readsAfter(receipt, before, today);
-  writeWhole(readsFile(root), `${JSON.stringify({ ...reads, ...(reached && { [LAST_LOOK]: { mark } }) }, null, 1)}\n`);
-  if (receipt.scanned && !reached) throw new Error(`${receipt.board_counts?.length ? 'Nearly no' : 'No'} job board could be read. Check the internet connection.`);
-  return { added: receipt.added, warnings };
+  const index = everyPlace(portals, root).job_boards.find(({ provider }) => provider === INDEX);
+  const { reads, warnings, reached } = readsAfter(receipt, before, today, index?.name);
+  const save = (own = kept[LAST_LOOK]?.own) => writeWhole(readsFile(root), `${JSON.stringify({ ...reads, ...(reached && { [LAST_LOOK]: { mark, own } }) }, null, 1)}\n`);
+  save();
+  // A site that answers with an error was reached.
+  const online = reached || (!receipt.no_connection && receipt.failed_boards?.some(({ kind }) => kind !== 'network'));
+  if (receipt.scanned && !online) throw new Error(`${receipt.board_counts?.length ? 'Nearly no' : 'No'} ${NO_BOARDS}`);
+
+  const away = awayIn(index, receipt, before, today);
+  if (!away.length) return { added: receipt.added, warnings };
+  const earlier = same && kept[LAST_LOOK].own === today;
+  const entries = earlier ? [] : await ownBoards(away, { root, portals, before, today, since: since(index) });
+  const own = entries.length ? await scan(root, listFile('scan-list.yml', { ...list, tracked_companies: entries, job_boards: [] }, root)).catch((err) => console.error('own boards:', err)) : null;
+  for (const { company, kind } of own?.failed_boards ?? []) if (turnedAway(kind)) reads[company] = { ...reads[company], refused: today };
+  if (own) save(today);
+  const read = own?.board_counts?.length;
+  const instead = earlier ? 'Today I looked at its employers on their own pages already.' : read ? `So I looked at ${read} employers from it on their own pages.` : 'So there are fewer new jobs today.';
+  const [why, when] = rests(reads[index.name], today) ? ['turned software away', 'in a few days'] : [receipt.partial?.some(({ reason }) => reason === 'old') ? 'is some days old' : 'did not answer', 'on the next search'];
+  if (away.length === index.systems.length) warnings.push(`${NO_INDEX}${why}. ${instead} I try it again ${when}.`);
+  return { added: receipt.added + (own?.added ?? 0), warnings };
+}
+
+/** The connector of the open index. One place with more jobs than all the others together, so its bad days need a second way. */
+const INDEX = 'stapply';
+/** As many again as the search reads on a good day. */
+const OWN_BOARDS = 400;
+const NO_INDEX = 'My largest source, the open job index, ';
+export const isOnIndex = (line) => line.startsWith(NO_INDEX);
+
+/** The systems of the open index with nothing of today in them. None when the person switched the index off. */
+function awayIn(index, receipt, before, today) {
+  if (!index || index.enabled === false) return [];
+  if (rests(before[index.name], today) || receipt.failed_boards?.some(({ company }) => company === index.name)) return index.systems;
+  return receipt.partial?.find(({ company }) => company === index.name)?.away ?? [];
+}
+
+/** When the index is away, the employers it showed me before are read on their own boards. */
+async function ownBoards(away, { root, portals, before, today, since }) {
+  const systems = new Set(away.map((name) => ({ oracle: 'oraclecloud', zoho_recruit: 'zoho-recruit', cornerstone: 'csod' })[name] ?? name));
+  const found = (await boardsFound(root, { source: INDEX, today })).filter(({ name, provider }) => systems.has(provider) && !rests(before[name], today));
+  const { fresh } = dedupeAgainstPortals(found, portalEntriesForDedupe(portals));
+  const { country } = wherePerson(root);
+  return fresh.slice(0, OWN_BOARDS).map(({ jobs: _, ...board }) => ({ ...board, ...inCountry(board.provider, country), ...since }));
 }
 
 const dayOf = (value) => { const at = Date.parse(value ?? ''); return Number.isNaN(at) ? null : new Date(at).toISOString().slice(0, 10); };
@@ -214,6 +260,9 @@ function headerName(html, vendor) {
   const name = html.match(/<meta[^>]+property="og:site_name"[^>]+content="([^"]+)"/i)?.[1] ?? (vendor === 'workable' ? html.match(/<title>[^<]* - ([^<]+)<\/title>/i)?.[1] : null);
   return name && !plain(name).startsWith(plain(vendor)) ? decodeEntities(name) : null;
 }
+
+/** The day SuccessFactors marks in the page itself, which has no block of data: `<meta itemprop="datePosted" content="…">`. The employer beside it can be a short code ("firstsourc"), so it is not read. */
+const markedDay = (html) => (/\bitemtype=["']https?:\/\/schema\.org\/JobPosting["']/i.test(html) ? html.match(/<meta\b[^>]*\bitemprop="datePosted"[^>]*\bcontent="([^"]*)"/i)?.[1] : null);
 
 const followEmbed = async ({ apiUrl, parts, followEmbed: follow }) => {
   const signal = AbortSignal.timeout(20_000);
@@ -249,7 +298,7 @@ export async function boardFacts(url, http = makeHttpCtx()) {
     const html = vendor ? await pageOf(url, http) : await http.fetchText(url, { headers: { accept: 'text/html' }, redirect: 'error' });
     const job = jsonLdNodes(html).find(isJobPosting);
     const named = [job?.hiringOrganization?.name ?? job?.hiringOrganization, vendor && headerName(html, vendor)].find((name) => typeof name === 'string' && name.trim());
-    return { company: named?.trim() ?? null, posted: dayOf(job?.datePosted) };
+    return { company: named?.trim() ?? null, posted: dayOf(job?.datePosted ?? markedDay(html)) };
   } catch {
     return null;
   }

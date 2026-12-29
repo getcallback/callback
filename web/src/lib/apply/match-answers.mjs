@@ -12,7 +12,7 @@ import { aroundLetter } from "./around-letter.mjs";
 import { asksIfVisaNeeded, classifyApplyQuestion, prepareFillAnswers, statedAnswer } from "./blank-unknown.mjs";
 import { checkboxOptionWanted, checkboxSelections } from "./checkbox-options.mjs";
 import { screeningKind } from "./handoff-gate.mjs";
-import { pickOption } from "./option-match.mjs";
+import { pickOption, pickPlace } from "./option-match.mjs";
 import { monthName, questionKey, twoDigits } from "./past-fields.mjs";
 import { dialAnswer, dialFields, phoneAnswer, phoneParts } from "./phone.mjs";
 import { isLetterLabel, isResumeLabel } from "./resume-label.mjs";
@@ -57,15 +57,17 @@ const YOUR = "(?:(?:(?:what (?:is|s) )?your|my|ihre?|deine?|votre|ton|tu|su|seu|
 const ASKS = {
   first: /^(?:legal )?(?:first|given) name$|^(?:forename|vorname|prénom|prenom|voornaam)s?$|^vornamen$|^nombre de pila$|^primeiro nome$|^nome próprio$/,
   last: /^(?:legal )?last name$|^surname$|^family name$|^(?:nach|familien)name$|^nom de famille$|^apellidos?$|^sobrenome$|^cognome$|^(?:achter|familie)naam$/,
-  full: new RegExp(`^${YOUR}(?:(?:full|legal|full legal) )?name$|^first (?:and )?last name$|^${YOUR}(?:nom|nombre|nome|naam)$|^(?:vollständiger name|vor und nachname|(?:vorname|nachname) (?:und )?(?:vorname|nachname)|nom complet|(?:nom|prénom) (?:et )?(?:nom|prénom)|nombres? (?:completo|y apellidos?)|nome (?:completo|e (?:cognome|sobrenome))|volledige naam|voor en achternaam)$`),
-  email: new RegExp(`^(?:(?:please )?(?:confirm|verify|re ?enter|retype|repeat) )?${YOUR}(?:(?:personal|contact) )?(?:e ?mail(?: ?(?:address|id|adres(?:se)?))?|mail|courriel|correo(?: electrónico)?|(?:adresse|indirizzo) (?:e ?mail|mail|électronique)|(?:dirección|endereço) de (?:e ?mail|correo(?: electrónico)?))(?: (?:confirm(?:ation)?|again|bestätigen|bestätigung|wiederholen))?$`),
-  phone: new RegExp(`^${YOUR}(?:(?:contact|mobile|cell|primary|best|preferred) )?(?:phone|mobile|telephone|cell(?:phone)?)(?: phone)?(?: (?:number|no|nr))?(?: (?:(?:with|incl(?:uding)?) )?(?:country|dial(?:l?ing)?) code)?$|^contact (?:number|no)$|^(?:best |phone |mobile |contact )*number (?:where )?(?:we can |to )?(?:call|reach|contact) you(?: (?:on|at))?$|^best number to (?:call|reach)$|^(?:you can )?call me (?:on|at)$|^${YOUR}(?:telefon|handy|mobil|ruf|telefoon|mobiel|gsm)(?: ?(?:nummer|telefon|nr|mobil))?$|^(?:mobiel nummer|mobiele telefoon)$|^(?:(?:numéro|número|numero|n) d[ei] )?(?:téléphone|teléfono|telefone|telefono)(?: (?:portable|mobile|móvil|celular|de conta[ct]to))?$|^(?:portable|móvil|celular|telemóvel|cellulare)$`),
+  full: new RegExp(`^${YOUR}(?:(?:full|legal|full legal) )?name$|^(?:candidate|applicant)(?: s)? (?:full )?name$|^name of (?:the )?(?:candidate|applicant)$|^first (?:and )?last name$|^${YOUR}(?:nom|nombre|nome|naam)$|^(?:vollständiger name|vor und nachname|(?:vorname|nachname) (?:und )?(?:vorname|nachname)|nom complet|(?:nom|prénom) (?:et )?(?:nom|prénom)|nombres? (?:completo|y apellidos?)|nome (?:completo|e (?:cognome|sobrenome))|volledige naam|voor en achternaam)$`),
+  email: new RegExp(`^(?:(?:please )?(?:enter|confirm(?:ez|er)?|verify|re ?enter|retype|repeat) )?${YOUR}(?:(?:personal|contact) )?(?:e ?mail(?: ?(?:address|id|adres(?:se)?))?|mail|courriel|correo(?: electrónico)?|(?:adresse|indirizzo) (?:e ?mail|mail|électronique)|(?:dirección|endereço) de (?:e ?mail|correo(?: electrónico)?))(?: (?:confirm(?:ation)?|again|bestätigen|bestätigung|wiederholen))?$`),
+  phone: new RegExp(`^${YOUR}(?:(?:contact|mobile|cell|primary|best|preferred) )?(?:phone|mobile|telephone|cell(?:phone)?)(?: phone)?(?: (?:number|no|nr))?(?: (?:(?:with|incl(?:uding)?) )?(?:country|dial(?:l?ing)?) code)?$|^contact (?:number|no)$|^(?:best |phone |mobile |contact )*number (?:where )?(?:we can |to )?(?:call|reach|contact) you(?: (?:on|at))?$|^best number to (?:call|reach)$|^(?:you can )?call me (?:on|at)$|^${YOUR}(?:tel|telefon|handy|mobil|ruf|telefoon|mobiel|gsm)(?: ?(?:nummer|telefon|nr|no|mobil)){0,2}$|^(?:mobiel nummer|mobiele telefoon)$|^(?:(?:numéro|número|numero|n) d[ei] )?(?:téléphone|teléfono|telefone|telefono)(?: (?:portable|mobile|móvil|celular|de conta[ct]to))?$|^(?:portable|móvil|celular|telemóvel|cellulare)$`),
   location: /^(?:your )?(?:current )?location(?: city| city country)?$|^where (?:are you|do you) (?:currently )?(?:based|located|live)$|^(?:current )?city (?:and )?country$|^(?:aktueller )?(?:standort|wohnort)$|^lieu de résidence$|^ubicación(?: actual)?$|^localização(?: atual)?$/,
-  city: /^(?:your |current )?city$|^(?:what|which) city (?:are you|do you) (?:currently |now )?(?:based|located|live)(?: in)?(?: now| currently| today)?$|^(?:stadt|ort|ville|ciudad|cidade|stad|woonplaats|città)$/,
-  country: /^(?:your |current )?country(?: of residence)?$|^(?:land|pays|país|paese)(?: (?:de|di) (?:résidence|residencia|residência|residenza))?$/,
+  city: /^(?:your |current )?(?:city|town|town (?:or )?city|city (?:or )?town)$|^(?:what|which) city (?:are you|do you) (?:currently |now )?(?:based|located|live)(?: in)?(?: now| currently| today)?$|^(?:stadt|ort|ville|ciudad|cidade|stad|woonplaats|città)$/,
+  country: /^(?:your |current )?country(?: of residence| (?:or )?region)?$|^(?:land|pays|país|paese)(?: (?:de|di) (?:résidence|residencia|residência|residenza))?$/,
 };
-/** "Name" beside "Vorname" asks for the last name, and "Nombre" beside "Apellidos" for the first. */
-const HALF = [[/^(?:name|nom|naam)$/, /^(?:vornamen?|prénoms?|prenoms?|voorna(?:am|men))$/, ASKS.last, "last name"], [/^(?:nombres?|nome)$/, /^(?:apellidos?|sobrenome|cognome|apelido)$/, ASKS.first, "first name"]];
+/** "Name" beside "Vorname" asks for the last name, and "Nombre" beside "Apellidos" for the first. WordPress says only "First" and "Last". */
+const HALF = [[/^first$/, /^last$/, ASKS.first, "first name"], [/^last$/, /^first$/, ASKS.last, "last name"], [/^(?:name|nom|naam)$/, /^(?:vornamen?|prénoms?|prenoms?|voorna(?:am|men))$/, ASKS.last, "last name"], [/^(?:nombres?|nome)$/, /^(?:apellidos?|sobrenome|cognome|apelido)$/, ASKS.first, "first name"]];
+/** Their first or last name or their phone, in any of these languages: only who applies is asked for one of them. */
+export const asksWhoApplies = (label) => { const key = questionKey(label); return ASKS.first.test(key) || ASKS.last.test(key) || ASKS.phone.test(key); };
 /** What each field asks, as `ASKS` reads it. Two fields can only be read together, so this takes the whole form. */
 function askedBy(fields) {
   const keys = fields.map(({ label }) => questionKey(String(label ?? "").replace(/(?<=\p{L})\((?:s|n|en|es)\)/gu, "").replace(/\([^)]*\b(?:(?:call|text|reach|contact) you|10[- ]?digits?|without (?:the )?country code)\b[^)]*\)|^10[- ]?digits? /i, "")));
@@ -119,7 +121,9 @@ function forAnother(fields, asked, facts, before) {
     const key = asked.get(id);
     const { name } = factFor(facts, key) ?? {};
     const named = before || seen.has("Full name") || (seen.has("First name") && seen.has("Last name"));
-    if (named && ANOTHER_PERSON.test(key)) another = true;
+    // "Name, Father's name, Email, Mobile": their own email and phone are still to come.
+    const byTheWay = /\b(?:father|mother|spouse)\b/.test(key) && !seen.has("Email") && !seen.has("Phone");
+    if (named && !byTheWay && ANOTHER_PERSON.test(key)) another = true;
     // "Company address, Street, Postcode": from here on it is not where they live, until the form asks for their own name.
     if (ANOTHER_PERSON.test(key) || (OF_A_FIRM.test(key) && AN_ADDRESS.test(key))) elsewhere = away = true;
     else if (/name$/.test(name ?? "")) elsewhere = false;
@@ -172,8 +176,8 @@ function countryMeant(label, { evaluation, company, beside } = {}, home) {
   return all.find((one) => one === home) ?? (more ? null : only ?? null);
 }
 
-/** Forms write "in the US" and "in the U.S.", and they told me about the United States. */
-const spelled = (label) => label.replace(/\bU\.?S\.?A?\.?(?!\p{L})/gu, "United States");
+/** Forms write "in the US", "in the U.S." and "in the UK", and they told me about the United States and the United Kingdom. */
+const spelled = (label) => label.replace(/\bU\.?S\.?A?\.?(?!\p{L})/gu, "United States").replace(/\bU\.?K\.?(?!\p{L})/gu, "United Kingdom").replace(/\bU\.?A\.?E\.?(?!\p{L})/gu, "United Arab Emirates");
 
 /** The words that ask whether they may work there or need a sponsor, and nothing else: not the past, not until when, not which paper, not "unable". */
 const RIGHT_WORDS = "are is do does did will would can you your the a an any be have has now or in at of to and for from by with on as if this that legally legal lawfully currently presently current authorized authorised authorization authorisation eligible eligibility allowed permitted entitled permission able right rights work working employed employment employee employer job role position location country future time point later need require requires required requirement requiring visa visas sponsorship sponsor sponsored support immigration related permit status without unrestricted restriction restrictions full part company our us we they where which is located based will hired e g i eg ie such example h h1b 1b hire live reside residence join continue obtain maintain extend commence begin start there which applying apply applied business order remain remaining either etc citizen confirm could so asked provide documentation listed take s anticipated date renew renewal case order employ sometimes called";
@@ -181,6 +185,13 @@ const THE_US = /^(?:the )?(?:US|USA|United States(?: of America)?)$/i;
 const EXAMPLE = /\s*\((?:e\.?\s?g\b|i\.?\s?e\b|for example|for instance|such as)[^()]*\)/gi;
 const US_PERMITS = /\b(?:H-?1B|H-?4|L-?1|O-?1|E-?[23]|F-?1|J-?1|TN|OPT|CPT)\b/g;
 const TWISTED = /\b(?<!without (?:any )?)restrict\w*|\b(?:current|present) employer\b|^\W*(?:(?:your|current|legal) )*(?:work|visa|immigration|employment|residen\w+)\b.*\bstatus\b|\b(?:are|is|ca)n[\u2019']t\b|^\W*(?:in )?(?:which|what|how|when|where)\b/i;
+
+const LIVES_IN = /^\W*(?:do you|are you) (?:(?:currently|presently|now) )?(?:live|living|reside|residing|based|located)(?: (?:currently|now))? in (?:the )?(.+?)(?: (?:currently|now|right now|at present|at the moment))?\W*$/i;
+/** "Do you live in India?" is a yes where they do. Any other place is theirs to answer: I may not know it by that name. */
+function homeAnswer({ label }, city, country) {
+  const [, place = ""] = label.match(LIVES_IN) ?? [];
+  return city && country && place && !/\b(?:or|and|with|without|for|since|if|but|at|on|by|near)\b/i.test(place) && pickPlace([place], `${city}, ${country}`) === 0 ? { value: "Yes" } : null;
+}
 
 /**
  * What to know before they answer whether they may work there, on a permit for one employer. By USCIS, somebody on an H-1B may start once the
@@ -278,8 +289,9 @@ export function matchFields({ fields: read, kit, profile, asks = null, history =
   const answers = kit?.answers ?? [];
   const facts = profileFacts(profile);
   const asked = askedBy(fields);
-  const others = forAnother(fields.filter(({ id }) => !history.has(id)), asked, facts, named);
   const dials = dialFields(fields, ({ id }) => ASKS.phone.test(asked.get(id)));
+  // One label can be over the list of codes and the number, and then the number is no second phone.
+  const others = forAnother(fields.filter(({ id }) => !history.has(id) && !dials.has(id)), asked, facts, named);
   const home = profile?.location?.country;
   const parts = fields.filter(({ id }) => !others.has(id) && !history.has(id)).map(({ id }) => (ASKS.country.test(asked.get(id)) ? null : placePart(asked.get(id))));
   const city = facts.find(({ name }) => name === "City")?.value ?? "";
@@ -315,7 +327,7 @@ export function matchFields({ fields: read, kit, profile, asks = null, history =
     const theirs = others.has(id) && { note: placePart(asked.get(id)) ? SECOND : "This looks like it is for another person, such as a referee, and I know only yours." };
     const told = part ? theirs || addressAnswer(field, part, parts, { profile, city })
       : asksPay(label) ? payAnswer(field, profile, { answers: answers.filter((a) => asksPay(a.question)), asks })
-      : visa ? visaAnswer(category, asksFor, profile, { ...kit, beside }) : officeAnswer(field, profile, { place: placeOf(kit), company: kit?.company }) ?? noticeAnswer(asksFor, profile, today);
+      : visa ? visaAnswer(category, asksFor, profile, { ...kit, beside }) : officeAnswer(field, profile, { place: placeOf(kit), company: kit?.company }) ?? noticeAnswer(asksFor, profile, today) ?? homeAnswer(field, city, home);
     const once = abroad && told ? abroad.back(told) : told;
     const said = once ? once.value : category && !/^(?:salary|start-date)$/.test(category) ? statedAnswer(category, field, profile) : null;
     const stated = fitted(field, said);

@@ -106,13 +106,19 @@ async function script({ code, solution, any_order }, { run, expect }, started) {
   return { ...result, got: short(show(value)), ok, ...(mixed && { mixed }) };
 }
 
-self.onmessage = async ({ data: { job, from } }) => {
+let python;
+const startPython = () => (python ??= (async () => {
+  const { loadPyodide } = await import('/pyodide.mjs');
+  const started = await loadPyodide({ indexURL: `${location.origin}/` });
+  started.runPython(await (await fetch('/cases.py')).text());
+  return started;
+})());
+
+self.onmessage = async ({ data: { ready, job, from } }) => {
+  if (ready) return void startPython().catch(() => {}); // whoever gives it the tests hears what is wrong
   let one = (test, started) => script(job, test, started);
   if (job.language === 'Python' || job.language === 'SQL') {
-    const { loadPyodide } = await import('/pyodide.mjs');
-    const python = await loadPyodide({ indexURL: `${location.origin}/` });
-    python.runPython(await (await fetch('/cases.py')).text());
-    const call = python.globals.get('one');
+    const call = (await startPython()).globals.get('one');
     // On a stack of its own Python can wait, as asyncio.run does, and has the room that `run-code.mjs` gives it. An old browser has none.
     const ask = 'Suspending' in WebAssembly ? (...all) => call.callPromising(...all) : call;
     one = async (test, started) => JSON.parse(await ask(job.language, job.code, job.solution ?? undefined, test.run, test.expect ?? undefined, job.any_order, started));

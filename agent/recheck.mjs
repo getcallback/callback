@@ -23,7 +23,7 @@ const best = (job) => viewOf(job) === 'best' && job.score >= WORTH_APPLYING;
 /** The jobs to open again: the ones good enough to apply to first, then the rest, the longest unopened first. */
 export function dueForRecheck(jobs, reads, { hours = 20, now = Date.now() } = {}) {
   const last = ({ id }) => { const { tried, opened, checked, at } = reads.get(id); return Date.parse(tried ?? opened ?? checked ?? at); };
-  const due = jobs.filter((job) => SHOWN.has(viewOf(job)) && /^https?:/.test(job.url) && !refusesSoftware(job.url) && now - last(job) > hours * 3_600_000);
+  const due = jobs.filter((job) => SHOWN.has(viewOf(job)) && /^https?:/.test(job.url) && !refusesSoftware(job.url) && Math.abs(now - last(job)) > hours * 3_600_000); // a day that has not come yet is from a clock that was once wrong
   return [...due.filter(best), ...due.filter((job) => !best(job)).sort((a, b) => last(a) - last(b))];
 }
 

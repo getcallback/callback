@@ -235,8 +235,8 @@ function compileLocationKeyword(keyword) {
   const endsWord = needsLocationBoundary(codePoints.at(-1));
   const prefix = startsWord ? '(?<![\\p{L}\\p{M}\\p{N}])' : '';
   const suffix = endsWord ? '(?![\\p{L}\\p{M}\\p{N}])' : '';
-  const re = new RegExp(`${prefix}${escaped}${suffix}`, 'u');
-  return (lower) => re.test(lower);
+  let re = null; // made at the first text, because these are slow to make and whoever loads this file may never need them
+  return (lower) => (re ??= new RegExp(`${prefix}${escaped}${suffix}`, 'u')).test(lower);
 }
 
 // Washington, DC is also written "D.C." and "District of Columbia", and its city part is the name of a state.
@@ -334,10 +334,11 @@ const US_COUNTRY_ALWAYS_ALLOW = new Set(['united states', 'usa', 'u.s.', 'u.s.a.
 // A state code counts after a comma (", OH") or at the end ("Dublin OH"), never as a word: "in", "or" and "me" are English too.
 function compileUsStateAbbrev(abbr) {
   const escaped = abbr.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const re = new RegExp(`(?:,\\s*${escaped}(?![\\p{L}\\p{M}\\p{N}])|(?:^|[^\\p{L}\\p{M}\\p{N}])${escaped}[^\\p{L}\\p{M}\\p{N}]*$)`, 'u');
+  let re = null; // as above
+  const made = () => (re ??= new RegExp(`(?:,\\s*${escaped}(?![\\p{L}\\p{M}\\p{N}])|(?:^|[^\\p{L}\\p{M}\\p{N}])${escaped}[^\\p{L}\\p{M}\\p{N}]*$)`, 'u'));
   // "Pune, IN" is in India, and the WA of "Perth, WA, Australia" is not Washington.
   return (lower) => lower.includes(abbr)
-    && placesWithoutCountryCode(withoutCityCountryCode(lower, abbr)).some((place) => re.test(withoutOwnRegion(withoutForeignRegionCode(place))));
+    && placesWithoutCountryCode(withoutCityCountryCode(lower, abbr)).some((place) => made().test(withoutOwnRegion(withoutForeignRegionCode(place))));
 }
 
 // A place that ends in the code of another country has no US state: "Bengaluru, Karnataka, IN" is not Indiana.
@@ -425,10 +426,10 @@ const isRemoteUsLabel = (lower) => lower.search(REMOTE_LABEL_WORDS) >= 0 && BARE
 // Cities that boards write without a state, as the whole label. A city of the same name elsewhere is much smaller, or is written with its country.
 const US_CITY_LABELS = new Set([
   ...US_METRO_SPEC.trim().split('\n').flatMap((metro) => metro.split('|').map((city) => city.split(',')[0].toLowerCase().replace(/\bst\./, 'st'))).filter((city) => !knownCity(city)),
-  ...('sf|san francisco bay area|sf bay area|bay area|silicon valley|menlo park|nyc|new york city|brooklyn|manhattan|washington dc|foster city|burlingame|emeryville|culver city|el segundo|fresno|hoboken|pittsburgh|research triangle park|memphis|knoxville|chattanooga|louisville|lexington|richmond|charlottesville|herndon|huntsville|boulder|colorado springs|tucson|albuquerque|reno|boise|honolulu|anchorage|madison|green bay|ann arbor|fort wayne|columbus|cleveland|toledo|cincinnati|saint louis|omaha|lincoln|wichita|tulsa|oklahoma city|baton rouge|jacksonville|tallahassee|gainesville|savannah|el paso|frisco|dallas-fort worth|dfw|rochester|syracuse|ithaca|new haven|worcester').split('|'),
+  ...('sf|la|ny|nj|tx|dc|ct|san francisco bay area|sf bay area|bay area|silicon valley|menlo park|nyc|new york city|brooklyn|manhattan|washington dc|foster city|burlingame|emeryville|culver city|el segundo|fresno|hoboken|pittsburgh|research triangle park|memphis|knoxville|chattanooga|louisville|lexington|richmond|charlottesville|herndon|huntsville|boulder|colorado springs|tucson|albuquerque|reno|boise|honolulu|anchorage|madison|green bay|ann arbor|fort wayne|columbus|cleveland|toledo|cincinnati|saint louis|omaha|lincoln|wichita|tulsa|oklahoma city|baton rouge|jacksonville|tallahassee|gainesville|savannah|el paso|frisco|dallas-fort worth|dfw|rochester|syracuse|ithaca|new haven|worcester').split('|'),
 ]);
-// "NYC (Hybrid)", "Austin HQ": how they work there, or what the office is.
-const withoutOfficeWords = (lower) => withoutRemoteWords(lower.replace(/(?<![\p{L}\p{N}])(?:hybrid|on-?site|in-?office|in-?person|offices?|hq|headquarters|(?:greater|metro|area)(?= )|(?<= )(?:metro|area))(?![\p{L}\p{N}])/gu, ' ').replace(/\b(st|d|c)\./g, '$1'));
+// "NYC (Hybrid)", "Austin HQ", "NY Office / Remote": how they work there, or what the office is.
+const withoutOfficeWords = (lower) => withoutRemoteWords(lower.replace(/(?<![\p{L}\p{N}])(?:hybrid|on-?site|in-?office|in-?person|offices?|hq|hub|headquarters|(?:greater|metro|area)(?= )|(?<= )(?:metro|area))(?![\p{L}\p{N}])/gu, ' ').replace(/\b(st|d|c)\./g, '$1'));
 const inUsCity = (lower) => lower.split(/[;|/·]|\s(?:or|and|&)\s/).some((place) => US_CITY_LABELS.has(withoutOfficeWords(place)) || US_CITY_LABELS.has(withoutRemoteWords(place)));
 // "Remote (US - Continental)", "Anywhere in the US", "Remote, US & Canada". Not "Non-US", nor a shift that somebody elsewhere works: "Bengaluru (US hours)".
 // In capitals only: "us" is a word.
@@ -1015,7 +1016,8 @@ export function normalizeRoleForDedup(role) {
     break;
   }
   // Every script counts: with [a-z0-9] alone, all Japanese titles of one company would share the empty key.
-  return normalizeTextKey(title, ' ');
+  // C++ and C# are written out, or both would be "c" and the second job would be dropped as a copy of the first.
+  return normalizeTextKey(title.replace(/\bc\+\+/g, 'cpp').replace(/\b([cf])#/g, '$1sharp'), ' ');
 }
 
 /**

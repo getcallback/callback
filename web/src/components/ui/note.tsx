@@ -26,7 +26,7 @@ export function Note({ kind = "plain", title, children, action, inText, classNam
       <div className="flex min-w-0 flex-1 flex-wrap items-start gap-3">
         <div className="min-w-0 flex-1 basis-40">
           <p className="font-semibold"><Said>{title}</Said></p>
-          {children && <div className="text-quiet">{Children.map(children, (part) => (typeof part === "string" ? <Said>{part}</Said> : part))}</div>}
+          {children && <div className="text-pretty text-quiet">{Children.map(children, (part) => (typeof part === "string" ? <Said>{part}</Said> : part))}</div>}
         </div>
         {action}
       </div>

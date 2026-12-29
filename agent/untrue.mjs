@@ -7,7 +7,7 @@ import { flat, historyLines, knownNumbers, newWording, numbers, plainNumber, pro
 import { cvOf, readJson, readText, saveKit } from './kits.mjs';
 
 /** A CV's lines about their work, as they read on the page. A summary speaks of several pieces of work, so each of its sentences is a line. */
-export const plainLines = (cv) => [...sentences((cv.summary ?? '').replaceAll('**', '')), ...cv.experience.flatMap((job) => job.bullets), ...(cv.projects ?? []).flatMap((project) => projectLines(project).map((line, i) => (i ? line : `${project.name}: ${line}`)))].map((line) => line.replaceAll('**', ''));
+export const plainLines = (cv) => [...sentences((cv.summary ?? '').replaceAll('**', '')), ...cv.experience.flatMap((job) => job.bullets), ...(cv.projects ?? []).flatMap((project) => projectLines(project).map((line, i) => (i ? line : `${unlinked(project.name)}: ${line}`)))].map((line) => line.replaceAll('**', ''));
 
 // A letter says "I led" where the CV says "Led".
 const bare = (sentence) => flat(fullWords(sentence)).replace(/^i /, '').replace(/[.!?]+$/, '');

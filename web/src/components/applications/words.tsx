@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Changed } from "@/components/ui/changed";
 import { Note } from "@/components/ui/note";
-import { sends } from "@/components/ui/press";
+import { AsWide, sends } from "@/components/ui/press";
 import { Source } from "@/components/ui/source";
 import type { Doubt, Fact, Kit } from "@/lib/agent/types";
 import { doubtsOnce, hintUnder, permitAdded, permitSentence } from "@/lib/applications.mjs";
@@ -17,7 +17,9 @@ import { copyText } from "@/lib/copy";
 import { leftBy } from "@/lib/kept-words.mjs";
 import { spoken } from "@/lib/typeset.mjs";
 import { inLine } from "@/lib/unsaved.mjs";
+import { say } from "@/lib/keep-focus";
 import { useDraft } from "@/lib/use-draft";
+import { onSaveKey } from "@/lib/use-mac";
 import { whenBack } from "@/lib/when-back.mjs";
 import { dropWords, keepWords, keptWords } from "@/lib/use-rewrite";
 import { today } from "./band";
@@ -106,7 +108,8 @@ export function useSaved(name: string, initial: string, save: (text: string, fro
     setState("saved");
     startTransition(() => { setKnown(typed.current); router.refresh(); });
   };
-  return { text, state, change, flush, mine, other };
+  const onKeyDown = (event: React.KeyboardEvent) => onSaveKey(event, async () => { if (await flush()) say("Saved."); });
+  return { text, state, change, flush, onKeyDown, mine, other };
 }
 
 /** Why their words are not saved yet, and what happens next. */
@@ -129,7 +132,7 @@ export function Copy({ text, label = "Copy", what }: { text: string; label?: str
   const copy = async () => { const wrong = await copyText(text); setProblem(wrong); if (!wrong) setCopied(text); };
   return (
     <button type="button" className="link-alone text-sm" onClick={copy}>
-      <span aria-live="polite">{problem ?? (copied === text ? "Copied" : label)}</span>{what && <span className="sr-only">: {what}</span>}
+      <span aria-live="polite">{problem ?? <AsWide most={label.length > 6 ? label : "Copied"}>{copied === text ? "Copied" : label}</AsWide>}</span>{what && <span className="sr-only">: {what}</span>}
     </button>
   );
 }
@@ -177,7 +180,8 @@ const Locked = ({ lock }: { lock: Lock }) => <p data-said className="mb-4 text-s
 
 export function LetterPart({ n, kit, letter, jobId, company, locked, sent, sources }: { n: string; kit: Kit; letter: string; jobId: string | null; company: string; locked: Lock; /** The employer has it, so it stays as it went. */ sent: boolean; sources: Fact[] }) {
   const saved = useSaved(`letter-${n}`, letter, (words, from) => patch(n, { letter: words, from }));
-  const { text, change, flush } = saved;
+  const { text, change, flush, onKeyDown } = saved;
+  const [had] = useState(Boolean(letter));
   const [problem, setProblem] = useState<string | null>(null);
   const rewrite = useWorkItem("letter", jobId ?? "");
   const [wish, setWish] = useDraft(`wish-${n}`, rewrite?.status);
@@ -189,9 +193,10 @@ export function LetterPart({ n, kit, letter, jobId, company, locked, sent, sourc
     <div className="max-w-reading">
       {locked ? <Locked lock={locked} /> : !sent && <Rewritten n={n} kit={kit} />}
       {!letter && kit.letter_unasked && !sent && <p className="mb-4">Their form has no place for a letter, so I wrote none. If you want one, ask below.</p>}
-      {text.trim() && <div className="mb-6 flex items-center gap-6"><Copy text={text} what="the letter" /><a href={`/api/applications/${n}/file?letter`} target="_blank" rel="noreferrer" className="link-alone text-sm">Open as a PDF</a></div>}
+      {/* While nothing is written its place stays, so the sheet does not jump when they take everything out and start again. */}
+      <div className={cn("mb-6 flex items-center gap-6", !text.trim() && "invisible")}><Copy text={text} what="the letter" /><a href={`/api/applications/${n}/file?letter`} target="_blank" rel="noreferrer" className="link-alone text-sm">Open as a PDF</a></div>
       {/* A sheet of paper is white in the dark too, and as long as what is on it. */}
-      <div className={cn("grid", letter && "aspect-[210/297]")}><Textarea aria-label="Letter" readOnly={locked !== null || sent} value={text} onChange={(e) => change(e.target.value)} onBlur={flush} className={`${grow} h-full min-h-64 resize-none rounded-paper border-transparent bg-white px-6 py-8 leading-relaxed text-[#1c1c1e] shadow-paper @reading:px-14 @reading:py-14`} /></div>
+      <div className={cn("grid", (letter || had) && "aspect-[210/297]")}><Textarea aria-label="Letter" readOnly={locked !== null || sent} value={text} onChange={(e) => change(e.target.value)} onBlur={flush} onKeyDown={onKeyDown} className={`${grow} h-full min-h-64 resize-none rounded-paper border-transparent bg-white px-6 py-8 leading-relaxed text-[#1c1c1e] shadow-paper @reading:px-14 @reading:py-14`} /></div>
       <NotSaved of={saved} />
       {!sent && permit && <p className="mt-2 text-sm">{permitAdded(permit, kit.evaluation?.where)} You can take it out here.</p>}
       <Doubts claims={kit.letter_doubts} />
@@ -216,7 +221,7 @@ export function LetterPart({ n, kit, letter, jobId, company, locked, sent, sourc
 
 function Answer({ n, item, locked, sent }: { n: string; item: NonNullable<Kit["answers"]>[number]; locked: Lock; sent: boolean }) {
   const saved = useSaved(`answer-${n}-${item.question}`, item.answer, (answer, from) => patch(n, { question: item.question, answer, from }));
-  const { text, change, flush } = saved;
+  const { text, change, flush, onKeyDown } = saved;
   // One that went out blank takes what they wrote on the form, and stays open while they type it.
   const [blank] = useState(!item.answer);
   const fixed = locked !== null || (sent && !blank);
@@ -226,7 +231,7 @@ function Answer({ n, item, locked, sent }: { n: string; item: NonNullable<Kit["a
         {item.options.length ? (
           <Select value={text} disabled={fixed} onChange={(e) => change(e.target.value)} onBlur={flush}><option value="">Choose one</option>{item.options.map((option) => <option key={option}>{option}</option>)}</Select>
         ) : (
-          <Textarea value={text} readOnly={fixed} onChange={(e) => change(e.target.value)} onBlur={flush} className={`${grow} min-h-11 read-only:bg-fill`} />
+          <Textarea value={text} readOnly={fixed} onChange={(e) => change(e.target.value)} onBlur={flush} onKeyDown={onKeyDown} className={`${grow} min-h-11 read-only:bg-fill`} />
         )}
       </Field>
       <NotSaved of={saved} />

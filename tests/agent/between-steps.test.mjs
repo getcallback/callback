@@ -435,6 +435,9 @@ test('what they promised in an interview stays on Today until they say that it i
   const what = 'Send Ana the link to the map';
   await keepReview(x.n, { on: on(251), hear_by: on(258), thank_you: ['You promised the link.'], promised: [{ what, by: on(255) }] }, root);
   await x.says('Thank X for the interview.'); // the note says that it is coming, so it goes first
+  clock(254);
+  await x.says('Thank X for the interview.', 'You promised X something by tomorrow.'); // the day does not wait for that note
+  clock(251, 12);
   x.sent('Your thank-you');
   clock(252);
   const entry = await x.find();

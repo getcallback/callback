@@ -16,10 +16,11 @@ import { Source } from "@/components/ui/source";
 import { PutRight, SomethingWrong, takeBack, tell, type Wrong } from "@/components/corrections/wrong";
 import { SwitchAccount } from "@/components/settings/claude";
 import { KnownPeople } from "@/components/you/known-people";
+import { send } from "@/components/you/post";
 import { VisaPart } from "@/components/you/visa";
+import { known, read } from "@/lib/ahead";
 import type { Correction, Person } from "@/lib/agent/types";
 import { midSentence, onDay } from "@/lib/interviews/words.mjs";
-import { STOPPED } from "@/lib/stopped";
 import { ended } from "@/lib/typeset.mjs";
 import { whenBack } from "@/lib/when-back.mjs";
 import { PitchPart } from "./pitch-part";
@@ -36,17 +37,11 @@ const BOARD_HOSTS = /(greenhouse\.io|ashbyhq\.com|lever\.co|myworkdayjobs\.com|k
 /** A stage that is short enough stands beside the name. A longer one is among the facts. */
 const inTheTop = (stage: string) => Boolean(stage) && stage !== "unknown" && stage.length < 40;
 
-/** Read from a route, or write to it when there is a `body`. Throws a sentence to show. */
-async function call<T>(path: string, body?: object): Promise<T> {
-  const res = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : { cache: "no-store" })
-    .catch(() => { throw new Error(STOPPED); });
-  const answer = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
-  if (!res.ok || !answer) throw new Error(answer?.error ?? (body ? "That did not save. Try again." : "This company did not load."));
-  return answer;
-}
+/** Where all about one company is. */
+export const detailOf = (company: string) => `/api/companies?company=${encodeURIComponent(company)}`;
 
 export function CompanyDetail({ row, country, onAvoid, onStudied }: { row: CompanyRow; country: string; onAvoid: (id: string, avoid: Avoided | null) => void; onStudied: (id: string, now: Pick<CompanyRow, "studied">) => void }) {
-  const [detail, setDetail] = useState<CompanyDetailData | null>(null);
+  const [detail, setDetail] = useState(() => known<CompanyDetailData>(detailOf(row.name)));
   /** Why the company did not load, and why the last button they pressed did nothing. */
   const [problem, setProblem] = useState<string | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
@@ -61,9 +56,7 @@ export function CompanyDetail({ row, country, onAvoid, onStudied }: { row: Compa
   useEffect(() => {
     let live = true;
     setProblem(null);
-    call<CompanyDetailData>(`/api/companies?company=${encodeURIComponent(row.name)}`)
-      .then((data) => { if (live) setDetail(data); })
-      .catch((err: Error) => { if (live) setProblem(err.message); });
+    read<CompanyDetailData>(detailOf(row.name)).then((data) => { if (live) setDetail(data); }, (err: Error) => { if (live) setProblem(err.message || "This company did not load."); });
     return () => { live = false; };
   }, [row.name, tries, research?.status, pitched]);
 
@@ -71,11 +64,9 @@ export function CompanyDetail({ row, country, onAvoid, onStudied }: { row: Compa
   const setAvoid = async (avoid: boolean) => {
     setSaving(true);
     setRefused(null);
-    try {
-      onAvoid(row.id, (await call<{ avoid: Avoided | null }>("/api/companies/avoid", { company: row.name, avoid })).avoid);
-    } catch (err) {
-      setRefused((err as Error).message);
-    }
+    const { data, error } = await send<{ avoid: Avoided | null }>("/api/companies/avoid", { company: row.name, avoid });
+    if (data) onAvoid(row.id, data.avoid);
+    setRefused(error);
     setSaving(false);
   };
 
@@ -117,8 +108,8 @@ export function CompanyDetail({ row, country, onAvoid, onStudied }: { row: Compa
       }
       actions={<>
         {busy
-          ? <Button aria-disabled>{research?.step ?? "Starting"}</Button>
-          : !detail && !problem ? <>{!row.studied && <Skeleton className="h-10 w-40 rounded-xl finger:h-11 @max-reading:w-3/5" />}<Skeleton className="h-10 w-40 rounded-xl finger:h-11 @max-reading:w-2/5" /></>
+          ? <Button aria-disabled className="at-work">{research?.step ?? "Starting"}</Button>
+          : !detail && !problem ? <div className="late flex w-full flex-wrap gap-2">{!row.studied && <Skeleton className="h-10 w-40 rounded-xl finger:h-11 @max-reading:w-3/5" />}<Skeleton className="h-10 w-40 rounded-xl finger:h-11 @max-reading:w-2/5" /></div>
           : detail && research?.status !== "waiting" && (!detail.research || failed) && !(failed && research?.final) && <Button variant={detail.research || row.avoid ? "secondary" : "primary"} onClick={lookUp}>{failed ? "Try again" : "Research this company"}</Button>}
         {[[site, "Open their site"], [board, "See their job board"]].filter(([href]) => href).map(([href, label]) => (
           <a key={href} href={href} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "secondary" })}>{label} <ArrowUpRight aria-hidden className="size-4" /></a>
@@ -131,7 +122,7 @@ export function CompanyDetail({ row, country, onAvoid, onStudied }: { row: Compa
       {problem && <Note kind="problem" title={problem} action={<Button size="sm" variant="secondary" onClick={() => setTries((n) => n + 1)}>Try again</Button>} />}
       {row.client && <ClientNote client={row.client} />}
       {row.avoid && <Note title="You asked me to avoid this company." action={<Button size="sm" variant="secondary" disabled={saving} onClick={() => setAvoid(false)}>Stop avoiding it</Button>}>{[row.avoid.reason && ended(row.avoid.reason), row.avoid.since && `On your list since ${midSentence(dateWords(row.avoid.since))}.`, "I skip it when I look for jobs."].filter(Boolean).join(" ")}</Note>}
-      {!detail && !problem && <div className="space-y-4" aria-label="Loading the company"><Skeleton className="h-6 w-4/5" /><Skeleton className="h-6 w-3/5" /><Skeleton className="h-40 w-full" /></div>}
+      {!detail && !problem && <div className="late space-y-4" aria-label="Loading the company"><Skeleton className="h-6 w-4/5" /><Skeleton className="h-6 w-3/5" /><Skeleton className="h-40 w-full" /></div>}
       {detail && !detail.research && !research && <p className="text-sm text-quiet">I look for funding news, reviews, pay and interview reports. It takes about a minute.</p>}
       {detail && <Reading detail={detail} country={country} avoided={Boolean(row.avoid)} failed={failed} onAgain={busy || failed || research?.status === "waiting" ? undefined : lookUp} />}
       {detail && (right ? <PutRight key={right.id} about={{ company: row.name }} kind={right.kind as Wrong} entry={right} title="Saved." onLine={(entry) => { setRight(entry); reload(); }} onUndo={unsay} /> : (
@@ -211,7 +202,7 @@ function Jobs({ jobs, fake, passed, company, watched: loaded, avoided }: { jobs:
       )}
       <div className="mt-4 flex flex-wrap items-center gap-2">
         {!all && jobs.length > JOBS_AT_FIRST && <Button variant="secondary" onClick={() => setAll(true)}>Show all {jobs.length}</Button>}
-        {!avoided && <Watch company={company} watched={loaded} />}
+        {!avoided && <Watch key={`${loaded}`} company={company} watched={loaded} />}
       </div>
     </section>
   );
@@ -226,13 +217,12 @@ function Watch({ company, watched: loaded }: { company: string; watched: boolean
   const ask = async (write: boolean) => {
     setBusy(true);
     setProblem(null);
-    try {
-      const answer = await call<{ board: { url: string; jobs: number } | null; watched: boolean }>("/api/companies/watch", { company, write });
-      setBoard(answer.board);
-      setWatched(answer.watched);
-    } catch (err) {
-      setProblem((err as Error).message);
+    const { data, error } = await send<{ board: { url: string; jobs: number } | null; watched: boolean }>("/api/companies/watch", { company, write });
+    if (data) {
+      setBoard(data.board);
+      setWatched(data.watched);
     }
+    setProblem(error);
     setBusy(false);
   };
   if (watched) return <p className="text-sm text-quiet">I check their job board every time I look for new jobs.</p>;

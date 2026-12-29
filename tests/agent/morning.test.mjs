@@ -519,7 +519,8 @@ test('each company gets its best job prepared before any gets a second', () => {
 test('every job on show is opened again: the good ones first, then the longest unopened', () => {
   const now = Date.parse('2026-01-02T12:00Z');
   const job = (id, score) => ({ id, company: id, title: 't', url: 'https://acme.com/1', score, state: 'read', trust: { verdict: 'verified' }, read: { min_years: 3 } });
-  const reads = new Map([['old', { at: '2026-01-01T01:00Z' }], ['fresh', { at: '2025-12-01T01:00Z', checked: '2026-01-02T11:00Z' }], ['weak', { at: '2025-12-02T01:00Z' }], ['older', { at: '2025-12-01T01:00Z' }], ['tried', { at: '2025-11-01T01:00Z', tried: '2026-01-02T11:00Z' }], ['gone', { at: '2025-11-01T01:00Z' }]]);
+  const reads = new Map([['old', { at: '2026-01-01T01:00Z' }], ['fresh', { at: '2025-12-01T01:00Z', checked: '2026-01-02T11:00Z' }], ['weak', { at: '2025-12-02T01:00Z' }], ['older', { at: '2025-12-01T01:00Z' }], ['tried', { at: '2025-11-01T01:00Z', tried: '2026-01-02T11:00Z' }], ['gone', { at: '2025-11-01T01:00Z' }], ['ahead', { at: '2026-12-01T01:00Z' }]]);
+  assert.deepEqual(dueForRecheck([job('ahead', 4.4)], reads, { now }).length, 1, 'opened on a day that has not come yet, by a clock that was wrong');
   assert.deepEqual(dueForRecheck([job('weak', 3.6), job('older', 3.2), job('old', 4.5), job('fresh', 4.5), job('tried', 3), { ...job('gone', 4), trust: { verdict: 'closed' } }, { ...job('old', 4.6), url: 'https://www.linkedin.com/jobs/view/1' }], reads, { now }).map((j) => j.id), ['old', 'older', 'weak']);
 });
 

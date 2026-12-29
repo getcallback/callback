@@ -204,6 +204,12 @@ async function plain(url, opts, load) {
   return loaded.body;
 }
 
+/** Whether an answer is the whole piece of that version. The page of a network that wants a login, or half a piece, must not be kept as one. */
+function isPiece({ status, etag, headers, body }, version) {
+  const [, from, to] = headers['content-range']?.match(/^bytes (\d+)-(\d+)\//) ?? [];
+  return status === 206 && etag === version && body.length === to - from + 1;
+}
+
 async function fulfill(store, key, url, opts, load, method) {
   const entry = await readEntry(store, key);
   // A piece belongs to one version of its file, so it never grows old.
@@ -237,7 +243,7 @@ async function fulfill(store, key, url, opts, load, method) {
   };
   store.stats.misses++;
   // Not saved, but the callers that wait for this answer still need its status and headers.
-  if (loaded.noStore) return { text: saved.body, entry: saved };
+  if (loaded.noStore || (opts.version && !isPiece(saved, opts.version))) return { text: saved.body, entry: saved };
   remember(store, key, saved);
   await writeEntry(store, key, saved);
   return { text: saved.body, entry: saved };

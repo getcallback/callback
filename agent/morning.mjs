@@ -41,7 +41,7 @@ import { askEmployers, findEmployers, recheck } from './recheck.mjs';
 import { run } from './run.mjs';
 import { WORTH_APPLYING } from './score.mjs';
 import { signedFor } from './settle.mjs';
-import { givesLess, isOnFiles, partOf } from './sources.mjs';
+import { givesLess, isOnFiles, isOnIndex, partOf } from './sources.mjs';
 import { plus } from './timeline.mjs';
 import { daysSinceVisit, lastCall, lookedAt, pauseNow, screenNow } from './today.mjs';
 import { aboutRows, rowsLeftOut } from './unread.mjs';
@@ -247,12 +247,12 @@ async function showAlert(text, place) {
   await run('osascript', alertArgs(text));
 }
 
-/** What the scan noticed that they would want to know: the places that stopped giving me jobs, a page they added that I could read only in part, and settings that do nothing. The rest is mine to sort out. */
+/** What the scan noticed that they would want to know: the places that stopped giving me jobs, a day without my largest one, a page they added that I could read only in part, and settings that do nothing. The rest is mine to sort out. */
 export function wentQuiet(warnings, portals) {
   const [followed, boards] = [portals?.tracked_companies ?? [], portals?.job_boards ?? []];
   const mine = new Set(loadEmployers().map(({ name }) => name));
   const added = new Set([...followed.filter(({ name }) => !mine.has(name)), ...boards].map(({ name }) => partOf(name)));
-  return warnings.filter((line) => added.has(line) || isOnFiles(line) || givesLess(line));
+  return warnings.filter((line) => added.has(line) || isOnFiles(line) || givesLess(line) || isOnIndex(line));
 }
 
 const FINDING = 'Finding and reading jobs';

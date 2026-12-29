@@ -10,6 +10,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Back } from "@/components/ui/back";
 import { Note } from "@/components/ui/note";
 import { Press } from "@/components/ui/press";
+import { Takes } from "@/components/ui/takes";
 import { useRouter } from "@/lib/use-router";
 import { whenBack } from "@/lib/when-back.mjs";
 import type { TalkView } from "@/lib/you/types";
@@ -70,7 +71,7 @@ export function TalkScreen({ initial }: { initial: TalkView }) {
     return (
       <Room>
         <Title>I am choosing what to ask you</Title>
-        <Steps steps={[{ words: "I am reading your CV and everything you told me, so that I ask only what they do not say. This takes less than a minute, and they wait here if you leave.", done: false }]} stopped={false} className="letters" />
+        <Steps steps={[{ words: "I am reading your CV and everything you told me, so that I ask only what they do not say. This takes less than a minute, and my questions wait here if you leave.", done: false }]} stopped={false} className="letters" />
       </Room>
     );
   }
@@ -79,7 +80,7 @@ export function TalkScreen({ initial }: { initial: TalkView }) {
       <Room>
         <Title>{open.length ? "Good. We go on whenever you like." : "Thank you. That is all I wanted to ask."}</Title>
         {added && <div className="mt-6"><AddedNote added={added} /></div>}
-        <p data-said data-wait className="mt-3 text-pretty text-quiet">I am writing lines for your CV from what you told me. This takes about a minute. They will be on Today too.</p>
+        <p data-said data-wait className="at-work mt-3 text-pretty text-quiet">I am writing lines for your CV from what you told me. <Takes seconds={60} /> They will be on Today too.</p>
         {goOn && <div className="mt-6">{goOn}</div>}
       </Room>
     );

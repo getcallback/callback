@@ -1,10 +1,34 @@
+"use client";
+
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
+import { Note } from "@/components/ui/note";
 import { PagePicture } from "@/components/ui/page-picture";
 import { AskReview, CvReview } from "./cv-review";
 import { TellMe } from "./tell-me";
 import type { Kit } from "@/lib/agent/types";
 import { doubtsOnce, permitAdded } from "@/lib/applications.mjs";
+
+/** A save of the CV takes less. What waits longer in this browser waits for them. */
+const SAVED_BY_MS = 10_000;
+/** Edits of this CV that are not saved: they closed its page too soon, or I have a question about them. An employer would get the CV without them. */
+export function EditsLeft({ n }: { n: string }) {
+  const [waits, setWaits] = useState(false);
+  useEffect(() => {
+    const look = () => {
+      try {
+        setWaits(Object.keys(localStorage).filter((key) => key.startsWith(`callback:cv:${n}:`)).some((key) => { const kept = JSON.parse(localStorage.getItem(key) ?? "null"); return Boolean(kept?.cv) && Date.now() - (kept.at ?? 0) > SAVED_BY_MS; }));
+      } catch {
+        // Storage is off or the draft is broken, so there is nothing to finish.
+      }
+    };
+    look();
+    const timer = setInterval(look, SAVED_BY_MS / 4);
+    return () => clearInterval(timer);
+  }, [n]);
+  return waits && <Note title="Your CV does not have your last edits yet." action={<Link href={`/applications/${n}/cv`} className={buttonVariants({ variant: "secondary", size: "sm" })}>Finish them</Link>}>The PDF is the version from before them.</Note>;
+}
 
 /** `open`: it has not gone out, so what I ask and what they tell me can still change it. After that, it is only there to read. */
 export function CvPart({ n, kit, cv, jobId, company, open }: { n: string; kit: Kit; cv: NonNullable<Kit["cv"]>; jobId: string | null; company: string; open: boolean }) {

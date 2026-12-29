@@ -5,6 +5,7 @@ import { after, before, describe, test } from "node:test";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import "../helpers/web-ts-alias-loader.mjs";
+import { standInControls } from "../helpers/stand-in-controls.mjs";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync as writeSync } from "node:fs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -35,7 +36,7 @@ const dataRoot = mkdtempSync(join(tmpdir(), "handoff-flow-"));
 mkdirSync(join(dataRoot, "config"));
 const profileFile = join(dataRoot, "config", "profile.yml");
 const writeProfile = (text) => writeSync(profileFile, text);
-writeProfile('apply:\n  handoff_hosts: ["gupy.io", "portal.test."]\n');
+writeProfile('apply:\n  handoff_hosts: ["hiring-gate.test", "portal.test."]\n');
 const previousRoot = process.env.CALLBACK_ROOT;
 process.env.CALLBACK_ROOT = dataRoot;
 after(() => {
@@ -49,7 +50,7 @@ const { openSession, refusedDestination, finalizeDrivenSession, getSession } = a
 const { driveSession } = await import("../../src/lib/apply/drive.ts");
 const { classifyEmpty, tryApplyTrigger } = await import("../../src/lib/apply/diagnose.ts");
 
-const LISTED = "https://acme.gupy.io/jobs/123";
+const LISTED = "https://acme.hiring-gate.test/jobs/123";
 
 function quietPage(current = "https://careers.acme.test/role") {
   return {
@@ -61,16 +62,7 @@ function quietPage(current = "https://careers.acme.test/role") {
 function pageWithApplyLink(href) {
   const gotos = [];
   const clicks = [];
-  const apply = {
-    count: async () => 1,
-    isVisible: async () => true,
-    innerText: async () => "Apply",
-    evaluate: async () => ({ tag: "a", type: "", role: "link", inForm: false, text: "Apply" }),
-    getAttribute: async (name) => (name === "href" ? href : null),
-    click: async () => {
-      clicks.push("apply");
-    },
-  };
+  const apply = standInControls([{ text: "Apply", href, facts: { tag: "a", type: "", role: "link", inForm: false, text: "Apply" }, click: () => clicks.push("apply") }]);
   return {
     gotos,
     clicks,
@@ -82,8 +74,9 @@ function pageWithApplyLink(href) {
       goto: async (to) => {
         gotos.push(to);
       },
-      locator: () => ({ first: () => ({ count: async () => 0, getAttribute: async () => null }), evaluateAll: async () => [] }),
-      getByRole: () => ({ or: () => ({ first: () => apply }) }),
+      locator: () => standInControls(),
+      getByRole: () => apply,
+      frames() { return [this]; },
     },
   };
 }
@@ -100,7 +93,7 @@ describe("apply.handoff_hosts through the real Apply entry points", { concurrenc
     const result = await openSession(LISTED);
     assert.equal(globalThis.__applyLaunchAttempts, 0);
     assert.equal(result.unsupported.vendor, "handoff");
-    assert.equal(result.unsupported.label, "gupy.io");
+    assert.equal(result.unsupported.label, "hiring-gate.test");
     assert.equal(result.unsupported.postingUrl, LISTED);
   });
 
@@ -131,7 +124,7 @@ describe("apply.handoff_hosts through the real Apply entry points", { concurrenc
       await openSession(LISTED).catch(() => null);
       assert.ok(globalThis.__applyLaunchAttempts > 0, "no list, so the browser is tried as before");
     } finally {
-      writeProfile('apply:\n  handoff_hosts: ["gupy.io", "portal.test."]\n');
+      writeProfile('apply:\n  handoff_hosts: ["hiring-gate.test", "portal.test."]\n');
     }
   });
 
@@ -159,8 +152,8 @@ function careerPageLandingOn(landsOn, closed, onGoto) {
       throw new Error("document is not defined");
     },
     waitForSelector: async () => null,
+    getByRole: () => standInControls(),
   };
-  const none = { count: async () => 0, isVisible: async () => false, getAttribute: async () => null, click: async () => {}, first() { return this; }, or() { return this; } };
   const context = {
     route: async () => {},
     routeWebSocket: async () => {},
@@ -191,8 +184,8 @@ function careerPageLandingOn(landsOn, closed, onGoto) {
     },
     frames: () => [frame],
     mainFrame: () => frame,
-    locator: () => ({ first: () => none, evaluateAll: async () => [] }),
-    getByRole: () => none,
+    locator: () => standInControls(),
+    getByRole: () => standInControls(),
   };
   return { isConnected: () => false, newContext: async () => context };
 }
@@ -208,15 +201,15 @@ describe("the host list is read once per Apply session", { concurrency: 1 }, () 
     globalThis.__coIdleTimer = undefined;
     globalThis.__coHeadedBrowser = undefined;
     globalThis.__applyCareerPage = undefined;
-    writeProfile('apply:\n  handoff_hosts: ["gupy.io", "portal.test."]\n');
+    writeProfile('apply:\n  handoff_hosts: ["hiring-gate.test", "portal.test."]\n');
   });
 
   test("a profile that breaks after the window opens cannot leave it open", async () => {
-    writeProfile('apply:\n  handoff_hosts: ["gupy.io"]\n');
+    writeProfile('apply:\n  handoff_hosts: ["hiring-gate.test"]\n');
     const closed = [];
     globalThis.__coHeadedBrowser = undefined;
     globalThis.__applyCareerPage = () =>
-      careerPageLandingOn(LISTED, closed, () => writeProfile('apply:\n  handoff_hosts: ["gupy.io"\n'));
+      careerPageLandingOn(LISTED, closed, () => writeProfile('apply:\n  handoff_hosts: ["hiring-gate.test"\n'));
     const result = await openSession("https://careers.acme.test/jobs/1");
     assert.deepEqual(closed, [true], "the Apply window was closed");
     assert.equal(result.unsupported?.vendor, "handoff", "the redirect onto a listed host is still refused");
@@ -249,8 +242,8 @@ function careerPageMovingOnScroll(movesTo, closed, fields = APPLICATION_FIELDS, 
       return { title: "Apply", fields };
     },
     waitForSelector: async () => null,
+    getByRole: () => standInControls(),
   };
-  const none = { count: async () => 0, isVisible: async () => false, getAttribute: async () => null, click: async () => {}, first() { return this; }, or() { return this; } };
   const context = {
     route: async () => {},
     routeWebSocket: async () => {},
@@ -281,8 +274,8 @@ function careerPageMovingOnScroll(movesTo, closed, fields = APPLICATION_FIELDS, 
     },
     frames: () => [frame],
     mainFrame: () => frame,
-    locator: () => ({ first: () => none, evaluateAll: async () => [] }),
-    getByRole: () => none,
+    locator: () => standInControls(),
+    getByRole: () => standInControls(),
   };
   return { isConnected: () => false, newContext: async () => context };
 }
@@ -291,7 +284,7 @@ describe("the final host check before a session is kept", { concurrency: 1 }, ()
   let restore;
   before(() => {
     restore = setHostResolver(async () => ["93.184.216.34"]);
-    writeProfile('apply:\n  handoff_hosts: ["gupy.io"]\n');
+    writeProfile('apply:\n  handoff_hosts: ["hiring-gate.test"]\n');
   });
   after(() => {
     restore?.();
@@ -299,7 +292,7 @@ describe("the final host check before a session is kept", { concurrency: 1 }, ()
     globalThis.__coIdleTimer = undefined;
     globalThis.__coHeadedBrowser = undefined;
     globalThis.__applyCareerPage = undefined;
-    writeProfile('apply:\n  handoff_hosts: ["gupy.io", "portal.test."]\n');
+    writeProfile('apply:\n  handoff_hosts: ["hiring-gate.test", "portal.test."]\n');
   });
 
   test("a page that moves to a listed host while the form is recovered is refused, not registered", async () => {
@@ -370,13 +363,14 @@ function careerPageEmbedding(frameUrl, closed, { pageFields = [], frameFields = 
       return { title: "Acme role", fields: pageFields };
     },
     waitForSelector: async () => null,
+    getByRole: () => standInControls(),
   };
   const child = {
     url: () => frameUrl,
     evaluate: async (fn) => (counting(fn) ? controls : { title: "", fields: frameFields }),
     waitForSelector: async () => null,
+    getByRole: () => standInControls(),
   };
-  const none = { count: async () => 0, isVisible: async () => false, getAttribute: async () => null, click: async () => {}, first() { return this; }, or() { return this; } };
   const context = {
     route: async () => {},
     routeWebSocket: async () => {},
@@ -406,8 +400,8 @@ function careerPageEmbedding(frameUrl, closed, { pageFields = [], frameFields = 
     },
     frames: () => [main, child],
     mainFrame: () => main,
-    locator: () => ({ first: () => none, evaluateAll: async () => [] }),
-    getByRole: () => none,
+    locator: () => standInControls(),
+    getByRole: () => standInControls(),
   };
   return { isConnected: () => false, newContext: async () => context };
 }
@@ -416,7 +410,7 @@ describe("a form embedded from another host", { concurrency: 1 }, () => {
   let restore;
   before(() => {
     restore = setHostResolver(async () => ["93.184.216.34"]);
-    writeProfile('apply:\n  handoff_hosts: ["gupy.io"]\n');
+    writeProfile('apply:\n  handoff_hosts: ["hiring-gate.test"]\n');
   });
   after(() => {
     restore?.();
@@ -424,7 +418,7 @@ describe("a form embedded from another host", { concurrency: 1 }, () => {
     globalThis.__coIdleTimer = undefined;
     globalThis.__coHeadedBrowser = undefined;
     globalThis.__applyCareerPage = undefined;
-    writeProfile('apply:\n  handoff_hosts: ["gupy.io", "portal.test."]\n');
+    writeProfile('apply:\n  handoff_hosts: ["hiring-gate.test", "portal.test."]\n');
   });
 
   test("a listed host's form inside an unlisted page is refused", async () => {
@@ -466,7 +460,7 @@ describe("the streamed drive refuses a listed host", { concurrency: 1 }, () => {
   let previousPath;
   before(() => {
     restore = setHostResolver(async () => ["93.184.216.34"]);
-    writeProfile('apply:\n  handoff_hosts: ["gupy.io"]\n');
+    writeProfile('apply:\n  handoff_hosts: ["hiring-gate.test"]\n');
     // A stand-in claude first on PATH: when a refusal is missed, this runs in place of the real one and leaves a mark.
     fakeBin = mkdtempSync(join(tmpdir(), "handoff-drive-bin-"));
     writeSync(join(fakeBin, "claude"), `#!/bin/sh\ntouch "${join(fakeBin, "ran")}"\necho '{"action":"stuck","reason":"fake"}'\n`, { mode: 0o755 });
@@ -481,7 +475,7 @@ describe("the streamed drive refuses a listed host", { concurrency: 1 }, () => {
     globalThis.__coIdleTimer = undefined;
     globalThis.__coHeadedBrowser = undefined;
     globalThis.__applyCareerPage = undefined;
-    writeProfile('apply:\n  handoff_hosts: ["gupy.io", "portal.test."]\n');
+    writeProfile('apply:\n  handoff_hosts: ["hiring-gate.test", "portal.test."]\n');
   });
 
   const openUnlisted = async (closed, control) => {
@@ -544,7 +538,7 @@ describe("the streamed drive refuses a listed host", { concurrency: 1 }, () => {
 
   test("a page that moves while the planner thinks is refused, even when the reply is \"stuck\"", { skip: shFixture }, async () => {
     // The destination check sees nothing before the first step, and a listed host once the planner has replied.
-    const hit = { vendor: "handoff", label: "gupy.io", postingUrl: LISTED };
+    const hit = { vendor: "handoff", label: "hiring-gate.test", postingUrl: LISTED };
     let checks = 0;
     const refused = async () => (++checks > 1 ? hit : null);
     const frame = { url: () => "https://careers.acme.test/jobs/1", evaluate: async () => { throw new Error("document is not defined"); } };

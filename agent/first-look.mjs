@@ -20,7 +20,7 @@ import { loadKit, readJson, readText, writeWhole } from './kits.mjs';
 import { findLogos } from './logos.mjs';
 import { whileOnline } from './online.mjs';
 import { onePerCompanyFirst } from './prepare-best.mjs';
-import { changedBy, choose, oneEach, profileNotes, readPost, waitingJobs, worthAnotherTry } from './read-jobs.mjs';
+import { changedBy, choose, nearThem, oneEach, profileNotes, readPost, waitingJobs, worthAnotherTry } from './read-jobs.mjs';
 import { KEEP_OUT } from './refused.mjs';
 import { researchCompany } from './research.mjs';
 import { run } from './run.mjs';
@@ -66,12 +66,14 @@ const SYSTEMS = ['greenhouse', 'ashby', 'lever', 'workable', 'gem', 'recruitee',
 const ENOUGH_FOUND = 300;
 const LOCAL_SYSTEMS = { India: ['keka', 'darwinbox', 'zoho_recruit'], Germany: ['personio'], Austria: ['personio'], Switzerland: ['personio'], Netherlands: ['personio'], Spain: ['personio'] };
 const FIRST_EMPLOYERS = 40;
+/** On a day without the index. */
+const MORE_EMPLOYERS = 200;
 /** One list with most of the jobs of a first search on it. When it is down, what I found is not all there is. */
 const INDEX = 'Open job index';
 
 /** Their own search, cut down to what answers in seconds: the best employers for them and the open index. */
-export function quickPortals(portals, { country, remote, cities, tracks }) {
-  return scanList({ ...portals, max_posting_age_days: FRESH_DAYS, tracked_companies: bestEmployers({ country, remote, cities, tracks, limit: FIRST_EMPLOYERS, quick: true }),
+export function quickPortals(portals, { country, remote, cities, tracks }, employers = FIRST_EMPLOYERS) {
+  return scanList({ ...portals, max_posting_age_days: FRESH_DAYS, tracked_companies: bestEmployers({ country, remote, cities, tracks, limit: employers, quick: true }),
     job_boards: [{ name: INDEX, provider: 'stapply', systems: [...SYSTEMS.slice(0, 2), ...(LOCAL_SYSTEMS[country] ?? []), ...SYSTEMS.slice(2)], enough: ENOUGH_FOUND, enabled: true }] }, []);
 }
 
@@ -124,24 +126,32 @@ async function lookOnce(want, root, step, { script = runIn(lookDir(root), root),
     step('Going through employers’ own job boards');
     await writeSetup(dir, m, setup.want);
     const portals = path.join(dir, 'portals.yml');
-    writeFileSync(portals, JSON.stringify(quickPortals(loadYaml(readFileSync(portals, 'utf8')), { ...facts, country: facts.base }))); // JSON is YAML
-    const scan = await whileOnline((signal) => script('engine/scan.mjs', ['--quiet'], signal));
-    progress(root, { missed: Boolean(scan?.stdout.includes(`✗ ${INDEX}: `)) }); // with --json one silent board would end the whole look
+    const wanted = loadYaml(readFileSync(portals, 'utf8'));
+    /** @returns {Promise<boolean>} whether the index was missed */
+    const scan = async (employers) => {
+      writeFileSync(portals, JSON.stringify(quickPortals(wanted, { ...facts, country: facts.base }, employers))); // JSON is YAML
+      const done = await whileOnline((signal) => script('engine/scan.mjs', ['--quiet'], signal));
+      return Boolean(done?.stdout.includes(`✗ ${INDEX}: `)); // with --json one silent board would end the whole look
+    };
+    // The second time asks the index once more too. The boards I read a minute ago come from my own copy.
+    const missed = (await scan()) && !moved() && (await scan(MORE_EMPLOYERS));
+    progress(root, { missed });
     if (moved()) return;
   }
 
   let picked = goesOn ? last.picked : undefined;
   if (picked === undefined) {
     const waiting = waitingJobs(readText(list));
-    const found = oneEach(waiting);
+    const where = { place: placeWords(facts), cities: facts.cities, cv: readText(path.join(dir, 'cv.md')) };
+    const found = oneEach(waiting, nearThem(where));
     // One that is no longer on the list is in a place they do not want now.
     for (const read of kept) if (waiting.some(({ id }) => id === read.id)) saveRead(read, dir);
     stage(root, 'choose', { found: found.length });
     step(`Choosing the best of ${found.length} ${found.length === 1 ? 'job' : 'jobs'}`);
-    const chosen = found.length ? await pick(found, { work: [setup.want.tracks.map((track) => track.name).join(', '), ...facts.wish.map(({ words }) => `In their own words: "${words}"`)].join('. '), cv: readText(path.join(dir, 'cv.md')), working: setup.want.working, place: placeWords(facts), cities: facts.cities, years: facts.years, doctorate: facts.doctorate }) : [];
+    const chosen = found.length ? await pick(found, { work: [setup.want.tracks.map((track) => track.name).join(', '), ...facts.wish.map(({ words }) => `In their own words: "${words}"`)].join('. '), ...where, working: setup.want.working, years: facts.years, doctorate: facts.doctorate }) : [];
     if (moved()) return;
-    // The rest stay on the list, for the full search to read.
-    writeWhole(list, pipelineOf([...chosen, ...found.filter((job) => !chosen.includes(job))]));
+    // The rest stay on the list, for the full search to read, with the copies in other cities: a scan never finds one again that it has seen.
+    writeWhole(list, pipelineOf([...chosen, ...waiting.filter((job) => !chosen.includes(job))]));
     picked = chosen.length;
     progress(root, { picked });
   }

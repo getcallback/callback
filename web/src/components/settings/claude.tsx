@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Note } from "@/components/ui/note";
+import { AsWide } from "@/components/ui/press";
 import { Skeleton } from "@/components/ui/skeleton";
 import { askAccount, useAccount } from "@/components/shell/use-account";
 import { send } from "@/components/you/post";
@@ -23,7 +24,7 @@ export function Command({ children }: { children: string }) {
   return <>
     <div className="flex items-center gap-3 rounded-xl bg-fill py-1 pl-3 pr-1">
       <code className="min-w-0 flex-1 break-words py-2 text-sm">{children}</code>
-      <Button variant="ghost" onClick={copy}>{copied ? "Copied" : "Copy"}<span className="sr-only">: {children}</span></Button>
+      <Button variant="ghost" onClick={copy}><AsWide most="Copied">{copied ? "Copied" : "Copy"}</AsWide><span className="sr-only">: {children}</span></Button>
     </div>
     {problem && <p role="alert" className="text-sm font-medium text-problem">{problem}</p>}
   </>;

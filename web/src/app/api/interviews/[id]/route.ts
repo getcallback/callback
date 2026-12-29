@@ -28,7 +28,7 @@ export async function POST(req: Request, { params }: Context) {
   const root = callbackRoot();
   const agent = await interviews();
   const body = await readJsonObject<{ do?: string; at?: unknown; text?: unknown; seconds?: unknown; spent?: unknown; code?: Partial<Code> | null; straight?: unknown }>(req);
-  const cannot = body?.do === "run" ? null : locked();
+  const cannot = /^(?:run|ready)$/.test(body?.do ?? "") ? null : locked();
   if (cannot) return cannot;
   const found = agent.loadSession(id, root);
   if (!found) return refuse(GONE, 404);
@@ -61,6 +61,10 @@ export async function POST(req: Request, { params }: Context) {
   const long = tooLong(body?.text) ?? tooLong(code?.text);
   if (long) return refuse(long);
 
+  if (body?.do === "ready" && code && last?.answer === null) {
+    await agent.getReady(code.language);
+    return NextResponse.json({ ok: true });
+  }
   if (body?.do === "run" && code && last?.answer === null) {
     try {
       const ran = await agent.runExamples(id, code, root);

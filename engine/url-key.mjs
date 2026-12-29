@@ -99,6 +99,9 @@ const AGGREGATOR_SUPPLEMENT = [
   'himalayas.app',
   'weworkremotely.com',
   'nodesk.co',
+  '4dayweek.io',
+  'getonbrd.com',
+  'arbetsformedlingen.se',
   'themuse.com',
   'echojobs.io',
   // More boards and search sites.
@@ -249,6 +252,11 @@ const AGGREGATOR_POSTING_ID = {
   ),
   // /jobs/{id}-{title}: the number is the job. Without a number it stays unknown.
   'jobicy.com': (u) => /^\/jobs\/(\d+)-[^/]+\/?$/.exec(u.pathname)?.[1] ?? null,
+  // /job/{title}-at-{company}-{id}: the name with its id at the end is the job.
+  '4dayweek.io': (u) => /^\/job\/([a-z0-9-]+)\/?$/.exec(u.pathname)?.[1] ?? null,
+  'arbetsformedlingen.se': (u) => /^\/platsbanken\/annonser\/(\d+)\/?$/.exec(u.pathname)?.[1] ?? null,
+  // /jobs/{category}/{job} and /jobs/{job}: one job, whose name is unique on the board.
+  'getonbrd.com': (u) => /^\/(?:jobs|empleos)\/(?:[a-z-]+\/)?([a-z0-9-]+)\/?$/.exec(u.pathname)?.[1] ?? null,
   // /jobs/{id}-{title}: the number is the job. /company/{company}/jobs/... only redirects there, so it is not read.
   'wellfound.com': (u) => /^\/jobs\/(\d+)-[^/]+\/?$/.exec(u.pathname)?.[1] ?? null,
 };

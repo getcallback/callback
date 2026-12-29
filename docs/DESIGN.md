@@ -90,6 +90,7 @@ The window draws what every Mac app has: the sidebar, the toolbar, the menu bar 
 - **Settings** is a window of its own under ⌘ and the comma, with its six parts in the toolbar, one at a time, and as high as the part.
 - **A CV or a letter is a file.** Space shows it, and it can be shared, printed and dragged into an email.
 - **A question with one way on** is a sheet of the window (`ask`). Escape is always no.
+- **Under the right button** a place of ours opens in a tab or a window, and has no address to copy or share, because that works only on this Mac.
 - **The hand** is only for a link among words and for what opens in the browser. Everything else keeps the arrow.
 
 Nothing exists only in the window. In a browser the page has its own menu, title and Back.
@@ -118,8 +119,14 @@ A list beside what it opens is `PickList`, and nothing else. It brings the keys 
 ## Under the pointer
 
 - Everything that can be pressed answers: a row fills, a quiet button deepens, a link gets its line, and a button gives slightly when pressed (`row`, `press`, `link`). Nothing that cannot be pressed changes.
+- It answers on the way down, before any work: what has a ground turns a shade deeper (`answers`, which `row` and `press` have), and words without one step back (`dims`). Beside its page, a row is chosen then too, when it is pressed with a mouse.
+- What they did shows first and is saved after. When it did not save, it goes back and says so. The words of a button change only for a wait that is longer than a blink, and keep their room (`AsWide`).
+- While I work on something longer, a dot breathes before the words that say how far I am (`at-work`). They can always leave.
 - The whole of a thing reacts, up to its edge, and nothing moves out from under the pointer.
 - Movement only when something changes because of the user.
+- **A choice does not move.** The chosen row, the place in the menu and the page beside the list change in the same moment, as on a Mac.
+- **What goes or comes does**, for 140 to 240ms: the rows close the gap of the one that left (`Glide` in `PickList`), "Go to" comes forward, and where there is room for one pane, what a row opens comes from the right and the list from the left. Nothing moves at the first look at a page, or when a list is narrowed or put in another order.
+- **Nothing grey for less than a moment.** What a row opens is read ahead when it is pressed, and when it stands beside the open one (`readAhead`). A shape shows after 200ms (`late`).
 
 ## What I do alone, and what I ask
 

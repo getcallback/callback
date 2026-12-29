@@ -9,6 +9,7 @@ import { cvMention, mergedWork, normalizeGithubUser } from '../engine/github-evi
 import { getCallbackRoot, getProfilePath } from '../engine/path-resolver.mjs';
 import { extractSkills } from '../engine/skill-extract.mjs';
 import { orderOf } from '../web/src/lib/cv-page/paper.mjs';
+import { LINKS_BELOW } from '../web/src/lib/pdf-text.mjs';
 import { contactFrom, inDigits, isNew, spacedPhone, tidyLink } from '../web/src/lib/you/start.mjs';
 import { aggregateGaps, knownSkillsText } from '../engine/upskill.mjs';
 import { parsePeriod } from '../engine/cv-experience-order.mjs';
@@ -18,7 +19,7 @@ import { DEFAULT_USER_AGENT } from '../engine/user-agent.mjs';
 import { wroteFirst } from './before.mjs';
 import { askClaude } from './claude.mjs';
 import { whoHires } from './companies.mjs';
-import { jobsOf, LISTED, partsOf, plain } from './cv-text.mjs';
+import { jobsOf, LISTED, partsOf, plain, withLink } from './cv-text.mjs';
 import { wordsNeverGiven } from './figures.mjs';
 import { droppedCredit, flat, historyLines, inHistory, inventedLink, inventedNumber, inventedQuote, MONTH, newNames, newWording, plainDigits, plainPauses, problems, sentences, standsIn, tookCredit, unknownName, unlinked } from './grounding.mjs';
 import { loadJobs, viewOf } from './jobs.mjs';
@@ -260,7 +261,7 @@ const pairs = (line) => { const words = flat(line).split(' '); return words.slic
  */
 export function thinLines(cv, told = '') {
   const page = firstCv(cv);
-  const lines = [...(page?.experience ?? []).flatMap((job) => job.bullets), ...(page?.projects ?? []).filter(({ description }) => description).map(({ name, description }) => `${name}: ${description}`)];
+  const lines = [...(page?.experience ?? []).flatMap((job) => job.bullets), ...(page?.projects ?? []).filter(({ description }) => description).map(({ name, description }) => `${unlinked(name)}: ${description}`)];
   // An answer with a figure in it, about the same work in other words, has said what came of it. So has another line of the CV that names the same thing.
   const withFigure = (says) => says.filter(hasFigure);
   const [results, beside] = [withFigure(told.split('\n')), withFigure(lines)];
@@ -308,7 +309,7 @@ export function onPage(page, was, now) {
   const [old, fresh] = [firstCv(was), firstCv(now)];
   if (!fresh) return page;
   // By its words alone: an older page can hold the same line of a school cut in other places.
-  const words = (a) => flat(leaves(a).filter(Boolean).join(' ').replaceAll('**', '').replace(/[(),]/g, ' '));
+  const words = (a) => flat(unlinked(leaves(a).filter(Boolean).join(' ')).replaceAll('**', '').replace(/[(),]/g, ' '));
   const same = (a, b) => words(a) === words(b);
   // On a page with bold words, a new line keeps its own.
   const lines = JSON.stringify(page).includes('**') ? now.split(/\r?\n/).map((line) => line.replace(/^[-*] (?:\*\*[^*]+\*\*\s*(?:\([^)]*\))?\s*(?:--|\u2014)\s*)?/, '')) : [];
@@ -415,7 +416,7 @@ const leaves = (value) => (typeof value === 'string' ? [value] : value && typeof
 export function afterEdit(page, was, now) {
   const next = onPage(page, was, now);
   const same = next.experience.length > page.experience.length ? page : next; // a job with another name is no second job
-  const [before, after, there] = [firstCv(was), firstCv(now), same].map((one) => leaves(one).map((words) => flat(words.replaceAll('**', ''))));
+  const [before, after, there] = [firstCv(was), firstCv(now), same].map((one) => leaves(one).map((words) => flat(unlinked(words).replaceAll('**', ''))));
   return { page: same, still: leaves(same).filter((_, i) => there[i] && before.includes(there[i]) && !after.includes(there[i])) };
 }
 
@@ -532,7 +533,7 @@ export async function githubWork(link, cv, fetchFn = fetch) {
     return page.ok ? (await page.text()).slice(0, most) : '';
   };
   // The CV may give a project's name and not its address. An employer looks for it all the same.
-  const projects = (firstCv(cv)?.projects ?? []).map(({ name }) => flat(name));
+  const projects = (firstCv(cv)?.projects ?? []).map(({ name }) => flat(unlinked(name)));
   const shown = mine.filter((repo) => named(`${user}/${repo.name}`) || projects.includes(flat(repo.name.replace(/[-_]+/g, ' ')))).slice(0, PAGES);
   const [readmes, tops] = await Promise.all([Promise.all(own.slice(0, READMES).map((repo) => readme(repo, 4000))), Promise.all(shown.map((repo) => readme(repo, FIRST_SCREEN)))]);
 
@@ -567,12 +568,16 @@ export const fullYears = (text, thai = /\p{Script=Thai}/u.test(text)) => commonY
 const notWork = (lines) => { const line = lines.find(ownPermit); return line ? `"${line}" is about their own permit, and that is no line of a job or a project. Leave it out. If it is work they did, open the line with the verb of that work.` : null; };
 
 /** A CV in any form as cv.md. The user reads it before it is saved. `theirs`: what they told me is wrong in it. */
+/** The years that words such as "I finished this year", "since June", "an internship last summer" and "laid off yesterday" can mean. In January most of them are about the year before. */
+export function nearYears(said, today = localToday()) {
+  const month = [...said.matchAll(/\b(?:in|since|until|till|from) (\p{L}{3,9})\b(?!\.?,? \d{4})/giu)].some(([, word]) => MONTH.test(word.toLowerCase()));
+  const near = /\b(?:this|current|last|past) (?:year|summer|winter|spring|autumn|fall|month|week|morning)\b|\byesterday\b|(?<!(?:[-\u2013\u2014]|\bto|\btill|\buntil) ?)\btoday\b|\b(?:days?|weeks?|months?) ago\b|\b(?:just|recently) (?:got|been|was|were|lost|left|finished|graduated)\b|\b(?:got|been|was|were) (?:just|recently)\b/i;
+  const year = Number(today.slice(0, 4));
+  return month || near.test(said) ? `${year} ${year - 1}` : '';
+}
+
 export function importCv(source, ask = askClaude, theirs = '') {
   const given = `${source}\n${theirs}`;
-  const year = Number(localToday().slice(0, 4));
-  // "I finished this year", "since June" and "an internship last summer" are dates too.
-  const bare = [...given.matchAll(/\b(?:in|since|until|till|from) (\p{L}{3,9})\b(?!\.?,? \d{4})/giu)].some(([, word]) => MONTH.test(word.toLowerCase()));
-  const years = [(bare || /\b(?:this|current) (?:year|summer|winter|spring|autumn|fall|month)\b|\blast month\b/i.test(given)) && year, /\blast (?:year|summer|winter|spring|autumn|fall)\b/i.test(given) && year - 1].filter(Boolean).join(' ');
   return ask({
     task: 'read_job', schema: CV_SCHEMA, exact: ['markdown'], system: promptText('import-cv.md'), prompt: `Today is ${localToday()}.\n\n<cv>\n${source}\n</cv>${theirs && `\n\n<their_words>\n${theirs}\n</their_words>`}`,
     check: ({ markdown }, attempt = 0) => (/^# CV --/.test(markdown) ? null : 'the first line must be "# CV -- " and the full name.')
@@ -580,7 +585,7 @@ export function importCv(source, ask = askClaude, theirs = '') {
       ?? (attempt === 0 ? jobsOf(markdown).filter((job) => !job.role).map(({ company }) => `"${company}" has no title in bold under it. Use the CV's own words for that work.`)[0] : null)
       // An open end would read as the job they have now.
       ?? (jobsOf(markdown).some((job) => isBreak(job) && /(?:now|present|current|today|[-\u2013\u2014])\s*$/i.test(job.dates)) ? 'a career break that goes on has "Since" and the month it began as its dates.' : null)
-      ?? inventedNumber({ 'the CV': markdown }, `${given}\n${fullYears(given)}\n${years}`) ?? inventedLink(markdown, given)
+      ?? inventedNumber({ 'the CV': markdown }, `${given}\n${fullYears(given)}\n${nearYears(given)}`) ?? inventedLink(markdown, given)
       ?? tookCredit(Object.entries(partsOf(markdown)).flatMap(([section, lines]) => (LISTS.test(section) ? [] : lines.filter((line) => LISTED.test(line)))), `${theirs}\n${source}`)
       ?? notWork(Object.entries(partsOf(markdown)).flatMap(([section, lines]) => (/experience|project/i.test(section) ? lines.filter((line) => LISTED.test(line) && !flat(source).includes(flat(line.replace(LISTED, '')))) : []))) // a line of their CV is theirs, also when it is about visas
       ?? (flat(markdown).length < flat(source).length * 0.6 ? 'a large part of the CV is missing. Keep every job, line and figure.' : null),
@@ -593,11 +598,13 @@ export const site = (link, kind) => { const display = link && tidyLink(link.matc
 /** Someone doubting themselves out loud, as people do when they say what they did: "i dont know much honestly". It is not for a CV, and nobody wants to read it back. */
 export const DOUBTS_SELF = /^\W*(?:(?:but|and|so|well|honestly|to be honest)\b[\s,]*)*(?:sorry\b|i(?:['’]?m| am)? (?:\w+ly )?(?:(?:do|did|have)(?: not|n?['’]?t)|(?:am )?not|have (?:no|nothing|little|never)|know (?:little|nothing|only)|am (?:just|only) an?|(?:just|only) an?|guess)\b|(?:do|did|ca)(?:n?['’]?t| not) (?:know|remember|recall)\b|(?:nothing|not) (?:much|special|big|great|sure|really)\b|no (?:real |work |big )?(?:experience|idea|internships?|job)\b)/i;
 
-/** The name of a section and nothing else, such as "Training and certificates". My copy has its own names for them, and what stood under one is looked for line by line. */
-const SECTION = /^(?:(?:about|academics?|accomplishments?|achievements?|additional|and|awards?|background|career|certificat(?:es?|ions?)|competenc(?:e|es|ies)|contact|core|courses?|details|education|employment|expertise|experience|history|hobbies|honou?rs?|information|interests?|key|languages?|licen[cs]es?|me|objective|other|patents?|personal|professional|profile|projects?|publications?|qualifications?|references?|relevant|selected|skills?|summary|talks|technical|technolog(?:y|ies)|tools|trainings?|volunteering|work)(?:[\s,/&:]+|$))+$/i;
+/** The name of a section and nothing else, such as "Training and certificates" or "Expérience professionnelle". My copy has its own names for them, and what stood under one is looked for line by line. */
+const SECTION = /^(?:(?:about|academics?|accomplishments?|achievements?|additional|and|awards?|background|career|certificat(?:es?|ions?)|competenc(?:e|es|ies)|contact|core|courses?|details|education|employment|expertise|experience|history|hobbies|honou?rs?|information|interests?|key|languages?|licen[cs]es?|me|objective|other|patents?|personal|professional|profile|projects?|publications?|qualifications?|references?|relevant|selected|skills?|summary|talks|technical|technolog(?:y|ies)|tools|trainings?|volunteering|work|areas of|expériences?|professionnelles?|formations?|diplômes|compétences|centres d['’]intérêts?|loisirs|langues|et|berufliche[rn]?|berufserfahrung|erfahrung(?:en)?|werdegang|persönliche|daten|angaben|ausbildung|kenntnisse|fähigkeiten|interessen|und|experiencia|laboral|profesional|formación|académica|datos|personales|habilidades|intereses|y|experiência|profissional|formação|acad[êé]mica|dados|pessoais|competências|esperienz[ae]|lavorativ[ae]|professional[ei]|istruzione|formazione|competenze|dati|personali|e|doświadczenie|zawodowe|dane|osobowe)(?:[\s,/&:]+|$))+$/i;
 
 /** What some CVs have at their end, and no employer needs to read one. My copy leaves it out, and does not ask for it back. */
-const PERSONAL = /^(?:(?:date|place) of birth|d\.?o\.?b\.?|birth ?(?:date|day)|age|gender|sex|marital status|(?:father|mother|husband|wife|spouse)(?:['\u2019]?s)? name|nationality|citizenship|religion|caste|blood group|(?:passport|aadhaa?r|pan)(?: (?:no|number|card|details))*\.?)(?:\s*:|\s+[\u2013-]\s)|\bI (?:hereby|solemnly) declare\b/i;
+const PERSONAL = /^(?:(?:date|place) of birth|d\.?o\.?b\.?|birth ?(?:date|day)|age|gender|sex|marital status|(?:father|mother|husband|wife|spouse)(?:['\u2019]?s)? name|nationality|citizenship|religion|caste|blood group|state of origin|local government area|(?:passport|aadhaa?r|pan)(?: (?:no|number|card|details))*\.?)(?:\s*:|\s+[\u2013-]\s)|\bI (?:hereby|solemnly) declare\b|^(?:(?:references?|referees?)\b\W*)?(?:(?:are|will be) )?(?:available|furnished|provided) (?:up)?on request\W*$/i;
+/** The same in the languages of Europe, where most CVs have it, and what stands above and below a CV and says nothing of them: its name, a page number, the day they signed it. */
+const PERSONAL_ELSEWHERE = /^(?:geburts(?:datum|ort|tag)|geboren|staatsangehörigkeit|nationalität|familienstand|(?:date|lieu) de naissance|née? le|nationalité|situation (?:familiale|de famille)|état civil|(?:fecha|lugar) de nacimiento|nacionalidad|estado civil|data de nascimento|nacionalidade|(?:data|luogo)(?: e (?:data|luogo))? di nascita|nazionalità|cittadinanza|stato civile|geboorte(?:datum|plaats)|nationaliteit|burgerlijke staat|data urodzenia|narodowość|stan cywilny)(?:\s*:|\s+[\u2013-]\s|\s+(?:am\s+)?\d)|^curriculum vit(?:ae|æ)(?: (?:of|von|de) .{1,40})?$|^(?:page|seite|página|pagina|strona) \d+(?:\D{1,5}\d+)?$|^(?:(?:last )?updated\b|stand\s*:).{0,20}\d{4}$|^(?:place\s*:.*)?date\s*:\s*\d{1,2}[\s./-]/i;
 /** How a CV says that a job goes on: "till date", "bis heute". My copy says "Present". */
 const GOES_ON = /(?<=\d)[\s,–—-]*(?:(?:up to|till|until|to|bis|à|a|até|hasta|fino a|tot) )?(?:date|now|present|today|current|ongoing|heute|jetzt|aujourd['’]hui|ce jour|en cours|présent|(?:la )?(?:actualidad|fecha)|presente|hoy|hoje|atual|o momento|oggi|in corso|heden)\W*$/iu;
 const SINCE = /^\W*(?:since|seit|depuis|desde|dal|sinds)\s+(.*\d)\W*$/iu;
@@ -607,8 +614,9 @@ function hasTime(copy, line) {
   return /^[\d/]+-(?:present|[\d/]+)$/.test(time) && new RegExp(`(?<![\\d/])${time}(?![\\d/])`).test(bareForm(copy));
 }
 /** What of theirs my copy of their CV lost, in words for them. `said`: what they are told about it already. */
-export function leftOff(source, markdown, said = []) {
-  const missing = (from, into) => newWording(from.split('\n').map((line) => line.replace(/^[\s•*-]+/, '')).filter((line) => /\p{Ll}/u.test(line) && !line.startsWith('#') && !SECTION.test(line.trim()) && /\s/.test(line.trim())), [into, ...said], 1).filter((line) => !DOUBTS_SELF.test(line) && !PERSONAL.test(line) && !ownPermit(line));
+export function leftOff(given, markdown, said = []) {
+  const [source] = given.split(`\n${LINKS_BELOW}\n`);
+  const missing = (from, into) => newWording(from.split('\n').map((line) => line.replace(/^[\s•*-]+/, '')).filter((line) => /\p{Ll}/u.test(line) && !line.startsWith('#') && !SECTION.test(line.trim()) && !PERSONAL_ELSEWHERE.test(line.trim()) && /\s/.test(line.trim())), [into, ...said], 1).filter((line) => !DOUBTS_SELF.test(line) && !PERSONAL.test(line) && !ownPermit(line));
   const quoted = (lines) => lines.map((line) => `“${line.length > 120 ? `${line.slice(0, 117)}...` : line.replace(/\.$/, '')}”`).join(', ');
   // A line whose years my copy wrote out is still there.
   // What they said of their permit can run over two lines, and the second one has no word of it.
@@ -657,7 +665,7 @@ const topOf = (parts) => plain((parts[Object.keys(parts).find((name) => /summary
 export const ownSummary = (cv) => { const words = topOf(partsOf(cv)); return isTitle(words) ? '' : words; };
 
 /** What they made outside a job stands with their projects on the page, whatever its section is called. */
-const MADE = /project|experiment|case.?stud/i;
+const MADE = /project|experiment|case.?stud|open.?source/i;
 /** "Talk about Kafka in small teams, 2023." is a title with its year at the right, like every date on the page. */
 function datedAtEnd(line) {
   const words = line.replace(/(?<=\p{L}{4}|\d|[)"'\u201D\u2019])\.$/u, ''); // "Kite Inc." keeps its own
@@ -688,9 +696,9 @@ export function firstCv(cv) {
     },
     sections: { experience: jobs.some((job) => !isIntern(job)) ? 'Professional Experience' : 'Experience', projects: 'Projects', education: 'Education', skills: 'Skills', ...(awards.length ? { awards: awards.join(', ') } : {}) },
     experience,
-    projects: bullets(MADE).map((line) => { const [, title, badge = '', description = ''] = line.match(/^\*\*(.+?)\*\*\s*(?:\(((?:[^()]|\([^()]*\))*)\))?\s*(?:--|\u2014|:)?\s*(.*)$/) ?? [null, plain(line)]; return { name: plain(title), badge, description: plain(description) }; }),
-    skills: [...bullets(/skill/i), ...(spoken ? [`**Languages:** ${spoken}`] : [])].map((line) => { const [, category = '', items] = line.match(/^\*\*(.+?):?\*\*:?\s*(.*)$/) ?? [null, '', line]; return { category, items: plain(items).split(/,\s*(?![^(]*\))/).join(' | ') }; }),
-    awards: bullets(AWARDS).map((line) => ({ ...datedAtEnd(plain(line)), org: '' })),
+    projects: bullets(MADE).map((line) => { const [, title, badge = '', description = ''] = line.match(/^(\*\*.+?\*\*|\[[^\]]+\]\([^)\s]+\))\s*(?:\(((?:[^()]|\([^()]*\))*)\))?\s*(?:--|\u2014|:)?\s*(.*)$/) ?? [null, line]; return { name: withLink(title), badge, description: withLink(description) }; }),
+    skills: [...bullets(/skill/i), ...(spoken ? [`**${bullets(/skill/i).some((line) => /^\*\*languages\b/i.test(line)) ? 'Spoken languages' : 'Languages'}:** ${spoken}`] : [])].map((line) => { const [, category = '', items] = line.match(/^\*\*(.+?):?\*\*:?\s*(.*)$/) ?? [null, '', line]; return { category, items: plain(items).split(/,\s*(?![^(]*\))/).join(' | ') }; }),
+    awards: bullets(AWARDS).map((line) => ({ ...datedAtEnd(withLink(line)), org: '' })),
     certifications: bullets(/certif|\bcourses\b/i).map((line) => ({ title: plain(line), url: line.match(/\((https?:[^)]+)\)/)?.[1] ?? '' })),
     education: nested(cv, /education/i).map(({ words: line, under }) => { const [, words, year = '', description = ''] = datesInBrackets(line).replace(/\s+(?:--|[\u2013\u2014])\s+/g, ', ').match(/^(.*?)(?:\s*\(((?:[^()]|\([^()]*\))*\d{4}(?:[^()]|\([^()]*\))*)\)(?:,\s*(.+))?)?$/); return { ...degreeOf(words), year, description: [description, ...under].filter(Boolean).join('. ') }; }),
   };

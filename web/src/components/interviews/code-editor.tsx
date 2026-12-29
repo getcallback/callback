@@ -3,8 +3,8 @@
 import { useEffect, useRef } from "react";
 import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
-import { bracketMatching, HighlightStyle, indentOnInput, indentUnit, StreamLanguage, type StreamParser, syntaxHighlighting } from "@codemirror/language";
-import { Compartment, EditorState, Prec, Transaction } from "@codemirror/state";
+import { bracketMatching, getIndentUnit, HighlightStyle, indentOnInput, indentUnit, StreamLanguage, type StreamParser, syntaxHighlighting } from "@codemirror/language";
+import { Compartment, countColumn, EditorState, Prec, type StateCommand, Transaction } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 
@@ -41,6 +41,18 @@ const look = [
   ])),
 ];
 
+/** Behind a word Tab goes on to the next stop, as in every editor. In front of the words, or with some picked, it indents the lines. */
+const tabOn: StateCommand = ({ state, dispatch }) => {
+  const [{ empty, head }] = state.selection.ranges;
+  const line = state.doc.lineAt(head);
+  const before = line.text.slice(0, head - line.from);
+  if (state.selection.ranges.length > 1 || !empty || !before.trim()) return false;
+  const step = getIndentUnit(state);
+  const insert = state.facet(indentUnit) === "\t" ? "\t" : " ".repeat(step - (countColumn(before, state.tabSize) % step));
+  dispatch(state.update(state.replaceSelection(insert), { scrollIntoView: true, userEvent: "input" }));
+  return true;
+};
+
 /** The editor itself, kept apart so that only a coding round loads it. Esc, then Tab, leaves it. */
 export default function CodeEditor({ autoFocus = false, value, onChange, language, step, onSend, labelledBy, describedBy }: {
   autoFocus?: boolean; value: string; onChange: (code: string) => void; language: string; step: string; onSend: () => void; labelledBy: string; describedBy: string;
@@ -61,7 +73,7 @@ export default function CodeEditor({ autoFocus = false, value, onChange, languag
         extensions: [
           Prec.highest(keymap.of([{ key: "Mod-Enter", run: send }])),
           lineNumbers(), history(), indentOnInput(), bracketMatching(), closeBrackets(), EditorState.tabSize.of(4), look, mode.current.of([]),
-          keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
+          keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, { key: "Tab", run: tabOn }, indentWithTab]),
           EditorView.contentAttributes.of({ "aria-labelledby": labelledBy, "aria-describedby": describedBy }),
           EditorView.updateListener.of((update) => {
             const text = update.state.doc.toString();

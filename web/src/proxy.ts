@@ -44,5 +44,6 @@ function answerTo(req: NextRequest) {
 }
 
 // Everything except build assets, which carry nothing of the person's. The pages count as much as /api: a page that points its
-// own domain at 127.0.0.1 (DNS rebinding) reads them as same-origin, and only the guard sees the wrong Host.
-export const config = { matcher: "/((?!_next/static|_next/image|favicon.ico).*)" };
+// own domain at 127.0.0.1 (DNS rebinding) reads them as same-origin, and only the guard sees the wrong Host. An address that
+// leads nowhere counts too, such as /favicon.ico: Next answers it with a page, and each page names companies they look at.
+export const config = { matcher: "/((?!_next/static/).*)" };

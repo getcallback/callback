@@ -12,7 +12,7 @@ import { changeCheck, stillInvented, wrongFigures } from './figures.mjs';
 import { flat, historyLines, inventedPay, isTheirTool, leakedPay, numbers, sameCount, saysMore, sentences, sharedWords, thingsIn, yearsGiven, yearsIn } from './grounding.mjs';
 import { loadKit } from './kits.mjs';
 import { approvedCv, paperFor, privatePay, readProfile } from './person.mjs';
-import { run } from './run.mjs';
+import { printPdf } from './printer.mjs';
 import { permitWords } from './sponsor.mjs';
 import { aboutThem, theirWords } from './told.mjs';
 import { tellable } from './research.mjs';
@@ -128,8 +128,10 @@ export function choiceWithoutProof({ question, options = [] }, answer, own) {
     const fits = (years) => (number.length ? holdsYears(inDigits(answer), years) : years >= least);
     shown = things.length ? yearsGiven(things, own, fits) : lines.some((line) => yearsIn(line).some(fits) && backs(line));
   } else {
-    if (kind === 'years' || !(options.length || answer.split(/\s+/).length < 5) || !(things.length || ASKS_WORK.test(question))) return [];
     const known = thingsIn(own);
+    // In "Yes, I ran it for five years" only the question says what "it" is.
+    if (kind !== 'years' && !options.length && answer.split(/\s+/).length > 4) return /^\W*(?:yes|ja|oui)\b/i.test(answer) ? things.filter((thing) => !known.includes(thing)) : [];
+    if (kind === 'years' || !(things.length || ASKS_WORK.test(question))) return [];
     if (!things.length && !sharedWords(claimOf(question), question, ANY_LINE)) return []; // "Do you have relevant work experience?"
     shown = things.every((thing) => known.includes(thing)) && lines.some((line) => backs(line) && (things.length || sharedWords(`${claimOf(question)} ${answer}`, line, ANY_LINE)) && number.every((n) => (inDigits(line).match(FIGURE) ?? []).includes(n)));
   }
@@ -161,7 +163,7 @@ export async function letterPdf(n, root = getCallbackRoot()) {
   for (const size of [11, 10, 9.2]) {
     writeFileSync(`${base}.html`, letterHtml(kit, profile.candidate, paper, size));
     try {
-      await run(process.execPath, [path.join(CODE_ROOT, 'engine/generate-pdf.mjs'), `${base}.html`, `${base}.pdf`, `--format=${paper}`, '--kind=cover', `--report=${n}`, '--max-pages=1', '--strict-pages', '--skip-fact-check'], { cwd: root, maxBuffer: 8e6 });
+      await printPdf(`${base}.html`, `${base}.pdf`, `--format=${paper}`, '--kind=cover', `--report=${n}`, '--max-pages=1', '--strict-pages', '--skip-fact-check');
       return `${base}.pdf`;
     } catch (err) {
       const [, letters] = err.stderr?.match(/No font on this computer has these letters: (.+)/) ?? [];

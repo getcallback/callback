@@ -14,6 +14,7 @@ import { StillOld } from "@/components/you/still-old";
 import { cn } from "@/lib/cn";
 import { fits } from "@/lib/room";
 import { say } from "@/lib/keep-focus";
+import { letterOn } from "@/lib/commands.mjs";
 import { copyText } from "@/lib/copy";
 import { native } from "@/lib/native";
 import { useCommand } from "@/lib/use-command";
@@ -66,6 +67,13 @@ const together = (was: (Stays & { same?: boolean }) | null, next: Stays): Stays 
   unsent: next.unsent,
 });
 
+/** A save: the page it was given and the version that page has now, or null when it was not saved. */
+type Saving = Promise<{ sent: Cv; version: string } | null>;
+/** The save of each page that they have just left, while it is on its way. */
+const left = new Map<string, Saving>();
+/** The versions that this window saved. A page that was on its way while they went on writing, or came back, can still bring one. */
+const ours = new Set<string>();
+
 export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
   const router = useRouter();
   const [state, send] = useReducer(step, { cv: file.cv, past: [], future: [], by: "other", last: null });
@@ -115,11 +123,25 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
   const [ready, setReady] = useState(false);
   /** Edits from before, on the CV with their details as they are now. */
   const laid = (edits: Cv) => withEdits(saved.cv, edits, [file.history, saved.cv, { ...edits, experience: [] }], { unsaved: true });
+  /** They are back before the save of what they left has ended. Until then nothing else is saved, and nothing that comes in is news. */
+  const [held, setHeld] = useState(() => left.has(key));
+  const brought = useRef<Cv | null>(null);
+  const cameBack = useEffectEvent((is: Awaited<Saving>) => {
+    setHeld(false);
+    const sent = brought.current;
+    if (!is || is.version === saved.version || !sent) return;
+    const now = afterSave(sent, sent);
+    ours.add(saved.version); // the page can still have the version that this save took the place of
+    send({ type: "saved", sent, now });
+    setSaved({ cv: now, version: is.version, hasPdf: true });
+  });
+  useEffect(() => void left.get(key)?.then((is) => cameBack(is)), [key]);
+  const asSaved = (edits: Cv) => JSON.stringify(withEdits(saved.cv, edits, [file.history, saved.cv, edits]));
   const bringBack = useEffectEvent(() => {
     try {
       read.current = Object.keys(localStorage).filter((one) => one === key || one.startsWith(`${key}:`));
-      const kept = openKept(read.current.map((one) => JSON.parse(localStorage.getItem(one) ?? "null")), file.version);
-      if (kept.cv) change(laid(kept.cv)); // it saves itself in a moment, and Undo takes it back
+      const kept = openKept(read.current.map((one) => JSON.parse(localStorage.getItem(one) ?? "null")), file.version, (edits) => asSaved(edits) === asSaved(saved.cv));
+      if (kept.cv) change(brought.current = laid(kept.cv)); // it saves itself in a moment, and Undo takes it back
       setOlder(kept.older);
     } catch {
       // Storage is off or the draft is broken: start from the saved CV.
@@ -141,7 +163,7 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
 
   // The agent's new version arrives as new props. It goes on the page as one more step, so Undo brings the old one back.
   const arrive = useEffectEvent(() => {
-    if (file.version === saved.version || ours.current.has(file.version)) return;
+    if (held || file.version === saved.version || ours.has(file.version)) return;
     const before = new Set(linesOf(cv).map(({ text }) => text));
     if (dirty) setOlder([...older, cv]);
     // What they changed in how it looks stays: I wrote its words again.
@@ -154,7 +176,7 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
     setStays(null);
     setRewritten(true);
   });
-  useEffect(() => arrive(), [file.version]);
+  useEffect(() => arrive(), [file.version, held]);
   const rewrite = useWorkItem("cv", job?.jobId ?? "");
   const wasBusy = useRef(false);
   useEffect(() => {
@@ -173,18 +195,18 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
     if (error) { setPages(was); setFailure({ error }); }
   };
 
-  /** The versions that this window saved. A page that was on its way while they went on writing can still bring one. */
-  const ours = useRef(new Set<string>());
   /** The page I did not save. It is not asked for again until something in it is different. */
   const refused = useRef<Cv | null>(null);
   /** What they said is true, until a save has it. */
   const yes = useRef<string[]>([]);
-  const save = useEffectEvent(async () => {
-    if (saving) return;
-    if (!dirty && saved.hasPdf) return say("Saved.");
+  /** The save that is on its way. */
+  const underway = useRef<Saving>(Promise.resolve(null));
+  const put = (page: Cv, version: string, vouch: string[]) => fetch("/api/cv-page", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ n: job?.n ?? null, version, cv: page, vouch }) });
+  const saveNow = async () => {
     setSaving(true);
     say("Checking the facts.");
     const [sent, vouch] = [cv, [...yes.current]];
+    let is: { sent: Cv; version: string } | null = null;
     const fail = (why: Failure) => {
       const more = yes.current.length > vouch.length;
       if (!more) refused.current = sent;
@@ -197,11 +219,12 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
       if (path && !writing) setPicked({ need: null, path });
     };
     try {
-      const res = await fetch("/api/cv-page", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ n: job?.n ?? null, version: saved.version, cv: sent, vouch }) });
+      const res = await put(sent, saved.version, vouch);
       const body = await res.json();
       if (res.ok) {
         const now = afterSave(sent, sent);
-        ours.current.add(body.version);
+        ours.add(body.version);
+        is = { sent, version: body.version };
         yes.current = yes.current.filter((one) => !vouch.includes(one));
         send({ type: "saved", sent, now });
         setSaved({ cv: now, version: body.version, hasPdf: true });
@@ -214,17 +237,45 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
       fail({ error: "The app did not answer, so nothing was saved. Your edits are still here." });
     }
     setSaving(false);
+    return is;
+  };
+  const save = useEffectEvent(() => {
+    if (saving || held) return;
+    if (!dirty && saved.hasPdf) return say("Saved.");
+    underway.current = saveNow();
   });
+  /** They go to another page before what they wrote last is saved. It is saved all the same, after the save that is on its way, or the CV would go out without it. What cannot be saved waits here for them. */
+  const leave = useEffectEvent(() => {
+    if (!dirty) return;
+    const last = async (): Saving => {
+      const before = await (saving ? underway.current : left.get(key) ?? null);
+      if (cv === refused.current) return null;
+      let is = before;
+      if (before?.sent !== cv) {
+        const res = await put(before ? afterSave(cv, before.sent) : cv, before?.version ?? saved.version, [...yes.current]);
+        if (!res.ok) return null;
+        is = { sent: cv, version: ((await res.json()) as { version: string }).version };
+        ours.add(is.version);
+      }
+      if (older.length) localStorage.setItem(mine, JSON.stringify({ version: saved.version, at: Date.now(), older }));
+      else localStorage.removeItem(mine);
+      router.refresh();
+      return is;
+    };
+    const going = last().catch(() => null).finally(() => { if (left.get(key) === going) left.delete(key); });
+    left.set(key, going);
+  });
+  useEffect(() => () => leave(), []);
   const askSave = useCallback(() => { refused.current = null; setWriting(null); setSaveAsked((was) => was + 1); }, []);
   const [saveAsked, setSaveAsked] = useState(0);
   useEffect(() => { if (saveAsked) void save(); }, [saveAsked]);
   // It saves by itself once they are done with a line, and never while they write in it.
   const settle = useEffectEvent(() => { if (cv !== refused.current) void save(); });
   useEffect(() => {
-    if (!ready || !dirty || saving || writing) return;
+    if (!ready || !dirty || saving || held || writing) return;
     const timer = setTimeout(settle, SAVE_AFTER_MS);
     return () => clearTimeout(timer);
-  }, [ready, dirty, saving, writing, cv]);
+  }, [ready, dirty, saving, held, writing, cv]);
 
   /** What I ask about the page as it is now. A line that they changed since is checked again. */
   const questions = useMemo(() => (failure?.problems ?? []).filter(({ path }) => !path || !failure?.cv || JSON.stringify(getAt(failure.cv, path)) === JSON.stringify(getAt(cv, path))), [failure, cv]);
@@ -234,7 +285,7 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
 
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     if (event.defaultPrevented || !(event.metaKey || event.ctrlKey)) return;
-    const pressed = event.key.toLowerCase();
+    const pressed = letterOn(event);
     const typing = (event.target as HTMLElement).matches('textarea, input:not([type="range"], [type="radio"], [type="color"])'); // there it takes back what they typed
     if (pressed === "s") askSave();
     else if (/^[zy]$/.test(pressed) && !typing) (event.shiftKey || pressed === "y" ? redo : undo)();
@@ -359,7 +410,8 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
             <Link href={job ? `/applications/${job.n}` : "/you"} onClick={stepBack} aria-label={back} title={back} className={cn("press -ml-1 grid size-8 shrink-0 place-items-center rounded-lg text-quiet hover:bg-fill hover:text-ink finger:size-11", IN_WINDOW)}><ArrowLeft aria-hidden className="size-5" /></Link>
             <div className="min-w-0">
               <h1 className="text-base font-semibold in-data-[window=mac]:sr-only"><span className="block truncate">{job ? unnamed(`Your CV for ${job.company}`) : "Your CV"}</span></h1>
-              <p className="flex gap-3 text-xs text-quiet"><span className={cn("max-w-full shrink-0", (questions.length > 0 || failure) && !saving && "font-medium text-careful")}>{says}</span>{job && <span className="min-w-0 truncate">{job.title}</span>}</p>
+              {/* As wide as what it says while it saves, so the tools beside it stay where they are. */}
+              <p className="flex gap-3 text-xs text-quiet"><span className={cn("max-w-full shrink-0 before:invisible before:block before:h-0 before:content-['Checking_the_facts'] @beside/page:before:content-['1_question_before_I_save']", (questions.length > 0 || failure) && !saving && "font-medium text-careful")}>{says}</span>{job && <span className="min-w-0 truncate">{job.title}</span>}</p>
             </div>
           </div>
         )}
@@ -375,7 +427,7 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
               {/* A question stands beside its line while they are in it, and up here while they are elsewhere. */}
               {questions.filter((problem) => !here.includes(problem)).map(ask)}
               {job && job.untrue.length > 0 && saved.version === file.version && <Note title="This CV is not ready to send.">You told me this is not true: {job.untrue.map((line) => `“${line.replace(/\.$/, "")}”`).join(", ")}. Change it here.</Note>}
-              {failure && !questions.length && (!failure.problems?.length || failure.stale) && <Note kind="problem" title={failure.error} action={failure.stale ? <Button size="sm" variant="secondary" onClick={() => { ours.current.clear(); router.refresh(); }}>Show the new version</Button> : dirty && <Button size="sm" variant="secondary" aria-disabled={saving} onClick={() => askSave()}>Try again</Button>} />}
+              {failure && !questions.length && (!failure.problems?.length || failure.stale) && <Note kind="problem" title={failure.error} action={failure.stale ? <Button size="sm" variant="secondary" onClick={() => { ours.clear(); router.refresh(); }}>Show the new version</Button> : dirty && <Button size="sm" variant="secondary" aria-disabled={saving} onClick={() => askSave()}>Try again</Button>} />}
               {older.length > 0 && <Note title={dirty ? "I kept other edits you had not saved." : "This CV changed after your last edits."} action={<span className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" onClick={() => { change(job ? older[0] : laid(older[0])); setOlder([...older.slice(1), ...(dirty ? [cv] : [])]); }}>Bring my edits back</Button><Button size="sm" variant="ghost" onClick={() => setOlder([])}>Discard them</Button></span>}>{dirty ? "If you bring them back, I also keep the ones on the page now." : "This is the newer version."}</Note>}
               {rewritten && <Note kind="good" title="The new version is on the page." action={<Button size="sm" variant="secondary" onClick={() => { undo(); setFresh(null); }}>Undo</Button>}>{fresh?.size ? `${fresh.size === 1 ? "1 line" : `${fresh.size} lines`} changed.` : ""}</Note>}
               {still.length > 0 && (

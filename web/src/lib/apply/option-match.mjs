@@ -4,6 +4,7 @@
  * leaves the field for the person.
  */
 
+import { USPS_STATES } from "../us-states.mjs";
 import { checkboxSelections } from "./checkbox-options.mjs";
 
 /** Words that make the option say something else than the answer behind them: "Less than 30 days" is not 30 days. */
@@ -52,7 +53,9 @@ function countryName(text) {
   }
   return countries.get(text) ?? text;
 }
-const placeParts = (text) => folded(text).split(/ ?[,;|/()] ?| [-–—] /).filter(Boolean).map((part) => CITY.get(part) ?? countryName(part));
+const STATE = new Map(USPS_STATES);
+/** "Austin, TX" stands as "Austin, Texas, United States" in the list of a form, so a state behind a city is always its two letters. */
+const placeParts = (text) => folded(text).split(/ ?[,;|/()] ?| [-–—] /).filter(Boolean).map((part, i) => CITY.get(part) ?? ((i && STATE.get(part)) || countryName(part)));
 
 /** Whether a question is about a place, whose list can say more or less than I know. */
 export const asksPlace = (label) => /(?<!\p{L})(?:locat\p{L}+|city|town|country|based|live|living|reside\p{L}*|place|standort|wohnort|ort|stadt|land|ville|pays|ciudad|país|cidade|woonplaats)(?!\p{L})/iu.test(label ?? "");

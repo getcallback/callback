@@ -15,7 +15,7 @@ import { isDay, RIGHTS, TOLD, TRACKS, yearsWords } from '../web/src/lib/you/star
 import { askClaude } from './claude.mjs';
 import { askedEnough, change, factsOf, KINDS, guessesFor, loadMeeting, payGuess, questionsOf, startLooking } from './first-meeting.mjs';
 import { flat, inventedNumber, inventedQuote, nameIn, plainDigits, plainPauses, problems } from './grounding.mjs';
-import { firstCv, fullYears, importCv, leftOff, notToldYet } from './grow.mjs';
+import { firstCv, fullYears, importCv, leftOff, nearYears, notToldYet } from './grow.mjs';
 import { codesOf, yearsWorked } from './person.mjs';
 import { list, shape } from './schema.mjs';
 import { problemOf } from './work.mjs';
@@ -78,7 +78,7 @@ export function checkIntro(intro, cv, theirs = '', today = localToday()) {
   const source = `${cv}\n${theirs}`;
   const unsaid = yearsIn(`${intro.text} ${intro.proof}`).find((years) => !yearsIn(source).includes(years));
   const thai = /\p{Script=Thai}/u.test(source);
-  const off = intro.jobs.flatMap(({ dates, from, to }) => [from, to].filter(Boolean).map((day) => [day, dates])).find(([day, dates]) => !/^\d{4}(?:-\d\d)?$/.test(day) || !fullYears(`${dates}\n${theirs}`, thai).includes(day.slice(2, 4)));
+  const off = intro.jobs.flatMap(({ dates, from, to }) => [from, to].filter(Boolean).map((day) => [day, dates])).find(([day, dates]) => !/^\d{4}(?:-\d\d)?$/.test(day) || !`${fullYears(`${dates}\n${theirs}`, thai)} ${nearYears(source, today)}`.includes(day.slice(2, 4)));
   const open = !theirs && intro.jobs.find(({ dates, from, to }) => from && !to && dates.match(/\b(?:19|20)\d\d\b/g)?.length > 1);
   const gendered = [intro.text, intro.proof, ...intro.questions.map((q) => q.ask), ...intro.unsure.map((u) => u.what)].join(' ').match(GENDERED)?.find((word) => !WORDS_FOR[chosen(theirs)]?.test(word));
   return problems(

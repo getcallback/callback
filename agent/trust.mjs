@@ -23,7 +23,7 @@ const JOB_BOARDS = new Set(`linkedin.com naukri.com naukrigulf.com cutshort.io h
   shine.com timesjobs.com freshersworld.com internshala.com updazz.com placementindia.com unstop.com hirect.in hasjob.co uplers.com weekday.works weekday.technology jobs.weekday.works clanx.ai
   turing.com toptal.com crossover.com arc.dev upwork.com freelancer.com contra.com usebraintrust.com andela.com jobgether.com jobright.ai simplify.jobs tealhq.com himalayas.app
   ycombinator.com workatastartup.com speedrun-talent-network.com trueup.io startup.jobs remoterocketship.com remoteok.com remoteok.io remotive.com weworkremotely.com workingnomads.com
-  jobspresso.co dailyremote.com jobicy.com nodesk.co 4dayweek.io echojobs.io devitjobs.com aijobs.net ai-jobs.net levels.fyi otta.com welcometothejungle.com dice.com ziprecruiter.com
+  jobspresso.co dailyremote.com jobicy.com nodesk.co 4dayweek.io getonbrd.com arbetsformedlingen.se echojobs.io devitjobs.com aijobs.net ai-jobs.net levels.fyi otta.com welcometothejungle.com dice.com ziprecruiter.com
   simplyhired.com builtin.com jobleads.com bebee.com jobilize.com whatjobs.com learn4good.com xing.com arbeitsagentur.de totaljobs.com reed.co.uk seek.com.au jobstreet.com jobsdb.com bayt.com gulftalent.com`.split(/\s+/));
 /** Boards with a site for each country: indeed.co.uk, de.indeed.com, foundit.sg. */
 const BOARD_NAMES = /(?:^|\.)(?:indeed|glassdoor|monster|foundit|stepstone|jooble|talent|careerjet|adzuna)\.(?:com?\.)?[a-z]{2,3}$/;
@@ -173,7 +173,7 @@ export function correctJob(ids, said, root) {
 export function judge(entry, { company, page, signs = signsOf(entry), elsewhere, now = new Date() }) {
   const said = saidOf(entry);
   if (CORRECTIONS[said]) return CORRECTIONS[said](company);
-  if (entry.state === 'closed' && said !== 'open') return entry.trust;
+  if (entry.state === 'closed' && said !== 'open') return entry.trust ?? { verdict: 'closed', reasons: ['It is no longer open'] }; // a line that somebody changed by hand can lack the reason
   const ageDays = ageOf(entry, page, now);
   const trust = trustVerdict({
     url: entry.url, company, page, signs, elsewhere, opened: openedOn(entry), ageDays, notFound: entry.not_found,

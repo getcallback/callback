@@ -5,7 +5,7 @@ import { asksPlace, ONLY_A_START, pickOption, pickPlace, sameAnswer, sameChoices
 import { phoneParts } from "./phone.mjs";
 import { checkboxSelections } from "./checkbox-options.mjs";
 import { unsupportedInAppAts } from "./unsupported-ats.mjs";
-import { pickApplicationHref } from "./apply-link.mjs";
+import { pickApplicationHref, pickApplyControl, SAYS_APPLY } from "./apply-link.mjs";
 import { armSubmitBlock, factsOf, SUBMIT_WORDING } from "./drive-action.mjs";
 import { isSubmitControl } from "./submit-guard.mjs";
 
@@ -28,7 +28,7 @@ export function statusBlock(status: number | null | undefined, headers: Record<s
 }
 
 const CONSENT_ROOTS =
-  '#onetrust-banner-sdk, #CybotCookiebotDialog, #truste-consent-track, .qc-cmp2-container, #usercentrics-root, [id*="cookie" i][class*="banner" i], [class*="cookie-consent" i], [aria-label*="cookie" i]';
+  '#onetrust-banner-sdk, #CybotCookiebotDialog, #truste-consent-track, .qc-cmp2-container, #usercentrics-root, [id*="cookie" i][class*="banner" i], [class*="cookie-consent" i], [class*="cookiePolicy" i], [aria-label*="cookie" i]';
 const CONSENT_BUTTONS = [
   "#onetrust-reject-all-handler",
   "#CybotCookiebotDialogBodyButtonDecline",
@@ -42,13 +42,12 @@ const CONSENT_BUTTONS = [
 const CONSENT_NAMES = [/^(reject|decline|deny|refuse|(use )?(only )?(strictly )?(necessary|essential))/i, /^(accept|allow|agree|got it|i agree)/i];
 
 /** Click a control on a page that is only being opened. The page refuses to submit from here until showApply() hands it
- *  over. A control that cannot be read, or a page that cannot be blocked, is not clicked. */
-async function clickToOpen(control: Locator, timeout: number): Promise<boolean> {
+ *  over. A control that cannot be read, or a page that cannot be blocked, is not clicked. null: something covers it. */
+async function clickToOpen(control: Locator, timeout: number): Promise<boolean | null> {
   const armed = await control.evaluate(armSubmitBlock, SUBMIT_WORDING).then(() => true, () => false);
   const facts = armed && (await control.evaluate(factsOf, null).catch(() => null));
   if (!facts || isSubmitControl(facts)) return false;
-  await control.click({ timeout }).catch(() => {});
-  return true;
+  return control.click({ timeout }).then(() => true, () => null);
 }
 
 /** Close a cookie overlay that covers the form. Looks inside the banner only, and refuses the cookies when it can. */
@@ -191,53 +190,59 @@ export async function waitForBlankPopup(page: Page, before: Map<OpenPage, string
   await page.waitForTimeout(1000).catch(() => {});
 }
 
-/** No form yet: go to the application link, or click the first visible Apply control (NEVER a submit). A link to a
- *  refused host is returned as `{ blocked }` and is not opened. */
-export async function tryApplyTrigger(page: Page, handoffHosts?: string[]): Promise<boolean | { blocked: string } | { followed: Map<OpenPage, string> }> {
+/** The buttons and links in a frame that may open the form, visible ones only. pickApplyControl says which one does. */
+export const applyControls = (frame: Page | Frame): Locator => frame.getByRole("button", { name: SAYS_APPLY }).or(frame.getByRole("link", { name: SAYS_APPLY })).filter({ visible: true });
+
+/** No form yet: go to the application link, or click the Apply control (NEVER a submit). A link to a refused host is
+ *  returned as `{ blocked }` and is not opened. */
+export async function tryApplyTrigger(page: Page, handoffHosts?: string[]): Promise<boolean | { blocked: string } | { followed: Map<OpenPage, string>; link?: string }> {
+  const follow = async (href: string | null): Promise<{ blocked: string } | { followed: Map<OpenPage, string> } | null> => {
+    if (!href) return null;
+    const blocked = await blockedTriggerHref(page, href, handoffHosts);
+    if (blocked) return { blocked };
+    const before = urlSnapshot(page);
+    // When the link fails to load, the posting can still be there with its Apply control. A mark on its window tells
+    // that apart from Chrome's error page, which reports the same URL. It is read when goto resolved too: a 204
+    // answer resolves it with no navigation.
+    const mark = `co-${Date.now()}-${Math.random()}`;
+    await page.evaluate((m) => { (window as unknown as { __coPosting?: string }).__coPosting = m; }, mark).catch(() => {});
+    await page.goto(href, { waitUntil: "domcontentloaded", timeout: 30_000 }).catch(() => null);
+    const stayed = (await page.evaluate(() => (window as unknown as { __coPosting?: string }).__coPosting).catch(() => null)) === mark;
+    if (stayed) return null;
+    const landed = await blockedAfterAction(page, before, false, handoffHosts);
+    return landed ? { blocked: landed } : { followed: before };
+  };
   try {
-    // 1) An <a> straight to a known job board (openai.com links to jobs.ashbyhq.com/…/application). A link that fails
-    //    isApplicationHref, like a "Powered by" logo, is skipped.
-    const atsLinks = page.locator('a[href*="ashbyhq"], a[href*="greenhouse"], a[href*="lever.co"], a[href*="smartrecruiters"], a[href*="workable"], a[href*="recruitee"], a[href*="bamboohr"], a[href*="jobvite"], a[href*="teamtailor"], a[href*="myworkdayjobs"], a[href*="myworkdaysite"], a[href*="icims.com"], a[href*="ultipro.com"], a[href*="ultipro.ca"], a[href*="/apply"], a[href*="/application"]');
-    // The hrefs are read in one pass, so a list that changes in between cannot skip a link.
-    const hrefs = await atsLinks
-      .evaluateAll((links) => links.slice(0, 20).map((a) => a.getAttribute("href")))
-      .catch(() => [] as (string | null)[]);
-    const href = pickApplicationHref(hrefs, page.url());
-    if (href) {
-      const blocked = await blockedTriggerHref(page, href, handoffHosts);
-      if (blocked) return { blocked };
-      const before = urlSnapshot(page);
-      // When the link fails to load, the posting can still be there with its Apply control. A mark on its window tells
-      // that apart from Chrome's error page, which reports the same URL. It is read when goto resolved too: a 204
-      // answer resolves it with no navigation.
-      const mark = `co-${Date.now()}-${Math.random()}`;
-      await page.evaluate((m) => { (window as unknown as { __coPosting?: string }).__coPosting = m; }, mark).catch(() => {});
-      await page.goto(href, { waitUntil: "domcontentloaded", timeout: 30_000 }).catch(() => null);
-      const stayed = (await page.evaluate(() => (window as unknown as { __coPosting?: string }).__coPosting).catch(() => null)) === mark;
-      if (!stayed) {
-        const landed = await blockedAfterAction(page, before, false, handoffHosts);
-        if (landed) return { blocked: landed };
-        return { followed: before };
-      }
-    }
-    // 2) Otherwise click a visible Apply control. dropNewTabs() keeps it in this tab.
-    const t = page
-      .getByRole("button", { name: /apply|start application|begin application/i })
-      .or(page.getByRole("link", { name: /apply/i }))
-      .first();
-    if ((await t.count().catch(() => 0)) && (await t.isVisible().catch(() => false))) {
-      const label = (await t.innerText().catch(() => "")).toLowerCase();
-      if (/submit|applied|withdraw/.test(label)) return false;
-      const href = await t.getAttribute("href").catch(() => null);
+    // 1) An <a> straight to a known job board that says so, in words or in its address (openai.com links to
+    //    jobs.ashbyhq.com/…/application). The hrefs are read in one pass, so a list that changes cannot skip a link.
+    const links = await page.locator('a[href*="ashbyhq"], a[href*="greenhouse"], a[href*="lever.co"], a[href*="smartrecruiters"], a[href*="workable"], a[href*="recruitee"], a[href*="bamboohr"], a[href*="jobvite"], a[href*="teamtailor"], a[href*="myworkdayjobs"], a[href*="myworkdaysite"], a[href*="icims.com"], a[href*="ultipro.com"], a[href*="ultipro.ca"], a[href*="/apply"], a[href*="/application"]')
+      .evaluateAll((all) => all.slice(0, 20).map((a) => ({ href: a.getAttribute("href"), says: `${(a as HTMLElement).innerText ?? ""} ${a.getAttribute("aria-label") ?? ""}` })))
+      .catch(() => [] as { href: string | null; says: string }[]);
+    const sure = links.filter(({ href, says }) => pickApplyControl([says]) === 0 || /\/(?:apply|application)\/?(?:[?#]|$)/i.test(href ?? ""));
+    const there = await follow(pickApplicationHref(sure.map(({ href }) => href), page.url()));
+    if (there) return there;
+    // 2) A visible Apply control, also inside a frame: some boards put the whole posting in one. dropNewTabs() keeps it in this tab.
+    for (const frame of page.frames()) {
+      const controls = applyControls(frame);
+      const names = await controls.evaluateAll((all) => all.map((el) => (el as HTMLElement).innerText?.trim() || el.getAttribute("aria-label") || "")).catch(() => [] as string[]);
+      const at = pickApplyControl(names);
+      if (at < 0) continue;
+      const control = controls.nth(at);
+      const href = await control.getAttribute("href").catch(() => null);
       const blocked = await blockedTriggerHref(page, href, handoffHosts);
       if (blocked) return { blocked };
       const before = urlSnapshot(page);
       // The wording test misses a form's own <button type="submit">Apply</button>.
-      if (!(await clickToOpen(t, 3000))) return false;
+      const pressed = await clickToOpen(control, 3000);
+      if (pressed === false) return false;
+      const link = href && /^(?:https?:|[/?.])/i.test(href) ? new URL(href, frame.url()).href : undefined;
+      // A cookie banner can lie over it. A link opens without a click.
+      if (pressed === null) return (await follow(link ?? null)) ?? false;
       const landed = await blockedAfterAction(page, before, true, handoffHosts);
-      if (landed) return { blocked: landed };
-      return { followed: before };
+      return landed ? { blocked: landed } : { followed: before, link };
     }
+    // 3) Any other link to a job board. One that fails isApplicationHref, like a "Powered by" logo, is skipped.
+    return (await follow(pickApplicationHref(links.map(({ href }) => href), page.url()))) ?? false;
   } catch {
     /* ignore */
   }
@@ -248,6 +253,9 @@ export async function tryApplyTrigger(page: Page, handoffHosts?: string[]): Prom
 const closedInTitle = (title: string) =>
   /\b(?:job|position|posting|role|vacancy|listing|page|applications?)(?: (?:posting|listing|is|are|was|has|have|been|now))* (?:closed|expired|filled|removed|not found)\b(?!-)|\bno longer (?:available|accepting|active|open)\b/.test(title)
   || title.split(/[|()[\]:]|\s[–—-]\s/).some((part) => /^(?:(?:error )?404(?: error)?|(?:404 )?not found|closed|expired|removed)[.!]?$/.test(part.trim()));
+
+/** The first step of a sign-in often asks for the email only, so the password box is not there yet. */
+export const isSignIn = (url: string) => /^https?:\/\/(?:accounts|login|signin|auth|sso)\.|\/(?:login|sign-?in|register|sign-?up|auth|account|mfa|2fa)(?:\/|$|\?)/i.test(url);
 
 /** Say WHY the extraction found no form. */
 export async function classifyEmpty(page: Page, url: string, handoffHosts?: string[]): Promise<ApplyIssue> {
@@ -270,7 +278,7 @@ export async function classifyEmpty(page: Page, url: string, handoffHosts?: stri
   if ([challTitle, challUrl, sig.challengeDom, challText].filter(Boolean).length >= 2) {
     return { level: "block", code: "bot-challenge" };
   }
-  if (sig.hasPassword || /\/(login|sign-?in|register|sign-?up|auth|account|mfa|2fa)(\/|$|\?)/.test(u)) {
+  if (sig.hasPassword || isSignIn(page.url()) || isSignIn(url)) {
     return { level: "block", code: "login-wall" };
   }
   // "job not found" is how Ashby shows a closed posting: its page title stays the company name.

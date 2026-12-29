@@ -66,6 +66,16 @@ export function MacWindow() {
     return () => removeEventListener("click", cross, true);
   }, []);
 
+  // What the menu under the right button may offer goes by where the link leads.
+  useEffect(() => {
+    const menu = ({ target }: MouseEvent) => {
+      const link = target instanceof Element ? target.closest<HTMLAnchorElement>("a[href]") : null;
+      tell("menu", { link: link && (link.origin !== location.origin ? "away" : link.pathname.startsWith("/api/") ? "file" : "page") });
+    };
+    addEventListener("contextmenu", menu, true);
+    return () => removeEventListener("contextmenu", menu, true);
+  }, []);
+
   // What they saved can change the numbers beside the places. These addresses the page asks by itself, again and again.
   useEffect(() => {
     const saved = new PerformanceObserver((list) => { if (list.getEntries().some(({ name }) => /\/api\/(?!work|account|visit|logo)/.test(name))) tell("saved"); });

@@ -92,9 +92,13 @@ test('the website in a browser', { skip }, async (t) => {
     }, [platform, share]);
     for (const [platform, last] of [['MacIntel', 'install.sh | sh'], ['Win32', 'install.ps1 | iex'], ['Linux x86_64', 'install.sh | sh']]) {
       const page = await visit(DESK, as(platform));
+      await page.clock.install();
       await page.locator('.way [data-copy]:visible').click();
       assert.ok((await page.evaluate(() => window.sent[0])).endsWith(last), platform);
       assert.equal(await page.locator('.way [data-copy]:visible').textContent(), 'Copied');
+      await page.locator('.way [data-copy]:visible').click();
+      await page.clock.runFor(3000);
+      assert.equal(await page.locator('.way [data-copy]:visible').textContent(), 'Copy', 'also after two quick presses');
       await page.context().close();
     }
     for (const share of [false, true]) {
@@ -132,6 +136,12 @@ test('the website in a browser', { skip }, async (t) => {
     assert.equal(await page.getByRole('slider', { name: 'The least you would take' }).getAttribute('aria-valuetext'), '£30,000');
     await page.reload();
     assert.deepEqual([await count.textContent(), await height()], before);
+    await page.locator('.choice label', { hasText: 'London' }).click();
+    await page.goto(`${HOME}404.html`);
+    await page.goBack();
+    await page.waitForLoadState();
+    const chosen = await page.evaluate(() => [document.querySelector('[name="home"]:checked').value, document.querySelector('.wish output').textContent]);
+    assert.ok([['bengaluru', '₹42 lakh'].join(), ['london', '£70,000'].join()].includes(chosen.join()), `${chosen}: the browser puts the city back after the script has sorted the posts`);
     const phone = await visit(PHONE);
     assert.equal(await phone.locator('.posts li:visible').count(), 10, 'those that stay, and three of those that go');
     await phone.getByRole('button', { name: 'Show the others' }).click();

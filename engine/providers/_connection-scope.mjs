@@ -74,8 +74,12 @@ export function boardScope(label, timeoutMs, fn) {
   return withAbortScope(controller.signal, run, paceMeter);
 }
 
+// How often the clock is looked at, and how late that look must be to mean that the computer slept (a closed lid).
+const LOOK_MS = 10_000;
+const SLEPT_MS = 10_000;
+
 /**
- * `extraMs` is read each time the timer fires, and the deadline moves by it (boardScope: the time spent waiting for pacing).
+ * The time that the computer slept does not count. `extraMs` is read each time the timer fires, and the deadline moves by it (boardScope: the time spent waiting for pacing).
  *
  * @param {Promise<any>} promise
  * @param {number} ms
@@ -86,17 +90,24 @@ export function boardScope(label, timeoutMs, fn) {
 export function withTimeout(promise, ms, label, onTimeout = null, extraMs = null) {
   let timer;
   const startedAt = Date.now();
+  let sleptMs = 0;
   const timeout = new Promise((_, reject) => {
+    const wait = (remaining) => {
+      const step = Math.min(remaining, LOOK_MS);
+      const next = Date.now() + step;
+      timer = setTimeout(() => {
+        const late = Date.now() - next;
+        if (late > SLEPT_MS) sleptMs += late;
+        check();
+      }, step);
+    };
     const check = () => {
-      const remaining = startedAt + ms + (extraMs?.() ?? 0) - Date.now();
-      if (remaining > 0) {
-        timer = setTimeout(check, remaining);
-        return;
-      }
+      const remaining = startedAt + ms + sleptMs + (extraMs?.() ?? 0) - Date.now();
+      if (remaining > 0) return wait(remaining);
       onTimeout?.();
       reject(new Error(`${label}: timed out after ${Math.round(ms / 1000)}s`));
     };
-    timer = setTimeout(check, ms);
+    wait(ms);
   });
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }

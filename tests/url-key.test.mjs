@@ -241,6 +241,15 @@ ok('Indeed: jk (and vjk on a results page) is the posting id, the region host is
   assert.deepEqual(aggregatorPostingId('https://www.indeed.com/jobs?q=marketing&vjk=abc123'),
     { domain: 'indeed.com', id: 'abc123' });
 });
+ok('4 Day Week, Platsbanken and Get on Board: the name or the number of the job is the posting id', () => {
+  for (const [link, domain, id] of [
+    ['https://4dayweek.io/job/data-engineer-at-acme-1a2b3c4d?utm_source=api', '4dayweek.io', 'data-engineer-at-acme-1a2b3c4d'],
+    ['https://arbetsformedlingen.se/platsbanken/annonser/12345678', 'arbetsformedlingen.se', '12345678'],
+    ['https://www.getonbrd.com/jobs/programming/backend-acme-santiago', 'getonbrd.com', 'backend-acme-santiago'],
+    ['https://www.getonbrd.com/jobs/backend-acme-santiago', 'getonbrd.com', 'backend-acme-santiago'],
+  ]) assert.deepEqual(aggregatorPostingId(link), { domain, id });
+  assert.equal(aggregatorPostingId('https://4dayweek.io/company/acme'), null);
+});
 ok('Himalayas: company slug + job slug is the posting id; the feed\'s utm params are not', () => {
   const id = { domain: 'himalayas.app', id: 'acme/product-manager' };
   assert.deepEqual(aggregatorPostingId('https://himalayas.app/companies/acme/jobs/product-manager'), id);

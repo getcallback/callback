@@ -1,6 +1,6 @@
 // ics-interview.mjs, with made-up .ics fixtures.
 
-import { parseIcsDate, parseIcs, unfoldLines, wallToInstant } from '../engine/ics-interview.mjs';
+import { findMeetingUrl, parseIcsDate, parseIcs, unfoldLines, wallToInstant } from '../engine/ics-interview.mjs';
 import { pass, fail } from './helpers.mjs';
 
 console.log('\nics-interview.mjs — reading an invite file');
@@ -106,6 +106,14 @@ eq('DST: July wall time is UTC-4', new Date(wallToInstant({ y: 2026, mo: 7, d: 1
   eq('unfold: join continuation', unfoldLines(['A:1', ' 2', '\t3', 'B:x'].join('\r\n')), ['A:123', 'B:x']);
   eq('unescape: comma and semicolon', event.summary, 'Interview, round 1; panel');
   eq('folded URL rejoined mid-token', event.meetingUrl, 'https://example.zoom.us/j/12345?pwd=abcdef');
+}
+
+{
+  const meet = 'https://meet.google.com/abc-defg-hij';
+  eq('the room before the page to pick another time', findMeetingUrl(`Another time: https://calendly.com/dev/30 Join: ${meet}.`), meet);
+  eq('a page to pick a time when there is no room', findMeetingUrl('https://sol.example/how https://calendly.com/dev/30'), 'https://calendly.com/dev/30');
+  eq('what stands under a name is no room', findMeetingUrl('I call you.\nDev\nhttps://sol.example\nhttps://www.linkedin.com/in/dev\nhttps://sol.example/privacy'), null);
+  eq('a room of their own', findMeetingUrl('https://sol.example/ https://meet.sol.example/dev'), 'https://meet.sol.example/dev');
 }
 
 {

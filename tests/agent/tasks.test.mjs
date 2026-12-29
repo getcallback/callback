@@ -19,6 +19,7 @@ test('a used-up account met by a script waits like any other', () => {
   assert.deepEqual([opus.model, opus.resets, at.model], ['Opus', '3:45pm', null]);
   assert.equal(limitIn(Object.assign(new Error('Command failed'), { cmd: 'node read-jobs.mjs', stderr: `12 jobs to read\nStopped: ${SIGNED_OUT}\n` })).signedOut, true, 'and nobody signed in waits too');
   assert.equal(limitIn(Object.assign(new Error('Command failed'), { stderr: `12 jobs to read\nStopped: ${OFFLINE}\n` })).offline, true, 'the work goes on when the connection is back');
+  assert.equal(limitIn(Object.assign(new Error('Command failed'), { stderr: 'Stopped: Nearly no job board could be read. Check the internet connection.\n' })).offline, true, 'and so does a search that reached nothing');
   assert.equal(reasonFor(limitIn(Object.assign(new Error('Command failed'), { cmd: 'node sources.mjs', stderr: 'Error: No board\n    at scan\nStopped: No job board could be read.\n' }))), 'No job board could be read.', 'any other reason reaches them too');
 });
 

@@ -464,8 +464,8 @@ export default {
             }
             return { positions: normalized.positions, ...(normalized.count === undefined ? {} : { count: normalized.count }) };
           }
-          // In a query walk a body without `positions` is a failed page. Read as empty, it would end the query as complete.
-          if (query !== null && !Array.isArray(json?.positions)) {
+          // A body without `positions` is a failed page. Read as empty, it would end the board or the query as complete.
+          if (!Array.isArray(json?.positions) && json?.count !== 0) {
             throw new Error(`eightfold: ${entry.name} returned a ${api === 'pcsx' ? '/api/pcsx/search' : '/api/apply/v2/jobs'} body with no positions list at start=${start}`);
           }
           return json;

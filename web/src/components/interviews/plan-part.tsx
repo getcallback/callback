@@ -7,6 +7,7 @@ import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
 import { Press } from "@/components/ui/press";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Takes } from "@/components/ui/takes";
 import { dayWords, midSentence } from "@/lib/interviews/words.mjs";
 import { useDraft } from "@/lib/use-draft";
 import type { PastRow, Plan, Planned, Round, RoundId } from "@/lib/interviews/types";
@@ -71,7 +72,7 @@ export function PlanPart({ heading, initial, past, enough, fold, onStart, onPlan
         {(!working.plan || gone) && <Button variant="ghost" size="sm" className="-mr-3 -my-2" onClick={onChange}>Change it</Button>}
       </div>
       {(error ?? problem) && <Note kind="problem" title={(error ?? problem)!} className="mt-3" />}
-      {working.plan && !gone && <div data-said data-wait className="mt-3"><p className="text-quiet">Planning your days. This takes about half a minute, and continues if you leave.</p><div className="mt-4 space-y-3"><Skeleton className="h-6 w-full" /><Skeleton className="h-6 w-4/5" /><Skeleton className="h-6 w-3/5" /></div></div>}
+      {working.plan && !gone && <div data-said data-wait className="mt-3"><p className="at-work text-quiet">Planning your days. <Takes seconds={30} /> It continues if you leave.</p><div className="mt-4 space-y-3"><Skeleton className="h-6 w-full" /><Skeleton className="h-6 w-4/5" /><Skeleton className="h-6 w-3/5" /></div></div>}
       {problems.plan && !working.plan && <div className="mt-3"><Stopped problem={problems.plan} what="I could not finish the plan." safe="" onRetry={async () => setProblem(await onPlan({ date, round, hours, notes, auto }))} /></div>}
       {plan && !working.plan && <Days plan={plan} past={past} enough={enough} onStart={onStart} />}
     </Part>

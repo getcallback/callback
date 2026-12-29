@@ -6,6 +6,7 @@ import test, { after } from 'node:test';
 import { makeDemo } from '../../agent/demo.mjs';
 import { whatIsIt as appSays } from '../../agent/goto.mjs';
 import { historyLines, inventedNumber, ledNobody, unknownName } from '../../agent/grounding.mjs';
+import { refusesSoftware } from '../../agent/refused.mjs';
 import { kebab } from '../../engine/lib/output-names.mjs';
 import { newClaim, PLACES, whatIsIt, whyNot } from '../../site/rules.mjs';
 import { unsupportedInAppAts } from '../../web/src/lib/apply/unsupported-ats.mjs';
@@ -76,6 +77,12 @@ test('the field on the website says what a thing is in the words of the app', ()
     const says = appSays({ text: given }, { applications, jobs: [], root: demo }).says;
     assert.equal(whatIsIt(given)[0], says, given);
   }
+  for (const link of ['https://www.linkedin.com/jobs/view/4182', 'https://in.indeed.com/viewjob?jk=41', 'https://www.glassdoor.co.uk/job/41', 'https://www.naukri.com/job-listings-41', 'https://wellfound.com/jobs/41', 'https://www.instahyre.com/job-41']) {
+    const [says, then] = whatIsIt(link);
+    assert.equal(says, appSays({ text: link }, { applications, jobs: [], root: demo }).says);
+    assert.ok(then.startsWith(`${refusesSoftware(link)} does not let software read its pages`), 'I do not promise to read a page that I never open');
+  }
+  assert.match(whatIsIt('https://linkedin.jobs.example.com/41')[0], /on linkedin\.jobs\.example\.com\.$/);
 });
 
 test('the window on the page is the one of live.html', () => {
@@ -147,6 +154,8 @@ test('every line to install is the one in the README', () => {
   assert.deepEqual(lines.slice(0, 6), [unix, windows, unix, windows, unix, windows], 'for a computer, folded on a phone, and at the end');
   assert.equal(lines.length, 10);
   for (const line of lines.slice(6)) assert.ok(readme.includes(`\`${line}\``), line);
+  const [, most] = readme.match(/each under (\d+) lines/); // whoever opens the script counts
+  for (const script of ['install.sh', 'install.ps1']) assert.ok(read(script).trimEnd().split('\n').length < Number(most), script);
 });
 
 test('every file the website, the README and CONTRIBUTING.md show is there', () => {

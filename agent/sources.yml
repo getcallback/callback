@@ -3,11 +3,11 @@
 #
 # read    the entry scan.mjs takes, in the shape of job_boards in portals.yml. `country: home` is where the person lives
 # every   days between two reads
-# country only for someone who lives there
+# country only for someone who lives there: one name, or a list of names
 # quality 5 is best: links to the employer, true dates. 1 repeats what the others have.
 #
 # A source belongs here only when its robots.txt and its terms let software read it without a
-# login. Both were read on 2026-12-24. The ones that say no are under `refused`, so that nobody
+# login. Both were read on 2026-12-24, or on 2026-12-30 for the ones added then. The ones that say no are under `refused`, so that nobody
 # adds them again by mistake.
 sources:
   - name: 'a16z network: India'
@@ -38,6 +38,58 @@ sources:
     every: 1
     quality: 4
     read: { provider: stapply }
+
+  # Hiring systems of the same index that have jobs in only a few countries, so nobody else downloads them. Left out,
+  # because their terms, read on 2026-12-30, forbid robots or could not be read: ukg, paycom, taleo, adp, isolved_hire,
+  # applicantpro, onlyfy, dvinci, concludis, varbi.
+  - name: 'Open job index: United States'
+    for: Openings from one more hiring system of the same index, Paylocity, which mostly smaller employers there use.
+    country: United States
+    every: 1
+    quality: 3
+    read: { provider: stapply, systems: [paylocity] }
+
+  - name: 'Open job index: Germany, Austria and Switzerland'
+    for: Openings from three more hiring systems of the same index, which employers there use.
+    country: [Germany, Austria, Switzerland]
+    every: 1
+    quality: 4
+    read: { provider: stapply, systems: [softgarden, join_com, rexx] }
+
+  - name: 'Open job index: Poland and the Netherlands'
+    for: Openings from two more hiring systems of the same index, which employers there use.
+    country: [Poland, Netherlands]
+    every: 1
+    quality: 4
+    read: { provider: stapply, systems: [traffit, homerun] }
+
+  - name: 'Open job index: Brazil'
+    for: Openings from one more hiring system of the same index, which software companies in Brazil use.
+    country: Brazil
+    every: 1
+    quality: 3
+    read: { provider: stapply, systems: [quickin] }
+
+  - name: Platsbanken
+    for: Data and IT jobs in Sweden, from the open data of the Swedish employment service.
+    country: Sweden
+    every: 1
+    quality: 4
+    read: { provider: jobtech }
+
+  - name: 4 Day Week
+    for: Software, data and security jobs where you live, from the site's public API. Its terms want each job to link to its own page there.
+    every: 1
+    quality: 3
+    read: { provider: 4dayweek, category: [engineering, data, devops, security], country: home }
+
+  # Its terms ask for a new look every day.
+  - name: Get on Board
+    for: Software, data and security jobs in Chile and the rest of Latin America, from the site's public API.
+    country: [Chile, Argentina, Bolivia, Brazil, Colombia, Costa Rica, Dominican Republic, Ecuador, El Salvador, Guatemala, Honduras, Mexico, Nicaragua, Panama, Paraguay, Peru, Uruguay, Venezuela]
+    every: 1
+    quality: 3
+    read: { provider: getonbrd }
 
   - name: "Hacker News: Who is hiring"
     for: The monthly thread where founders and engineers post their own openings.
@@ -95,6 +147,15 @@ refused:
   - { name: HiringCafe, hosts: [hiring.cafe, hiringcafe.com], why: It answers with a bot check. }
   - { name: Indeed, hosts: [indeed], why: Its terms forbid software. }
   - { name: Glassdoor, hosts: [glassdoor], why: Its terms forbid software. }
+  - { name: iimjobs and hirist, hosts: [iimjobs.com, hirist.com, hirist.tech], why: 'Their terms: no crawling of any information there, and robots are kept out by technical means.' }
+  - { name: Internshala, hosts: [internshala.com], why: robots.txt closes the pages of its jobs and internships. }
+  - { name: ZipRecruiter, hosts: [ziprecruiter], why: robots.txt closes the whole site. }
+  - { name: Dice, hosts: [dice.com], why: robots.txt closes the pages of its jobs and its feeds. }
+  - { name: Adzuna, hosts: [adzuna], why: robots.txt on api.adzuna.com closes every address, and its site answers software with a refusal. }
+  - { name: The Muse, hosts: [themuse.com], why: It answers software with a refusal. }
+  - { name: StepStone and Totaljobs, hosts: [stepstone, totaljobs.com], why: They answer software with a refusal. }
+  - { name: The Hub, hosts: [thehub.io], why: 'Its terms: nobody may copy or save its content without written consent.' }
+  - { name: MyCareersFuture, hosts: [mycareersfuture.gov.sg], why: 'Its terms: no link to it, no copy and no part of it in a retrieval system without written permission.' }
   # Investor boards of Accel, Antler, General Catalyst, Khosla, Insight and 3one4.
   - { name: Getro, provider: getro, hosts: [getro.com, jobs.accel.com, careers.antler.co, jobs.generalcatalyst.com, jobs.khoslaventures.com, jobs.insightpartners.com, jobs.3one4capital.com], why: 'robots.txt on api.getro.com closes every address, and the terms forbid crawling by hand or by machine. Read the companies on their own boards.' }
   # Investor boards of Peak XV, Lightspeed, Sequoia, a16z, Bessemer and Chiratae.
@@ -109,6 +170,9 @@ refused:
   - { name: SmartRecruiters, provider: smartrecruiters, hosts: [smartrecruiters.com], why: robots.txt on api.smartrecruiters.com closes every address. }
   - { name: iCIMS, provider: icims, hosts: [icims.com], why: 'Its terms of use forbid any robot, spider or other automatic device.' }
   - { name: BambooHR, provider: bamboohr, hosts: [bamboohr.com], why: 'Its terms forbid copying content with any robot, spider or other automated device.' }
+  - { name: Paycor, provider: paycor, hosts: [recruitingbypaycor.com, paycor.com], why: 'Its terms of use forbid any robot, spider or other automatic device.' }
+  - { name: Gupy, provider: gupy, hosts: [gupy.io], why: 'Its terms forbid to collect, copy or repeat any part of it, and to link to its jobs.' }
+  - { name: CATS, provider: catsone, hosts: [catsone.com], why: 'Its terms forbid to crawl, scrape or spider any page, by hand or by machine.' }
   - { name: Apple, provider: apple, hosts: [apple.com], why: The site's terms forbid robots. }
   - { name: Amazon, provider: amazon, hosts: [amazon.jobs], why: Amazon's terms forbid robots and data mining. }
   - { name: Meta, provider: meta, hosts: [metacareers.com], why: robots.txt forbids automated collection without written permission. }

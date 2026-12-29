@@ -95,6 +95,7 @@ try {
     ['staff-software-engineer-platform-cryptography', 'Staff Software Engineer Platform Cryptography'],
     ['senior-staff-inbound-product-manager-agentic-ai-platform-moveworks', 'Senior Staff Inbound Product Manager Agentic AI Platform Moveworks'],
     ['data-scientist--uk', 'Data Scientist - UK'],
+    ['of-counsel-and-head-of-soc-design-for-ios', 'Of Counsel and Head of SOC Design for iOS'],
     ['%E2%9C%93-bad-%E0%A4', '%E2%9C%93 Bad %E0%A4'],
   ];
   for (const [slug, want] of titles) {
@@ -310,6 +311,23 @@ try {
   });
   if (probeCalls.length === 1 && probed.length === 10) pass('probe (ctx.maxPages) makes one list request');
   else fail(`probe calls=${JSON.stringify(probeCalls)}`);
+
+  // Where a job is, from its address: without it, a person in Berlin gets every job in the world.
+  for (const [slug, ...want] of [
+    ['applied-scientist-ii-machine-learning-india-telangana-hyderabad', 'Applied Scientist II Machine Learning', 'Telangana Hyderabad, India'],
+    ['data-engineer-singapore-singapore-singapore', 'Data Engineer', 'Singapore, Singapore'],
+    ['site-manager-united-states-georgia-atlanta', 'Site Manager', 'Georgia Atlanta, United States'],
+    ['compiler-engineer--czech-republic-prague-prague', 'Compiler Engineer', 'Prague, Czech Republic'],
+    ['ai-architect-brazil-s%C3%A3o-paulo-s%C3%A3o-paulo', 'AI Architect', 'São Paulo, Brazil'],
+    ['software-engineer', 'Software Engineer', ''],
+  ]) {
+    const at = mod.placeInSlug(slug), got = [mod.titleFromSlug(at.slug), at.location];
+    if (got.join('|') === want.join('|')) pass(`the place in ${slug}`);
+    else fail(`the place in ${slug}: ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
+  }
+  const [placed] = mod.jobsFromLocs(['https://careers.example.com/job/new-delhi/ml-engineer/1/22'], { url: new URL('https://careers.example.com/sitemap.xml'), jobPath: /^\/job\/(?<place>[^/]+)\/(?<slug>[^/]+)\/\d+\/(?<posting_id>\d+)$/ }, 'Example');
+  if (placed?.location === 'New Delhi' && placed.title === 'ML Engineer') pass('a place with a part of its own in the address');
+  else fail(`a place of its own: ${JSON.stringify(placed)}`);
 
   const probeErr = new Error('budget');
   let probeSeen = null;

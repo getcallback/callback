@@ -8,6 +8,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
 import { sends } from "@/components/ui/press";
+import { Takes } from "@/components/ui/takes";
 import type { Application, Kit, Person } from "@/lib/agent/types";
 import { LATE_TEST, TEST_REPLY } from "@/lib/applications.mjs";
 import { aiRule, briefOf } from "@/lib/their-task.mjs";
@@ -49,8 +50,8 @@ function Longer({ n, day, onDone }: { n: string; day: string | null; onDone: () 
   return (
     <form onSubmit={sends(save)} className="space-y-4">
       <div className="flex max-w-field flex-wrap gap-3">
-        <Field label="They want it by" className="min-w-0 flex-1"><Input type="date" required autoFocus min={today()} value={date} onChange={(e) => setUntil([e.target.value, time])} /></Field>
-        <Field label="Your time, if any" className="min-w-0 flex-1"><Input type="time" value={time} onChange={(e) => setUntil([date, e.target.value])} /></Field>
+        <Field label="They want it by" className="min-w-0 flex-1 basis-40"><Input type="date" required autoFocus min={today()} value={date} onChange={(e) => setUntil([e.target.value, time])} /></Field>
+        <Field label="Your time, if any" className="min-w-0 flex-1 basis-40"><Input type="time" value={time} onChange={(e) => setUntil([date, e.target.value])} /></Field>
       </div>
       {problem && <Note kind="problem" title={problem} />}
       <div className="flex flex-wrap items-center gap-2"><Button type="submit" variant="primary" disabled={!date || saving}>{saving ? "Saving" : "Save this day"}</Button><Button variant="ghost" onClick={onDone}>Go back</Button></div>
@@ -112,7 +113,7 @@ export function TestReply({ application, kit, people, writing }: { application: 
     <div className="max-w-reading">
       <h3 className="mb-3 text-lg font-semibold">{TEST_REPLY}</h3>
       {reply ? <Send key={reply.at} application={application} replies={kit.replies} message={reply} people={people} main={false} name={TEST_REPLY} />
-        : writing ? <p data-said data-wait className="text-quiet">I am writing it now. It takes about half a minute.</p>
+        : writing ? <p data-said data-wait className="at-work text-quiet">I am writing it now. <Takes seconds={30} /></p>
         : <SentToday application={application} test />}
     </div>
   );

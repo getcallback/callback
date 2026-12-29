@@ -71,7 +71,7 @@ final class Service {
 
   private func look() {
     home = address()
-    var request = URLRequest(url: home, timeoutInterval: 60)
+    var request = URLRequest(url: home.appendingPathComponent("icon.svg"), timeoutInterval: 60) // a file, because the answer to "/" is all the work of Today
     request.httpMethod = "HEAD"
     URLSession.shared.dataTask(with: request) { _, response, _ in
       let answer = response as? HTTPURLResponse
@@ -88,7 +88,7 @@ final class Service {
           self.patience = nil
           waiting.forEach { $0.show(stopped) }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.look() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + (self.patience == nil ? 1 : 0.25)) { self.look() } // somebody waits for it, until I have said that it did not start
       }
     }.resume()
   }
@@ -103,6 +103,8 @@ class App: NSObject, NSApplicationDelegate {
   private var clock: Timer?
 
   func applicationWillFinishLaunching(_ note: Notification) {
+    // An update puts this program in the place of one that still runs, and starts it beside that one (setup.mjs).
+    for old in NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "") where old != .current && old.bundleURL?.path == Bundle.main.bundlePath { old.terminate() }
     look()
     NSApp.mainMenu = menus.bar()
     Alerts.center.delegate = self // before the start is over, or the press that started Callback is lost

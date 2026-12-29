@@ -65,10 +65,14 @@ extension PageWindow: NSDraggingSource, QLPreviewPanelDataSource, NSSharingServi
 
   // MARK: Printing
 
-  /// The page of the CV saves first and then opens its PDF, so what is printed is what they see. The others print what is there.
+  /// The page of the CV saves first and then opens its PDF, so what is printed is what they see. The others print the PDF that is there, or the page itself, such as a plan for an interview.
   @objc func printPaper(_ sender: Any?) {
     web.prints = can("pdf")
-    if web.prints { run("pdf", byKey: false) } else if let ready { put(onPaper: ready) }
+    if web.prints { return run("pdf", byKey: false) }
+    if let ready { return put(onPaper: ready) }
+    let job = web.printOperation(with: .shared)
+    job.view?.frame = web.bounds // without a size WebKit draws empty sheets
+    job.runModal(for: window!, delegate: nil, didRun: nil, contextInfo: nil)
   }
   private func put(onPaper file: URL) {
     PDFDocument(url: file)?.printOperation(for: .shared, scalingMode: .pageScaleToFit, autoRotate: true)?.runModal(for: window!, delegate: nil, didRun: nil, contextInfo: nil)

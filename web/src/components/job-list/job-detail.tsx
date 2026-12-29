@@ -11,10 +11,11 @@ import { Head, Reader } from "@/components/ui/head";
 import { ClientNote, Note } from "@/components/ui/note";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PersonLink } from "@/components/ui/person-link";
+import { Takes } from "@/components/ui/takes";
+import { known, read } from "@/lib/ahead";
 import { WORTH_APPLYING } from "@/lib/applications.mjs";
 import type { AgentJob, Person, Question } from "@/lib/agent/types";
 import { dayWords, onDay } from "@/lib/interviews/words.mjs";
-import { STOPPED } from "@/lib/stopped";
 import { send } from "@/components/you/post";
 import { ended } from "@/lib/typeset.mjs";
 import { useCommand } from "@/lib/use-command";
@@ -33,6 +34,9 @@ import { askAgent, useWork } from "./use-work";
 
 /** `people`: the others saved for the company, beside the ones they know (`known`). `ask`: what only they can tell me, and it can change what I think of this job. `how`: where its score comes from. */
 type Detail = { job: AgentJob; how: string | null; ask: Question | null; post: string | null; client: boolean | "maybe"; known: Known[]; people: Person[]; /** What they already had with this company, and the application it was. */ before: { n: string; says: string } | null };
+
+/** Where all about one job is. */
+export const detailOf = (id: string) => `/api/jobs/${id}`;
 
 const LOW_PAY = "Below your lowest pay";
 const ELSEWHERE = "Not where you want to work";
@@ -78,7 +82,7 @@ export function JobDetail({ row, country, onPass, onApplied, unsaved, onSay, bef
     if (document.activeElement === document.body) heading.current?.focus({ preventScroll: true });
   }, [moved]);
   const [saving, setSaving] = useState(false);
-  const [detail, setDetail] = useState<Detail | null>(null);
+  const [detail, setDetail] = useState(() => known<Detail>(detailOf(row.id), Boolean(back)));
   /** Why the job did not load, and why the last button they pressed did nothing. */
   const [problem, setProblem] = useState<string | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
@@ -89,14 +93,7 @@ export function JobDetail({ row, country, onPass, onApplied, unsaved, onSay, bef
   useEffect(() => {
     let live = true;
     setProblem(null);
-    fetch(`/api/jobs/${row.id}`, { cache: "no-store" })
-      .catch(() => { throw new Error(STOPPED); })
-      .then(async (res) => {
-        const body = await res.json().catch(() => null);
-        if (!res.ok || !body) throw new Error(body?.error);
-        if (live) setDetail(body as Detail);
-      })
-      .catch((err: Error) => { if (live) setProblem(err.message || "This job did not load."); });
+    read<Detail>(detailOf(row.id)).then((now) => { if (live) setDetail(now); }, (err: Error) => { if (live) setProblem(err.message || "This job did not load."); });
     return () => { live = false; };
   }, [row.id, tries, prepare?.status, said]);
 
@@ -187,7 +184,7 @@ export function JobDetail({ row, country, onPass, onApplied, unsaved, onSay, bef
             : <Button variant="secondary" onClick={() => pass(false)}>Bring it back</Button>
           : leaves && !fakes && <Button variant={leave ? "secondary" : "ghost"} aria-keyshortcuts={keys.pass} onClick={() => pass(true)}>Not for me</Button>}
         {applies && <Button variant="ghost" disabled={saving} onClick={applied}>I applied</Button>}
-        {undecided && !ready && busy && <p className="w-full max-w-none text-sm text-quiet"><span className="font-medium text-ink">{prepare?.step ?? "Starting"}.</span> This takes about four minutes.{onNext && <> <button type="button" onClick={onNext} className="link -my-3 py-3">See the next job</button></>}</p>}
+        {undecided && !ready && busy && <p className="at-work w-full max-w-none text-sm text-quiet"><span className="font-medium text-ink">{prepare?.step ?? "Starting"}.</span> <Takes seconds={240} />{onNext && <> <button type="button" onClick={onNext} className="link -my-3 py-3">See the next job</button></>}</p>}
       </>}
     >
       {back && <Note kind="good" title={`This job is back in ${back}.`} />}
@@ -195,7 +192,7 @@ export function JobDetail({ row, country, onPass, onApplied, unsaved, onSay, bef
       {failed && <Note kind="problem" title="I could not finish getting this ready.">{prepare!.error}</Note>}
       {waiting && <Note title={prepare!.error!} action={<SwitchAccount />}>This starts by itself {whenBack(prepare!.error)}.</Note>}
       {problem && <Note kind="problem" title={problem} action={<Button size="sm" variant="secondary" onClick={() => setTries((n) => n + 1)}>Try again</Button>} />}
-      {!detail && !problem && <div className="space-y-4" aria-label="Loading the job"><Skeleton className="h-6 w-4/5" /><Skeleton className="h-6 w-3/5" /><Skeleton className="h-40 w-full" /></div>}
+      {!detail && !problem && <div className="late space-y-4 @max-two/page:min-h-dvh" aria-label="Loading the job"><Skeleton className="h-6 w-4/5" /><Skeleton className="h-6 w-3/5" /><Skeleton className="h-40 w-full" /></div>}
       {detail?.client && <ClientNote client={detail.client} />}
       {detail && (
         <Reading detail={detail} n={prepared} country={country} undecided={undecided} skip={advice}>

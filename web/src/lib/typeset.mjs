@@ -4,8 +4,8 @@
  */
 const LEAVE = new Set(["id", "ids", "key", "url", "link", "source", "href", "company", "name", "email", "status", "report_link", "text"]);
 
-/** @param {string} text */
-const curly = (text) => text
+/** Most texts have no quote in them, and the list of jobs has thousands of texts. @param {string} text */
+const curly = (text) => !/["']/.test(text) ? text : text
   .replace(/(^|[\s([{\u2014\u2013/-])"/g, "$1\u201c").replace(/"/g, "\u201d")
   .replace(/(^|[\s([{\u2014\u2013/-])'(?=\S)(?!\d\ds?\b)/g, "$1\u2018").replace(/'/g, "\u2019");
 

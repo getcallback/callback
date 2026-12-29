@@ -203,6 +203,28 @@ chrome("a box that the site starts with a country code or https:// gets the answ
   assert.deepEqual([inForm, said], [{ phone: "+351 900 000 000", second: "+91", site: "https://tara.example.test", city: "Porto" }, { "fill-mismatch": ["Second phone", "City"] }]);
 });
 
+chrome("a box inside something nobody can see is left alone, and a part that only fades in is read", async (t) => {
+  const { fields } = await fill(t, `<form>${NAME}<div style="opacity:0;position:absolute;z-index:-1"><label>LinkedIn <input name="li" tabindex="-1"></label></div><label>Leave this field empty <input name="no"></label>
+    <section style="opacity:0"><label>City <input name="city"></label></section></form>`, {});
+  assert.deepEqual(fields.map(({ label }) => label), ["Full name", "City"]);
+});
+
+chrome("one label over a small list and a box is of the box, and a list of codes there is read as that", async (t) => {
+  const row = (label, inner) => `<div class="row-form"><label><span>${label}</span></label><div class="form-field" style="display:flex">${inner}</div></div>`;
+  const list = (says, options) => `<div><div role="combobox" aria-haspopup="listbox" tabindex="0" style="width:80px" onclick="this.nextElementSibling.hidden = false"><span>${says}</span></div><div role="listbox" hidden>${options.map((one) => `<div role="option" onclick="this.parentElement.previousElementSibling.textContent = this.textContent; this.parentElement.hidden = true">${one}</div>`).join("")}</div></div>`;
+  const box = (name) => `<div><div><div><div><input name="${name}" style="width:300px"></div></div></div></div>`;
+  const { fields, inForm, page } = await fill(t, `<form>${row("First Name", list("-None-", ["Mr.", "Ms."]) + box("f1"))}${row("Mobile", list("(+91)", ["India +91", "Peru +51"]) + box("f2"))}${row("X (formerly Twitter)", `<label for="">@</label>${box("f3")}`)}${row("Stage", list("-None-", ["Early", "Late"]))}</form>`, { "First Name": "Tara", Mobile: "900 000 000", "Country code": "Peru (+51)" });
+  assert.deepEqual(fields.map(({ label, type, dial_list: dial }) => [label, type, dial]), [["First Name", "text", undefined], ["Country code", "select", true], ["Mobile", "text", undefined], ["X (formerly Twitter)", "text", undefined], ["Stage", "select", undefined]]);
+  assert.deepEqual([inForm.f1, inForm.f2], ["Tara", "900 000 000"]);
+  assert.deepEqual(await page.locator("[role=combobox]").allTextContents(), ["-None-", "Peru +51", "-None-"]);
+});
+
+chrome("a box that only says Years or Months is no question, and names the one beside it", async (t) => {
+  const part = (inner, unit) => `<div style="width:50%"><div class="group"><div class="row"><div>${inner}</div><div><input value="${unit}" readonly></div></div></div></div>`;
+  const { fields } = await fill(t, `<form>${NAME}<div class="mb-4"><div class="check"><label for="work">Experience (in years) <span>*</span></label><div style="display:flex">${part('<input id="work" name="work.years">', "Years")}${part('<select name="work.months"><option>0</option><option>1</option></select>', "Months")}</div></div></div></form>`, {});
+  assert.deepEqual(fields.map(({ label, options }) => [label, options]), [["Full name", undefined], ["Experience (in years) *", undefined], ["Experience (months)*", ["0", "1"]]]);
+});
+
 chrome("a phone whose code the site moves in front of the box is told as filled in, and one with another code is not", async (t) => {
   const phone = (code) => `<form>${NAME}<div><span class="flag">${code}</span><label>Phone <input name="phone" type="tel" onblur="this.value = this.value.replace('+91 ', '')"></label></div></form>`;
   const answers = { "Full name": "Tara Quill", Phone: "+91 98765 43210" };
@@ -214,6 +236,9 @@ chrome("a phone whose code the site moves in front of the box is told as filled 
 chrome("a phone box that takes ten digits, and the list of codes beside it, are read as that", async (t) => {
   const { fields } = await fill(t, `<form>${NAME}<fieldset class="phone-input"><label>Country <input role="combobox" id="country"></label><label>Phone <input name="phone" type="tel" pattern="[0-9]{10}"></label></fieldset></form>`, {});
   assert.deepEqual(fields.slice(1).map(({ label, maxLength, dial_list: list }) => [label, maxLength, list]), [["Country", undefined, true], ["Phone", 10, undefined]]);
+  // Greenhouse puts the list in a box of its own there.
+  const inner = await fill(t, `<form>${NAME}<fieldset class="phone-input"><div class="phone-input__country"><label>Country <input role="combobox" id="country"></label></div><div class="phone-input__phone"><label>Phone <input name="phone" type="tel"></label></div></fieldset><label>Country <select name="home"><option>India</option><option>Peru</option></select></label></form>`, {});
+  assert.deepEqual(inner.fields.slice(1).map(({ dial_list: list }) => list), [true, undefined, undefined]);
 });
 
 chrome("a plain form in a table, without one label, is read by the words beside its boxes", async (t) => {
@@ -338,4 +363,18 @@ chrome("a list that takes more than one choice gets them all", async (t) => {
   const { page, fields, issues } = await fill(t, `<form>${NAME}<label>Where can you work? * <select name="places" multiple><option>Lisbon</option><option>Porto</option><option>Faro, Algarve</option></select></label></form>`, { "Where can": "Faro, Algarve, Lisbon" });
   assert.deepEqual([fields[1].type, fields[1].options.length, issues], ["checkbox", 3, []]);
   assert.deepEqual(await readAnswers(page.mainFrame()), { co1: "Lisbon, Faro, Algarve" });
+});
+
+chrome("boxes are read on a site whose styles speak of autofill, and the helper that only takes a file is not", async (t) => {
+  const html = `<form class="job-form-no-autofill-highlight"><div class="resume-autofill"><label>Autofill from resume <input type="file"></label></div>
+    <div class="flex [--kui-autofill-bg:white]">${NAME}</div><label>Resume <input type="file" name="cv"></label></form>`;
+  const { inForm, fields } = await fill(t, html, { "Full name": "Tara Quill" });
+  assert.deepEqual([inForm.name, fields.map(({ label }) => label)], ["Tara Quill", ["Full name", "Resume"]]);
+});
+
+chrome("a comment in the code of a page, and a label a little to the left of its box, take no question away", async (t) => {
+  const html = `<form>${NAME}<div>Notice period <!-- bindings={} --> <span><!----></span><input name="n1"></div>
+    <div><label class="from-label">Expected pay (in LPA)</label><div style="padding-left: 19px"><p><span><b><i><textarea name="rec-form_1"></textarea></i></b></span></p></div></div></form>`;
+  const { fields } = await fill(t, html, {});
+  assert.deepEqual(fields.map(({ label }) => label), ["Full name", "Notice period", "Expected pay (in LPA)"]);
 });

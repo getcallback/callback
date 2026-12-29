@@ -6,7 +6,7 @@ import Link from "next/link";
 import { ClipboardPaste, MessagesSquare, MousePointerClick, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tile } from "@/components/ui/tile";
-import { keysOf } from "@/lib/commands.mjs";
+import { keysOf, letterOn } from "@/lib/commands.mjs";
 import { runCommand, useCommand, useCommands } from "@/lib/use-command";
 import { isMac, useMac } from "@/lib/use-mac";
 import { useRouter } from "@/lib/use-router";
@@ -40,6 +40,8 @@ export function Goto({ inWindow }: { inWindow: boolean }) {
   const router = useRouter();
   const here = useHere();
   const [start, setStart] = useState<Start | null>(null);
+  /** How often it was opened: each time it starts anew, also while the last one still goes. */
+  const [times, setTimes] = useState(0);
   const [over, setOver] = useState(false);
   useKeepOpened(here);
   useReadAhead();
@@ -47,7 +49,7 @@ export function Goto({ inWindow }: { inWindow: boolean }) {
   const open = (what: Start) => {
     if (waits()) return;
     readIndex();
-    flushSync(() => setStart(what)); // its field is there when the dialog looks for it
+    flushSync(() => { setStart(what); setTimes((n) => n + 1); }); // its field is there when the dialog looks for it
     if (!dialog.current!.open) dialog.current!.showModal();
   };
   useCommand({ id: "go", title: "Go to", key: "mod+k", run: () => open({}) });
@@ -105,12 +107,12 @@ export function Goto({ inWindow }: { inWindow: boolean }) {
       {over && <div aria-hidden className="pointer-events-none fixed inset-0 z-50 grid place-items-center bg-page/80"><p className="mx-5 rounded-3xl bg-raised px-6 py-5 text-center text-lg font-semibold shadow-float">Drop it here, and I say what it is.</p></div>}
       <dialog
         ref={dialog} id="goto" aria-label="Go to"
-        onClose={() => { if (!dialog.current?.open) setStart(null); }} // it says so a moment late, and they can have opened it again
+        onClose={() => void Promise.allSettled(dialog.current!.getAnimations().map(({ finished }) => finished)).then(() => { if (!dialog.current?.open) setStart(null); })} // what is in it goes with it, and they can have opened it again
         onClick={(event) => { if (event.target === dialog.current) close(); }}
-        onKeyDown={(event) => { if (event.key.toLowerCase() === "k" && (isMac() ? event.metaKey : event.ctrlKey)) { event.preventDefault(); close(); } }}
+        onKeyDown={(event) => { if (letterOn(event) === "k" && (isMac() ? event.metaKey : event.ctrlKey)) { event.preventDefault(); close(); } }}
         className="mx-auto mb-auto mt-3 max-h-[80dvh] w-11/12 max-w-sentence overflow-hidden rounded-3xl bg-page p-0 text-ink shadow-float backdrop:bg-black/40 strip:mt-24 low:mt-3 open:flex"
       >
-        {start && <div className="@container min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">{start.given
+        {start && <div key={times} className="@container min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">{start.given
           ? <GivenView key={start.given.text ?? start.given.file!.name} given={start.given} onBack={() => setStart({})} onGo={go} />
           : <Finder start={start.typed ?? ""} here={here} inWindow={inWindow} onGiven={given} onLeave={leave} onClose={close} />}</div>}
       </dialog>

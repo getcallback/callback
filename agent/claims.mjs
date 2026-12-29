@@ -8,7 +8,7 @@ import { longDate } from '../web/src/lib/you/start.mjs';
 import { changeCheck, givesChanges } from './figures.mjs';
 import { fullWords } from './full-words.mjs';
 import { yearsOn } from './grow.mjs';
-import { borrowedNumber, DAY, flat, foreignLines, historyLines, historyParts, inventedLink, inventedMotive, inventedNumber, knownNumbers, leakedPay, madeUpQuotes, MONTH, nameIn, newNames, numbers, overclaims, partsOf, plainNumber, plainPauses, problems, saysMore, saysTheyDid, sentences, sharedWords, speaksOfThem, standsIn, start, straight, thingsIn, toCheck, withoutGaps } from './grounding.mjs';
+import { borrowedNumber, DAY, flat, foreignLines, historyLines, historyParts, inventedLink, inventedMotive, inventedNumber, knownNumbers, leakedPay, madeUpQuotes, MONTH, nameIn, newNames, numbers, overclaims, partsOf, plainNumber, plainPauses, problems, saysMore, saysTheyDid, sentences, sharedWords, speaksOfThem, standsIn, start, straight, thingsIn, toCheck, unlinked, withoutGaps } from './grounding.mjs';
 import { approvedCv, isBreak, yearsOfExperience } from './person.mjs';
 import { betterSpoken } from './spoken.mjs';
 
@@ -354,7 +354,7 @@ const ASKED = /^\W*(?:you|your (?:post|team)|the (?:post|role|job|position)) (?:
  */
 function claimed(text, { own, said = own, given = null, company = '', to = '', typed = '', offer = false, asked = false, root, facts = own, cv = approvedCv(root) }, asMine = String) {
   const jobs = (cv?.experience ?? []).filter((job) => !isBreak(job));
-  const projects = (cv?.projects ?? []).map(({ name }) => name);
+  const projects = (cv?.projects ?? []).map(({ name }) => unlinked(name));
   const lines = [...historyLines(own).filter((line) => !/^#/.test(line)), ...(cv?.certifications ?? []).map(({ title }) => `Certificate: ${title}`), ...(cv?.awards ?? []).map(({ title, org }) => `Award: ${title}, ${org ?? ''}`), ...jobs.filter((job) => job.company && jobs.some((other) => other.company === job.company && other.role !== job.role)).map((job) => `Promoted at ${job.company}`)];
   // I cannot read a history in another language, so there nothing is wrong for sure.
   const known = { cv, own, said, given, company, to: `${company} ${to}`, typed, offer, asked, root, jobs, lines, studied: (cv?.education ?? []).map((one) => Object.values(one).join(' ')), foreign: foreignLines(lines).length > lines.length / 2, leads: LED_TEAM.test(own), learned: onlyLearned(lines), projects, parts: historyParts(facts), changes: changeCheck([...historyLines(own), ...sentences(typed.replaceAll('\\n', '\n'))]), theirs: givesChanges(historyLines(given ?? '')), named: projects.filter((name) => nameIn(name).test(text)) };
@@ -380,7 +380,7 @@ const inMarks = (text, typed) => { const [mark] = String(text).match(MARKS) ?? [
 /** "{number}", "<company>" and "___" are left to fill in. `rows{i}` and `Promise<string>` are code. */
 const LEFT_OPEN = /(?<![\p{L}\p{N}_)\]$])(?:\{\{?\s*\p{L}[^{}\n:;=]{0,40}\}\}?|<\p{L}[\p{L}\p{N} _-]{0,40}>)|_{3,}|\b(?:TBD|X{3,})\b/u;
 /** What a writer says to whoever asked, and no employer should read: "Here is the letter:". */
-const TO_THE_ASKER = /^\W*(?:(?:sure|certainly|of course|absolutely)[,!.]?\s*)?(?:(?:here (?:is|are)|here['’]s|below is) (?:the|your|a|an|my) (?:[\p{L}-]+ ){0,4}?(?:letter|message|email|e-mail|answers?|reply|draft|note|version|text)\b[^.\n]{0,60}:|(?:word count|words):? ?\d+|(?:let me know if|I can also) you(?:['’]d| would| want)?[^.\n]{0,40}\b(?:change|adjust|shorter|longer|version)[^\n]*)/imu;
+const TO_THE_ASKER = /^\W*(?:(?:sure|certainly|of course|absolutely)[,!.]?\s*)?(?:(?:here (?:is|are)|here['’]s|below is) (?!my e-?mail\b|[^:\n]*\bto your questions?\b)(?:the|your|a|an|my) (?:[\p{L}-]+ ){0,4}?(?:letter|message|email|e-mail|answers?|reply|draft|note|version|text)\b[^.\n]{0,60}:|(?:word count|words):? ?\d+|(?:let me know if|I can also) you(?:['’]d| would| want)?[^.\n]{0,40}\b(?:change|adjust|shorter|longer|version)[^\n]*)/imu;
 const notForThem = (text, known) => {
   const [open] = String(text).match(LEFT_OPEN) ?? [];
   const [aside] = String(text).match(TO_THE_ASKER) ?? [];

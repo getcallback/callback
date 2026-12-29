@@ -389,8 +389,11 @@ export async function runExamples(id, { language, text }, root) {
   const checks = checksFor(turns, turns.length - 1);
   if (language !== checks.language) return null;
   const { runCases } = await import('./run-code.mjs'); // only here, so opening the app does not load a browser
-  return runTests(text, { ...checks, cases: checks.cases.filter((test) => test.shown) }, runCases);
+  return runTests(text, { ...checks, cases: checks.cases.filter((test) => test.shown) }, (job) => runCases(job, { spareMs: 2 * 60_000 })); // they change a line and press again
 }
+
+/** They are writing code in `language`: start what runs it, so that they do not wait for it later. */
+export const getReady = async (language) => (await import('./run-code.mjs')).getReady(language);
 
 /** Show the next question, or note that they are waiting for it. */
 export const nextQuestion = (id, root) => change(id, (s) => (s.next ? { turns: [...s.turns, freshTurn(s.next)], next: null } : { wants_next: true }), root);

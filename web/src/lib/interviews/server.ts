@@ -31,6 +31,7 @@ type InterviewModule = {
   choosePace(id: string, straight: boolean, root: string): Promise<Session>;
   saveAnswer(id: string, input: { text: string; seconds: number | null; spent: number | null; code: Code | null }, root: string): Promise<Session>;
   runExamples(id: string, code: Code, root: string): Promise<Ran[] | null>;
+  getReady(language: string): Promise<void>;
   nextQuestion(id: string, root: string): Promise<Session>;
   answerAgain(id: string, root: string): Promise<Session>;
   finish(id: string, root: string): Promise<Session>;

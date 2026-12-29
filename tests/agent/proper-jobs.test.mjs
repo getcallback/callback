@@ -45,8 +45,8 @@ const right = (posts, shows) => {
 test('a place where they would work is found in every way a board writes it', () => right([
   ['München', '+.+'], ['Koeln', '+.+'], ['Berlin-Mitte', '+.+'], ['10115 Berlin', '+.+'], ['Berlin, DE', '+.+'], ['Stuttgart, DE', '+.+'], ['Münster', '+.+'], ['Gütersloh, North Rhine-Westphalia, DE', '+.+'], ['Berlin, CT', '.+.'],
   ['Calcutta', '+..'], ['Bombay', '+..'], ['Kozhikode', '+..'], ['London, UK', '+..'], ['London, ON', '...'], ['London, KY', '.+.'], ['London or New York', '++.'],
-  ['Pittsburgh', '.+.'], ['Raleigh', '.+.'], ['NYC (Hybrid)', '.+.'], ['US-WA-Seattle', '.+.'], ['Anywhere in the US', '.+.'], ['Remote - US East Coast', '.+.'], ['Remote, US & Canada', '.+.'], ['Remote (Eastern Time)', '.+.'], ['Remote - Canada', '...'],
-  ['Globally Remote', '+++'], ['Virtual', '+++'], ['Remote, any time zone', '+++'], ['Remote (GMT+5:30)', '+..'], ['Remote (UTC-1 to UTC+3)', '?.+'], ['Remote (CET +/- 2 hours)', '?.+'], ['Remote; Berlin', '+?+'],
+  ['Pittsburgh', '.+.'], ['Raleigh', '.+.'], ['NYC (Hybrid)', '.+.'], ['NY Office / Remote', '.+.'], ['LA Office', '.+.'], ['Boston Hub', '.+.'], ['US-WA-Seattle', '.+.'], ['Anywhere in the US', '.+.'], ['Remote - US East Coast', '.+.'], ['Remote, US & Canada', '.+.'], ['Remote (Eastern Time)', '.+.'], ['Remote - Canada', '...'],
+  ['Globally Remote', '+++'], ['Virtual', '+++'], ['Remote, any time zone', '+++'], ['Remote (GMT+5:30)', '+..'], ['Remote (UTC-1 to UTC+3)', '?.+'], ['Remote (between UTC-1 and UTC+3)', '?.+'], ['Remote between UTC-1 and UTC+3', '?.+'], ['Remote (CET +/- 2 hours)', '?.+'], ['Remote; Berlin', '+?+'],
   ['Warszawa', '...'], ['Seoul, Republic of Korea', '...'], ['Oslo', '...'],
 ], ({ place }, name) => place(name, '', 'Backend Engineer', {})));
 
@@ -275,4 +275,49 @@ test('embedded work and testing are found in the languages I know, and a title f
 test('a vice president or a director is not shown before ten years of work, and an associate at a bank is', () => {
   const [some, many] = [6, 12].map((years) => at('India', ['Pune'], 'backend', years, ''));
   assert.deepEqual(['VP, Software Engineering', 'Vice President - Software Engineer', 'Associate Vice President - Software Engineer'].map((name) => [some.title(name), many.title(name)]), [[false, true], [false, true], [true, true]]);
+});
+
+test('a software job stays in when its team or its office has the name of another trade, and that trade stays out unless their CV has it', () => {
+  const [java, process] = ['Java', 'Java, Process Engineer at Vellum'].map((cv) => at('Germany', ['Berlin'], 'backend', 6, cv).title);
+  assert.deepEqual(['Software Engineer, Manufacturing Engineering', 'Software Engineer, Data Center Engineering', 'Software Engineer, Poland Development Center', 'Website Engineer II'].filter((name) => !java(name)), []);
+  assert.deepEqual(['Manufacturing Engineer II', 'Senior Engineer, Mechanical Engineering', 'Data Center Engineer II', 'Site Engineer II', 'Land Development Engineer II', 'Process Engineer II'].filter(java), []);
+  assert.equal(process('Process Engineer II'), true);
+});
+
+test('the work of somebody in a country with a language of its own is found by its usual titles there', () => {
+  const wrong = [
+    ['Sweden', 'Stockholm', 'backend', ['Systemutvecklare till Fintech', 'Senior utvecklare', 'Mjukvaruingenjör'], ['Affärsutvecklare', 'CNC-operatör']], ['Sweden', 'Stockholm', 'platform', ['Plattformsingenjör', 'Molningenjör'], ['Byggingenjör']],
+    ['Denmark', 'Copenhagen', 'backend', ['Softwareudvikler', 'Erfaren udvikler'], ['Forretningsudvikler']], ['Norway', 'Oslo', 'backend', ['Systemutvikler', 'Senior utvikler'], ['Forretningsutvikler']], ['Finland', 'Helsinki', 'backend', ['Ohjelmistokehittäjä', 'Senior-kehittäjä'], ['Myyntipäällikkö']],
+    ['Japan', 'Tokyo', 'backend', ['バックエンドエンジニア（決済）', 'サーバーサイドエンジニア', 'ソフトウェアエンジニア'], ['営業職', 'フロントエンドエンジニア', 'バックエンドエンジニア採用担当']], ['Japan', 'Tokyo', 'ai', ['機械学習エンジニア', 'AIエンジニア'], ['施工管理']],
+    ['South Korea', 'Seoul', 'backend', ['백엔드 개발자', '서버 개발자 (Kotlin)'], ['영업 담당자', '프론트엔드 개발자']], ['China', 'Shanghai', 'backend', ['后端开发工程师', '软件工程师'], ['销售经理', '前端工程师']], ['Taiwan', 'Taipei', 'data', ['資料工程師', '數據分析師'], ['業務專員']],
+    ['Vietnam', 'Hanoi', 'backend', ['Lập trình viên Backend', 'Kỹ sư phần mềm'], ['Nhân viên kinh doanh']], ['Turkey', 'Istanbul', 'backend', ['Yazılım Mühendisi', 'YAZILIM GELİŞTİRME UZMANI', 'Kidemli Yazilim Muhendisi'], ['İnşaat Mühendisi']],
+    ...['Czechia', 'Czech Republic'].map((name) => [name, 'Prague', 'backend', ['Softwarový inženýr', 'Vývojář (backend)'], ['CNC programátor']]), ['Hungary', 'Budapest', 'backend', ['Szoftverfejlesztő', 'Senior fejlesztő'], ['Üzletfejlesztő']], ['Romania', 'Bucharest', 'testing', ['Inginer Testare Software'], ['Inginer Constructor']], ['Indonesia', 'Jakarta', 'backend', ['Programmer'], ['Programmatic Ads Buyer']],
+    ['Brazil', 'São Paulo', 'data', ['Especialista em Engenharia de Dados'], ['Engenharia Civil Pleno']],
+  ].flatMap(([country, city, track, yes, no]) => {
+    const { title } = at(country, [city], track, 5, '');
+    return [...yes.filter((name) => !title(name)), ...no.filter((name) => title(name))].map((name) => `${country}, ${track}: ${name}`);
+  });
+  assert.deepEqual(wrong, []);
+});
+
+test('newer and rarer names of the same work are found too', () => {
+  const wrong = [
+    ['Israel', 'security', 7, 'Python', ['Senior Security Researcher', 'Vulnerability Researcher', 'Threat Researcher', 'SOC Engineer', 'Privacy Engineer'], ['Market Researcher', 'Security Guard']],
+    ['United States', 'ai', 6, 'Python', ['Inference Engineer', 'Agent Engineer', 'Post-Training Engineer', 'ML Lead'], ['Insurance Agent', 'AI Sales Lead']], ['Switzerland', 'research', 6, 'Python', ['ML Researcher'], ['UX Researcher']],
+    ['France', 'mobile', 6, 'Swift, SwiftUI', ['Swift Developer', 'Senior Swift Engineer'], ['SWIFT Payments Analyst']], ['India', 'testing', 5, 'Java', ['QE Engineer', 'SDE in Test', 'Test Architect'], ['Quality Inspector']],
+    ['Germany', 'embedded', 7, 'C', ['Low-Level Software Engineer', 'Yocto Engineer', 'Flight Software Engineer'], ['Truck Driver']], ['Canada', 'data', 5, 'SQL', ['Data Modeler', 'Data Developer', 'DWH Engineer', 'Senior dbt Developer'], ['Data Entry Clerk', 'DBT Therapist']], ['France', 'security', 5, 'Python', ['SIEM Engineer', 'Exploit Developer'], ["Technicien d'exploitation", "Chargé d'exploitation transport", 'Siemens PLC Programmer']],
+    ['Canada', 'frontend', 5, 'React', ['Next.js Developer', 'User Interface Engineer'], ['User Researcher']], ['Philippines', 'backend', 0, 'Java', ['Junior Programmer'], ['Programmatic Specialist']], ['Netherlands', 'leading', 13, 'Java', ['Teamlead Software Development', 'Team Lead Backend', 'VP, Software Engineering'], ['Team Lead Sales']],
+  ].flatMap(([country, track, years, cv, yes, no]) => {
+    const { title } = at(country, ['Springfield'], track, years, cv);
+    return [...yes.filter((name) => !title(name)), ...no.filter((name) => title(name))].map((name) => `${country}, ${track}: ${name}`);
+  });
+  assert.deepEqual(wrong, []);
+});
+
+test('an engineer of another trade stays out however the title is turned, and a software team with such a name stays in', () => {
+  const [java, devices, once] = [at('India', ['Pune'], 'backend', 6, 'Java'), searchOf([{ ...base, country: 'India', cities: ['Pune'], tracks: ['backend', 'embedded'], years: 6, permits: { India: 'free' } }, 'C++']), at('India', ['Pune'], 'backend', 6, 'Java. Mechanical Engineer at Vellum')].map(({ title }) => title);
+  assert.deepEqual(['Senior Engineer - Mechanical Design', 'Lead Engineer, Electrical', 'Senior Engineer - Piping', 'Staff Engineering Technician', 'Senior Engineer - Quality', 'Supplier Quality Engineer II', 'Analog Design, Staff Engineer', 'Senior Technical Support Engineer II'].filter(java), []);
+  assert.deepEqual(['Staff Engineer, Search Quality', 'Senior Engineer, Trust & Safety', 'Senior Engineer, Service Mesh', 'Software Engineer, Electrical Design Tools', 'Senior Data Engineer II, Supplier Risk', 'Staff Engineer, Developer Tooling', 'Production Engineer II'].filter((name) => !java(name)), []);
+  assert.deepEqual([devices('Senior Engineer - Electronics'), java('Senior Engineer - Electronics')], [true, false]);
+  assert.deepEqual([once('Senior Engineer - Mechanical Design'), once('Senior Engineer - Piping')], [true, false]);
 });

@@ -8,7 +8,7 @@ import { asciiFold } from '../engine/lib/ascii-fold.mjs';
 import { canonicalCountryName, hasWholeWord, isCountryKeyword } from '../engine/providers/_country.mjs';
 import { locationNameVariants } from '../engine/providers/_location-names.mjs';
 import { GENERIC_DESCRIPTORS, LEGAL_SUFFIXES, companiesMatchIgnoringCorporateForm, normalizeCompany } from '../engine/tracker-utils.mjs';
-import { readJson, readText, writeWhole } from './kits.mjs';
+import { readShared, readText, writeWhole } from './kits.mjs';
 import { wherePerson } from './person.mjs';
 
 const loadPeople = (root = getCallbackRoot()) => parseContacts(readText(path.join(root, 'data', 'contacts.tsv'))).contacts
@@ -63,7 +63,8 @@ export const companyNamed = (companies, name) => { const key = companyKey(name);
 
 const NOT_RESEARCHED = 'Not researched yet';
 
-const loadNotes = (root) => readJson(path.join(root ?? getCallbackRoot(), 'data', 'companies.json')) ?? [];
+const NO_NOTES = [];
+const loadNotes = (root) => readShared(path.join(root ?? getCallbackRoot(), 'data', 'companies.json')) ?? NO_NOTES;
 
 const LEGAL = new Set(LEGAL_SUFFIXES);
 const LOOSE = new Set([...GENERIC_DESCRIPTORS, 'ai', 'global', 'labs', 'software']);
@@ -112,7 +113,14 @@ export function nameBook(notes, names = []) {
     return key;
   };
 }
-export const loadNameBook = (root, names) => nameBook(loadNotes(root), names);
+const books = new WeakMap();
+/** Without `names` it is one book for as long as the notes stay the same: some ask for it once for each person. */
+export function loadNameBook(root, names) {
+  const notes = loadNotes(root);
+  if (names) return nameBook(notes, names);
+  if (!books.has(notes)) books.set(notes, nameBook(notes));
+  return books.get(notes);
+}
 
 /** How much the person wants to work at each company, from 1 to 5, where the notes say. */
 export const companyRatings = (root, keyOf) => new Map(loadNotes(root).filter((c) => c.fit).map((c) => [keyOf(c.name), c.fit]));
@@ -127,7 +135,7 @@ function loadStudied(root) {
     if (err.code !== 'ENOENT') throw err;
   }
   return new Map(files.flatMap((file) => {
-    const found = file.endsWith('.json') && readJson(path.join(folder, file));
+    const found = file.endsWith('.json') && readShared(path.join(folder, file));
     return found ? [[file, { at: found.at, what: found.what_they_do?.[0]?.fact ?? '' }]] : [];
   }));
 }

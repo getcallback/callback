@@ -7,6 +7,7 @@ import { SwitchAccount } from "@/components/settings/claude";
 import { Button } from "@/components/ui/button";
 import { Note } from "@/components/ui/note";
 import { Section } from "@/components/ui/page";
+import { askWhileSeen } from "@/lib/once.mjs";
 import { useRouter } from "@/lib/use-router";
 import { whenBack } from "@/lib/when-back.mjs";
 import type { Found } from "@/lib/you/types";
@@ -46,14 +47,13 @@ export function YourWork({ initial, hasGithub, folders, open }: { initial: Found
   const every = view.reading ? 2_000 : view.problem?.limit ? 15_000 : null;
   useEffect(() => {
     if (!every) return;
-    const timer = setInterval(async () => {
+    return askWhileSeen(async () => {
       const next = await fetch("/api/you/work", { cache: "no-store" }).then((res) => (res.ok ? (res.json() as Promise<Found>) : null)).catch(() => null);
       if (!next) return;
       if (next.reading || next.problem) { setView(next); return; }
       show(next);
       if (!next.entries.length && !next.stories.length) setSaid(<Note className="mb-6" title="I read it, and found no new line for your CV.">{next.asked > 0 && <>What you know about it can still make one. <Link href="/you/talk" className="link">Answer {many(next.asked, "question")}</Link></>}</Note>);
     }, every);
-    return () => clearInterval(timer);
   }, [every, show]);
 
   const lines = view.entries.slice(0, AT_A_TIME);
@@ -68,7 +68,7 @@ export function YourWork({ initial, hasGithub, folders, open }: { initial: Found
       {found ? (
         <Section id="found" title={view.reading ? "I am looking through your work" : lines.length ? `I found ${many(view.entries.length, "line")} for your CV` : view.problem ? "I have not finished looking" : view.stories.length ? `I found ${many(view.stories.length, "story", "stories")} for your interviews` : "What I could not read"}>
           <div>
-            {view.reading && <p data-said data-wait className="text-quiet"><span className="animate-breathe">{view.step ?? "I start in a moment"}.</span> This takes a minute or two. What I find waits here, and Today says so.</p>}
+            {view.reading && <p data-said data-wait className="at-work text-quiet">{view.step ?? "I start in a moment"}. This takes a minute or two. What I find waits here, and Today says so.</p>}
             {view.problem && <Note kind={view.problem.limit ? "plain" : "problem"} title={view.problem.message} action={view.problem.limit ? <SwitchAccount /> : <Button size="sm" variant="secondary" onClick={() => act({ do: "again" })}>Try again</Button>}>{view.problem.limit && `I continue by myself ${whenBack(view.problem.message)}. `}What I have read stays read.</Note>}
             {!view.reading && lines.length > 0 && (
               <>

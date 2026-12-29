@@ -37,7 +37,7 @@ func pathIn(_ url: URL) -> String { (url.path.isEmpty ? "/" : url.path) + (url.q
 /// WebKit's view, without what only makes sense in a browser.
 final class Web: WKWebView {
   /// What a browser adds to the menu under the right button. Copy, Look Up, Translate, Share, Speech and Services stay.
-  private static let browserOnly: Set = ["Reload", "GoBack", "GoForward", "Stop", "OpenLink", "DownloadLinkedFile", "OpenImageInNewWindow", "DownloadImage", "OpenFrameInNewWindow"]
+  private static let browserOnly: Set = ["Reload", "GoBack", "GoForward", "Stop", "OpenLink", "DownloadLinkedFile", "OpenImageInNewWindow", "DownloadImage", "OpenFrameInNewWindow", "CopyLinkWithHighlight"]
 
   /// They asked to print, so the PDF that the page opens next goes to the printer, unless they press something else first.
   var prints = false
@@ -48,6 +48,8 @@ final class Web: WKWebView {
     super.mouseDown(with: event)
   }
 
+  /// What the link under the right button leads to: a "page" or a "file" of ours, or "away". The page says it before each menu, and nil without a link.
+  var under: String?
   /// They chose "Open in New Tab". WebKit knows one way out of a window, so this goes with it.
   var inTab = false
 
@@ -56,17 +58,20 @@ final class Web: WKWebView {
     tidy(menu)
   }
   func tidy(_ menu: NSMenu) {
+    // An address on this Mac is nothing to give to anybody.
+    let without = ["page", "file"].contains(under) ? Self.browserOnly.union(["CopyLink", "ShareMenu"]) : Self.browserOnly
     for item in menu.items {
       let name = (item.identifier?.rawValue ?? "").replacingOccurrences(of: "WKMenuItemIdentifier", with: "")
-      if Self.browserOnly.contains(name) { menu.removeItem(item) }
-      if name == "OpenLinkInNewWindow" {
+      if without.contains(name) { menu.removeItem(item) }
+      if name != "OpenLinkInNewWindow" { continue }
+      if under == "file" { item.title = "Open" } else if under == "away" { item.title = "Open Link" } else {
         item.title = "Open in New Window"
         let tab = NSMenuItem(title: "Open in New Tab", action: #selector(openInTab), keyEquivalent: "")
         (tab.target, tab.representedObject) = (self, item)
         menu.insertItem(tab, at: menu.index(of: item))
       }
     }
-    while menu.items.first?.isSeparatorItem == true { menu.removeItem(at: 0) }
+    for (at, item) in menu.items.enumerated().reversed() where item.isSeparatorItem && (at == 0 || at == menu.items.count - 1 || menu.items[at - 1].isSeparatorItem) { menu.removeItem(at: at) }
   }
   @objc private func openInTab(_ tab: NSMenuItem) {
     guard let item = tab.representedObject as? NSMenuItem, let action = item.action else { return }

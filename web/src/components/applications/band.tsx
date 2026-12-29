@@ -14,7 +14,7 @@ export function Band({ title, why, children }: { title: string; why?: React.Reac
 }
 
 /** I am at it, and there is nothing for them to do. */
-export const Busy = ({ title, seconds }: { title: string; seconds: number }) => <div role="status" data-wait><Band title={title} why={<><Takes seconds={seconds} /> You can leave this page.</>} /></div>;
+export const Busy = ({ title, seconds }: { title: string; seconds: number }) => <div role="status" data-wait><Band title={title} why={<p className="at-work"><Takes seconds={seconds} /> You can leave this page.</p>} /></div>;
 
 export { onDay } from "@/lib/interviews/words.mjs";
 export { atWords, callWords } from "@/lib/applications.mjs";

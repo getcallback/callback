@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/cn";
 import type { Code, Ran } from "@/lib/interviews/types";
 import { noStop, testsWords } from "@/lib/interviews/words.mjs";
 import { say } from "@/lib/keep-focus";
@@ -46,8 +47,15 @@ export const RUNS_AS: Record<string, string> = { Python: "Python 3.14 with its s
 
 /** Try the code on the examples from the screen before sending it. */
 export function RunCode({ id, code, runs }: { id: string; code: Code; runs: string }) {
-  const [last, setLast] = useState<{ ran: Ran[] | null; problem: string | null; of: string } | null>(null);
+  const [last, setLast] = useState<{ ran: Ran[] | null; problem: string | null; of: string; n: number } | null>(null);
   const [running, setRunning] = useState(false);
+  // What runs the code takes seconds to start, so it starts when they write some. After a run the next one is started where it runs.
+  const asked = useRef(0);
+  useEffect(() => {
+    if (running || code.language !== runs || !code.text.trim() || Date.now() - asked.current < 60_000) return;
+    asked.current = Date.now();
+    void send(`/api/interviews/${id}`, { do: "ready", code });
+  });
   const off = running || !code.text.trim();
   const keys = useCommand(code.language === runs && !off && { id: "run", title: "Run the examples", key: "shift+mod+enter", run: () => run() });
   if (code.language !== runs) return <p className="mt-3 text-sm text-quiet">I can run this problem in {runs}. In {code.language} I follow your code by hand.</p>;
@@ -55,7 +63,7 @@ export function RunCode({ id, code, runs }: { id: string; code: Code; runs: stri
     setRunning(true);
     say("Running");
     const { data, error } = await send<{ ran: Ran[] }>(`/api/interviews/${id}`, { do: "run", code });
-    setLast({ ran: data?.ran ?? null, problem: error, of: code.text });
+    setLast((before) => ({ ran: data?.ran ?? null, problem: error, of: code.text, n: (before?.n ?? 0) + 1 }));
     setRunning(false);
     say(error ?? (data ? testsWords(data.ran) : ""));
   }
@@ -65,8 +73,9 @@ export function RunCode({ id, code, runs }: { id: string; code: Code; runs: stri
         <Button variant="secondary" disabled={off} aria-keyshortcuts={keys} onClick={run}>{running ? "Running" : "Run the examples"}</Button>
         <p className="text-xs text-quiet">Runs on this computer, as {RUNS_AS[runs]}.</p>
       </div>
-      <div>
-        {last && !running && (last.problem
+      {/* What came out last time stays until the new run ends, or all that is under it would go up and come down again. */}
+      <div key={last?.n} className={cn(running && "opacity-55")}>
+        {last && (last.problem
           ? <p ref={showHere} className="mt-3 text-sm font-medium text-problem">{last.problem}</p>
           : last.ran && <div ref={showHere} className="mt-4"><p className="text-sm font-semibold">{testsWords(last.ran)}{last.of !== code.text && <span className="font-normal text-quiet"> You have changed the code since.</span>}</p><Tests ran={last.ran} /></div>)}
       </div>

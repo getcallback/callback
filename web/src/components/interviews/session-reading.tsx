@@ -9,6 +9,7 @@ import { Fold } from "@/components/ui/fold";
 import { Head } from "@/components/ui/head";
 import { Note } from "@/components/ui/note";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Takes } from "@/components/ui/takes";
 import { byQuestion, dayWords, restWords, roundWords } from "@/lib/interviews/words.mjs";
 import type { NewStory, Practice, PracticeDebrief, Real, RealDebrief, Verdict } from "@/lib/interviews/types";
 import { useCommand } from "@/lib/use-command";
@@ -78,7 +79,7 @@ export function SessionReading({ session, day = null, roundName, act, error, gon
       <p role="status" className="sr-only">{session.debrief && !working.debrief ? "How you did is on this page now." : ""}</p>
       {working.debrief && !gone && (
         <div data-said data-wait>
-          <p className="text-quiet">{unread ? `Reading your answers, ${all - unread} of ${all} done. This takes about half a minute for each.` : practice ? "Writing down how you did. This takes about half a minute." : "Going through what happened. This takes about a minute."} It continues if you leave.</p>
+          <p className="at-work text-quiet">{unread ? `Reading your answers, ${all - unread} of ${all} done. This takes about half a minute for each.` : practice ? <>Writing down how you did. <Takes seconds={30} /></> : <>Going through what happened. <Takes seconds={60} /></>} It continues if you leave.</p>
           <div className="mt-4 space-y-3"><Skeleton className="h-8 w-full" /><Skeleton className="h-8 w-4/5" /><Skeleton className="h-40 w-full" /></div>
         </div>
       )}

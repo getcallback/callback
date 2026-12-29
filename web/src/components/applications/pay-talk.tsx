@@ -31,7 +31,7 @@ export function PayPart({ n, company, talk, named }: { n: string; company: strin
   const [problem, setProblem] = useState<string | null>(null);
   const busy = work?.status === "queued" || work?.status === "running";
   const look = async () => setProblem(await askAgent("pay", n, `${company}: what the job pays`));
-  const again = <Button variant="secondary" size={talk.on ? "sm" : "default"} aria-disabled={busy || undefined} onClick={busy ? undefined : look}>{busy ? work.step ?? "Starting" : talk.on ? "Look up the pay again" : "Look up what this job pays"}</Button>;
+  const again = <Button variant="secondary" size={talk.on ? "sm" : "default"} className={busy ? "at-work" : undefined} aria-disabled={busy || undefined} onClick={busy ? undefined : look}>{busy ? work.step ?? "Starting" : talk.on ? "Look up the pay again" : "Look up what this job pays"}</Button>;
   const wrong = <>
     {problem && <Note kind="problem" title={problem} />}
     {work?.status === "failed" && !busy && <Note kind="problem" title="I could not look up the pay.">{work.error}</Note>}

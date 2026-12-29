@@ -7,7 +7,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 export const Beside = ({ name, head, aside, children }: { name: string; head: React.ReactNode; aside?: React.ReactNode; children: React.ReactNode }) => (
   <article aria-label={name} className="@two/page:h-full @two/page:scroll-pt-40 @two/page:overflow-y-auto">
     <div className="bg-page @two/page:stays">{head}</div>
-    <div className={cn("page-edge pb-24 pt-6", aside && "space-y-10 @three/page:grid @three/page:grid-cols-aside @three/page:items-start @three/page:gap-12 @three/page:space-y-0")}>
+    <div className={cn("page-edge pb-24 pt-6", aside && "space-y-10 @three/page:grid @three/page:grid-cols-post @three/page:items-start @three/page:gap-12 @three/page:space-y-0")}>
       <div className="max-w-reading space-y-10">{children}</div>
       {aside && <div className="max-w-reading">{aside}</div>}
     </div>
@@ -26,7 +26,7 @@ export function Part({ title, heading, fold = false, open, children }: { title: 
 }
 
 export const PaneLoading = () => (
-  <div role="status" aria-label="Loading" className="page-edge page-top space-y-10">
+  <div role="status" aria-label="Loading" className="late page-edge page-top space-y-10">
     <div className="flex gap-4"><Skeleton className="size-11 rounded-xl @reading:size-14 @reading:rounded-2xl" /><div className="flex-1 space-y-3"><Skeleton className="h-8 w-3/5" /><Skeleton className="h-4 w-2/5" /></div></div>
     <div className="max-w-reading space-y-4"><Skeleton className="h-6 w-4/5" /><Skeleton className="h-40 w-full" /></div>
   </div>

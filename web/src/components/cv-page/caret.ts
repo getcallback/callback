@@ -67,8 +67,12 @@ function point(el: HTMLElement, at: number): [Node, number] {
 }
 
 export function select(el: HTMLElement, start: number, end = start) {
-  if (el.ownerDocument.activeElement !== el) el.focus();
-  el.ownerDocument.getSelection()?.setBaseAndExtent(...point(el, start), ...point(el, end));
+  const selection = el.ownerDocument.getSelection();
+  if (el.ownerDocument.activeElement !== el) {
+    selection?.removeAllRanges(); // or the browser brings all that was picked on the screen, and the page jumps
+    el.focus();
+  }
+  selection?.setBaseAndExtent(...point(el, start), ...point(el, end));
 }
 
 /** Pick from a spot in one line to a spot in another. Both have to stand in one place that can be edited. */

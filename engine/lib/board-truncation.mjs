@@ -3,7 +3,7 @@
 // A provider says so on the array it returns: `jobs.truncated = { reason, fetched?, total? }`, or an older mark of its own.
 
 /**
- * @typedef {{ reason: string, fetched?: number, total?: number, source: string }} BoardTruncation
+ * @typedef {{ reason: string, fetched?: number, total?: number, away?: string[], source: string }} BoardTruncation  `away`: the parts of the open index that had nothing of today
  */
 
 // The older marks: `workdayTruncated` and the like, and `peoplesoftIncomplete`.
@@ -38,6 +38,7 @@ export function boardTruncation(jobs) {
     if (typeof canonical === 'object') {
       if (Number.isFinite(canonical.fetched)) out.fetched = canonical.fetched;
       if (Number.isFinite(canonical.total)) out.total = canonical.total;
+      if (Array.isArray(canonical.away)) out.away = canonical.away;
     }
     return out;
   }

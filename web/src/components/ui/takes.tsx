@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-const SAY: Record<number, string> = { 30: "half a minute", 60: "a minute" };
+const SAY: Record<number, string> = { 30: "half a minute", 60: "a minute", 240: "four minutes" };
 
 /** How long a wait takes, and once it has taken four times that, that I am still there. */
 export function Takes({ seconds }: { seconds: number }) {

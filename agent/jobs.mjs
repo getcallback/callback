@@ -12,7 +12,7 @@ import { CITY, companyKey, companyRatings, loadNameBook } from './companies.mjs'
 import { corrector } from './corrections.mjs';
 import { ruler } from './habits.mjs';
 import { jobId, loadPost, loadReads, seePost } from './job-reads.mjs';
-import { loadKit, neverAnswered, readText, studyDoubt } from './kits.mjs';
+import { neverAnswered, readText, seeKit, studyDoubt } from './kits.mjs';
 import { knownByJob } from './network.mjs';
 import { belowMinimum, profileSections, readProfile, wherePerson } from './person.mjs';
 import { isAboveSenior, quality } from './quality.mjs';
@@ -126,7 +126,7 @@ function asOneJob(copies, cityNames, outOf) {
     cities, listed_in: [...new Set(copies.map((copy) => copy.listed_in).filter(Boolean))].join('; '),
     place: cities.length > 1 && !/^remote$/i.test(kept.place) ? `${/^remote/i.test(kept.place) ? 'Remote, ' : ''}${anyOf.format(cities.slice(0, 3))}` : kept.place,
     posted: own.ageDays === null ? null : own.posted, ageDays: own.ageDays, trust,
-    passed: tracked ? /^skip$/i.test(tracked.status) : copies.some((copy) => copy.passed), ruled: copies.map((copy) => copy.ruled).find(Boolean) ?? null, let_go: copies.some((copy) => copy.let_go),
+    passed: tracked ? /^skip$/i.test(tracked.status) : copies.some((copy) => copy.passed), ruled: copies.map((copy) => copy.ruled).find(Boolean) ?? null, let_go: false,
     elsewhere: copies.every(outOf) ? outOf(kept) : null, // one listing of it in a place they want is enough
   };
 }
@@ -141,12 +141,15 @@ function verdictWith(kept, copies) {
 /** By the score they see. A job at their own level, what speaks against a job, what speaks for it and its age only decide between equals, in that order. */
 export const bestFirst = (a, b) => (b.score ?? 0) - (a.score ?? 0) || b.quality.level - a.quality.level || b.quality.order - a.quality.order || b.quality.up - a.quality.up || (a.ageDays ?? 999) - (b.ageDays ?? 999);
 
-/** Every file and folder the list is made from. A file in one of the folders is always put in place whole, which changes the time of the folder. */
-const MADE_FROM = ['data/job-reads.jsonl', 'data/job-posts', 'data/pipeline.md', 'data/status-log.tsv', 'data/applications', 'data/research', 'data/blacklist.md', 'data/corrections.json', 'data/companies.json', 'data/might-be-hiring.jsonl', 'data/board-owners.json', 'data/Connections.csv', 'data/contacts.tsv', 'data/circle.json', 'cv.md', 'data/cv-approved.json', 'portals.yml', 'modes/_profile.md'];
-const stampOf = (root) => [...MADE_FROM.map((file) => path.join(root, file)), resolveTrackerPath(root), getProfilePath(root)].map((file) => {
+/** Where they tick off a job. It changes most often, and only two things about that one job come from it. */
+const tickedIn = (root) => path.join(root, 'data', 'pipeline.md');
+/** Every other file and folder the list is made from. A file in one of the folders is always put in place whole, which changes the time of the folder. */
+const MADE_FROM = ['data/job-reads.jsonl', 'data/job-posts', 'data/status-log.tsv', 'data/applications', 'data/research', 'data/blacklist.md', 'data/corrections.json', 'data/companies.json', 'data/might-be-hiring.jsonl', 'data/board-owners.json', 'data/Connections.csv', 'data/contacts.tsv', 'data/circle.json', 'cv.md', 'data/cv-approved.json', 'portals.yml', 'modes/_profile.md'];
+const markOf = (file) => {
   const stat = statSync(file, { throwIfNoEntry: false });
-  return `${file} ${stat && `${stat.mtimeMs} ${stat.size}`}`;
-}).join('\n');
+  return `${file} ${stat && `${stat.mtimeMs} ${stat.size} ${stat.ino}`}`;
+};
+const stampOf = (root) => [...MADE_FROM.map((file) => path.join(root, file)), resolveTrackerPath(root), getProfilePath(root)].map(markOf).join('\n');
 
 /** The lists made since one of those files last changed. */
 let made = { stamp: '', lists: new Map() };
@@ -159,21 +162,44 @@ let lowest = { theirs: '', tooLow: null };
  * @param {{ years?: number | null, now?: Date }} person `years`: null when I do not know them, and then no job is a stretch.
  */
 export function loadJobs(root = getCallbackRoot(), { years = null, now = new Date() } = {}) {
-  const stamp = stampOf(root); // taken first, so a file that changes while I read it is read again
+  const [stamp, ticked] = [stampOf(root), markOf(tickedIn(root))]; // taken first, so a file that changes while I read it is read again
   if (made.stamp !== stamp) made = { stamp, lists: new Map() };
   const { lists } = made;
   const key = `${years} ${Math.floor(now / 900_000)}`;
   if (!lists.has(key)) {
     if (lists.size > 2) lists.delete(lists.keys().next().value);
-    lists.set(key, Object.freeze(makeJobs(root, { years, now }).map(Object.freeze)));
+    lists.set(key, { all: makeJobs(root, { years, now, key }), ticked: null, list: [] });
   }
-  return lists.get(key);
+  const one = lists.get(key);
+  if (one.ticked !== ticked) Object.assign(one, { ticked, list: withTicks(one, passedIds(readText(tickedIn(root)))) });
+  return one.list;
 }
 
-function makeJobs(root, { years, now }) {
-  const passed = passedIds(readText(path.join(root, 'data', 'pipeline.md')));
-  const entries = [...loadReads(root).values()].filter((entry) => entry.state !== 'dropped');
+/** The list with the jobs they passed on themselves. A job for which that is as before stays the very same one, so nobody has to look at it again. */
+const withTicks = ({ all, list }, ticked) => Object.freeze(all.map((job, i) => {
+  const let_go = job.ids.some((id) => ticked.has(id));
+  const passed = job.passed || (let_go && !job.tracked); // a job put up again after its application ended has no row that says it
+  return list[i]?.passed === passed && list[i].let_go === let_go ? list[i] : Object.freeze({ ...job, passed, let_go });
+}));
+
+/** What I made of each post, for each of the lists above. */
+const posts = new Map();
+/** The files where one application changes at a time. What I made of a post holds the row of its application, and that is compared. */
+const ONE_ROW = ['data/status-log.tsv', 'data/applications'];
+/** What I made of the posts last time, for as long as no other file changed and the tracker names the same companies. */
+function postsMade(root, key, names) {
+  const from = [...MADE_FROM.filter((file) => !ONE_ROW.includes(file)).map((file) => markOf(path.join(root, file))), markOf(getProfilePath(root)), ...names].join('\n');
+  if (posts.get(key)?.from !== from) {
+    if (!posts.has(key) && posts.size > 2) posts.delete(posts.keys().next().value);
+    posts.set(key, { from, made: new Map() });
+  }
+  return posts.get(key).made;
+}
+
+function makeJobs(root, { years, now, key }) {
   const rows = loadTrackerRows(root).rows;
+  const postsNow = postsMade(root, key, rows.map((row) => row.company)); // before I read those files, so one that changes meanwhile is read again
+  const entries = [...loadReads(root).values()].filter((entry) => entry.state !== 'dropped');
   const said = (entry) => plainName(entry.read?.company || entry.company);
   const keyOf = loadNameBook(root, [...entries.map(said), ...rows.map((row) => row.company)]);
   // One company, one name on every screen. A unit in brackets keeps its own.
@@ -193,7 +219,10 @@ function makeJobs(root, { years, now }) {
   const { compensation, location } = readProfile(root);
   const theirs = JSON.stringify(compensation);
   if (lowest.theirs !== theirs) lowest = { theirs, tooLow: belowMinimum(compensation ?? {}) };
+  const rowOf = (entry, { ids, keys }) => ids.map((id) => tracker.get(id)).find(Boolean) ?? sameOpening(keys.map((name) => tracker.get(name)).find(Boolean), entry);
   const listings = entries.map((entry) => {
+    const last = postsNow.get(entry);
+    if (last && last.row === JSON.stringify(rowOf(entry, last))) return last.listing;
     // Older readings asked about India. The lowest pay they would take can change after I read a post.
     const read = entry.read ? { ...entry.read, open_to_them: entry.read.open_to_them ?? entry.read.open_to_india, permit: aboutPermit(entry.read.permit), pay_below_floor: lowest.tooLow(entry.read.pay, entry.read.pays_by_day) } : null;
     const word = saidOf(entry);
@@ -205,18 +234,20 @@ function makeJobs(root, { years, now }) {
     const { title, called } = plainTitle(read?.title || entry.title);
     const ids = [...new Set([entry.id, jobId(entry.url), ...(entry.listed ? [jobId(entry.listed)] : [])])]; // and the link it was found by
     const listed = plainTitle(entry.title).title || title; // the employer's words, before the reader tidied them
-    const tracked = ids.map((id) => tracker.get(id)).find(Boolean) ?? sameOpening(tracker.get(openingKey({ company, title: listed })) ?? tracker.get(openingKey({ company, title })), entry);
+    const keys = [listed, title].map((name) => openingKey({ company, title: name }));
+    const tracked = rowOf(entry, { ids, keys });
     const by_post = (read?.fit?.work && read.pay_below_floor !== Boolean(entry.read.pay_below_floor) ? fitScore(read) : entry.score) ?? null;
     const score = tracked?.score ?? by_post;
-    const letGo = ids.some((id) => passed.has(id)); // they passed on this one themselves
     const ruled = tracked ? null : rules({ company, title, city: cityName(read?.city), read });
-    return {
+    const listing = {
       id: entry.id, ids, url: entry.url, listing: entry.listed ?? entry.url, added: Boolean(entry.added), own: page.own, company, title, listed, called: read?.title_in_post ?? called, cut: Boolean(entry.cut),
       place: placeOf(read, entry.place, country), listed_in: entry.place ?? '', city: cityName(read?.city), posted: entry.posted, ageDays: ageOf(entry, page, now), opened: openedOn(entry),
       foundAt: entry.at, state: word === 'open' && entry.state === 'closed' ? (read ? 'read' : 'unread') : entry.state, score, by_post, words: score === null ? null : fitWords(score), signs, said: word, judged, trust: judged(), read, closing: closingWords(read?.closes_on, today),
       stretch: years !== null && (read?.min_years ?? 0) > years + STRETCH_YEARS_OVER,
-      passed: (letGo || avoided || Boolean(ruled)) && !tracked, let_go: letGo, avoided, ruled, tracked, copies: 1, seats: 1,
+      passed: (avoided || Boolean(ruled)) && !tracked, avoided, ruled, tracked, copies: 1, seats: 1,
     };
+    postsNow.set(entry, { ids, keys, row: JSON.stringify(tracked), listing });
+    return listing;
   });
   const wanted = companyRatings(root, keyOf);
   const jobs = openings(listings, { keyOf, post: (id) => seePost(id, root) })
@@ -245,7 +276,7 @@ const asStudied = (read, study) => ({
  * It may also find where the job is, what it pays when the post does not say (`estimate`), and another score, which `rescored` explains.
  */
 function afterStudy({ read, place, trust, tracked, said }, by_post, root) {
-  const kit = tracked?.report ? loadKit(tracked.report, root) : null;
+  const kit = tracked?.report ? seeKit(tracked.report, root) : null;
   const study = kit?.evaluation;
   const doubt = !said && kit && /^(?:verified|check)$/.test(trust.verdict) ? studyDoubt(kit) : null;
   return {

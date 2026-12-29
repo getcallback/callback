@@ -10,6 +10,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
 import { sends } from "@/components/ui/press";
+import { Takes } from "@/components/ui/takes";
 import type { Application, Kit, MoreTime, Person, Reason, Work } from "@/lib/agent/types";
 import { cn } from "@/lib/cn";
 import { addressFor, offerTurn, offerWait, toWhom, unnamed, YES_REPLY } from "@/lib/applications.mjs";
@@ -50,6 +51,7 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
   const noted = onThePhone(kit);
   const [promised, setPromised] = useDraft(`promised-${n}`, work?.status, noted);
   const [opening, setOpening] = useState(false);
+  const [over, setOver] = useState(false);
   const file = useRef<HTMLInputElement>(null);
   const take = async (given?: File | null) => {
     if (!given) return;
@@ -97,9 +99,9 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
   if (work?.status === "waiting" && !offer) return <Band title={`The offer from ${company} waits for Claude.`} why={`${work.error ?? "Your Claude plan is used up."} I read it by myself ${whenBack(work.error)}.`}><SwitchAccount /></Band>;
   if (!offer || !application.offer || again) {
     return (
-      <form onSubmit={sends(read)} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void take(e.dataTransfer.files[0]); }}>
+      <form onSubmit={sends(read)} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); void take(e.dataTransfer.files[0]); }}>
         <Band title={offer ? "Their new version." : `${company} ${keeps ? "wants to keep you" : "made you an offer"}.`} why={`${offer || keeps ? "" : "Congratulations. "}Before you answer, paste the letter or drop the file. I tell you what it pays each month, what is missing and by when they want an answer.${offer ? "" : " If they only told you, thank them, agree to nothing yet, and ask for it in writing with the day they want your answer."}`}>
-          <Field label="The offer" hint={`${offer && partsOf(text).length > 1 ? "Their message names only what changes, so the offer before it stands under it. " : ""}It is saved on this computer. Only Claude gets the text, to read it.`}><Textarea mic={false} value={text} readOnly={opening} onChange={(e) => { setText(e.target.value); setProblem(null); }} className="field-sizing-content max-h-64 min-h-24" /></Field>
+          <Field label="The offer" hint={`${offer && partsOf(text).length > 1 ? "Their message names only what changes, so the offer before it stands under it. " : ""}It is saved on this computer. Only Claude gets the text, to read it.`}><Textarea mic={false} value={text} readOnly={opening} onChange={(e) => { setText(e.target.value); setProblem(null); }} className={cn("field-sizing-content max-h-64 min-h-24", over && "border-accent")} /></Field>
           <details open={noted !== ""}><summary className="text-sm font-medium">Did they promise you anything else?</summary><Field label="What they promised" hint="On a call or by email: pay, bonus, office days, start date." className="mt-2"><Textarea value={promised} onChange={(e) => setPromised(e.target.value)} className="field-sizing-content min-h-24" /></Field></details>
           {(problem ?? (work?.status === "failed" ? work.error : null)) && <Note kind="problem" title={problem ?? work?.error ?? ""} />}
           <div className="flex flex-wrap items-center gap-2">
@@ -184,9 +186,9 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
         <div>
           {month ? <><p className="text-2xl font-semibold tabular-nums">About {monthly(month)}</p><p className="text-quiet">a month in your bank.{total && ` They call it ${money(total.amount, currency)} a year.`}</p></>
             : sure ? <><p className="text-2xl font-semibold tabular-nums">{money(sure, currency)}</p><p className="text-quiet">a year that you can count on. {notSalary(figures)}{unsure > 0 && ` Another ${money(unsure, currency)} comes only if they pay all of the variable part.`} {leftOut(figures)}</p></>
-            : <p className="font-medium">I could not find what it pays in the offer.</p>}
+            : <p className="font-medium">{total ? `They call it ${money(total.amount, currency)} a year. Part of it is not certain, and they do not say how much, so ask them what is fixed.` : "I could not find what it pays in the offer."}</p>}
           {short && <p className="mt-2 font-medium text-careful">{short}</p>}
-          {beside && <p className="mt-2 text-sm"><Link href="/applications/offers" className="link">See it beside your other offers</Link></p>}
+          {beside && <p className="mt-2 text-sm"><Link href="/applications/offers" className="link-alone">See it beside your other offers</Link></p>}
         </div>
         <div role="group" aria-label="Your answer" className={agreed ? "flex flex-wrap gap-2" : cn("grid gap-2", answers.length === 2 ? "@sentence:grid-cols-2" : "@sentence:grid-cols-3")}>
           {agreed && signed}
@@ -223,7 +225,7 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
           <h2 className="text-lg font-semibold">{application.test ? "Your reply about the offer" : "Your reply to them"}</h2>
           {soon && <p className="mt-1 text-sm font-medium">Ask for more time first. This one can wait for their answer.</p>}
           {newer ? <div className="mt-3"><Send key={newer.at} application={application} replies={kit.replies} message={newer} people={people} main={main && !open} /></div>
-            : writing ? <p data-said data-wait className="mt-1 text-quiet">I am writing it now. It takes about half a minute.</p>
+            : writing ? <p data-said data-wait className="at-work mt-1 text-quiet">I am writing it now. <Takes seconds={30} /></p>
             : answered ? <div className="mt-3"><Write n={n} company={company} purpose="reply" people={people} received={kit.replies?.find((reply) => reply.kept && reply.answer && !reply.test)?.text} main={main && !open} /></div>
             : <>
               {/* Hart, Bear and Ren 2024, doi 10.1016/j.obhdp.2024.104319: 1.73 of 26.9 offers, as the managers remembered it. */}
@@ -276,11 +278,11 @@ function GiveReason({ n, company, reason, given, work }: { n: string; company: s
   const wrong = problem ?? (work?.status === "failed" ? work.error : null) ?? null;
   return (
     <div className="mt-4 max-w-sentence" aria-live="polite">
-      {isRunning(work) ? <p className="text-sm text-quiet">I am writing it again with your other offer. It takes less than half a minute.</p>
+      {isRunning(work) ? <p className="at-work text-sm text-quiet">I am writing it again with your other offer. <Takes seconds={30} /></p>
         : work?.status === "waiting" ? <p className="text-sm text-quiet">I write it again with your other offer once Claude is back.</p>
         : <>
           <p className="text-sm">{given ? `This says that you hold another offer${reason.better ? `, with ${reason.better}` : ""}. It does not say that it is from ${reason.company}.`
-            : `You also have an offer from ${reason.company}. ${reason.better ? `I can tell ${company} that you hold another offer with ${reason.better}, and leave out who made it.` : `I found nothing in it that pays more than this one, so I would tell ${company} only that you hold another offer.`}`}</p>
+            : `You also have an offer from ${reason.company}. ${reason.better ? `I can tell ${company} that you hold another offer with ${reason.better}, and leave out who made it.` : `${reason.cannot_compare ? "I cannot tell if it pays more than this one" : "I found nothing in it that pays more than this one"}, so I would tell ${company} only that you hold another offer.`}`}</p>
           <Button className="mt-2" size="sm" variant="secondary" onClick={given ? leaveOut : async () => setProblem(await askAgent("reason", n, `${company}: your reply with your other offer`))}>{given ? "Leave my other offer out" : "Use it as a reason"}</Button>
         </>}
       {wrong && <Note className="mt-3" kind="problem" title={wrong} />}

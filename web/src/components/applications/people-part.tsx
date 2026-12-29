@@ -11,6 +11,7 @@ import { Field, Input } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
 import { PersonLink } from "@/components/ui/person-link";
 import { sends } from "@/components/ui/press";
+import { Takes } from "@/components/ui/takes";
 import type { Application, Found, Kit, Person } from "@/lib/agent/types";
 import { copyText } from "@/lib/copy";
 import { useDraft } from "@/lib/use-draft";
@@ -47,7 +48,7 @@ export function PeoplePart({ application: { n, company, stage }, kit, people, pa
       {says && <p className="text-pretty [overflow-wrap:anywhere]">Their post says whom to write to: “{says}”</p>}
       <p className="text-pretty text-sm text-quiet">{rows.length ? `Write to one person at a time${/^(ready|looked)$/.test(stage) ? ", on the day you apply or just before" : ""}. If nobody answers in three days, write to the next one.` : !named ? <>The post does not name the employer, so there is nobody I can look for. If you know who it is, <a href="#add-job" className="link">add the job again</a>: paste the text of the post, with the name of the company above it.</> : looked ? `I looked ${onDay(new Date(looked).toLocaleDateString("en-CA"))} and found nobody ${says ? "else " : ""}I am sure of. A wrong name would cost you more than none.` : "I look for who leads this team and who hires for it, and I write a short note to them."}</p>
       {rows.length > 0 && <ul className="rows">{rows.slice(0, shown).map((person) => <Row key={person.name} n={n} company={company} person={person} busy={busy} writing={busy && (work?.input?.name ? same(String(work.input.name))(person) : work?.step?.endsWith(person.name) ?? false)} onAsk={ask} />)}</ul>}
-      {busy && <p data-said data-wait className="text-sm text-quiet">{work?.step ?? "I start on this in a moment"}. It takes about a minute.</p>}
+      {busy && <p data-said data-wait className="at-work text-sm text-quiet">{work?.step ?? "I start on this in a moment"}. <Takes seconds={60} /></p>}
       {work?.status === "waiting" && <Note title={work.error ?? "Your Claude plan is used up."} action={<SwitchAccount />}>I continue with this {whenBack(work.error)}.</Note>}
       {failed && !busy && <Note kind="problem" title={failed} />}
       <div className={rows.length ? "-ml-3 flex flex-wrap gap-x-2" : "empty:hidden"}>
@@ -57,7 +58,7 @@ export function PeoplePart({ application: { n, company, stage }, kit, people, pa
       {named && !known.length && (
         <section className="text-sm">
           <h3 className="text-lg font-semibold">Somebody who could refer you</h3>
-          <p className="mt-1 text-pretty text-quiet">{connected ? "None of your connections works there." : <>Do you know somebody there? <Link href="/you#people" className="link">Add your LinkedIn connections</Link> once, and I check every company for you.</>}{past.length > 0 && " Somebody who was where you were often answers too. These open LinkedIn’s own search:"}</p>
+          <p className="mt-1 text-pretty text-quiet">{connected ? "None of your connections works there." : <>Do you know somebody there? <Link href="/you#people" className="link">Add your LinkedIn connections</Link> once, and I check every company for you.</>}{past.length > 0 && " People who worked or studied where you did often answer too. These open LinkedIn’s own search:"}</p>
           {past.length > 0 && <ul className="mt-2">{past.map((place) => <li key={place}><a href={search(`"${place}" "${company}"`)} target="_blank" rel="noreferrer" className="link-alone">People there from {place}</a></li>)}</ul>}
         </section>
       )}

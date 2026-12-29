@@ -171,6 +171,18 @@ test("the page in the window of the Mac, and its keys", { skip: liveServerSkip("
     await page.close();
   });
 
+  await t.test("the menu under the right button knows where a link leads", async () => {
+    const page = await open("/jobs", { inWindow: true });
+    const under = (href) => page.evaluate((to) => {
+      const at = Object.assign(document.createElement(to ? "a" : "p"), to && { href: to });
+      document.querySelector("main").append(at);
+      at.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
+      return window.told.findLast((what) => what.do === "menu").link;
+    }, href);
+    assert.deepEqual([await under("/jobs?job=1"), await under("/api/applications/1/file"), await under("https://example.com/job"), await under(null)], ["page", "file", "away", null]);
+    await page.close();
+  });
+
   await t.test("a PDF on the page is a file: Space shows it, a drag takes it out, and a file from outside goes to Go to", async () => {
     const page = await open("/jobs", { inWindow: true });
     await page.evaluate(() => {

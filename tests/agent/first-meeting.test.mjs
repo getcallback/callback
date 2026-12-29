@@ -820,6 +820,9 @@ test('files that are already there are left alone, and a notice period nobody ga
 });
 
 test('an introduction is held to the CV', () => {
+  const told = { ...intro, jobs: [{ ...intro.jobs[0], dates: 'since 2017', from: '2017', to: '2026-12' }] };
+  assert.equal(checkIntro(told, `${CV} since 2017, laid off yesterday`, '', '2026-12-29'), null, 'the end of a job is a day they told');
+  assert.match(checkIntro(told, `${CV} since 2017`, '', '2026-12-29'), /2026-12 is not in "since 2017"/);
   assert.equal(checkIntro({ ...intro }, `${CV} 2022`), null);
   assert.match(checkIntro({ ...intro, text: 'She cut scrap by 30%.' }, CV), /30.*Also: you wrote "She"/);
   assert.match(checkIntro({ ...intro, unsure: [{ what: 'Was that with his flatmates?', quote: null }] }, CV), /you wrote "his"/);
@@ -904,8 +907,9 @@ test('a first search that was stopped goes on from there, and keeps the pages it
   const parts = {
     script: async (name, args) => {
       if (name === 'engine/scan.mjs') {
-        did.push(existsSync(file('cache', 'http', 'page.json')) ? 'scan with its pages' : 'scan');
-        assert.ok(!existsSync(file('scan-history.tsv')), 'a job that was seen but is on no list would never be found again');
+        const more = JSON.parse(readFileSync(path.join(dir, 'portals.yml'), 'utf8')).tracked_companies.length > 100;
+        did.push(more ? 'more employers' : existsSync(file('cache', 'http', 'page.json')) ? 'scan with its pages' : 'scan');
+        assert.ok(more || !existsSync(file('scan-history.tsv')), 'a job that was seen but is on no list would never be found again');
         mkdirSync(file('cache', 'http'), { recursive: true });
         writeFileSync(file('cache', 'http', 'page.json'), '{}');
         writeFileSync(file('scan-history.tsv'), 'seen');
@@ -924,15 +928,15 @@ test('a first search that was stopped goes on from there, and keeps the pages it
     pick: async (jobs) => { did.push('choose'); if (stop === 'choose') throw new ClaudeLimitError('resets 5pm'); return jobs.slice(2); },
   };
   for (stop of ['scan', 'choose', 'read']) await assert.rejects(look(() => {}, root, parts), stop);
-  assert.deepEqual(did, ['scan', 'scan with its pages', 'choose', 'choose', 'read 16']);
+  assert.deepEqual(did, ['scan', 'scan with its pages', 'more employers', 'choose', 'choose', 'read 16'], 'without the index more employers are asked');
   stop = null;
   await look(() => {}, root, parts);
-  assert.deepEqual(did.slice(5), ['read 11', 'read 2'], 'the five it read are not read again');
+  assert.deepEqual(did.slice(6), ['read 11', 'read 2'], 'the five it read are not read again');
   assert.deepEqual([viewLook(root).stage, viewLook(root).found, viewLook(root).missed], ['found', 20, true], 'when the biggest list is down, that is known at the end');
 
   await saveAnswer({ id: 'work', picked: ['backend'] }, root);
   await look(() => {}, root, parts);
-  assert.deepEqual(did.slice(7), ['scan with its pages', 'choose', 'read 16', 'read 2']);
+  assert.deepEqual(did.slice(8), ['scan with its pages', 'more employers', 'choose', 'read 16', 'read 2']);
 });
 
 test('a wish that changes while I look is looked for at once, not after all of the old one', async (t) => {
@@ -964,6 +968,27 @@ test('a wish that changes while I look is looked for at once, not after all of t
   await look(() => {}, root, parts);
   assert.deepEqual(did.slice(0, 7), ['scan', 'scan', 'choose', 'scan', 'choose', 'read', 'scan']);
   assert.deepEqual(chosen.slice(0, 2), [16, 20], 'the page never says that it read more than it chose');
+});
+
+test('of one job in two cities the one near them is weighed, and no copy is lost from the list', async (t) => {
+  const root = await meeting(t);
+  await saveAnswer({ id: 'work', picked: ['backend'] }, root);
+  await saveAnswer({ id: 'where', picked: ['city:Bengaluru'] }, root);
+  const dir = path.join(root, 'data', 'first-look');
+  const list = path.join(dir, 'data', 'pipeline.md');
+  const found = [['1', 'Backend Engineer', 'Bengaluru, India', '2026-12-20'], ['2', 'Backend Engineer', 'Hyderabad, India', '2026-12-28'], ['3', 'C++ Developer', 'Bengaluru, India', '2026-12-20'], ['4', 'C# Developer', 'Bengaluru, India', '2026-12-21']];
+  let weighed;
+  await look(() => {}, root, {
+    script: async (name) => {
+      if (name !== 'engine/scan.mjs') return;
+      mkdirSync(path.dirname(list), { recursive: true });
+      writeFileSync(list, found.map(([n, title, place, posted]) => `- [ ] https://acme.example.com/jobs/${n} | Acme | ${title} | ${place} | posted: ${posted}\n`).join(''));
+    },
+    pick: async (jobs) => { weighed = jobs.map(({ url }) => url.at(-1)).sort(); return jobs.slice(0, 1); },
+    research: async () => {},
+  });
+  assert.deepEqual(weighed, ['1', '3', '4']);
+  assert.deepEqual([...readFileSync(list, 'utf8').matchAll(/jobs\/(\d)/g)].map(([, n]) => n).sort(), ['1', '2', '3', '4'], 'a scan never finds one again that it has seen');
 });
 
 test('one job that I found is spoken of as one', async (t) => {

@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "@/lib/use-router";
+import { readAhead } from "@/lib/ahead";
 import { statusName } from "@/lib/statuses.mjs";
 import { useAddress } from "@/lib/use-address";
 import { useOnce } from "@/lib/use-once";
@@ -133,10 +134,10 @@ export function InterviewsScreen(data: InterviewsData) {
   const parts = useMemo(() => partsOf(view, { rounds: all ? { ...rounds, likely: [...rounds.likely, ...rounds.others.filter((round) => round.id !== "full")] as RoundSet["likely"] } : rounds, jobs, past, stories, plan, exercise }), [view, rounds, all, jobs, past, stories, plan, exercise]);
   const rows = parts.flatMap((part) => part.rows);
   // A closed application has no row here, and still opens from its own page.
-  // With nothing picked, a wide screen opens the first row, and of the rounds the one to start with.
+  // With nothing picked, a wide screen opens the first row, and of the rounds the one to start with. A list with nothing in it opens the way to its first one.
   // A debrief can name a story they have renamed or deleted since, and Back can lead to a round they deleted. Another one in its place would mislead.
   const lost = /^(story|past)-/.test(picked ?? "") && !rows.some((row) => row.id === picked);
-  const chosen = lost ? undefined : picked && (/^(job-|real$|wrote$)/.test(picked) || rows.some((row) => row.id === picked)) ? picked : rows.find((row) => !row.id.startsWith("round-") || row.id === `round-${rounds.start.id}`)?.id;
+  const chosen = lost ? undefined : picked && (/^(job-|real$|wrote$)/.test(picked) || rows.some((row) => row.id === picked)) ? picked : rows.find((row) => !row.id.startsWith("round-") || row.id === `round-${rounds.start.id}`)?.id ?? (view === "past" || view === "stories" ? ADD[view].id : undefined);
 
   const pick = (key: string | null) => change({ ...NOTHING, ...(key ? addressOf(key) : { view }) });
 
@@ -160,13 +161,14 @@ export function InterviewsScreen(data: InterviewsData) {
   return (
     <PickList
       label={VIEWS.find(([id]) => id === view)?.[1] ?? OTHERS} back={add ? "Interviews" : OTHERS} chosenId={chosen} open={picked !== null} hrefOf={(id) => (id ? hrefOf(id) : `/interviews?view=${view}`)} onPick={pick}
+      onNear={(id) => { const [kind, value] = Object.entries(addressOf(id))[0]; if (kind === "application" || kind === "past") readAhead(kind === "past" ? `/api/interviews/${value}` : `/api/interviews?job=${value}`); }}
       parts={parts.map((part) => (part.id === "rounds" ? {
         ...part,
         beside: <Filter aria-label="Kind of work" value={rounds.track} onChange={(event) => router.replace(`/interviews?track=${event.target.value}`)} className="-my-2">{Object.entries(tracks).map(([id, { name }]) => <option key={id} value={id}>{name}</option>)}</Filter>,
         more: !all && <Button variant="ghost" size="sm" className="mt-1" onClick={showAll}>Show {rounds.others.length - 1} more rounds</Button>,
       } : part))}
       head={!add ? <ListHead title={OTHERS} about="Practise for one of these, with questions from its post and your CV." back={{ href: to({ view: "practise" }), label: "Interviews" }} /> : <>
-        <h1 className="text-2xl font-semibold in-data-[window=mac]:sr-only">Interviews</h1>
+        <h1 className="text-2xl font-semibold finger:min-h-11 finger:content-center in-data-[window=mac]:sr-only">Interviews</h1>
         <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2">
           <Tabs label="Show" value={view} options={VIEWS} onChange={(id) => change({ ...NOTHING, view: id })} />
           <a href={hrefOf(add.id)} aria-current={chosen === add.id ? "true" : undefined} onClick={(event) => { if (event.metaKey || event.ctrlKey || event.shiftKey) return; event.preventDefault(); pick(add.id); }} className={buttonVariants({ variant: "ghost", size: "sm", className: "-ml-3 aria-current:text-ink" })}>{add.title}</a>

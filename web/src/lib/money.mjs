@@ -121,7 +121,7 @@ export const moneyAt = (place) => withoutState(String(place ?? "").split(/[,;/|(
 // Not \p{L}: with /i that takes seconds to compile, and these are the letters pay is written in.
 const LETTER = "[a-zà-öø-ɏ]";
 const alone = (/** @type {string} */ name) => `${/^[a-z]/i.test(name) ? `(?<!${LETTER})` : ""}${name.replace(/[$.]/g, "\\$&").replaceAll(" ", "[\\s-]")}${/[a-zà-öø-ɏ]$/i.test(name) ? `(?!${LETTER})` : ""}`;
-const SIGN = [...[...BY_NAME.keys()].sort((a, b) => b.length - a.length).map(alone), "\\$", `(?<!${LETTER})(?:dollars?|kr|pesos?)(?!${LETTER})`, `(?<!${LETTER})R(?=\\s?(?:\\d{1,3}[ ,.\\u00a0]\\d{3}|\\d{4}|\\d[\\d.,]*\\s?[km]))`].join("|");
+const SIGN = [...[...BY_NAME.keys()].sort((a, b) => b.length - a.length).map(alone), "\\$", `(?<!${LETTER})(?:dollars?|kr|pesos?)(?!${LETTER})`, `(?<!${LETTER})R(?=\\s?(?:\\d{1,3}[ ,.\\u00a0]\\d{3}|\\d{4}|\\d[\\d.,]*\\s?[km]))`, `(?<!${LETTER})N(?=\\d{1,3}(?:[,.]\\d{3}|[\\d.,]*[km](?!${LETTER})))`].join("|");
 const NUMBER = "\\d{1,3}(?:[ \\u00a0\\u202f\\u2009'’]\\d{3})+(?:[.,]\\d{1,2})?(?!\\d)|\\d(?:[\\d.,]*\\d)?";
 const UNIT = "k|thousand|tsd\\.?|tys\\.?|[万萬만億亿억]|t(?=\\s?€)|mil(?:le)?|lp[am]|l(?:akhs?|acs?)?|cr(?:ores?)?|m(?:n|io|ln|illions?)?|b(?:n|illions?)?";
 const AMOUNT = new RegExp(`(?:(${SIGN})\\s?|(?<!${LETTER}|[\\d.,]))(${NUMBER})(?:,-|/-|\\+(?=\\s?(?:${UNIT})(?!${LETTER})))*\\s?(?:(${UNIT})(?!${LETTER}|\\d))?(?:\\s?(${SIGN})(?!\\s?\\d))?`, "gi");
@@ -143,7 +143,7 @@ function plainNumber(said, unit) {
 
 const PER = /** @type {[string, string][]} */ ([
   ["year", "per annum|annum|p\\.?\\s?a\\.?|annual(?:ly|i[sz]ed)?|year(?:ly)?|yr|jahr(?:es[a-zà-öø-ɏ]*)?|jährlich|(?:par |/\\s?)an|annuel(?:le)?s?|anual(?:es)?|año|ano|annu[oia]|ral|rocznie|jaar(?:lijks)?|år|年収|年俸|年薪|연봉"],
-  ["month", "month(?:ly)?|mn?ths?|mo|(?:per |p?/\\s?)m(?:on)?(?![-/²\\d])|mtl\\.|p\\.\\s?m\\.?|pm|pcm|monat(?:lich|s[a-zà-öø-ɏ]*)?|mois|mensuel(?:le)?s?|mes|mês|mensual(?:es)?|mensa(?:l|is)|mese|mensil[ei]|miesięcznie|mies|maand|mån(?:ad)?|月給|月収|月薪|월급"],
+  ["month", "month(?:ly)?|mn?ths?|mo|(?:per |p?/\\s?)m(?:on)?(?![-/²\\d])|mtl\\.|p\\.\\s?m\\.?|pm|pcm|monat(?:lich|s[a-zà-öø-ɏ]*)?|mois|mensuel(?:le)?s?|mes|mês|mensual(?:es)?|mensa(?:l|is)|mese|mensil[ei]|miesięcznie|mies|maand|mån(?:ad(?:en)?|ed(?:en|lig|slønn)?)?|月給|月収|月薪|월급"],
   ["fortnight", "bi-?weekly|fortnight(?:ly)?|every (?:two|2|other) weeks?"],
   ["half", "semi-?monthly|twice (?:a|per) month"],
   ["week", "week(?:ly)?|wk"],
@@ -210,6 +210,7 @@ function codeOf(name, home) {
   if (known) return known;
   if (/^pesos?$/i.test(name)) return home && PESOS.includes(home) ? home : null;
   if (/^r$/i.test(name)) return home === "ZAR" ? home : null; // "R60 000" is rand, and "R2" can be anything
+  if (/^n$/i.test(name)) return "NGN"; // "N500,000", because hardly a keyboard has ₦
   if (/^kr$/i.test(name)) return home && KRONER.includes(home) ? home : null;
   // In a country with a dollar of its own, "$" is that one. In one with a peso, it could be either.
   return home && DOLLARS.includes(home) ? home : "USD";
@@ -310,8 +311,8 @@ function mentionsIn(all, quiet, home) {
 
 const FOLLOWS = /^\s*(?:$|[^a-zà-öø-ɏ\s]|(?:to|or|and|plus|per|a|an|in|for|with|before|as|all|total|gross|net|brut[a-zà-öø-ɏ]*|fixed|base|ctc|annual[a-zà-öø-ɏ]*|year[a-zà-öø-ɏ]*|month[a-zà-öø-ɏ]*|p\.?\s?a|depending|based|subject|negotiable|doe|min(?:imum)?|max(?:imum)?|(?:in|ex)cl(?:uding|usive)?|offered|only|onwards|budget|pay|salary|package)(?![a-zà-öø-ɏ]))/i;
 const PAY_WORDS = /(?<![a-zà-öø-ɏ])(?:pay|paid|salary|salaries|ctc|compensation|remuneration|package|fixed|base|offer(?:ing)?|gehalt|salaire|salario|salário|wage|rate)(?![a-zà-öø-ɏ])/i;
-const FROM = /(?<![a-zà-öø-ɏ])(?:from|starting(?: at| from)?|starts at|minimum|min\.?|at least|ab|à partir de|desde|a partir de)\W*$/i;
-const OR_MORE = /^\W*(?:(?:fixed|base|(?:a|per) (?:year|annum|month)|p\.?a)\W*)*(?:or (?:more|above)|and (?:up|above|more)|upwards?|onwards|min(?:imum)?)(?![a-zà-öø-ɏ])/i;
+const FROM = /(?<![a-zà-öø-ɏ])(?:from|starting(?: at| from)?|starts at|minimum|mind?\.?|at least|ab|mindestens|mindest(?:gehalt|entgelt|lohn)|à partir de|desde|a partir de)\W*$/i;
+const OR_MORE = /^\W*(?:(?:fixed|base|(?:a|per) (?:year|annum|month)|p\.?a)\W*)*(?:or (?:more|above)|and (?:up|above|more)|upwards?|onwards|min(?:imum)?|以上)(?![a-zà-öø-ɏ])/i;
 
 /** Words of a post for work that is paid by the day. "Permanent contract" is not one. */
 const BY_DAY = /(?<![a-zà-öø-ɏ])(?:(?<!(?:permanent|employment|unlimited|smart)[ -])contract(?:or|ors|ing)?|freelanc[a-z]*|freiberuf[a-z]*|(?:a|per) (?:day|diem)|day[- ]rate|daily|tagess[aä]tz[a-z]*|tjm)(?![a-zà-öø-ɏ])/i;
@@ -385,7 +386,7 @@ export function readPay(text, { home = null, own = false, prefer = "fixed", day 
     if (own && per !== "year" && per !== "month") return [unsure];
     const times = per === "month" ? payments ?? 12 : IN_A_YEAR[per];
     if (!fits(times, least / 3)) return [{ ...unsure, far: low * times > most }];
-    return [{ label, low: Math.round(low * times), high: Math.round(high * times), most: Math.round(high * (per === "month" && !payments && currency !== "INR" ? 14 : times)), said: /** @type {[number, number]} */ ([low, high]), per, currency, one, open: one.open || (one.low === one.high && (FROM.test(before) || OR_MORE.test(right))), far: false }];
+    return [{ label, low: Math.round(low * times), high: Math.round(high * times), most: Math.round(high * (per === "month" && !payments && currency !== "INR" ? 14 : times)), said: /** @type {[number, number]} */ ([low, high]), per, currency, one, open: one.open || (one.low === one.high && (FROM.test(left) || OR_MORE.test(right))), far: false }];
   });
 
   const sure = read.filter((one) => one.low !== null && one.per);

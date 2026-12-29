@@ -168,7 +168,8 @@ export function fromLdJson(html) {
 
     const text = composeJd({
       title: node.title,
-      company: node.hiringOrganization?.name ?? node.hiringOrganization,
+      // softgarden names the employer only by an @id.
+      company: [node.hiringOrganization?.name, node.hiringOrganization].find((name) => typeof name === 'string'),
       location: location || undefined,
       description: node.description,
       employmentType: Array.isArray(node.employmentType)

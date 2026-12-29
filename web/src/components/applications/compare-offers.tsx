@@ -7,6 +7,7 @@ import { SwitchAccount } from "@/components/settings/claude";
 import { Button } from "@/components/ui/button";
 import { Head } from "@/components/ui/head";
 import { Note } from "@/components/ui/note";
+import { Takes } from "@/components/ui/takes";
 import type { Weighed } from "@/lib/agent/types";
 import { unnamed } from "@/lib/applications.mjs";
 import { cn } from "@/lib/cn";
@@ -56,7 +57,7 @@ function Weigh({ said }: { said: Weighed["said"] }) {
   const wrong = problem ?? (work?.status === "failed" ? work.error : null);
   return (
     <div className="mb-6 max-w-reading" aria-live="polite">
-      {isRunning(work) ? <p className="text-quiet">I am weighing them against what you told me you want. It takes less than half a minute.</p>
+      {isRunning(work) ? <p className="at-work text-quiet">I am weighing them against what you told me you want. <Takes seconds={30} /></p>
         : said ? (
           <>
             <h3 className="font-semibold">{unnamed(said.close ? `It is close. I would lean to ${said.company}.` : `I would take ${said.company}.`)}</h3>

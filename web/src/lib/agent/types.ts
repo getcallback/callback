@@ -206,7 +206,7 @@ export type Message = { subject: string | null; body: string; doubts?: Doubt[]; 
 export type Reply = {
   /** It is no message, but the user's own notes of a phone call. The rest of this line is only on one of those. */ call?: boolean; /** They told the company no on it. */ declined?: boolean; /** The company it was about, when that is not this one. */ elsewhere?: string; facts?: { about: "pay" | "rounds" | "job"; says: string; quote: string }[]; /** The pay they named on it. */ told_pay?: string;
   at: string; /** The day the message itself names as its own. */ dated?: string | null; text: string; from: string | null; /** The name under it. Not on one read before I looked for it. */ signed?: string | null; kind: "interview" | "test" | "offer" | "rejection" | "question" | "receipt" | "other"; /** Not on one read before I looked for it. */ scam?: boolean; /** Somebody else wrote it in their name. */ posed?: boolean; status: string | null; meaning: string; quote: string;
-  interview: Interview | null; test: { what: string; hand_in: string | null; on: string | null; at: string | null } | null;
+  interview: Interview | null; test: { what: string; hand_in: string | null; on: string | null; at: string | null; /** As `interview_there` of an application. */ there?: string | null } | null;
   /** The first day at work they say is settled, when it is not the one I have. */ start_on?: { on: string; quote: string }; hear_by: string | null; answer_by?: string | null; answer_at?: string | null; asks: string[]; /** What in it goes against their limits, in sentences. */ against?: string[]; answer: boolean; clash: string | null; kept: string | null; /** A clear no, saved as it came. */ by_itself?: true; /** What a no says about how it ended. Not on one read before I asked. */ ended?: { talked: boolean; reason: string | null; quote: string | null };
 };
 export type Interview = { /** When they told me the day themselves. */ told_at?: string; on: string | null; at: string | null; starts: string | null; /** The time zone it was set in. Not on one saved before I kept it. */ zone?: string; /** As `interview_there` of an application. */ there?: string | null; minutes: number | null; link: string | null; round: string | null; round_name: string | null; with: string[]; /** Their sentences about what happens in it. Not on one read before I kept them. */ says?: string[]; notes: string[]; /** They took it off and named no new day. */ off?: boolean; /** None of the times they offered works. */ none?: boolean };
@@ -264,7 +264,7 @@ export type Kit = {
 export type Weighed = { said: { n: string; company: string; close: boolean; why: string; change: string } | null };
 
 /** The other offer they could give as a reason. `better`: what in it is more than here. */
-export type Reason = { n: string; company: string; better: string | null };
+export type Reason = { n: string; company: string; better: string | null; cannot_compare?: boolean };
 
 /** Something only they can say. `otherwise` is what I do until they do. */
 export type Question = {

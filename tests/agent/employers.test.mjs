@@ -6,6 +6,7 @@ import path from 'node:path';
 import { companyKey } from '../../agent/companies.mjs';
 import { addEmployers, bestEmployers, CITIES, loadEmployers, REGIONS } from '../../agent/employers.mjs';
 import { recordBoardResult } from '../../engine/dead-boards.mjs';
+import { countryCodeOf } from '../../engine/providers/_country.mjs';
 import { loadSources, refusedEntry } from '../../agent/refused.mjs';
 import { loadYaml } from '../../engine/lib/yaml-document.mjs';
 import { loadProviders, resolveProvider } from '../../engine/providers/_registry.mjs';
@@ -36,8 +37,10 @@ test('every employer is there once, says where its facts come from, and has a bo
     }
     assert.ok(web(employer.website) && /^\d{4}-\d\d-\d\d$/.test(employer.checked), wrong('website, board or date'));
     assert.ok([1, 2, 3].includes(employer.tier), wrong('tier'));
+    assert.deepEqual((employer.offices ?? []).filter((code) => code === 'IN' || countryCodeOf(code) !== code), [], wrong('offices'));
+    assert.deepEqual((employer.anywhere ?? []).filter((id) => !known.remote.includes(id)), [], wrong('anywhere'));
     for (const field of ['tracks', 'india', 'remote']) assert.deepEqual(employer[field].filter((id) => !known[field].includes(id)), [], wrong(field));
-    assert.ok(employer.india.length + employer.remote.length && employer.boards.length, wrong('nothing to look for'));
+    assert.ok(employer.india.length + employer.remote.length + (employer.offices?.length ?? 0) && employer.boards.length, wrong('nothing to look for'));
     for (const board of employer.boards) {
       assert.equal(resolveProvider({ name: employer.name, ...board }, providers, { skipIds: ['local-parser'] })?.provider?.id, board.provider, wrong(board.careers_url));
       assert.ok(board.owner.at && (board.owner.linked ? board.owner.site : board.owner.how), wrong(`whose board ${board.careers_url} is`));
@@ -103,6 +106,15 @@ test('adding to a search list keeps what is there, skips companies to avoid, and
   assert.deepEqual(list.at(-1), added.at(-1));
   assert.deepEqual(names((await addEmployers({ limit: 5 }, { root })).added).filter((name) => names(added).includes(name)), []);
   assert.deepEqual(readdirSync(root).filter((name) => name.includes('.tmp-')), []);
+});
+
+test('outside India, employers with jobs in the country come first, and one with no job there or from afar is left out', () => {
+  const abroad = (name, tier, more) => employer(name, tier, { india: [], remote: ['Europe'], ...more });
+  const employers = [abroad('Hooli', 1, { offices: ['GB'] }), abroad('Initech', 1, { offices: ['GB'], anywhere: ['Europe'] }), abroad('Globex', 3, { offices: ['DE', 'GB'] }), abroad('Acme', 1, {})];
+  const found = bestEmployers({ employers, country: 'Germany' });
+  assert.deepEqual(names(found), ['Globex', 'Initech', 'Acme'], 'Hooli has no job in Germany and none from afar. Nobody knows the countries of Acme');
+  assert.deepEqual(names(bestEmployers({ employers, country: 'UK' })).slice(0, 2), ['Hooli', 'Initech']);
+  assert.deepEqual(names(bestEmployers({ employers })), [], 'nothing changes for a person in India');
 });
 
 test('a board that was gone three times is left out', () => {

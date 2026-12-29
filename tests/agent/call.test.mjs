@@ -152,7 +152,10 @@ test('notes of a call with a new company become its application, the day, the fa
   await writeMessage({ job, purpose: 'reply', channel: 'Email', received: text, ask: write(good) });
   assert.equal(asked[0][1], null);
   assert.doesNotMatch(asked[0][0], /42 lakh/, 'what they would take is not even shown to the one who writes');
-  assert.match(asked[0][0], /They agreed to talk on .* at 16:00/);
+  assert.match(asked[0][0], /They agreed to talk on .* at 16:00\./);
+  const abroad = [];
+  await writeMessage({ job: { ...job, interview: { ...job.interview, there: '10:30 in London' } }, purpose: 'reply', channel: 'Email', received: text, ask: async ({ prompt }) => { abroad.push(prompt); return { subject: null, body: good }; } });
+  assert.match(abroad[0], /They agreed to talk on .* at 16:00 \(10:30 in London\)\./, 'with the hour on the clock of the company');
   await writeMessage({ job, purpose: 'reply', channel: 'Email', received: text, ask: write(`${good}\n\nI would accept ₹42 lakh.`) });
   assert.match(asked[1][1], /private pay figure/);
   await writeMessage({ job, purpose: 'reply', channel: 'Email', received: text, ask: write(`${good}\n\nI would accept ₹50 lakh.`) });

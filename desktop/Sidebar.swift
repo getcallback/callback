@@ -66,11 +66,16 @@ final class Sidebar: NSViewController, NSTableViewDataSource, NSTableViewDelegat
   func show(_ next: [Said]) {
     if next == says, !foot.views.isEmpty { return }
     says = next
-    let lines = next.enumerated().map { at, said in
+    let lines = next.enumerated().map { at, said -> NSView in
+      if said.href == nil { // that Callback has stopped: it leads nowhere, and has to be read
+        let words = NSTextField(wrappingLabelWithString: said.line)
+        words.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium)
+        words.isSelectable = false
+        return words
+      }
       let title = button(said.title ?? said.line, at, Words.self)
       title.cell?.wraps = true
       title.cell?.truncatesLastVisibleLine = true
-      title.isEnabled = said.href != nil
       title.toolTip = [said.title, said.line].compactMap { $0 }.joined(separator: ". ")
       title.setAccessibilityLabel(title.toolTip)
       title.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: said.title == nil ? .regular : .medium)
@@ -112,7 +117,13 @@ final class Sidebar: NSViewController, NSTableViewDataSource, NSTableViewDelegat
 
   @objc private func counted() { table.reloadData(); pick(here) }
   @objc private func pressed() { open(byKey: false) }
-  private func open(byKey: Bool) { if table.selectedRow >= 0 { go(places[table.selectedRow].href, byKey) } else { pick(here) } }
+  private func open(byKey: Bool) {
+    guard table.selectedRow >= 0 else { return pick(here) }
+    let was = here
+    go(places[table.selectedRow].href, byKey)
+    // Nothing came of it, because Callback does not answer: the row is again where they are.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in if let self, self.here == was { self.pick(was) } }
+  }
 
   /// The page is there now, however it came there.
   func pick(_ row: Int?) {

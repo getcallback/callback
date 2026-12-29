@@ -1,7 +1,7 @@
 // stripMarkup: which tags are markup, and where a script or style block ends.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { stripMarkup } from '../engine/lib/jd-parse.mjs';
+import { fromLdJson, stripMarkup } from '../engine/lib/jd-parse.mjs';
 
 const flat = (markup) => stripMarkup(markup).replace(/\s+/g, ' ').trim();
 
@@ -35,4 +35,10 @@ test('a closer with no ">" is not rescanned for every opener', () => {
   const ms = performance.now() - started;
   assert.ok(ms < 1000, `took ${Math.round(ms)} ms`);
   assert.equal(out, '</script ', 'the openers are markup; the malformed closer is text');
+});
+
+test('an employer that the page data names only by an @id is left out, not written as an object', () => {
+  const text = (hiringOrganization) => fromLdJson(`<script type="application/ld+json">${JSON.stringify({ '@type': 'JobPosting', title: 'Engineer', description: 'Build it.', hiringOrganization })}</script>`).text;
+  assert.equal(text({ '@id': 'https://jobs.example/#organization' }), '# Engineer\n\nBuild it.');
+  assert.deepEqual([text({ name: 'Acme' }), text('Acme')].map((all) => all.split('\n')[1]), ['**Company:** Acme', '**Company:** Acme']);
 });
