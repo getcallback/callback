@@ -191,6 +191,11 @@ chrome("a list that is a button gets its answer, and is not taken for empty once
   assert.deepEqual(await readAnswers(page.mainFrame()), { co0: "Tara Quill", co1: "Master of Arts" });
 });
 
+chrome("the flag at a phone box is no question of its own", async (t) => {
+  const { fields } = await fill(t, `<form>${NAME}<label for="p">Phone</label><div class="iti"><div><button type="button" role="combobox" aria-haspopup="true" aria-label="Selected country">+1</button></div><input id="p" type="tel"></div></form>`, {});
+  assert.deepEqual(fields.map(({ label }) => label), ["Full name", "Phone"]);
+});
+
 chrome("a needed box in a part that the page keeps to itself is listed, and told as not filled in", async (t) => {
   const part = (inside) => `<div><template shadowrootmode="open">${inside}</template></div>`;
   const { fields, issues } = await fill(t, `<form>${NAME}${part('<label for="p">Phone number *</label><input id="p">')}${part("<p>Nickname</p><input>")}</form>${part("<p>Search *</p><input>")}`, { "Full name": "Tara Quill", "Phone number": "900 000 000" });

@@ -318,8 +318,9 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
     const fields: Array<Record<string, unknown>> = [];
     const seenRadio = new Set<Element>();
     const seenCheckbox = new Set<Element>();
-    // A list that is a button (Headless UI). Only with a name and in a form, because a page has other menus too. Radix keeps a real list beside it, which is read instead.
-    const listButton = (el: Element) => el.matches('button[role="combobox"], button[aria-haspopup="listbox"]') && !!el.closest("form") && !el.parentElement!.querySelector("select") && !!labelFor(el);
+    // A list that is a button (Headless UI). Only with a name and in a form, because a page has other menus too, and not the flag at a phone box, which follows
+    // the number. Radix keeps a real list beside it, which is read instead.
+    const listButton = (el: Element) => el.matches('button[role="combobox"], button[aria-haspopup="listbox"]') && !!el.closest("form") && !el.closest('.iti, [class*="phone" i]') && !el.parentElement!.querySelector("select") && !!labelFor(el);
     // A box for text with its own bold and lists is no textarea. One without a name can be a chat window, so it is passed over.
     const rich = (el: Element) => (el as HTMLElement).isContentEditable && !el.parentElement?.isContentEditable;
     const els = Array.from(document.querySelectorAll("input, textarea, select, [contenteditable], button")).filter((el) => (el.matches("button") ? listButton(el) : !el.hasAttribute("contenteditable") || (rich(el) && labelFor(el))));
