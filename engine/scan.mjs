@@ -387,7 +387,7 @@ const WORLDWIDE_LOCATION_LABELS = new Set([
 const BARE_US_LABELS = new Set(['united states', 'united states of america', 'usa', 'us', 'u.s.', 'u.s', 'u.s.a.', 'u.s.a']);
 
 // "Remote - US", "Remote (US)", "US; Remote": the same label, which says itself that the job is remote.
-const REMOTE_LABEL_WORDS = /(?<![\p{L}\p{N}])(?:(?:fully|100%)[\s-]+)?remote(?:ly)?(?![\p{L}\p{N}])/gu;
+const REMOTE_LABEL_WORDS = /(?<![\p{L}\p{N}])(?:(?:fully|100%)[\s-]+)?(?:remote(?:ly|[ -]first)?|wfh|telecommut(?:e|ing))(?![\p{L}\p{N}])/gu;
 const withoutRemoteWords = (lower) => lower.replace(REMOTE_LABEL_WORDS, ' ').replace(/\b(?:only|in|within|the|based)\b/g, ' ').replace(/[()[\],;:|/·–—-]+/g, ' ').replace(/\s+/g, ' ').trim();
 const isRemoteUsLabel = (lower) => lower.search(REMOTE_LABEL_WORDS) >= 0 && BARE_US_LABELS.has(withoutRemoteWords(lower));
 

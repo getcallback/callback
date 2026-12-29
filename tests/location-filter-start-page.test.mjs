@@ -6,7 +6,7 @@ import { buildLocationFilter } from '../engine/scan.mjs';
 const listFor = (country, city, remote) => ({ always_allow: [country], allow: [country, city, ...(remote ? ['Worldwide', 'Global'] : [])] });
 const PEOPLE = [
   { country: 'United States', city: 'Austin',
-    remote: ['Remote', 'Remote - US', 'Remote (US)', 'Remote (US only)', 'Remote in the US', 'USA', 'Remote, North America', 'Remote, Americas'], home: ['San Francisco', 'Seattle (Remote)', 'Austin, TX', 'Los Angeles, USA', 'Hamburg, NY'],
+    remote: ['Remote', 'Remote - US', 'Remote (US)', 'Remote (US only)', 'Remote in the US', 'Remote-first, US', 'WFH, US', 'USA', 'Remote, North America', 'Remote, Americas'], home: ['San Francisco', 'Seattle (Remote)', 'Austin, TX', 'Los Angeles, USA', 'Hamburg, NY'],
     never: ['Berlin, Germany', 'Remote - Canada', 'Remote, Europe', 'Remote - EMEA', 'Remote (Hong Kong)', 'London', 'Bengaluru', 'Remote (Non-US)'] },
   { country: 'United Kingdom', city: 'London', remote: ['Remote', 'Remote, Europe', 'Remote - EMEA', 'EMEA'], home: ['UK', 'Remote - UK', 'Manchester, UK', 'Remote, UK or Ireland', 'Cardiff, Wales', 'London, New York'],
     never: ['Remote - US', 'New York, NY', 'Remote - LATAM', 'Bengaluru, India', 'Remote - Germany', 'Remote (EU)', 'Remote (Non-UK)', 'Sydney, New South Wales, Australia', 'Flex - Cambridge, Massachusetts', 'Birmingham, Alabama'] },
