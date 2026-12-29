@@ -137,6 +137,15 @@ test("a heading with its usual name can have a look, and keeps its name", () => 
   assert.deepEqual(Object.values(row.marks), [[[0, 14, { u: 1 }, 0]]], "a row of skills with the same words has a look of its own");
 });
 
+test("a look changes no fact: a link leads where it did, and a date is written as it was", () => {
+  const cv = { ...CV, candidate: { ...CV.candidate, portfolio: { url: "https://asha.example/cv?from=paper", display: "asha.example" } }, experience: [{ ...CV.experience[0], dates: "Mar 2023 – Present" }] };
+  const all = ["candidate.portfolio", "experience.0.dates"].map((path) => ({ path, start: 0, end: 4 }));
+  const next = format(cv, all, { underline: true });
+  assert.deepEqual([next.candidate.portfolio, next.experience[0].dates, next.marks], [cv.candidate.portfolio, cv.experience[0].dates, { "asha.example": [[0, 4, { u: 1 }]], "Mar 2023 - Present": [[0, 4, { u: 1 }]] }]);
+  assert.deepEqual(setRuns(cv, "candidate.portfolio", runsOf("asha.example/work")).candidate.portfolio, { url: "https://asha.example/work", display: "asha.example/work" });
+  assert.equal(format(CV, [{ path: "projects.0.name", start: 0, end: 4 }], { href: null }).projects[0].name, "Kite: Fast Builds", "a link they take off is off");
+});
+
 test("a design is only what can be set, and can be read", () => {
   assert.deepEqual(cleanDesign({ size: 99, margin: 1, lines: "x", bullet: "dash", top: "left", rule: "}body{", color: "#ffff00", ink: "#1e3a5f", font: "Comic Sans" }), { size: 12, margin: 5, bullet: "dash", ink: "#1e3a5f" });
   assert.deepEqual([cleanDesign({ top: "left" }), cleanDesign(null), readable("#ffffff"), readable("#008080"), readable("red")], [undefined, undefined, false, true, false]);

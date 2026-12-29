@@ -75,7 +75,8 @@ export function setRuns(cv, path, typed) {
   const home = keys.slice(0, -1).join(".");
   const linked = /^(?:awards|certifications)\.\d+\.title$/.test(path) && getAt(cv, home).url; // its link stands beside its words
   const text = toMarkdown(linked ? runs.map((run) => ({ ...run, href: null })) : runs);
-  let next = setAt(cv, path, home === "candidate" && LINKS.includes(field) ? { url: fullUrl(text), display: text } : text);
+  const same = !linkable(path) && text === plain(textAt(cv, path)); // only its look is new, so the file keeps what it says: a link its whole address
+  let next = setAt(cv, path, same ? getAt(cv, path) : home === "candidate" && LINKS.includes(field) ? { url: fullUrl(text), display: text } : text);
   if (linked) next = setAt(next, `${home}.url`, runs.find((run) => run.href)?.href);
   if (FACTS[keys[0]]?.includes(field) && !getAt(cv, home).was) next = setAt(next, `${home}.was`, Object.fromEntries(FACTS[keys[0]].map((fact) => [fact, getAt(cv, home)[fact]])));
   const marks = marksOf(runs);
