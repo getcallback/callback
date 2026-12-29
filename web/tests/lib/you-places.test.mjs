@@ -32,6 +32,8 @@ test("a place added on the You page goes to the profile too, and taking the chan
   writeFileSync(portals, "location_filter: [\n my own: : words\n");
   const kept = readFileSync(profile, "utf8");
   assert.match((await save({ value: "Lagos or London" })).error, /I cannot read them any more/);
+  const { PUT } = await import("@/app/api/you/visa/route.ts");
+  assert.equal((await PUT(new Request("http://127.0.0.1/", { method: "PUT", body: JSON.stringify({ ends: "2027-06-30" }) }))).status, 409);
   assert.equal(readFileSync(profile, "utf8"), kept, "nothing is changed halfway");
 });
 
