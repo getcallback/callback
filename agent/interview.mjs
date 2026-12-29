@@ -348,7 +348,8 @@ export const freshTurn = ({ question, tests, follow_up, shown = null, pattern = 
 const newId = () => `${localToday()}-${randomBytes(3).toString('hex')}`;
 const jobOf = (target) => target && { n: target.n, company: target.company, title: target.title };
 
-const lastLanguage = (root) => listSessions(root).flatMap((s) => s.turns ?? []).findLast((t) => t.code && t.code.language !== 'SQL')?.code.language;
+/** The newest practice comes first in the list. Its last answer is at the end. */
+const lastLanguage = (root) => listSessions(root).map((s) => s.turns?.findLast((t) => t.code && t.code.language !== 'SQL')).find(Boolean)?.code.language;
 
 /** `story` is the title of a saved story they want to practise telling. `short`: one short exercise, about `spot` when it is there: something that went badly before. `track` is the kind of work, when there is no job. `write` is the language they picked for code. `after` is the real interview it follows, in place of a round. */
 export function startPractice({ round: picked, after = null, n = null, story = null, short = false, spot = null, track = null, write = null }, root) {
@@ -367,8 +368,9 @@ export function startPractice({ round: picked, after = null, n = null, story = n
 /** `straight`: no stop after an answer, and all feedback at the end. A practice they have begun to answer stays as it is. */
 export const choosePace = (id, straight, root) => change(id, (s) => (s.turns.some((t) => t.answer !== null) ? {} : { straight }), root);
 
-/** `seconds` they spoke for, and `spent` on the question in all. `code` is { language, text }. */
-export function saveAnswer(id, { text: said, seconds = null, spent = null, code = null }, root) {
+/** `seconds` they spoke for, and `spent` on the question in all. `code` is { language, text }. Nobody says over 5 words a second: then most of it was typed, or said before they left the page, and the time says nothing. */
+export function saveAnswer(id, { text: said, seconds: spoke = null, spent = null, code = null }, root) {
+  const seconds = spoke && (said.match(/\S+/g)?.length ?? 0) <= spoke * 5 ? spoke : null;
   return change(id, (s) => ({ turns: s.turns.map((t, i) => (i === s.turns.length - 1 ? { ...t, answer: said, seconds, spent, code } : t)), next: null, ...(s.straight && { wants_next: true }), ...(code && { language: code.language }) }), root);
 }
 

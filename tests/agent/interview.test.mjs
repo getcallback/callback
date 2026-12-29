@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { awayIn, BUSY, ClaudeLimitError } from '../../agent/claude.mjs';
 import {
-  addStory, change, answerAgain, answerScore, choosePace, editStory, exerciseNow, finish, listSessions, loadSession, loadStories, loadTarget, nextQuestion, planAhead, planId, removeStory, renameStory, resumeSession, roundsFor, saveAnswer, sessionScore, startPlan, startPractice, startReal, unconfirmedNumbers, viewSession, withoutUnconfirmed,
+  addStory, change, answerAgain, answerScore, choosePace, editStory, exerciseNow, finish, freshTurn, listSessions, loadSession, loadStories, loadTarget, nextQuestion, planAhead, planId, removeStory, renameStory, resumeSession, roundsFor, saveAnswer, sessionScore, startPlan, startPractice, startReal, unconfirmedNumbers, viewSession, withoutUnconfirmed,
 } from '../../agent/interview.mjs';
 import { loadApplications } from '../../agent/applications.mjs';
 import { cannotRun, checkCodeFeedback, checksFor, checkTested, proveTests, UNTESTED } from '../../agent/interview-code.mjs';
@@ -477,6 +477,24 @@ test('a coding round gives a problem, reads the code, and remembers the techniqu
   assert.match(asked.system, /needs this technique: sliding window/);
 });
 
+test('an answer they mostly typed is not said to be spoken in the few seconds they spoke', async (t) => {
+  const root = rootWith(t);
+  const { id } = startPractice({ round: 'behaviour' }, root);
+  await change(id, () => ({ turns: [freshTurn({ question: 'q', tests: 't', follow_up: false })] }), root);
+  const kept = async (text, seconds) => { await saveAnswer(id, { text, seconds }, root); return loadSession(id, root).turns[0].seconds; };
+  assert.deepEqual([await kept('one two '.repeat(50), 4), await kept('one two '.repeat(50), 40), await kept('Yes.', null)], [null, 40, null]);
+});
+
+test('a new round opens in the language of their newest answer', async (t) => {
+  const root = rootWith(t);
+  for (const [day, language] of [['01', 'Python'], ['20', 'Java']]) {
+    const { id } = startPractice({ round: 'dsa', track: 'backend' }, root);
+    await change(id, () => ({ at: `2026-12-${day}T10:00:00.000Z`, turns: [freshTurn({ question: 'q', tests: 't', follow_up: false })] }), root);
+    await saveAnswer(id, { text: '', code: { language, text: 'x' } }, root);
+  }
+  assert.equal(startPractice({ round: 'dsa', track: 'backend' }, root).language, 'Java');
+});
+
 test('a verdict on code has to agree with what was traced', () => {
   const said = { traces: [{ input: 'f(1)', gives: '[1, 2]', should: '[1,2]' }, { input: 'f(2)', gives: '3', should: '4' }], works: 'yes', breaks: null, breaks_at: null };
   assert.match(checkCodeFeedback(said, { code: 'x' }), /gives 3 and should give 4/);
@@ -537,7 +555,11 @@ test('needing what I do not have is not a wrong answer', () => {
   assert.equal(cannotRun(stopped("ModuleNotFoundError: No module named 'numpy'"), 'Python'), 'it needs numpy, which I do not have here');
   assert.equal(cannotRun(stopped('OperationalError: no such function: DATE_TRUNC'), 'SQL'), 'SQLite said "no such function: DATE_TRUNC"');
   assert.equal(cannotRun(stopped('NameError: name x is not defined'), 'Python'), null);
-  assert.equal(cannotRun([{ ok: true }, { error: "ModuleNotFoundError: No module named 'numpy'" }], 'Python'), null);
+  assert.equal(cannotRun([{ ok: true }, { error: "RuntimeError: can't start new thread" }], 'Python'), 'it needs threads, which I do not have here');
+  assert.equal(cannotRun([{ error: 'IndexError: list index out of range' }, { error: "RuntimeError: can't start new thread" }], 'Python'), null);
+  assert.equal(cannotRun([{ ok: true }, { error: 'OperationalError: integer overflow' }], 'SQL'), null);
+  assert.equal(cannotRun([{ ok: true }, { ok: true }], 'Python'), null);
+  assert.equal(cannotRun(stopped('ReferenceError: process is not defined'), 'JavaScript'), 'it needs process, which I do not have here');
 });
 
 test('a tested round runs the code before it is judged, and keeps the tests to itself', async (t) => {

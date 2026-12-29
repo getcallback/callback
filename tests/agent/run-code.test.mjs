@@ -32,6 +32,94 @@ test('running out of memory or time is said once, and what came out before it is
   assert.deepEqual([late[0].ok, late[1].error, late[2].skipped], [true, 'All the tests together took too long.', true]);
 });
 
+test('Python calls itself as often as on a computer, waits with asyncio, and lives on after a call that never ends', { timeout: 120_000 }, async () => {
+  const code = `import asyncio, sys
+from functools import lru_cache
+sys.setrecursionlimit(10 ** 9)
+@lru_cache(None)
+def steps(n):
+    return 0 if n == 0 else 1 + steps(n - 1)
+def endless(n):
+    return max(map(endless, [n + 1]))
+async def one(n):
+    await asyncio.sleep(0)
+    return n
+def both():
+    async def ask():
+        return await asyncio.gather(one(1), one(2))
+    return asyncio.run(ask())`;
+  const [deep, waits, over, after] = await runCases({ language: 'Python', code, cases: [['steps(900)', '900'], ['both()', '[1, 2]'], ['endless(1)', '1'], ['steps(5)', '5']].map(([run, expect]) => ({ run, expect })) });
+  assert.deepEqual([deep.got, waits.got, after.got], ['900', '[1, 2]', '5']);
+  assert.match(over.error, /^RecursionError: /);
+});
+
+test('a query that ends in a comment gives its rows, and a quote that never ends is a mistake', async () => {
+  const run = async (code) => (await runCases({ language: 'SQL', code, cases: [{ run: 'CREATE TABLE t (id INT); INSERT INTO t VALUES (1);', expect: '[[1]]' }] }))[0];
+  assert.deepEqual([(await run('SELECT id FROM t -- all of them')).got, (await run('SELECT id FROM t /* all of them')).got], ['[[1]]', '[[1]]']);
+  assert.match((await run("SELECT id FROM t WHERE 'a = 1")).error, /^OperationalError: unrecognized token/);
+});
+
+test('rows without an order are the same when 10 is written 10.0, and never when one is there twice', async () => {
+  const run = 'CREATE TABLE t (a INT); INSERT INTO t VALUES (1), (10), (2);';
+  const ask = async (code, solution) => (await runCases({ language: 'SQL', code, solution, cases: [{ run }] }))[0].ok;
+  assert.equal(await ask('SELECT a * 1.0 FROM t', 'SELECT a FROM t'), true);
+  assert.equal(await ask('SELECT a FROM t ORDER BY a', 'SELECT a FROM t -- no order by here'), true);
+  assert.equal(await ask('SELECT a FROM t', 'SELECT a FROM t ORDER BY a'), false);
+  assert.equal(await ask('SELECT MIN(a, 2) FROM t', 'SELECT MAX(1, MIN(a, 2)) - (a = 10) FROM t'), false);
+});
+
+test('a large whole number that is one off is wrong, and a fraction may differ by a hair', async () => {
+  const cases = [['f(2000000)', '2000000'], ['f(2000001)', '2000000'], ['f(0.1) + f(0.2)', '0.3']].map(([run, expect]) => ({ run, expect }));
+  for (const [language, code] of [['JavaScript', 'const f = (n) => n;'], ['Python', 'def f(n):\n    return n']]) assert.deepEqual(oks(await runCases({ language, code, cases })), [true, false, true], language);
+});
+
+test('money as a Decimal is the same as 0.3', async () => {
+  const cases = [['Decimal("0.3")', '0.3'], ['Decimal("0.31")', '0.3']].map(([run, expect]) => ({ run, expect }));
+  assert.deepEqual(oks(await runCases({ language: 'Python', code: 'from decimal import Decimal', cases })), [true, false]);
+});
+
+test('an object of their own class is held against the one of the solution by what is in it', async () => {
+  const code = (last) => `class Node:\n    def __init__(self, value, next=None):\n        self.value, self.next = value, next\ndef chain():\n    return Node(1, Node(${last}))`;
+  const ask = async (last) => (await runCases({ language: 'Python', code: code(last), solution: code(2), cases: [{ run: 'chain()' }] }))[0].ok;
+  assert.deepEqual([await ask(2), await ask(3)], [true, false]);
+  const ring = (n) => `class Node:\n    def __init__(self, value):\n        self.value, self.next, self.before = value, None, None\ndef ring():\n    nodes = [Node(i) for i in range(${n})]\n    for one, two in zip(nodes, nodes[1:] + nodes[:1]):\n        one.next, two.before = two, one\n    return nodes[0]`;
+  const [round] = await runCases({ language: 'Python', code: ring(900), solution: ring(900), cases: [{ run: 'ring()' }] });
+  assert.equal(round.ok, true, round.error ?? 'a long list that leads back to its start');
+  const long = 'from dataclasses import dataclass\n@dataclass\nclass Node:\n    value: int\n    next: object = None\ndef chain():\n    node = None\n    for i in range(900):\n        node = Node(i, node)\n    return node';
+  const [chain] = await runCases({ language: 'Python', code: long, solution: long, cases: [{ run: 'chain()' }] });
+  assert.deepEqual([chain.ok, chain.got], [true, 'a long Node']);
+  const inJs = `function ring() { const all = Array.from({ length: 9000 }, (_, i) => ({ i, next: null })); all.forEach((one, i) => { one.next = all[(i + 1) % all.length]; }); return all[0]; }`;
+  const [js] = await runCases({ language: 'JavaScript', code: inJs, solution: inJs, cases: [{ run: 'ring()' }] });
+  assert.equal(js.ok, true, js.error ?? 'the same in JavaScript');
+});
+
+test('input() says that nobody types here', async () => {
+  const [asks] = await runCases({ language: 'Python', code: 'def f():\n    return int(input())', cases: [{ run: 'f()', expect: '1' }] });
+  assert.deepEqual([asks.error, asks.line], ['EOFError: EOF when reading a line', 2]);
+});
+
+test('a Set and a Map are the same in any order, and an array is not', async () => {
+  const code = 'const a = () => new Set([2, 1]), b = () => new Map([[2, new Set([1])], [1, null]]), c = () => [2, 1];';
+  const cases = [['a()', 'new Set([1, 2])'], ['b()', 'new Map([[1, null], [2, new Set([1])]])'], ['a()', 'new Set([1, 3])'], ['a()', 'new Set([1])'], ['c()', '[1, 2]']].map(([run, expect]) => ({ run, expect }));
+  assert.deepEqual(oks(await runCases({ language: 'JavaScript', code, cases })), [true, true, false, false, false]);
+});
+
+test('an export on a line of its own changes nothing', async () => {
+  const cases = [{ run: 'f(1)', expect: '2' }];
+  for (const [language, code] of [['JavaScript', 'const f = (n) => n + 1;\nexport default f;'], ['JavaScript', 'const f = (n) => n + 1;\nexport { f };'], ['TypeScript', 'const f = (n: number) => n + 1;\nexport { f };\nexport default f;']]) assert.deepEqual(oks(await runCases({ language, code, cases })), [true], code);
+});
+
+test('all of console works', async () => {
+  const code = 'function f() {\n  console.time("a");\n  console.dir({ a: 1 });\n  console.group("all");\n  console.count();\n  console.groupEnd();\n  return 1;\n}';
+  const [result] = await runCases({ language: 'JavaScript', code, cases: [{ run: 'f()', expect: '1' }] });
+  assert.deepEqual([result.ok, result.error, result.printed], [true, undefined, '{ a: 1 }\nall']);
+});
+
+test('a mistake in the test, such as a name they did not use, has no line of their code', async () => {
+  const [result] = await runCases({ language: 'JavaScript', code: 'function g() {\n  return 1;\n}', cases: [{ run: 'f()', expect: '1' }] });
+  assert.deepEqual([result.error, result.line], ['ReferenceError: f is not defined', undefined]);
+});
+
 test('their code cannot reach the network, this computer or the app', async (t) => {
   const asked = [];
   const server = createServer((req, res) => { asked.push(req.url); res.setHeader('access-control-allow-origin', '*').end('hello'); });

@@ -1,8 +1,8 @@
 """One test in Python or SQL, run inside the page. worker.js calls one() and gets JSON back."""
 import ast
+import cmath
 import io
 import json
-import math
 import re
 import sqlite3
 import sys
@@ -10,6 +10,7 @@ import time
 import traceback
 import types
 from collections import deque
+from numbers import Number
 
 
 class Printed(io.StringIO):
@@ -20,15 +21,44 @@ class Printed(io.StringIO):
 
 
 def same(a, b):
-    if isinstance(a, bool) or isinstance(b, bool):
-        return a is b
-    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
-        return a == b or math.isclose(a, b, rel_tol=1e-6, abs_tol=1e-9) or (a != a and b != b)
-    if isinstance(a, (list, tuple, deque)) and isinstance(b, (list, tuple, deque)):
-        return len(a) == len(b) and all(map(same, a, b))
-    if isinstance(a, dict) and isinstance(b, dict):
-        return a.keys() == b.keys() and all(same(a[key], b[key]) for key in a)
-    return a == b
+    """Step by step, and no pair twice: a list of nodes can be long, or lead back to its start."""
+    todo, seen = [(a, b)], set()
+    while todo:
+        a, b = todo.pop()
+        if (id(a), id(b)) in seen:
+            continue
+        seen.add((id(a), id(b)))
+        if isinstance(a, bool) or isinstance(b, bool):
+            alike = a is b
+        elif isinstance(a, int) and isinstance(b, int):  # a count that is one too high is wrong, however large it is
+            alike = a == b
+        elif isinstance(a, Number) and isinstance(b, Number):  # Decimal and Fraction too
+            alike = a == b or cmath.isclose(a, b, rel_tol=1e-6, abs_tol=1e-9) or (a != a and b != b)
+        elif isinstance(a, (list, tuple, deque)) and isinstance(b, (list, tuple, deque)):
+            alike = len(a) == len(b)
+            todo += zip(a, b)
+        elif isinstance(a, dict) and isinstance(b, dict):
+            alike = a.keys() == b.keys()
+            todo += [(a[key], b[key]) for key in a if alike]
+        elif type(a) is not type(b) and type(a).__name__ == type(b).__name__ and hasattr(a, '__dict__'):  # a class of theirs, and the solution's own of that name
+            todo.append((vars(a), vars(b)))
+            alike = True
+        else:
+            alike = a == b
+        if not alike:
+            return False
+    return True
+
+
+def same_rows(a, b):
+    """The same rows in any order. Sorted first only for speed, because 10 and 10.0 do not sort alike."""
+    rest = sorted(b, key=repr)
+    for row in sorted(a, key=repr):
+        at = next((i for i, other in enumerate(rest) if same(row, other)), None)
+        if at is None:
+            return False
+        del rest[at]
+    return not rest
 
 
 def python(source, run):
@@ -45,10 +75,10 @@ def sql(source, tables):
     """The rows of the last statement that gives any."""
     base = sqlite3.connect(':memory:')
     base.executescript(tables)
-    rows, statement = None, ''
-    for piece in [*re.split(r'(?<=;)', source), ';']:
+    rows, statement, last = None, '', '\n;'  # on its own line, because the query can end in a comment
+    for piece in [*re.split(r'(?<=;)', source), last]:
         statement += piece
-        if sqlite3.complete_statement(statement):
+        if sqlite3.complete_statement(statement) or piece is last:  # what is not complete even now has a mistake, and SQLite says which
             cursor = base.execute(statement)
             rows = [list(row) for row in cursor] if cursor.description else rows
             statement = ''
@@ -56,20 +86,24 @@ def sql(source, tables):
 
 
 def in_order(source):
-    """Does the query itself promise an order? One inside brackets does not count."""
+    """Does the query itself promise an order? One inside brackets, a comment or quotes does not count."""
+    source = re.sub(r"'[^']*'|--.*|/\*[\s\S]*?\*/", '', source)
     while (flat := re.sub(r'\([^()]*\)', '', source)) != source:
         source = flat
     return bool(re.search(r'\border\s+by\b', source, re.I))
 
 
 def show(value, language):
-    text = json.dumps(value, ensure_ascii=False) if language == 'SQL' else repr(value)
+    try:
+        text = json.dumps(value, ensure_ascii=False) if language == 'SQL' else repr(value)
+    except RecursionError:  # a list of 900 nodes that each write out the next one
+        return f'a long {type(value).__name__}'
     return text if len(text) <= 300 else text[:300] + ' …'
 
 
 def attempt(source, run, language):
     printed, out = Printed(), sys.stdout
-    sys.stdout = printed
+    sys.stdout, sys.stdin = printed, io.StringIO()  # nobody types here, and that is all input() may say
     started = time.perf_counter()
     try:
         value = (sql if language == 'SQL' else python)(source, run)
@@ -102,6 +136,5 @@ def one(language, code, solution, run, expect, started):
     if 'error' in got:
         return json.dumps({**result, 'ok': False})
     a, b = got['value'], wanted['value']
-    if language == 'SQL' and a and b and not in_order(solution or code):
-        a, b = sorted(a, key=repr), sorted(b, key=repr)
-    return json.dumps({**result, 'got': show(got['value'], language), 'ok': anything or same(a, b)})
+    alike = same_rows if language == 'SQL' and a and b and not in_order(solution or code) else same
+    return json.dumps({**result, 'got': show(got['value'], language), 'ok': anything or alike(a, b)})

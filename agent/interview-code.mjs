@@ -108,9 +108,11 @@ export async function runTests(code, { language, solution, cases }, run) {
 
 /** Why the tests say nothing about their code: it needs something I do not have. SQL written for another database is not wrong for that. */
 export function cannotRun(ran, language) {
-  const needs = { Python: /^ModuleNotFoundError: No module named '([\w.]+)/, SQL: /^\w+: (.+)/ }[language] ?? /(?:^ReferenceError: (require|document|window|React)\b|Cannot use (import statement))/;
-  const found = ran.every((test) => test.error) && ran[0].error.match(needs);
-  return found ? (language === 'SQL' ? `SQLite said "${found[1]}"` : `it needs ${found[1] ?? found[2]}, which I do not have here`) : null;
+  const needs = { Python: /^ModuleNotFoundError: No module named '([\w.]+)|^RuntimeError: can.t start new (thread)/, SQL: /^\w+: (.+)/ }[language] ?? /(?:^ReferenceError: (require|document|window|React|process|Buffer|setImmediate|localStorage|prompt)\b|Cannot use (import statement))/;
+  // A list with nothing in it often needs no thread, so what passed says little. A query is the same for every test.
+  const [first, ...rest] = (language === 'SQL' ? ran : failures(ran)).map((test) => test.error?.match(needs));
+  const found = rest.every(Boolean) && first;
+  return found ? (language === 'SQL' ? `SQLite said "${found[1]}"` : `it needs ${(found[1] ?? found[2]).replace(/^thread$/, 'threads')}, which I do not have here`) : null;
 }
 
 export const testResults = (ran) => `${ran.length} tests, ${failures(ran).length} failed.\n${ran.map((test) => `- ${test.skipped ? `Not run, ${NOT_RUN}` : test.ok ? 'Passed' : 'FAILED'}. ${test.what}: ${test.input}${test.skipped ? '' : ` ${outcome(test)}${test.ok ? '' : `, and should give ${test.should}`}`}`).join('\n')}`;
