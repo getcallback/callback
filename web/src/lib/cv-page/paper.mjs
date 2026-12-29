@@ -150,8 +150,8 @@ const PERMIT = ' data-fact="It comes from what you told me about working in this
 const has = (value) => value !== undefined && value !== null;
 const address = (url) => (/^(https?|mailto|tel):/i.test(url) ? url : /^[a-z][a-z0-9+.-]*:/i.test(url) ? "" : `https://${url}`);
 const link = (url, text, more = "") => (address(url) ? `<a href="${escape(address(url))}"${more}>${text}</a>` : `<span${more}>${text}</span>`);
-/** A small part of a line, when it is there. A place stands in brackets, which are not part of its words. */
-const part = (css, value, path) => (value ? ` <span class="${css}"${line(path)}>${toHtml(value)}</span>` : "");
+/** A small part of a line, when it is there. `was`: what a save asks for when they emptied it. A place stands in brackets, which are not part of its words. */
+const part = (css, value, path, was) => (value || was ? ` <span class="${css}"${line(path)}>${toHtml(value)}</span>` : "");
 const place = (css, value, path) => (value ? ` <span class="${css}">(<span class="place"${line(path)}>${toHtml(value)}</span>)</span>` : "");
 
 function contact({ phone, email, linkedin, github, portfolio, location, permit }) {
@@ -186,12 +186,12 @@ const LISTS = {
 </div>`,
   education: (school, at) => `<div class="edu-item"${item(at)}>
   <div class="edu-header">
-    <div class="edu-title"><span class="school"${line(`${at}.title`)}>${toHtml(school.title)}</span>${part("edu-org", school.org, `${at}.org`)}${place("edu-location", school.location, `${at}.location`)}</div>
+    <div class="edu-title"><span class="school"${line(`${at}.title`)}>${toHtml(school.title)}</span>${part("edu-org", school.org, `${at}.org`, school.was?.org)}${place("edu-location", school.location, `${at}.location`)}</div>
     <div class="edu-year"${line(`${at}.year`)}>${toHtml(school.year)}</div>
   </div>
   ${school.description ? `<div class="edu-desc"${line(`${at}.description`)}>${toHtml(school.description)}</div>` : ""}
 </div>`,
-  certifications: (cert, at) => `<span class="cert-item"${item(at)}><span class="cert-title"${line(`${at}.title`)}>${lineHtml(`${at}.title`, cert.title, cert.url)}</span>${part("cert-org", cert.org, `${at}.org`)}${part("cert-year", cert.year, `${at}.year`)}</span>`,
+  certifications: (cert, at) => `<span class="cert-item"${item(at)}><span class="cert-title"${line(`${at}.title`)}>${lineHtml(`${at}.title`, cert.title, cert.url)}</span>${part("cert-org", cert.org, `${at}.org`, cert.was?.org)}${part("cert-year", cert.year, `${at}.year`)}</span>`,
   awards: (award, at) => `<div class="award-item"${item(at)}>
   <div class="award-title"${line(`${at}.title`)}>${lineHtml(`${at}.title`, award.title, award.url)}</div>
   <div class="award-meta">${has(award.org) ? `<span class="award-org"${line(`${at}.org`)}>${toHtml(award.org)}</span> ` : ""}${award.year ? `<span class="award-year"${line(`${at}.year`)}>${toHtml(award.year)}</span>` : ""}</div>
@@ -205,10 +205,14 @@ export const lineHtml = (path, text, url) => (/^skills\.\d+\.items$/.test(path) 
 const ORDER = ["experience", "projects", "skills", "awards", "certifications", "education"];
 /** Whether a section is on the page: it has something in it, and they did not hide it. @param {Partial<import("./types").Cv>} cv @param {string} key */
 export const onPage = (cv, key) => !cv.hidden?.includes(key) && Boolean(cv.more?.some(({ id }) => id === key) || (Array.isArray(cv[key]) ? cv[key].length : has(cv[key])));
-/** The sections of a CV from top to bottom, theirs too: first what is on the page, then the rest. One saved without an order of its own gets the usual one. @param {Partial<import("./types").Cv>} cv @returns {string[]} */
-export const orderOf = (cv) => {
+/** The order of a CV as it is kept: what is hidden or empty has its place there too, for when it comes back. One saved without an order of its own gets the usual one. @param {Partial<import("./types").Cv>} cv @returns {string[]} */
+export const wholeOrder = (cv) => {
   const all = [...ORDER, ...(cv.more ?? []).map(({ id }) => id)];
-  const order = [...new Set([...(cv.order ?? []).filter((key) => all.includes(key)), ...all])];
+  return [...new Set([...(cv.order ?? []).filter((key) => all.includes(key)), ...all])];
+};
+/** The sections of a CV from top to bottom, theirs too: first what is on the page, then the rest. @param {Partial<import("./types").Cv>} cv @returns {string[]} */
+export const orderOf = (cv) => {
+  const order = wholeOrder(cv);
   return [...order.filter((key) => onPage(cv, key)), ...order.filter((key) => !onPage(cv, key))];
 };
 /** What a section is called when they gave it no name. */

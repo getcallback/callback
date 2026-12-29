@@ -13,10 +13,13 @@ export const shownUrl = (url) => url.replace(/^(?:https?:\/\/)?(?:www\.)?/i, "")
 /** A link in the contact row. A slash at its end stays while they type what comes after it. @param {{ url: string, display?: string }} site */
 export const siteText = ({ url, display }) => { const short = shownUrl(display || url); return display === `${short}/` ? display : short; };
 
-/** The place of a job or a school, when the top of the page does not say it already. It stands in brackets there, so its own become a comma: "Halle (Saale)" is "Halle, Saale". @param {string | undefined} place @param {string | undefined} home */
+/** The place of a job or a school stands in brackets, so its own become a comma: "Halle (Saale)" is "Halle, Saale". @param {string} place */
+export const inBrackets = (place) => place.replace(/(?<=\S)\s+\(([^()]+)\)/g, ", $1");
+
+/** The place of a job or a school, when the top of the page does not say it already. @param {string | undefined} place @param {string | undefined} home */
 export const elsewhere = (place, home) => {
   const words = (/** @type {string} */ text) => ` ${text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `; // "US" is not in "Austin"
-  return place && !words(home ?? "").includes(words(place)) ? place.replace(/(?<=\S)\s+\(([^()]+)\)/g, ", $1") : "";
+  return place && !words(home ?? "").includes(words(place)) ? inBrackets(place) : "";
 };
 
 /** A bar between two skills, with more room around it than a space gives. @param {string} html */
@@ -64,9 +67,13 @@ export function onOneRow(doc = document) {
   row.style.fontSize = "";
   // Measured again after each edit, and once more when the type has loaded, so what was cut is put back first.
   const say = (/** @type {string} */ words) => {
-    if (!place || place.textContent === words) return; // the caret can stand in it
-    const look = place.querySelector("[data-mark]");
-    (look?.textContent === place.textContent ? look : place).textContent = words;
+    const text = place?.textContent ?? "";
+    if (!place || text === words) return; // the caret can stand in it
+    if (words === place.dataset.long && place.dataset.whole) { place.innerHTML = place.dataset.whole; return; }
+    place.dataset.whole = place.innerHTML; // with its looks, for when there is room again
+    if (!text.endsWith(words)) { const look = place.querySelector("[data-mark]"); (look?.textContent === text ? look : place).textContent = words; return; } // a dash in it prints as another one
+    const texts = doc.createTreeWalker(place, 4); // text only
+    for (let left = text.length - words.length; left > 0 && texts.nextNode();) { const node = /** @type {Text} */ (texts.currentNode); const cut = Math.min(left, node.length); node.deleteData(0, cut); left -= cut; }
   };
   if (place) say(place.dataset.long ??= place.textContent ?? "");
   title?.style.removeProperty("padding-inline-end");

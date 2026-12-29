@@ -1,5 +1,5 @@
 // What comes with words they copied from Word or a web page: bold, italics and links. Nothing else is taken, so no colour, size or script from outside reaches the page.
-import { decode } from "./paper.mjs";
+import { decode, toHtml } from "./paper.mjs";
 
 /** @typedef {import("./types").Run} Run */
 
@@ -44,6 +44,12 @@ export function runsFrom(html) {
   }
   return runs;
 }
+
+/** Words they copy, as Word or a mail reads them. @param {Run[]} runs */
+export const copiedHtml = (runs) => runs.map(({ text, bold, em, href, look }) => {
+  const words = [(look?.w ? look.w === 700 : bold) && "b", (em || look?.i) && "i", look?.u && "u"].filter(Boolean).reduce((inner, tag) => `<${tag}>${inner}</${tag}>`, toHtml(text));
+  return href ? `<a href="${toHtml(href)}">${words}</a>` : words;
+}).join("");
 
 /** Pasted lines with the looks their words have in `runs`. The two have other spaces and other marks of a list, so they are laid side by side by their letters, and a line that is not found there stays plain. @param {string[]} lines @param {Run[]} runs @returns {Run[][]} */
 export function dressed(lines, runs) {

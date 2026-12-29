@@ -139,7 +139,7 @@ try {
     check(larger.nameSize > usual.nameSize * 1.4, 'a name they make larger gets larger', { larger: larger.nameSize, usual: usual.nameSize });
 
     // What they set in the editor is what prints, over the look in the profile.
-    writeFileSync(input, JSON.stringify({ ...PAYLOAD, design: { size: 8, margin: 15, top: 'center', bullet: 'dash', color: '#1d4ed8' }, marks: { 'Staff Platform Engineer': [[6, 14, { c: '#b42318', u: 1, s: 1.2 }]], 'Stock Counts': [[0, 5, { u: 1 }, 1]] }, competencies: Array(3).fill('Stock Counts') }));
+    writeFileSync(input, JSON.stringify({ ...PAYLOAD, design: { size: 8, margin: 15, top: 'center', bullet: 'dash', color: '#1d4ed8' }, marks: { 'Staff Platform Engineer': [[6, 14, { c: '#b42318', u: 1, s: 1.2 }]], 'Stock Counts': [[0, 5, { u: 1 }, 1]], 'Toronto, Canada': [[0, 7, { u: 1 }], [9, 12, { i: 1 }]] }, competencies: Array(3).fill('Stock Counts') }));
     execFileSync(NODE, ['engine/build-cv-html.mjs', input, output, TEMPLATE], { cwd: ROOT, stdio: 'pipe' });
     const designed = await browser.newPage();
     await designed.setContent(await inlineLocalFonts(injectPrintPageCss(normalizeTextForATS(readFileSync(output, 'utf-8')).html, 'a4')));
@@ -152,6 +152,13 @@ try {
     });
     const marked = await designed.evaluate(() => [...document.querySelectorAll('.competency-tag')].map((one) => one.querySelector('[data-mark]')?.textContent ?? ''));
     check(marked.join() === ',Stock,', 'of lines with the same words, only the one they gave a look has it', marked);
+    const city = [];
+    for (const width of ['20%', '']) {
+      await designed.evaluate((width) => { document.querySelector('.contact-row').style.width = width; }, width);
+      await designed.evaluate(onOneRow);
+      city.push(await designed.evaluate(() => { const place = document.querySelector('[data-short]'); return [place.textContent, ...[...place.querySelectorAll('[data-mark]')].map((one) => one.textContent).filter(Boolean)].join('/'); }));
+    }
+    check(city.join() === 'Canada/Can,Toronto, Canada/Toronto/Can', 'the parts of the place keep their looks when the city goes and when it comes back', city);
     await designed.close();
     check(looks.join() === 'Platform,Staff Platform Engineer,rgb(180, 35, 24),underline,1.2,center,rgb(29, 78, 216),180,8.0,"\u2013\u00a0\u00a0"', 'the design and the looks of a CV are on the printed page', looks);
 

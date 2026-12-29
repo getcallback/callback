@@ -1,7 +1,7 @@
 // Changes to a CV. Each takes the CV and returns a new one, so undo only has to keep the old ones.
 import { cleanDesign, readable } from "./design.mjs";
-import { siteText } from "./one-row.mjs";
-import { asPrinted, cut, lineRuns, marksOf, onPage, orderOf, paperHtml, plain, toMarkdown, usualName } from "./paper.mjs";
+import { inBrackets, siteText } from "./one-row.mjs";
+import { asPrinted, cut, lineRuns, marksOf, onPage, orderOf, paperHtml, plain, toMarkdown, usualName, wholeOrder } from "./paper.mjs";
 
 /** @typedef {import("./types").Cv} Cv */
 
@@ -24,10 +24,11 @@ export function placeOf(item) {
   return { list: item.slice(0, dot), at: Number(item.slice(dot + 1)) };
 }
 
-/** The words of a line. A link in the contact row is there as people say it. @param {Cv} cv @returns {string} */
+const PLACE = /^(?:experience|education)\.\d+\.location$/;
+/** The words of a line as they stand on the page. A link in the contact row is there as people say it, the place of a job has no brackets of its own, and a heading that they gave no name has its usual one. @param {Cv} cv @returns {string} */
 export function textAt(cv, path) {
-  const value = getAt(cv, path);
-  return value && typeof value === "object" ? siteText(value) : String(value ?? "");
+  const value = getAt(cv, path) ?? (path.startsWith("sections.") ? usualName(path.slice(9)) : "");
+  return value && typeof value === "object" ? siteText(value) : PLACE.test(path) ? inBrackets(String(value)) : String(value);
 }
 
 /** The lines that have a place, by their words: from the top of the page down, as `paint` counts them, and what is hidden after that. @param {Cv} cv @returns {Map<string, string[]>} */
@@ -69,14 +70,16 @@ const LINKS = ["linkedin", "github", "portfolio"];
 
 /** @param {Cv} cv @param {string} path @param {import("./types").Run[]} typed what the line says now, with how it looks @returns {Cv} */
 export function setRuns(cv, path, typed) {
-  const runs = typed.map((run) => ({ ...run, text: asPrinted(run.text) })); // a look is kept under the words as they print
+  let runs = typed.map((run) => ({ ...run, text: asPrinted(run.text) })); // a look is kept under the words as they print
+  if (plain(toMarkdown(runs)) !== runs.map((run) => run.text).join("")) runs = runs.map(beside); // "A*" cannot be bold between stars
   const keys = path.split(".");
   const field = keys.at(-1);
   const home = keys.slice(0, -1).join(".");
   const linked = /^(?:awards|certifications)\.\d+\.title$/.test(path) && getAt(cv, home).url; // its link stands beside its words
   const text = toMarkdown(linked ? runs.map((run) => ({ ...run, href: null })) : runs);
-  let next = setAt(cv, path, home === "candidate" && LINKS.includes(field) ? { url: fullUrl(text), display: text } : text);
-  if (linked) next = setAt(next, `${home}.url`, runs.find((run) => run.href)?.href);
+  const same = !linkable(path) && text === plain(textAt(cv, path)); // only its look is new, so the file keeps what it says: a link its whole address
+  let next = setAt(cv, path, same ? getAt(cv, path) : home === "candidate" && LINKS.includes(field) ? { url: fullUrl(text), display: text } : text);
+  if (linked && linkable(path)) next = setAt(next, `${home}.url`, runs.find((run) => run.href)?.href);
   if (FACTS[keys[0]]?.includes(field) && !getAt(cv, home).was) next = setAt(next, `${home}.was`, Object.fromEntries(FACTS[keys[0]].map((fact) => [fact, getAt(cv, home)[fact]])));
   const marks = marksOf(runs);
   return cv.marks || marks.length ? withLooks(next, looksOf(cv).set(path, marks)) : next;
@@ -112,15 +115,15 @@ export function format(cv, parts, format) {
   const change = (run, { path, heavy }) => {
     if (format.clear) return { ...run, bold: false, em: false, look: null };
     if ("href" in format) return { ...run, href: format.href || null };
-    if (format.bold && !heavy && !PLAIN.test(path)) return { ...run, bold: on };
     const look = { ...run.look };
     const put = (key, value) => { if (value) look[key] = value; else delete look[key]; };
-    if (format.bold) put("w", heavy ? !on && 400 : on && 700);
+    const inWords = !heavy && !PLAIN.test(path); // its bold stands in the words
+    if (format.bold) put("w", !inWords && (heavy ? !on && 400 : on && 700));
     if (format.italic) put("i", on && 1);
     if (format.underline) put("u", on && 1);
     if ("color" in format) put("c", format.color);
     if (format.scale) { const size = Math.round(Math.min(2, Math.max(0.7, (look.s ?? 1) * format.scale)) * 100) / 100; put("s", Math.abs(size - 1) > 0.03 && size); }
-    return { ...run, em: format.italic ? false : run.em, look: Object.keys(look).length ? look : null };
+    return { ...run, bold: format.bold && inWords ? on : run.bold, em: format.italic ? false : run.em, look: Object.keys(look).length ? look : null };
   };
   return parts.filter(({ path }) => !("href" in format) || linkable(path)).reduce((next, part) => {
     const [before, rest] = cut(runsAt(next, part.path), part.start);
@@ -131,6 +134,14 @@ export function format(cv, parts, format) {
 
 /** What of a page is look and not words: a page I write again keeps it. @param {Cv} cv @returns {Partial<Cv>} */
 export const lookOf = ({ order, moved, sections, hidden, more, design, marks }) => ({ order, moved, sections, hidden, more, design, marks });
+/** `next` with each thing of `now` that is not as it `was`, one by one. */
+const withChanges = (next = {}, was = {}, now = {}) => Object.fromEntries([...new Set([...Object.keys(next), ...Object.keys(now)])].map((key) => {
+  const [theirs, old, mine] = [next, was, now].map((one) => one[key]);
+  if (JSON.stringify(old) === JSON.stringify(mine)) return [key, theirs];
+  return [key, mine && typeof mine === "object" && !Array.isArray(mine) ? withChanges(theirs, old, mine) : mine];
+}).filter(([, value]) => value !== undefined));
+/** A new version of the page, with what they changed in how it looks since the one that `was` there. @param {Cv} next @param {Cv} was @param {Cv} now @returns {Cv} */
+export const withLookOf = (next, was, now) => ({ ...next, ...lookOf(withChanges(lookOf(next), lookOf(was), lookOf(now))) });
 
 export const isBullet = (item) => /^(?:(?:experience|projects)\.\d+\.bullets|more\.\d+\.lines)\.\d+$/.test(item);
 const EMPTY = { projects: { name: "", description: "" }, awards: { title: "", org: "" }, skills: { category: "", items: "" }, competencies: "" };
@@ -139,12 +150,16 @@ const without = (all, at) => all.map((_, n) => n).filter((n) => n !== at);
 /** @param {Cv} cv @returns {{ cv: Cv, item: string } | null} null when it is already at the end */
 export function moveItem(cv, item, to) {
   const { list, at } = placeOf(item);
-  const from = list === "order" ? { ...cv, order: orderOf(cv), moved: true } : cv; // from now on the order is theirs
-  const all = getAt(from, list);
+  const all = list === "order" ? orderOf(cv) : getAt(cv, list);
   if (to < 0 || to >= all.length || to === at) return null;
+  if (list === "order") {
+    const order = wholeOrder(cv).filter((key) => key !== all[at]);
+    order.splice(order.indexOf(all[to]) + (to > at ? 1 : 0), 0, all[at]);
+    return { cv: relook(cv, { ...cv, order, moved: true }), item: `${list}.${to}` }; // from now on the order is theirs
+  }
   const next = without(all, at);
   next.splice(to, 0, at);
-  return { cv: relist(from, list, next), item: `${list}.${to}` };
+  return { cv: relist(cv, list, next), item: `${list}.${to}` };
 }
 
 /** A job keeps one empty bullet, and the page one empty job, so there is always a line to click. A section of ours is hidden with all that is in it, and one of theirs goes. @param {Cv} cv */
@@ -227,8 +242,10 @@ export function joinWithPrevious(cv, item) {
   return { cv: setRuns(without, `${list}.${at - 1}`, [...above, ...space, ...below]), item: `${list}.${at - 1}`, offset: words.length + space.length };
 }
 
+/** The bold and the italics of words, kept beside them. @param {import("./types").Run} run @returns {import("./types").Run} */
+const beside = ({ bold, em, look, ...run }) => ({ ...run, bold: false, em: false, look: bold || em ? { ...look, ...(bold && { w: 700 }), ...(em && { i: 1 }) } : look });
 /** Bold and italics as this line keeps them, and a link only where one can stand. */
-const fitting = (path, runs) => (PLAIN.test(path) ? runs.map(({ bold, em, href, look, ...run }) => ({ ...run, bold: false, em: false, href: linkable(path) ? href : null, look: bold || em ? { ...look, ...(bold && { w: 700 }), ...(em && { i: 1 }) } : look })) : runs);
+const fitting = (path, runs) => (PLAIN.test(path) ? runs.map((run) => ({ ...beside(run), href: linkable(path) ? run.href : null })) : runs);
 /** Put words where a stretch of a line was. @param {Cv} cv @param {string} path @param {number} start @param {number} end @param {import("./types").Run[]} runs @returns {Cv} */
 export function putIn(cv, path, start, end, runs) {
   const [before, rest] = cut(runsAt(cv, path), start);
@@ -301,9 +318,17 @@ export function cutAcross(cv, parts) {
   const items = [...new Set(parts.slice(1).map(({ path }) => itemOf(path.replace(/\.bullets\.\d+$/, ""))).filter((item) => item && !isBullet(item)))];
   // From the end, so the numbers of what is still to go stay right.
   for (const item of [...bullets.reverse(), ...items.reverse()]) if (item !== itemOf(first.path) && empty(item)) next = removeItem(next, item);
-  for (let n = (next.more?.length ?? 0) - 1; n >= 0; n -= 1) if (!next.more[n].name && !next.more[n].lines.some(Boolean)) next = relist(next, "more", without(next.more, n));
+  for (let n = (next.more?.length ?? 0) - 1; n >= 0; n -= 1) {
+    const { name, lines: own } = next.more[n];
+    if (name || own.some(Boolean)) continue;
+    if (!first.path.startsWith(`more.${n}.`)) next = relist(next, "more", without(next.more, n));
+    else if (!own.length) next = setAt(next, `more.${n}.lines`, [""]); // the caret goes there, and what they write next
+  }
   return { cv: next, path: first.path, offset: first.start };
 }
+
+/** Where the caret goes: to this line, or to the closest one above when a place or a date with nothing in it is not drawn any more. @param {string[]} before the lines as they stood @param {string[]} after as they stand now @param {string} path @returns {string | undefined} */
+export const lineNear = (before, after, path) => (after.includes(path) ? path : before.slice(0, Math.max(0, before.indexOf(path))).findLast((one) => after.includes(one)));
 
 /** Every line that can be edited, in page order. @param {Cv} cv @returns {{ path: string, text: string }[]} */
 export function linesOf(cv) {
@@ -385,8 +410,8 @@ export function byFacts(cv, quote) {
 
 export const tidy = (text) => String(text ?? "").replace(/\*\*(\s*)([^*]*?)(\s*)\*\*/g, (_, before, inner, after) => (inner ? `${before}**${inner}**${after}` : before || after)).replace(/\s+/g, " ").trim();
 const tidyAll = (entry, keys) => Object.fromEntries(keys.map((key) => [key, tidy(entry[key])]).filter(([, value]) => value));
-const lines = (all) => (Array.isArray(all) ? all : []).slice(0, 40).map(tidy).filter(Boolean);
-const list = (value) => (Array.isArray(value) ? value.slice(0, 40).filter((entry) => entry && typeof entry === "object") : []);
+const lines = (all) => (Array.isArray(all) ? all : []).map(tidy).filter(Boolean);
+const list = (value) => (Array.isArray(value) ? value.filter((entry) => entry && typeof entry === "object") : []);
 export const KEYS = { experience: ["company", "role", "dates"], education: ["title", "org", "year"], certifications: ["title", "org", "year"] };
 const keyOf = (kind, entry) => KEYS[kind].map((fact) => String(entry[fact] ?? "").toLowerCase().replace(/[–—]/g, "-").replace(/\s+/g, " ").trim()).join("|"); // their history may write a date with another dash
 const allSites = (value) => (value && typeof value === "object" ? { url: tidy(value.url), display: tidy(value.display || value.url).replace(/\/$/, "") } : tidy(value));
@@ -394,7 +419,7 @@ const allSites = (value) => (value && typeof value === "object" ? { url: tidy(va
 const changedFacts = (kind, entry) => (entry?.was && typeof entry.was === "object" ? Object.fromEntries(FACTS[kind].filter((fact) => JSON.stringify(allSites(entry[fact])) !== JSON.stringify(allSites(entry.was[fact]))).map((fact) => [fact, allSites(entry[fact])])) : {});
 
 /** The only job, after they took it off: its place stays on the page, with nothing in it. @param {any} entry */
-export const isBlank = (entry) => Object.entries(entry).every(([key, value]) => key === "was" || (Array.isArray(value) ? value.every((one) => !tidy(one)) : typeof value === "string" && !tidy(value)));
+export const isBlank = (entry) => Object.entries(entry).every(([key, value]) => key === "was" || key === "url" || (Array.isArray(value) ? value.every((one) => !tidy(one)) : typeof value === "string" && !tidy(value)));
 /** @param {Cv} sent */
 const contactIn = (sent) => { const { name, ...others } = changedFacts("candidate", sent.candidate); return name ? { name, ...others } : others; }; // nobody has no name
 
@@ -427,8 +452,7 @@ export function afterSave(cv, sent) {
 const tidyAt = (text, at) => Math.min(text.slice(0, at).replace(/\s+/g, " ").trimStart().length, text.replace(/\s+/g, " ").trim().length);
 /** The looks of the lines that are still there, and only what `paint` knows. */
 function cleanMarks(sent, cv) {
-  const words = (value) => (typeof value === "string" ? [plain(value)] : value && typeof value === "object" ? Object.values(value).flatMap(words) : []);
-  const there = new Set(words({ ...cv, marks: null, candidate: { ...cv.candidate, sites: LINKS.map((field) => textAt(cv, `candidate.${field}`)) } }));
+  const there = byWords(cv);
   const marks = Object.entries(sent && typeof sent === "object" ? sent : {}).flatMap(([text, all]) => {
     const line = text.replace(/\s+/g, " ").trim();
     const kept = (Array.isArray(all) ? all : []).flatMap(([start, end, look, nth] = []) => {
@@ -501,5 +525,5 @@ export function withEdits(stored, sent, known, { unsaved = false } = {}) {
     ...(cleanDesign(sent.design) && { design: cleanDesign(sent.design) }),
   };
   const marks = cleanMarks(sent.marks, cv);
-  return { ...cv, ...(Array.isArray(sent.order) && { order: orderOf({ ...cv, order: lines(sent.order) }) }), ...(marks && { marks }) };
+  return { ...cv, ...(Array.isArray(sent.order) && { order: wholeOrder({ ...cv, order: lines(sent.order) }) }), ...(marks && { marks }) };
 }
