@@ -30,6 +30,8 @@ export type Mark = [start: number, end: number, look: Look, nth?: number];
 /** A stretch of a line that looks the same all along. */
 export type Run = { text: string; bold: boolean; em: boolean; href: string | null; look: Look | null };
 /** One change from the toolbar. */
+/** Neighbours in one list, from the first to the last of them. */
+export type Together = { list: string; from: number; to: number };
 export type Format = { bold?: true; italic?: true; underline?: true; color?: string | null; scale?: number; href?: string | null; clear?: true };
 
 /** A thing in the user's history that is not on this page, ready to go on it. */

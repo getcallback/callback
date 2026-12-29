@@ -464,6 +464,21 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await page.close();
   });
 
+  await t.test("two lines picked over the CV move as one, and stay picked", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(new URL("/you/cv", url).href, { waitUntil: "networkidle" });
+    const lines = page.frameLocator("iframe").locator('[data-path^="experience.0.bullets."]');
+    await lines.nth(0).click();
+    await page.keyboard.press("Home");
+    for (let row = 0; row < 12 && await page.locator('iframe').evaluate((el) => !el.contentDocument.querySelector(".page[contenteditable]")); row += 1) await page.keyboard.press("Shift+ArrowDown");
+    const before = await lines.allTextContents();
+    await page.locator('button[aria-label^="Move down"][aria-disabled=false]').click();
+    assert.deepEqual((await lines.allTextContents()).slice(0, 3), [before[2], before[0], before[1]]);
+    await page.locator('button[aria-label^="Move up"][aria-disabled=false]').click();
+    assert.deepEqual(await lines.allTextContents(), before);
+    await page.close();
+  });
+
   await t.test("in the colours of the computer a button has an edge, and what is chosen and ticked shows", async () => {
     const page = await browser.newPage({ forcedColors: "active" });
     await page.goto(new URL("/interviews", url).href, { waitUntil: "networkidle" });

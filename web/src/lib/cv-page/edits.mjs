@@ -153,7 +153,7 @@ export function removeItem(cv, item) {
   if (list === "order") {
     const key = orderOf(cv)[at];
     const own = cv.more?.findIndex(({ id }) => id === key) ?? -1;
-    return own >= 0 ? relist(cv, "more", without(cv.more, own)) : hide(cv, key);
+    return own >= 0 ? relist(hide(cv, key, false), "more", without(cv.more, own)) : hide(cv, key); // the next one of theirs can get its id
   }
   const next = relist(cv, list, without(getAt(cv, list), at));
   if (getAt(next, list).length) return next;
@@ -261,6 +261,26 @@ export function moveWords(cv, { path, start, end }, to, at) {
 /** What moves as one with this line in it: the bullet itself, or the project it is the name of. Null for a line that stands alone. */
 const itemOf = (path) => (isBullet(path) || /^competencies\.\d+$/.test(path) ? path : /^(?:experience|projects|education|certifications|awards|skills)\.\d+/.exec(path)?.[0] ?? null);
 
+/** What stands together in what they picked over several lines: bullets of one list, or else whole entries of one section. Null when it is neither. @param {string[]} paths @returns {import("./types").Together | null} */
+export function together(paths) {
+  const among = (/** @type {(string | null)[]} */ items) => {
+    const places = items.map((item) => (item ? placeOf(item) : null));
+    const list = places[0]?.list;
+    return list && places.every((place) => place?.list === list) ? { list, from: Math.min(...places.map((place) => place?.at ?? 0)), to: Math.max(...places.map((place) => place?.at ?? 0)) } : null;
+  };
+  return among(paths.map((path) => (isBullet(path) ? path : null))) ?? among(paths.map((path) => itemOf(path.replace(/\.bullets\.\d+$/, ""))));
+}
+/** They move as one, so what stood beside them goes to their other side. @param {Cv} cv @param {import("./types").Together} those @param {number} by @returns {Cv | null} null when there is no more room that way */
+export function moveTogether(cv, { list, from, to }, by) {
+  if (!by || from + by < 0 || to + by >= getAt(cv, list).length) return null;
+  const way = Math.sign(by);
+  let next = cv;
+  for (let n = 0; n !== by; n += way) next = /** @type {{ cv: Cv }} */ (moveItem(next, `${list}.${way < 0 ? from + n - 1 : to + n + 1}`, way < 0 ? to + n : from + n)).cv;
+  return next;
+}
+/** @param {Cv} cv @param {import("./types").Together} those @returns {Cv} */
+export const removeTogether = (cv, { list, from, to }) => Array.from({ length: to - from + 1 }, (_, n) => to - n).reduce((next, at) => removeItem(next, `${list}.${at}`), cv);
+
 /**
  * What they picked across several lines goes. Bullets and entries with nothing left go too, and what is left of the first and the last bullet of one list becomes one line.
  * @param {Cv} cv @param {{ path: string, start: number, end: number }[]} parts in page order @returns {{ cv: Cv, path: string, offset: number }} where the caret goes
@@ -300,8 +320,11 @@ export function linesOf(cv) {
   return lines;
 }
 
+/** The section a line is in, as `order` and `hidden` name it. @param {Cv} cv @param {string} path */
+export const sectionOf = (cv, path) => { const [part, n] = path.split("."); return part === "more" ? cv.more?.[Number(n)]?.id ?? part : part; };
+
 /** The lines that are on the page: those of a hidden section are not. @param {Cv} cv */
-export const linesOn = (cv) => linesOf(cv).filter(({ path }) => /^(?:candidate|more)\./.test(path) || onPage(cv, path.split(".")[0]));
+export const linesOn = (cv) => linesOf(cv).filter(({ path }) => path.startsWith("candidate.") || onPage(cv, sectionOf(cv, path)));
 
 /** Whether a line leaves half a row white. One row may be shorter than two may end: a short line is quick to read. @param {{ rows: number, last: number } | null} row */
 export const loose = (row) => Boolean(row) && row.last < (row.rows > 1 ? 0.5 : 0.6);
@@ -459,7 +482,7 @@ export function withEdits(stored, sent, known, { unsaved = false } = {}) {
   const contact = contactIn(sent);
   const sections = tidyAll(sent.sections ?? {}, Object.keys(sent.sections ?? {}).filter((key) => usualName(key)));
   const more = list(sent.more).map(({ id, name, lines: own }) => ({ id: String(id), name: tidy(name), lines: lines(own) })).filter(({ id, name, lines: own }) => /^own\d+$/.test(id) && own.length);
-  const hidden = lines(sent.hidden).filter((key) => usualName(key) && key !== "experience");
+  const hidden = lines(sent.hidden).filter((key) => (usualName(key) && key !== "experience") || more.some(({ id }) => id === key));
   const cv = {
     ...rest,
     candidate: { ...candidate, ...Object.fromEntries(Object.entries(contact).map(([field, value]) => [field, value?.url === "" ? undefined : value])), title: tidy(sent.candidate?.title), ...(unsaved && Object.keys(contact).length && { was: factsOf("candidate", candidate) }) },
