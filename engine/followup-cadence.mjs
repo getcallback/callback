@@ -342,6 +342,9 @@ export function isRealCalendarDate(iso) {
   return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d;
 }
 
+// A row that was past Applied and is put back there was a wrong status put right. It was not sent again that day.
+const ALREADY_SENT = /^(Responded|Assessment|Interview|Offer|Hired)$/;
+
 // The day each row moved to Applied, read by the rules of funnel-velocity.mjs, so both reports agree.
 export function statusLogAppliedDates(statusLogContent) {
   const dates = new Map();
@@ -354,7 +357,8 @@ export function statusLogAppliedDates(statusLogContent) {
     return dates;
   }
   for (const [num, timeline] of foldObservations(parseStatusLog(statusLogContent, states).observations)) {
-    const applied = timeline.filter(o => o.to === 'Applied' && o.dayMath && isRealCalendarDate(o.date)).pop();
+    const moves = timeline.filter(o => o.to === 'Applied' && o.dayMath && isRealCalendarDate(o.date));
+    const applied = moves.findLast(o => !ALREADY_SENT.test(o.from)) ?? moves.at(-1);
     if (applied) dates.set(num, applied.date);
   }
   return dates;
