@@ -103,7 +103,8 @@ export function standing(kit, entry, counts = () => true) {
   const [word = null] = theirs;
   const asked = theirs.find((reply) => reply.answer && !settled(reply)) ?? null;
   const newest = kit?.messages?.[0];
-  const late = /^(reply|follow_up|chase)$/.test(newest?.purpose) && ((newest.purpose === 'reply' && asked) || word)?.at > newest.at;
+  const named = newest?.purpose === 'more_time' && kit.replies?.find((reply) => reply.kept && !reply.scam && reply.answer_by); // a note for more time asks nothing new once they have named a day
+  const late = (/^(reply|follow_up|chase)$/.test(newest?.purpose) && ((newest.purpose === 'reply' && asked) || word)?.at > newest.at) || named?.at > newest?.at;
   const draft = newest && !late && !since(newest).length ? newest : null;
   return { sent, word, asked, owes: Boolean(asked) || (!(word && settled(word)) && draft?.purpose === 'reply'), draft };
 }

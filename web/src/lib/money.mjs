@@ -143,7 +143,7 @@ function plainNumber(said, unit) {
 
 const PER = /** @type {[string, string][]} */ ([
   ["year", "per annum|annum|p\\.?\\s?a\\.?|annual(?:ly|i[sz]ed)?|year(?:ly)?|yr|jahr(?:es[a-zà-öø-ɏ]*)?|jährlich|(?:par |/\\s?)an|annuel(?:le)?s?|anual(?:es)?|año|ano|annu[oia]|ral|rocznie|jaar(?:lijks)?|år"],
-  ["month", "month(?:ly)?|mn?ths?|mo|(?:per |p?/\\s?)m(?:on)?|mtl|p\\.\\s?m\\.?|pm|pcm|monat(?:lich|s[a-zà-öø-ɏ]*)?|mois|mensuel(?:le)?s?|mes|mês|mensual(?:es)?|mensa(?:l|is)|mese|mensil[ei]|miesięcznie|mies|maand|mån(?:ad)?"],
+  ["month", "month(?:ly)?|mn?ths?|mo|(?:per |p?/\\s?)m(?:on)?(?![-/²\\d])|mtl\\.|p\\.\\s?m\\.?|pm|pcm|monat(?:lich|s[a-zà-öø-ɏ]*)?|mois|mensuel(?:le)?s?|mes|mês|mensual(?:es)?|mensa(?:l|is)|mese|mensil[ei]|miesięcznie|mies|maand|mån(?:ad)?"],
   ["week", "week(?:ly)?|wk"],
   ["day", "day|daily|diem|pd|jour|tag(?:essatz)?|tjm|día|dia"],
   ["hour", "hour(?:ly)?|hr|h|ph|stunde|heure|hora|godz"],
@@ -162,7 +162,7 @@ const LABELS = /** @type {[string, RegExp][]} */ ([
   ["fixed", /(?<![a-zà-öø-ɏ])(?:fixed|base|basic|grundgehalt|fix[eoa]?|fijo)(?![a-zà-öø-ɏ])/i],
   ["total", /(?<![a-zà-öø-ɏ])(?:ctc|total|ote|on[- ]target|package|all[- ]in(?:clusive)?|overall|cost to company|tc)(?![a-zà-öø-ɏ])/i],
 ]);
-const CUT = /[;()[\]\n|•+&]|,(?!\d)|[.!?](?=\s|$)|\s\/\s|(?<![a-zà-öø-ɏ])(?:plus|and|(?:in|ex)cluding|(?:in|ex)cl\.?|(?:in|ex)clusive|of which|with)(?![a-zà-öø-ɏ])/gi;
+const CUT = /[;()[\]\n|•+&]|,(?!\d)|(?<!\bmtl)[.!?](?=\s|$)|\s\/\s|(?<![a-zà-öø-ɏ])(?:plus|and|(?:in|ex)cluding|(?:in|ex)cl\.?|(?:in|ex)clusive|of which|with)(?![a-zà-öø-ɏ])/gi;
 const TO = `(?:[-–—−~]|to|till?|until|bis|à|a|al|até|hasta|do|tot|or)`;
 const RANGE = new RegExp(`^\\s*(?:(?:gross|brut[a-zà-öø-ɏ]*|p\\.?a\\.?|(?:per |a |an |/\\s?)(?:annum|year|yr|month|mo|hour|hr|day))\\s*)?${TO}\\s*(?:up to\\s*)?$`, "i");
 const PAIR = /(?<![a-zà-öø-ɏ])(?:between|entre|zwischen|tra|fra|tussen)\s*$/i;
@@ -173,15 +173,15 @@ const PAYMENTS = "payments?|instal+ments?|pagas|pagamentos|pagos|salaries|salár
 /** Numbers that are never pay: counts, times, shares, levels and dates. Each group that holds how many payments a year has is named `n`. */
 const COUNTS = [
   new RegExp(`(?:(?:in|over|across|on|x|×|\\*|em|en|su|sur|auf)\\s*)?(?<![\\d.,])(?<n>1[2-6](?:[.,]\\d)?)\\s*(?:x|×|equal|monthly|\\s)*(?:${PAYMENTS})(?!${LETTER})`, "gi"),
-  /(?:(?:(?<![a-zà-öø-ɏ])(?:in|over|across|em|en|su|sur)\s+|[x×*]\s?)(?<n>1[2-6])\s*(?:months?|mois|meses|mesi|monaten?)(?![a-zà-öø-ɏ])|[x×*]\s?(?<n3>1[2-6])(?![a-zà-öø-ɏ\d.,%]))|(?<![\d.,])(?<n2>1[2-6])\s?[x×](?![a-zà-öø-ɏ\d])/gi,
+  /(?:(?:(?<![a-zà-öø-ɏ])(?:in|over|across|em|en|su|sur)\s+|[x×*]\s?)(?<n>1[2-6])\s*(?:months?|mn?ths?|mois|meses|mesi|monaten?)(?![a-zà-öø-ɏ])|[x×*]\s?(?<n3>1[2-6])(?![a-zà-öø-ɏ\d.,%]))|(?<![\d.,])(?<n2>1[2-6])\s?[x×](?![a-zà-öø-ɏ\d])/gi,
   /(?<![\d.,])(?:12(?:th)?\s*,\s*)?(?<n>1[34])(?:th|\.ª|\.|er|e|ème|ª|º|a)(?:\s*(?:and|und|et|e|y|&|,|\/|-|\+)\s*(?<n2>14)(?:th|\.ª|\.|e|ème|ª|º|a)?)?[\s-]*(?:months?|monatsgeh[a-zà-öø-ɏ]*|monatslohn|mois|mês|mes|mensilit[a-zà-öø-ɏ]*|salar[a-zà-öø-ɏ]*|pay)(?![a-zà-öø-ɏ])/gi,
   /(?<![a-zà-öø-ɏ])(?<n13>thirteenth)(?:\s*and\s*(?<n14>fourteenth))?\s+months?(?![a-zà-öø-ɏ])/gi,
   /(?<![a-zà-öø-ɏ])(?<paid>paid|payable|credited|disbursed|processed|reviewed|payouts?|payroll|billed)\s+(?:out\s+)?(?:bi-?)?(?:monthly|weekly|fortnightly|quarterly|every (?:month|week)|each month)(?![a-zà-öø-ɏ])/gi,
-  /(?<!\d)40[13]\s?\(?[kb]\)?(?![a-zà-öø-ɏ])/gi,
+  /(?:\b(?:pre|post|after)[- ]tax )?(?<!\d)40[13]\s?\(?[kb]\)?(?![a-zà-öø-ɏ])/gi,
   /[\d.,]+(?:\s*(?:[-–—]|to)\s*[\d.,]+)?\s*(?:%|per ?cent|percent|prozent|pct)/gi,
   /\b\d{4}-\d\d-\d\d\b|\b\d{1,2}[./]\d{1,2}[./](?:\d{4}|\d\d)\b(?![.,]\d)|\b\d{1,2}:\d\d\b(?:\s?[ap]m)?|\b\d{1,2}\s?[ap]m\b|\b\d+\/\d+\b/gi,
   new RegExp(`(?<!${LETTER})(?:sde|swe|level|grade|band|tier|step|stage|class|phase|round|series|page|section|group|fy|q)[\\s#-]*\\d+(?:\\s*[-–/]\\s*\\d+)?`, "gi"),
-  new RegExp(`${NOT_AFTER_MONEY}(?<!${LETTER})${SEVERAL}\\+?(?:\\s*(?:[-–—]|to|or)\\s*${SEVERAL}\\+?)?[\\s-]*(?:(?:half|full|working|business|calendar)[\\s-]*)?(?:days?|hours?|hrs?|h|weeks?|months?|years?|yrs?|times?|tagen?|stunden|wochen|monaten?|jahren?|jours|heures|semaines|mois|ans|días|dias|horas|semanas|meses|años|anos|giorni|ore|mesi|anni|dni|dagen|uur|weken)?(?<=[a-zà-öø-ɏ])(?!${LETTER})(?:\\s*(?:a|an|per|/|each|in the|every|pro|par|por|al|alla)\\s*(?:week|month|day|year|woche|monat|semaine|semana|settimana|mois|mes)(?!${LETTER}))?`, "gi"),
+  new RegExp(`${NOT_AFTER_MONEY}(?<!${LETTER})${SEVERAL}\\+?(?:\\s*(?:[-–—]|to|or)\\s*${SEVERAL}\\+?)?[\\s-]*(?:(?:half|full|working|business|calendar)[\\s-]*)?(?:days?|hours?|hrs?|h|weeks?|months?|mn?ths?|years?|yrs?|times?|tagen?|stunden|wochen|monaten?|jahren?|jours|heures|semaines|mois|ans|días|dias|horas|semanas|meses|años|anos|giorni|ore|mesi|anni|dni|dagen|uur|weken)?(?<=[a-zà-öø-ɏ])(?!${LETTER})(?:\\s*(?:a|an|per|/|each|in the|every|pro|par|por|al|alla)\\s*(?:week|month|day|year|woche|monat|semaine|semana|settimana|mois|mes)(?!${LETTER}))?`, "gi"),
 ];
 
 /** The text with those numbers struck out, so every place in it stays the same, and how many payments make a year when it says so. @param {string} text */
@@ -420,5 +420,7 @@ export const money = (value, currency) => (value === null ? "Not stated" : curre
 
 /** What they earn now, or a rise on it: "current CTC 35", "30% hike on", "twice my". */
 const EARNS_NOW = /\b(?:current(?:ly)?|present(?:ly)?|existing|now|hike|raise|increment|twice|double|triple)\b|\bI (?:earn|make|get)\b|\d\s*%\s*(?:more|above|over|higher)\b|\+\s*\d+\s*%\W*$/i;
+/** The same words about what they ask for: "currently looking for", "with a yearly raise". */
+const ASKS_NOW = /\b(?:currently (?:looking|expecting|asking)|for now|(?:yearly|annual) (?:hike|raise|increment))\b/gi;
 /** Does it tell another amount beside the one they ask for? `rest`: their words without that one. A part of the same pay is none: "40 fixed + 10 variable". @param {string} rest */
-export const tellsOtherPay = (rest) => EARNS_NOW.test(rest) || (/\d(?![\d.,]*\s*%)/.test(rest) && !/\b(?:total|ctc|bonus|stock|variable)\b/i.test(rest));
+export const tellsOtherPay = (rest) => EARNS_NOW.test(/\d/.test(rest) ? rest : rest.replace(ASKS_NOW, "")) || (/\d(?![\d.,]*\s*%)/.test(rest) && !/\b(?:total|ctc|bonus|stock|variable)\b/i.test(rest));

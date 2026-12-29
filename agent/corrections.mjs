@@ -81,7 +81,7 @@ function payIn(line, job, root) {
   return said?.words && !/[a-z]/i.test(said.rest.replace(/fixed|base/gi, '')) ? said.words : line;
 }
 /** Where they say it is not: "not remote", "Pune, not Bengaluru", "remote is not possible". */
-const NOT_THERE = /(?:\bremote\s+(?:is\s+)?)?\b(?:not?(?!\s+more\b)|never|isn['’]t)\b.*?(?=[,.;]|\bbut\b|\bit\b|$)/gi;
+const NOT_THERE = /(?:\b(?:remote|it)\s+(?:is\s+)?)?\b(?:not?(?!\.|\s+(?:more|far)\b)|never|isn['’]t)\b.*?(?=[,.;]|\bbut\b|\bit\b|$)/gi;
 const PUT_RIGHT = {
   not_them: (job, { line }) => (line ? { ...job, company: line } : job),
   pay(job, { line }, root) {
@@ -93,7 +93,7 @@ const PUT_RIGHT = {
     if (!line) return against(job, 'check', 'You told me the place is wrong. Ask where the work is');
     const said = line.replace(NOT_THERE, '');
     const days = Number(said.match(/\b([1-5])\s*days?\b/i)?.[1]) || null;
-    const city = cityName(said.replace(/\b[1-5]\s*days?\b(?:\s*(?:a|per)\s*week)?(?:\s*(?:in|at|from)\s+(?:the\s+)?office)?|\bhybrid\b/gi, '').replace(/[\s,.(]+$|^[\s,(]*(?:it(?:['’]s|\s+is)\b[\s,]*|but\s+)?(?:(?:in|at)\b\s*)?/gi, '')) ?? (/remote/i.test(job.city ?? '') ? null : job.city);
+    const city = cityName(said.replace(/\b[1-5]\s*days?\b(?:\s*(?:a|per)\s*week)?(?:\s*(?:in|at|from)\s+(?:the\s+)?office)?|\bhybrid\b/gi, '').replace(/(?<=\p{L}{2})[.\s]+$|[\s,(]+$|^[\s,.(]*(?:it(?:['’]s|\s+is)\b[\s,]*|but\s+)?(?:(?:in|at)\b\s*)?/giu, '')) ?? (/remote/i.test(job.city ?? '') ? null : job.city);
     const place = days ? [city, `${days} ${days === 1 ? 'day' : 'days'} in the office`].filter(Boolean).join(', ') : city ?? line; // "Hybrid", for a remote job, names no city
     const remote = /\bremote\b/i.test(city ?? '');
     const suits = remote || placeFilters(root).some(({ words }) => words.some((word) => place.toLowerCase().includes(word)));

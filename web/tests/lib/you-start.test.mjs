@@ -159,6 +159,7 @@ test("ten figures of a phone number in a row get spaces, and any other number st
 test("companies to avoid written on one line are more than one, and a legal form is part of its name", () => {
   assert.deepEqual(companiesIn(["Acme, Globex and Initech", "Hooli; Umbra", " "]), ["Acme", "Globex", "Initech", "Hooli", "Umbra"]);
   assert.deepEqual(companiesIn(["Acme, Inc.", "Globex, Pvt Ltd", "Stone and Reed", "Acme, Inc."]), ["Acme, Inc.", "Globex, Pvt Ltd", "Stone and Reed"]);
+  assert.deepEqual(companiesIn(["Stone, Reed and Partners", "Acme, Globex"], ["Stone, Reed and Partners"]), ["Stone, Reed and Partners", "Acme", "Globex"], "one on the list already stays whole");
 });
 
 test("an email address goes on every CV, so what came along when they copied it is seen", () => {

@@ -52,6 +52,7 @@ test("a title or a degree is no part of the first or the last name", () => {
   assert.deepEqual(parts("Prof. Dr. Ada Test Person"), ["Ada", "Test Person", "Prof. Dr. Ada Test Person"]);
   assert.deepEqual(["Ada Test, PhD", "Ada Test, M.Tech, PMP", "Ada Test MBA"].map((name) => parts(name)[1]), ["Test", "Test", "Test"]);
   assert.deepEqual(parts("Test, Ada").slice(0, 2), ["", ""], "I cannot tell which one is the first");
+  assert.deepEqual(parts("MS Test").slice(0, 2), ["MS", "Test"], "two initials are no title");
   assert.deepEqual(["Er Test", "Drew Msc Person", "Mira Phd"].map((name) => parts(name).slice(0, 2).join("|")), ["Er|Test", "Drew|Msc Person", "Mira|Phd"], "a name that only looks like one stays");
 });
 
@@ -339,6 +340,7 @@ test("what they told me once answers the same question on a form, in the way tha
     const { value, note } = ask("Can you work from our Testville office 5 days a week?", YES_NO, { profile: { compensation: { location_flexibility: words } } });
     assert.deepEqual([value, note], ["", `You told me: “${words}”. I cannot tell if that is a yes to this.`]);
   }
+  for (const city of ["St. Testville", "testville"]) assert.equal(ask(`Can you work from our ${city} office?`, YES_NO, { profile: { compensation: { location_flexibility: `an office in ${city}` }, location: { city } } }).value, "Yes", city);
   assert.equal(ask("Can you work from our office, or do you need to be remote?", YES_NO).value, "");
   for (const more of ["6 days a week", "and sign a two year bond", "and start immediately", "on Saturdays", "for an interview", "without relocation help"]) assert.equal(ask(`Are you willing to work from our Testville office ${more}?`, YES_NO).value, "", more);
   assert.equal(ask("Are you able to work from our farville office?", YES_NO).value, "", "a city I do not know, in small letters");

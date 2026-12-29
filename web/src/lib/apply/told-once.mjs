@@ -39,7 +39,9 @@ export function officeAnswer({ label }, profile, { place = "", company = "" } = 
   // Only the sentence I write myself is a plain yes. They can change it by hand: "no more than 2 days a week", "never an office in Pune".
   const [, offices = "", limit] = where.match(/^(?:remote\b.*?,? or )?an office in (.+?)(?:, at most (\d) days? a week in the office)?\.?$/i) ?? [];
   const cities = offices.split(/ or |, /);
-  if (!cities.every((city) => /^(?:anywhere in )?(?:the )?\p{Lu}[^\d.]*$/u.test(city))) return { note: `You told me: “${where}”. I cannot tell if that is a yes to this.` };
+  // A dot ends a sentence, but not in "St. Gallen". A city without a capital letter is one they picked.
+  const picked = words(profile?.location?.city).split(" and ");
+  if (!cities.every((city) => (city && picked.includes(city)) || /^(?:anywhere in )?(?:the )?\p{Lu}(?:[^\d.]|(?<!\p{L}{3})\.)*$/u.test(city))) return { note: `You told me: “${where}”. I cannot tell if that is a yes to this.` };
   const more = othersIn(label, OFFICE_WORDS, [company, words(profile?.location?.country), ...cities]);
   if (more.some((word) => !/^\p{Lu}/u.test(word)) || (more.length && cities.some((one) => namesPlace(label, one)))) return null;
   const city = cities.find((one) => namesPlace(label, one)) ?? (namesAnother(label, company) ? undefined : cities.find((one) => namesPlace(place, one)));

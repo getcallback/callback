@@ -450,6 +450,12 @@ describe("with a form of more pages", { skip: !process.env.APPLY_UPLOAD_BROWSER_
     assert.deepEqual([(await until("filled")).later, (await inForm()).title], [{ code: "nothing" }, "Lead Tester"], "the same page again");
   });
 
+  test("the first page that they load again gets their name again", async () => {
+    await firstPage();
+    await fillIn("/1");
+    assert.equal((await inForm()).first, "Ada");
+  });
+
   test("what stands there already is theirs, and I say what I would have written", async () => {
     await firstPage();
     const now = await fillIn("/theirs");

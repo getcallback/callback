@@ -100,7 +100,7 @@ const says = (text, place) => new RegExp(`(?<!\\p{L})${place.replace(/[.*+?^${}(
 
 /** The well-known cities they typed without a capital letter: "berlin or remote". */
 function smallLetters(text) {
-  const words = text.split(/[^\p{L}'-]+/u);
+  const words = text.match(/[\p{L}'-]+/gu) ?? [];
   const runs = words.flatMap((_, i) => [3, 2, 1].map((n) => words.slice(i, i + n).join(' ')));
   return runs.filter((run) => run === run.toLowerCase() && knownCity(run) && !citiesIn(run).length).map((run) => run.replace(/(?<!\p{L})\p{L}/gu, (letter) => letter.toUpperCase()));
 }

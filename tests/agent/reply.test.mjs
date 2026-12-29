@@ -215,6 +215,7 @@ test('a message finds its application by the company it names', () => {
   const open = [...list, { ...list[0], n: '99', company: 'Open', title: 'Platform Engineer', stage: 'applied' }];
   for (const word of ['We have an open role for you. Can we talk?', 'Are you open to a call tomorrow?']) assert.deepEqual(whoWrote(word, open), [], word);
   for (const word of ['Thank you for applying to Open. Can we talk?', 'thanks for applying to open', 'From: Devika <devika@open.example>\nSubject: Hello\n\nAre you open to a call?']) assert.deepEqual(whoWrote(word, open), ['99'], word);
+  assert.deepEqual(whoWrote('hi, saltmarsh would like to talk to you', list), [n('Saltmarsh')], 'in small letters, and no everyday word');
 });
 
 test('saving a reading sets the interview, the test and the day to ask again, and each shows up as the next step', async () => {

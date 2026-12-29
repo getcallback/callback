@@ -31,6 +31,12 @@ const WAYS = [
   ["India", "₹3.5 lakh p/m", "INR 4200000, said by the month"],
   ["India", "₹3,50,000 per mth", "INR 4200000, said by the month"],
   ["Germany", "5.500 € mtl. brutto", "EUR 66000, said by the month"],
+  ["Germany", "3.000 € mtl. netto", UNSURE],
+  ["Germany", "80.000 € /m/w/d", "EUR 80000"],
+  ["Canada", "$90,000 to $110,000 MTL", "CAD 90000 to 110000"],
+  ["United Kingdom", "£45,000 for a 6 mth contract", "GBP 45000"],
+  ["Ireland", "€60,000 after 3 mths", "EUR 60000"],
+  ["United States", "$150,000, after-tax 401(k)", "USD 150000"],
   ["India", "3 LPM", "INR 3600000, said by the month"],
   ["India", "INR 1,50,000 to 2,00,000 a month", "INR 1800000 to 2400000, said by the month"],
   ["India", "₹45 LPA fixed + ₹10 LPA variable", "INR 4500000, fixed"],
@@ -218,6 +224,6 @@ test("a short answer about an offer is read with the offer it changes, and a who
 
 test("the pay to ask for goes on forms in their words, so one that tells what they earn now is seen", () => {
   const tells = (said) => tellsOtherPay(readPay(said, { home: "INR", own: true }).rest);
-  for (const said of ["current CTC 35 LPA, expected 50 LPA", "55 LPA, now at 42 LPA CTC", "I earn 35 and want 50 LPA CTC", "30% hike on 35 LPA", "30% hike on my CTC of 35 LPA", "35 LPA + 30%", "30% more than 35 LPA", "twice my 20 LPA", "50 LPA, was 35"]) assert.equal(tells(said), true, said);
-  for (const said of ["50 LPA", "45-50 lakhs fixed", "40 LPA + 10% variable", "40 LPA fixed + 5 LPA bonus", "50 LPA (40 fixed + 10 variable)", "50 LPA, 100% fixed", "45 LPA total CTC, 40 fixed", "at least 40 LPA", "I want to earn 50 LPA"]) assert.equal(tells(said), false, said);
+  for (const said of ["current CTC 35 LPA, expected 50 LPA", "55 LPA, now at 42 LPA CTC", "I earn 35 and want 50 LPA CTC", "30% hike on 35 LPA", "30% hike on my CTC of 35 LPA", "35 LPA + 30%", "30% more than 35 LPA", "twice my 20 LPA", "50 LPA, was 35", "currently looking for 50 LPA CTC, now at 35"]) assert.equal(tells(said), true, said);
+  for (const said of ["50 LPA", "45-50 lakhs fixed", "40 LPA + 10% variable", "40 LPA fixed + 5 LPA bonus", "50 LPA (40 fixed + 10 variable)", "50 LPA, 100% fixed", "45 LPA total CTC, 40 fixed", "at least 40 LPA", "I want to earn 50 LPA", "I am currently looking for 50 LPA", "50 LPA with a yearly increment"]) assert.equal(tells(said), false, said);
 });

@@ -52,7 +52,8 @@ const DEGREE = /,?\s+(?:Ph\.?\s?D|MBA|[MB]\.?(?:Sc|Tech|Eng|CA)|PMP|CFA|CPA)\.?(
 function profileFacts(profile) {
   const { candidate = {}, location = {} } = profile ?? {};
   const name = words(candidate?.full_name);
-  const bare = name.replace(TITLE, "").replace(DEGREE, "");
+  // "MS Dhoni" has two initials and no title.
+  const bare = (/^\p{Lu}{2} \S+$/u.test(name) ? name : name.replace(TITLE, "")).replace(DEGREE, "");
   // With "Rao, Asha" I cannot tell which one is the first.
   const [first = "", ...rest] = bare.includes(",") ? [] : bare.split(/\s+/);
   const notice = noticeAnswer({ label: "Notice period", type: "text" }, profile)?.value ?? "";
