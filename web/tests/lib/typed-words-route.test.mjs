@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import "../helpers/web-ts-alias-loader.mjs";
 import { makeDemo } from "../../../agent/demo.mjs";
@@ -87,7 +88,13 @@ test("what they typed is never cut: too much of it is refused with how much I ca
 
 test("the same correction from two windows is told once, until it is in their CV", async (t) => {
   const root = mkdtempSync(path.join(tmpdir(), "callback-twice-"));
-  t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
+  const runs = (pid) => { try { return process.kill(pid, 0); } catch { return false; } };
+  let started;
+  t.after(async () => {
+    // Windows removes no folder that a program still runs in, and the second correction starts one here.
+    for (let left = 600; left && runs(started); left--) await sleep(50);
+    rmSync(root, { recursive: true, force: true, maxRetries: 10 });
+  });
   process.env.CALLBACK_ROOT = root;
   mkdirSync(path.join(root, "data"));
   const file = path.join(root, "data", "first-meeting.json"), words = "I left Kite in June";
@@ -100,6 +107,8 @@ test("the same correction from two windows is told once, until it is in their CV
   assert.deepEqual(await after({ words }), [200, 1]);
   process.env.PATH = ""; // told again once it is in their CV, it is new, and no real Claude may read it here
   assert.deepEqual(await after({ words, on: "2026-12-24" }), [200, 2]);
+  started = JSON.parse(readFileSync(file, "utf8")).working.introduce.pid;
+  assert.notEqual(started, process.pid);
 });
 
 test("what they promised is kept when they say that they sent the note it stands in, and Undo brings it back", async (t) => {
