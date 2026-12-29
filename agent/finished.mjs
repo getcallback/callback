@@ -34,7 +34,7 @@ export function finishedByDay(root = getCallbackRoot(), { since = ALL } = {}) {
     for (const message of [...(kit?.messages ?? []), ...(kit?.people?.found ?? []).flatMap((person) => person.message ?? [])]) on(message.at, 'messages');
   }
   for (const newest of Object.values(loadAsks(root))) for (let draft = newest; draft; draft = draft.last) on(draft.at, 'messages');
-  for (const session of saved('data', 'interviews')) if (session?.kind === 'practice') on(session.at, 'practised');
+  for (const session of saved('data', 'interviews')) if (session?.kind === 'practice' && session.turns?.some(({ answer }) => answer !== null)) on(session.at, 'practised');
   for (const day of Object.keys(days)) if (day < since) delete days[day];
   return days;
 }
