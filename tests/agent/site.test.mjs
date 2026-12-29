@@ -83,8 +83,10 @@ test('each computer gets its own line first, and every line is the one in the RE
 });
 
 test('every file the website, the README and CONTRIBUTING.md show is there', () => {
-  for (const [, kind, value] of page.matchAll(/(src|srcset|href|poster)="((?!https?:|#)[^"]+)"/g)) {
-    for (const file of kind === 'srcset' ? value.split(', ').map((one) => one.split(' ')[0]) : [value]) assert.ok(existsSync(new URL(`../../site/${file}`, import.meta.url)), file);
+  for (const html of [page, read('site/404.html')]) {
+    for (const [, kind, value] of html.matchAll(/(src|srcset|href|poster)="((?!https?:|\/"|#)[^"]+)"/g)) {
+      for (const file of kind === 'srcset' ? value.split(', ').map((one) => one.split(' ')[0]) : [value]) assert.ok(existsSync(new URL(`../../site/${file}`, import.meta.url)), file);
+    }
   }
   for (const [, a, b] of `${read('README.md')}${read('CONTRIBUTING.md')}`.matchAll(/(?:src|srcset)="([^"]+)"|\]\((?!https?:|#)([^)#]+)[^)]*\)/g)) assert.ok(existsSync(new URL(`../../${a ?? b}`, import.meta.url)), a ?? b);
   assert.equal(read('site/icon.svg'), read('web/src/app/icon.svg'));

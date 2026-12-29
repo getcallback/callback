@@ -166,11 +166,17 @@ try {
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', '-', '-frames:v', '1', '-c:v', 'libsvtav1', '-crf', '32', '-preset', '4', '-pix_fmt', 'yuv420p10le', path.join(OUT, 'cv.avif')], { input: sheet, stdio: ['pipe', 'ignore', 'ignore'] });
 
   // What a chat app and GitHub show for a link: the top of the page, without the parts nobody can press there.
-  const card = await browser.newPage({ viewport: { width: 1280, height: 640 } });
+  const card = await browser.newPage({ viewport: { width: 1200, height: 630 } });
   await card.goto(`file://${path.join(SITE, 'index.html')}`);
-  await card.addStyleTag({ content: '.wrap { width: 72rem } .top { padding-block: 1.5rem } .top .link, .install, .facts { display: none } .hero { padding: 0 } .brand { font-size: 1.75rem } .brand img { width: 44px; height: 44px } .paper { width: 27rem } .note { bottom: 6rem }' });
+  await card.addStyleTag({ content: '.wrap { width: 68rem } .top { padding-block: 1.5rem } .top .link, .install, .facts { display: none } .hero { padding: 0 } .brand { font-size: 1.75rem } .brand img { width: 44px; height: 44px } .paper { width: 27rem } .note { bottom: 6rem }' });
   await card.waitForTimeout(300);
   await card.screenshot({ path: path.join(OUT, 'share.png') });
+
+  // The icon on a phone's home screen: the phone rounds the corners itself.
+  const icon = await browser.newPage({ viewport: { width: 180, height: 180 } });
+  await icon.goto(`file://${path.join(SITE, 'icon.svg')}`);
+  await icon.evaluate(() => document.querySelector('rect').removeAttribute('rx'));
+  await icon.screenshot({ path: path.join(SITE, 'apple-touch-icon.png') });
 } finally {
   await browser.close();
   for (const folder of [demo, fresh]) rmSync(folder, { recursive: true, force: true });
