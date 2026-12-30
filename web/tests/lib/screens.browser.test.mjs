@@ -837,7 +837,9 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
 
   await t.test("on a phone, Back from a job opened in the comparison leads there first and then to the list, and the keyboard goes along", async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
-    const on = (words) => page.waitForFunction((text) => document.activeElement.textContent === text, words, { timeout: 5_000 });
+    // As fast as a person, and no faster: with nothing between eight such presses Next.js gives up and loads the page anew.
+    const rest = () => page.waitForTimeout(100);
+    const on = (words) => page.waitForFunction((text) => document.activeElement.textContent === text, words, { timeout: 5_000 }).then(rest);
     await page.goto(new URL("/jobs", url).href, { waitUntil: "networkidle" });
     for (const back of [() => page.goBack(), () => page.locator("#main-content .page-top a:visible").first().press("Enter")]) {
       await page.getByRole("button", { name: "Compare" }).press("Enter");
@@ -847,6 +849,7 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
       assert.equal((await page.locator("#main-content .page-top a:visible").first().innerText()).trim(), "Side by side");
       await back();
       await page.getByRole("table").waitFor();
+      await rest();
       await back();
       await on("Compare");
       assert.equal(new URL(page.url()).search, "");
