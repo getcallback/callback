@@ -62,6 +62,8 @@ test('an email goes to the application it is about, and says what it is about', 
   assert.equal(mail.says, 'This is an email from Oakline Health about your interview.');
   assert.deepEqual(places(mail), ['message 2']);
   assert.equal(mail.places[0].text, INVITE);
+  const friend = is(INVITE.replace(/From: .*/, 'From: Oakline Health <asha@gmail.com>'));
+  assert.deepEqual([friend.says, places(friend)], ['This speaks of Oakline Health, but it does not come from them as far as I can tell.', ['message 2']]);
   assert.match(is('Hi Sam,\n\nUnfortunately Northpier has decided not to move forward with your application.\n\nBest,\nLee').says, /^This is a message from Northpier\. It reads like a no\.$/);
 });
 

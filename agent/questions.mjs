@@ -709,7 +709,7 @@ const KINDS = {
       const today = localToday();
       const waits = (a) => (a.due && FIRST.test(a.message.purpose)) || a.sent.some(({ date }) => date === today);
       return openOffers(applications).filter((a) => !a.keeps).slice(0, 1).flatMap((offer) => {
-        const open = applications.filter((a) => /^(applied|responded|assessment|interview)$/i.test(a.status) && a.company !== offer.company && !a.scam && !a.message?.stop && seeKit(a.n, root)?.sooner?.offer !== offer.n);
+        const open = applications.filter((a) => /^(applied|responded|assessment|interview)$/i.test(a.status) && a.company !== offer.company && !a.scam && !(a.off && seeKit(a.n, root)?.no_show) && !a.message?.stop && seeKit(a.n, root)?.sooner?.offer !== offer.n);
         const talking = open.filter((a) => !/^applied$/i.test(a.status));
         // One that waits for their reply or for a test that is late, or whose message is not read yet, is not the slow one.
         const everyone = open.filter((a) => !a.owes && !a.wrote && !(a.test?.hours_left < 0)).map((a) => ({ n: a.n, company: a.company, later: Boolean(waits(a)) }));

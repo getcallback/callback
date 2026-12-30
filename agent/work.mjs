@@ -45,6 +45,7 @@ export const KINDS = Object.freeze({
   wider: 'Look at more companies',
   add: 'Add a job',
   alert: 'Read a job alert',
+  mail: 'Read the emails you saved',
   reread: 'Read a job I left out',
   prepare: 'Get an application ready',
   evaluate: 'Study the job',
@@ -82,7 +83,7 @@ export const countIn = (line, say, step) => (text) => {
   if (done) step(say(Number(done).toLocaleString('en-IN'), Number(all).toLocaleString('en-IN')));
 };
 
-const WITHOUT_CLAUDE = /^(links|outcome|contact|backup|restore)$/;
+const WITHOUT_CLAUDE = /^(links|mail|outcome|contact|backup|restore)$/;
 /** What goes on when only this model is used up. A kind in neither needs both. The message that `people` ends with still waits for Opus, and what `morning` learns last is left for the next one. */
 export const WITHOUT = {
   Opus: /^(look|morning|find|read|reread|wider|add|alert|people|research|pay)$/,

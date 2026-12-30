@@ -12,6 +12,7 @@ import {
 import { loadApplications } from '../../agent/applications.mjs';
 import { cannotRun, checkCodeFeedback, checksFor, checkTested, proveTests, UNTESTED } from '../../agent/interview-code.mjs';
 import { loadKit, saveKit } from '../../agent/kits.mjs';
+import { asksAbout } from '../../agent/rounds.mjs';
 import { writeMessage } from '../../agent/message.mjs';
 import { namedPay, payToAsk } from '../../agent/offer.mjs';
 import { wentOut } from '../../agent/reply.mjs';
@@ -642,6 +643,35 @@ test('the plan makes itself once for the day they meet, and keeps what they said
   assert.equal(meet(0, begun), null, 'nothing is planned once the talk has begun');
   startPlan({ n: '7', date: day(0), round: 'design', hours: 1 }, root);
   assert.equal(meet(0, begun).date, day(0), 'what to read stays there while they wait for the call');
+});
+
+test('a practice of the round that is booked goes by the jobs of the people who will be there, in turn and without their names', async (t) => {
+  const root = rootWith(t);
+  tracked(root, 'Interview');
+  const day = plus(localToday(), 2);
+  const meet = (interview) => { saveKit('7', { company: 'Lumen Labs', title: 'Engineer', interview_on: day, interview: { on: day, round: 'manager', with: ['Mina Rao'], ...interview } }, root); return loadTarget('7', root); };
+  const practise = async (round, turns) => {
+    const { id } = startPractice({ round, n: '7' }, root);
+    const heard = [];
+    for (const [question, follow_up] of turns) {
+      await thinkOfQuestion(id, root, async ({ system, prompt, check }) => { heard.push(`${system}\n${prompt}`); const made = { question, follow_up, tests: 'x' }; assert.equal(check(made), null); return made; });
+      await nextQuestion(id, root);
+      await saveAnswer(id, { text: 'I did it.' }, root);
+    }
+    return { heard, by: loadSession(id, root).turns.map((turn) => turn.by) };
+  };
+  const roles = ['Engineering Manager', 'Head of Security', 'Community Lead'];
+  assert.deepEqual(roundsFor({ target: meet({ roles }) }, root).likely.filter(({ panel }) => panel.length).map(({ id }) => id), ['manager'], 'another round has other people in it');
+  const { heard, by } = await practise('manager', [['What came first last year?', false], ['Who said no to that?', true], ['Who can read your logs?', false], ['What do your users tell you?', false], ['When did a date slip?', false]]);
+  assert.deepEqual(by, ['Engineering Manager', 'Engineering Manager', 'Head of Security', 'Community Lead', 'Engineering Manager']);
+  assert.match(heard[0], /<who_will_be_there>\n- Engineering Manager: how they choose what comes first.*\n- Head of Security: which data their systems touch/);
+  assert.match(heard[2], /A new topic comes from this person: Head of Security\.$/);
+  assert.ok(!heard.join('').includes('Mina Rao'), 'their jobs are all it is told');
+  const without = async (round) => { const { heard: [words], by: [who] } = await practise(round, [['What did you build?', false]]); return [/who_will_be_there/.test(words), who]; };
+  assert.deepEqual(await without('projects'), [false, null]);
+  meet({});
+  assert.deepEqual(await without('manager'), [false, null], 'and an invite that names no jobs changes nothing');
+  assert.deepEqual(['Co-founder and CTO', 'Founding Engineer', 'Data Protection Officer', 'Senior Product Manager', 'Product Owner', 'Business Owner', 'Tech Lead', 'Recruiting Manager', 'Gardener'].map((role) => asksAbout(role)?.split(' ')[0]), ['why', 'how', 'which', 'who', 'who', 'why', 'how', 'why', undefined]);
 });
 
 test('what they wrote about the interview is in the practice and in the plan as data, until they have met', async (t) => {

@@ -19,6 +19,8 @@ test("what I finished for them is news until they open it, and what I did by mys
   const alert = (result) => { const [{ say, href }] = newsIn([done("alert", { subject: "0123456789ab", result })], now); return [say, href]; };
   assert.deepEqual(alert({ jobs: 9, added: 2 }), ["I read your job alert. It names 9 jobs, and 2 are new on your list.", "/jobs/alerts"]);
   assert.match(alert({ jobs: 0, added: 0 })[0], /found no jobs in it/);
+  const saved = (result) => newsIn([done("mail", { subject: "folder", label: "Read the emails you saved", result })], now).map(({ say, href }) => [say, href]);
+  assert.deepEqual([saved({ read: 3, asks: 0 }), saved({}), saved({ read: 3, asks: 2 })], [[], [], [["2 emails you saved wait for you to say where they belong.", "/settings#emails"]]], "what I read in their folder is news only when it needs them");
   assert.deepEqual(newsIn([added, { ...plan, seen: true }], now).map(({ key }) => key), ["add--x"]);
 });
 
@@ -36,6 +38,7 @@ test("they have opened it once they are on its page", () => {
   assert.equal(isAt("/jobs?job=abc", "/jobs", new URLSearchParams("job=abc&place=new")), true);
   assert.equal(isAt("/jobs?job=abc", "/jobs", new URLSearchParams("job=other")), false);
   assert.equal(isAt("/applications/7", "/applications", new URLSearchParams()), false);
+  assert.equal(isAt("/settings#emails", "/settings", new URLSearchParams()), true, "a part of a page is on that page");
 });
 
 test("work has one name everywhere, and my own filing is said only when it fails", () => {

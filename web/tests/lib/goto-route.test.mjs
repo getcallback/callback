@@ -55,6 +55,8 @@ test("the made-up search", async (t) => {
     assert.deepEqual(pasted.places.map(({ to, n, text }) => [to, n, text]), [["message", "2", words]]);
     const [, mail] = await ask({ file: new File([`From: Anita <anita@example.com>\r\nSubject: Your interview at Oakline Health\r\n\r\n${words}`], "mail.eml") });
     assert.deepEqual(mail.places.map(({ to, n }) => [to, n]), [["message", "2"]]);
+    const [, old] = await ask({ file: new File([Buffer.from("Grüße von René", "latin1")], "mail.txt") });
+    assert.equal(old.text, "Grüße von René", "from a program that writes no UTF-8");
     assert.equal(files(), before);
   });
 

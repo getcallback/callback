@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { cadence, calledOff, dueWords, isDayOff, nextMessage, standing, whoWaits, workingDayAfter, workingDayBy } from '../../agent/timeline.mjs';
+import { cadence, calledOff, dueWords, isDayOff, mayBeNoShow, nextMessage, standing, whoWaits, workingDayAfter, workingDayBy } from '../../agent/timeline.mjs';
 
 const ask = (status, over = {}) => nextMessage({ status, today: '2027-01-08', ...over });
 
@@ -85,6 +85,31 @@ test('an interview they took off is asked about again, on the day they promised 
   assert.equal(ask('Interview', { kit: kit({ hear_by: '2027-01-07' }), entry: { nextOverride: '2027-01-08', followups: [] } }).on, '2027-01-08');
   assert.match(whoWaits({ status: 'Interview', kit: kit({ hear_by: '2027-01-07' }), applied: '2027-01-01', been: true, today: '2027-01-08' }).line, /^You are waiting for them\./);
   assert.equal(ask('Interview', { kit: {} }), null, 'one with no day yet is still to come');
+});
+
+test('an interview nobody came to is said once it should have begun, and asks for a new time in place of the thank-you', () => {
+  const [day, at] = ['2027-01-08', '2027-01-08T10:30:00Z'];
+  const said = (on, today, over = {}) => mayBeNoShow({ interview_on: on, ...over }, today, Date.parse(at));
+  assert.deepEqual([said(day, day), said('2027-01-07', day), said('2027-01-06', day), said('2027-01-09', day), said(null, day)], [true, true, true, false, false]);
+  const call = (starts, round = null) => ({ interview: { on: day, starts, round } });
+  assert.deepEqual([said(day, day, call('2027-01-08T10:15:00Z')), said(day, day, call('2027-01-08T10:45:00Z')), said(day, day, call('2027-01-08T10:15:00Z', 'recorded')), said(day, day, { review: { on: day } })], [true, false, false, false], 'not before it begins, and not once they went over it');
+  assert.equal(said('2027-01-06', day, { replies: [{ at: '2027-01-07T09:00:00Z', kept: 'x', kind: 'question', answer: true }] }), false, 'they have written since');
+  const wentOut = (notes, date = day) => mayBeNoShow({ interview_on: day }, day, Date.parse(at), { followups: [{ num: 1, date, notes }] });
+  assert.deepEqual([wentOut('Your thank-you'), wentOut('Your reply'), wentOut('Your thank-you', '2027-01-02')], [false, true, true], 'nobody is thanked for a talk that was none, and an earlier thank-you was for an earlier talk');
+
+  const kit = (more) => ({ interview_on: null, interview: null, no_show: { on: day, at, logged: 1 }, replies: [{ at: '2027-01-05T09:00:00Z', kept: 'x', kind: 'interview', answer: true, interview: { on: day } }], ...more });
+  const log = (...notes) => ({ nextFollowupDate: '2027-01-15', followups: notes.map((note, i) => ({ num: i + 1, date: day, notes: note })) });
+  const next = (over, entry = log('Your reply'), today = day) => { const { purpose, on } = ask('Interview', { kit: kit(over), entry, today }) ?? {}; return [purpose, on]; };
+  assert.deepEqual(next(), ['new_time', day], 'what went out that morning asked for nothing yet');
+  assert.equal(ask('Assessment', { kit: kit(), entry: log('Your reply') }).purpose, 'new_time');
+  assert.deepEqual(next({}, log('Your reply', 'Asking for a new time')), ['chase', '2027-01-15'], 'and they are asked once, then for news');
+  assert.deepEqual(next({}, log('Your reply'), '2027-01-20'), ['chase', '2027-01-15'], 'a week later the note is about the day they still have to name');
+  assert.deepEqual(next({ no_show: { on: '2027-01-01', at, logged: 1 } }), ['new_time', day], 'told a week later, it still asks for a new time first');
+  assert.equal(next({ interview_on: '2027-01-14' })[0], undefined, 'a new day has come');
+  assert.equal(calledOff({ no_show: { on: null, at } }), false, 'one without a day is none');
+  assert.equal(calledOff(kit()), true);
+  assert.equal(calledOff(kit({ replies: [{ at: '2027-01-08T12:00:00Z', kept: 'x', kind: 'question', answer: true }] })), false, 'they wrote again');
+  assert.equal(whoWaits({ status: 'Interview', kit: kit(), entry: log('Your reply'), applied: '2027-01-01', owes: false, been: true, today: day }).line, 'You are waiting for them. They did not come today.');
 });
 
 test('a company is only told goodbye by the note that says it, and not by whatever went out that day', () => {

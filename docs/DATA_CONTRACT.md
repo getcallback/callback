@@ -26,6 +26,7 @@ What you wrote, and what Callback found or made for you. The same list, as code,
 | `data/cache/*` | Answers kept to save a second request. Safe to delete |
 | `data/pdf-index.tsv` | Which PDF belongs to which report |
 | `data/alerts/*` | The job alert emails you gave Callback, one file each: the jobs it names and what came of each. The words of the email are kept only until they are read, and the file goes when you add another alert and this one is 30 days old |
+| `data/mail-folder.json` | The folder you chose for the emails you save, if you chose one, and the name of each file Callback read there with what it was. The words of an email are not in it, and the folder itself is never changed |
 | `data/offers/*` | Offers and contracts you received, and the notes on them |
 | `data/outcomes/*` | What happened to each application, with the CV that was sent and the saved post |
 | `data/salary-observations.tsv` | Pay you were told, asked for or got: `{tracker#}\t{date}\t{desired\|advertised\|actual}\t{amount}\t{currency}\t{source}\t{note}`. Lines are only added. Column 1 is the `#` of the row in the tracker, not a report number (read by `engine/salary-gap.mjs`) |

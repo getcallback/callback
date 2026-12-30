@@ -543,6 +543,9 @@ test('every kind of question can be answered and taken back, and changes the rea
       assert.equal([...all, ...everyone].some(({ n }) => n === slow.n), false, 'they wait for an answer themselves');
       assert.equal(asked(() => over), undefined, 'nobody is left to ask');
     }
+    saveKit(slow.n, { no_show: { on: '2027-01-05', at: '2027-01-05T10:00:00Z' } }, root);
+    assert.equal(asked((a) => (a.n === slow.n ? { off: true } : {})).everyone.some(({ n }) => n === slow.n), false, 'nobody came to that talk, so they are asked for a new day first');
+    saveKit(slow.n, { no_show: undefined }, root);
     for (const { company } of q.to.all.filter(({ later }) => later)) assert.ok(q.done.yes.includes(company), 'who gets no note yet is said');
     await answerQuestion(q.id, { value: 'yes' }, root);
     const { applications } = await now();

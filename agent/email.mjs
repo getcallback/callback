@@ -7,14 +7,14 @@ import { stripTrackingParams } from '../engine/url-key.mjs';
 
 const headerOf = (head, name) => head.replace(/\r?\n[ \t]+/g, ' ').match(new RegExp(`^${name}:[ \\t]*(.*)$`, 'im'))?.[1].trim() ?? '';
 const fromQuoted = (text) => Buffer.from(text.replace(/=\r?\n/g, '').replace(/=([0-9A-F]{2})/gi, (_, hex) => String.fromCharCode(Number.parseInt(hex, 16))), 'latin1');
-const said = (bytes, charset) => {
-  try {
-    return new TextDecoder(charset || 'utf-8').decode(bytes);
-  } catch {
-    return bytes.toString('utf8'); // a letter set this computer does not know
-  }
-};
-const words = (header) => header.replace(/\?=\s+=\?/g, '?==?').replace(/=\?([^?]+)\?([BQ])\?([^?]*)\?=/gi, (_, charset, how, body) => said(/b/i.test(how) ? Buffer.from(body, 'base64') : fromQuoted(body.replaceAll('_', ' ')), charset));
+const inPage = (bytes) => Buffer.from(bytes.subarray(0, 2048)).toString('latin1').match(/<meta\b[^>]*\bcharset\s*=\s*["']?([\w-]+)/i)?.[1];
+/** The words in a file or a part of an email: in the letter set that its first bytes, the email or the page names. Without one it is UTF-8, or else from an older Windows program. @param {Uint8Array} bytes */
+export function inLetters(bytes, named = inPage(bytes)) {
+  const set = { '255,254': 'utf-16le', '254,255': 'utf-16be' }[bytes.subarray(0, 2).join()] ?? named;
+  if (set) try { return new TextDecoder(set).decode(bytes); } catch { /* a letter set this computer does not know */ }
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { return new TextDecoder('windows-1252').decode(bytes); }
+}
+const words = (header) => inLetters(Buffer.from(header, 'latin1')).replace(/\?=\s+=\?/g, '?==?').replace(/=\?([^?]+)\?([BQ])\?([^?]*)\?=/gi, (_, charset, how, body) => inLetters(/b/i.test(how) ? Buffer.from(body, 'base64') : fromQuoted(body.replaceAll('_', ' ')), charset));
 
 function partsOf(raw) {
   const [gap] = raw.match(/\r?\n\r?\n/) ?? [''];
@@ -25,7 +25,7 @@ function partsOf(raw) {
   if (boundary) return body.split(`--${boundary}`).slice(1).filter((part) => !part.startsWith('--')).flatMap((part) => partsOf(part.replace(/^\r?\n/, '')));
   const how = headerOf(head, 'Content-Transfer-Encoding');
   const bytes = /base64/i.test(how) ? Buffer.from(body, 'base64') : /quoted/i.test(how) ? fromQuoted(body) : Buffer.from(body, 'latin1');
-  return [{ type, bytes, text: said(bytes, type.match(/charset="?([^";]+)/i)?.[1]).trim() }];
+  return [{ type, bytes, text: inLetters(bytes, type.match(/charset="?([^";]+)/i)?.[1]).trim() }];
 }
 
 const textOf = (parts) => (kind) => parts.filter((part) => new RegExp(`^${kind}`, 'i').test(part.type)).map((part) => part.text);
@@ -45,6 +45,9 @@ function plainLink(url) {
   return job ? `https://www.linkedin.com/jobs/view/${job}` : stripTrackingParams(url);
 }
 
+/** The address in "Dev <dev@site.com>" looks like a tag once its signs are read, so it would go with the tags. */
+const ADDRESS = /&lt;(?:<[^<>]*>)*([^\s<>&]+@[^\s<>&]+)(?:<[^<>]*>)*&gt;/gi;
+
 /** An email as a person sees it, with a number where each link stands: "[link 3] Data Engineer". `links` holds their addresses, so Claude reads none of them. */
 export function mailWords({ html = '', text = '' }) {
   const links = [];
@@ -54,7 +57,7 @@ export function mailWords({ html = '', text = '' }) {
     return LINK(links.includes(url) ? links.indexOf(url) + 1 : links.push(url));
   };
   const words = html
-    ? jdHtmlToText(html.replace(/<a\b[^<>]*?\bhref\s*=\s*(?:"([^"<>]*)"|'([^'<>]*)')[^<>]*>/gi, (tag, one, two) => tag + mark(decodeEntities(one ?? two))))
+    ? jdHtmlToText(html.replace(ADDRESS, '‹$1›').replace(/<a\b[^<>]*?\bhref\s*=\s*(?:"([^"<>]*)"|'([^'<>]*)')[^<>]*>/gi, (tag, one, two) => tag + mark(decodeEntities(one ?? two)))).replace(/‹(\S+@\S+?)›/g, '<$1>')
     : text.replace(/https?:\/\/[^\s<>"')\]]*[^\s<>"')\].,;]/gi, mark);
   return { text: guardPosting(words).clean.trim(), links };
 }

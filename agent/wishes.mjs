@@ -42,6 +42,14 @@ function notLookedFor(portals, root) {
     newer: newerTitles(mine, landsOf(profile.location)),
   };
 }
+/** The word to look for when no word of theirs finds this title: one for their own kinds of work, or else the title without its level and what stands behind it. Null when that is one word alone, because "Engineer" finds almost anything. */
+export function wordFor(title, portals, root) {
+  const { kinds, called, together, languages } = notLookedFor(portals, root);
+  const finds = (word) => buildTitleFilter({ positive: [word] })(title);
+  const [whole] = title.split(/\s*[,(|–—:]|\s-\s/);
+  return [...kinds, ...called, ...together, ...languages].find((word) => !word.includes(' + ') && finds(word))
+    ?? [noLevel(whole).replace(/\s+(?:I{1,3}|IV|V|\d)$/, ''), whole.trim()].find((words) => /\s/.test(words) && finds(words)) ?? null;
+}
 /** What a search from version 1.8 or before does not look for and one of today does. `such`: two of them, as an employer would write them. @returns {{ words: string[], such: string[] }} */
 export function newNames(portals, root) {
   const { kinds, general, languages, together, newer } = notLookedFor(portals, root);

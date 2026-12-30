@@ -10,6 +10,7 @@ import "../helpers/web-ts-alias-loader.mjs";
 import { makeDemo } from "../../../agent/demo.mjs";
 import { loadKit, saveKit } from "../../../agent/kits.mjs";
 import { matchFields } from "../../src/lib/apply/match-answers.mjs";
+import { standIn } from "../../../tests/agent/stand-in.mjs";
 
 process.chdir(fileURLToPath(new URL("../..", import.meta.url))); // the app finds the agent from the folder it runs in
 
@@ -105,7 +106,7 @@ test("the same correction from two windows is told once, until it is in their CV
     return [res.status, JSON.parse(readFileSync(file, "utf8")).fixes.length];
   };
   assert.deepEqual(await after({ words }), [200, 1]);
-  process.env.PATH = ""; // told again once it is in their CV, it is new, and no real Claude may read it here
+  standIn(t, "signed out"); // told again once it is in their CV, it is new, and no real Claude may read it here. Without PATH it is still found where it is installed
   assert.deepEqual(await after({ words, on: "2026-12-24" }), [200, 2]);
   started = JSON.parse(readFileSync(file, "utf8")).working.introduce.pid;
   assert.notEqual(started, process.pid);

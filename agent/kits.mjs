@@ -200,11 +200,11 @@ export const NO_ANSWER = 'They never answered';
 /** Closed for that reason: by me after a month, or by them. */
 export const neverAnswered = (status, kit) => /^discarded$/i.test(status) && kit?.outcome?.reason === NO_ANSWER;
 
-/** Merge `changes` into the kit. A part that failed to rebuild leaves the last good one in place. To change a list, pass a function: it gets the kit as it is now, so a save made at the same time is not lost. */
-export function saveKit(n, changes, root) {
+/** Merge `changes` into the kit. A part that failed to rebuild leaves the last good one in place. To change a list, pass a function: it gets the kit as it is now, so a save made at the same time is not lost. `quiet`: nobody did anything here, so its answers do not become the newest ones. */
+export function saveKit(n, changes, root, { quiet = false } = {}) {
   return asOneStep(fileOf(n, root), () => {
     const now = loadKit(n, root);
-    const kit = { ...now, ...(typeof changes === 'function' ? changes(now ?? {}) : changes), n: kitNumber(n), at: new Date().toISOString() };
+    const kit = { ...now, ...(typeof changes === 'function' ? changes(now ?? {}) : changes), n: kitNumber(n), at: (quiet && now?.at) || new Date().toISOString() };
     writeWhole(fileOf(n, root), JSON.stringify(kit, null, 1));
     return kit;
   });

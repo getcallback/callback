@@ -23,10 +23,10 @@ async function doubts(text: string, kit: Kit, before: Doubt[] = [], question = "
   }
 }
 
-/** Save what the user changed in the letter, one answer, a message not sent yet, or the day of the interview, or say that they wrote to `person`. `from`: the words their window started from. `swap`: bring back what was there before I wrote it again. `lever`: leave their other offer out of the reply. */
+/** Save what the user changed in the letter, one answer, a message not sent yet, or the day of the interview, or say that they wrote to `person`. `no_show`: nobody came to it, and `false` takes that back. `from`: the words their window started from. `swap`: bring back what was there before I wrote it again. `lever`: leave their other offer out of the reply. */
 export async function PATCH(req: Request, { params }: { params: Promise<{ n: string }> }) {
   const { n } = await params;
-  const body = await readJsonObject<{ letter?: unknown; question?: unknown; answer?: unknown; interview_on?: unknown; interview_at?: unknown; swap?: unknown; lever?: unknown; message?: unknown; body?: unknown; from?: unknown; person?: unknown; sent?: unknown; promised?: unknown; done?: unknown }>(req);
+  const body = await readJsonObject<{ letter?: unknown; question?: unknown; answer?: unknown; interview_on?: unknown; interview_at?: unknown; no_show?: unknown; swap?: unknown; lever?: unknown; message?: unknown; body?: unknown; from?: unknown; person?: unknown; sent?: unknown; promised?: unknown; done?: unknown }>(req);
   // All of it is here before the kit is read, so two windows that save at once are looked at one after the other.
   const [{ loadKit, saveKit, shareAnswer }, { keepEdit }, { markAgain }] = await Promise.all([kits(), habits(), agent<{ markAgain(n: string, root: string): unknown }>("untrue")]);
   if (/^\d{1,6}$/.test(n) && body?.interview_on !== undefined) {
@@ -39,7 +39,14 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ n: str
   }
   const kit = /^\d{1,6}$/.test(n) ? loadKit(n, callbackRoot()) : null;
   if (!kit) return NextResponse.json({ error: "There is nothing prepared for this job yet." }, { status: 404 });
-  if (body?.swap === true) (await agent<{ swapRewrite(n: string, root: string): unknown }>("application")).swapRewrite(n, callbackRoot());
+  if (typeof body?.no_show === "boolean") {
+    const { noShowAt, undoNoShow } = await agent<{ noShowAt(n: string, root: string): Promise<void>; undoNoShow(n: string, root: string): Promise<unknown> }>("reply");
+    try {
+      await (body.no_show ? noShowAt : undoNoShow)(n, callbackRoot());
+    } catch (err) {
+      return NextResponse.json({ error: err instanceof Error ? err.message : "That did not save. Try again." }, { status: 409 });
+    }
+  } else if (body?.swap === true) (await agent<{ swapRewrite(n: string, root: string): unknown }>("application")).swapRewrite(n, callbackRoot());
   else if (typeof body?.person === "string") {
     try {
       (await agent<{ wroteTo(n: string, name: string, sent: boolean, root: string): void }>("people")).wroteTo(n, body.person, body.sent === true, callbackRoot());

@@ -59,6 +59,7 @@ export function GivenView({ given, onBack, onGo }: { given: Given; onBack: () =>
   useEffect(() => (first.current ?? back.current)?.focus(), [answer]);
 
   const put = (place: Place) => {
+    given.placed?.();
     const { href, keeps, under } = BOXES[place.to](place);
     if (keeps) {
       const before = under ? kept(keeps) : "";

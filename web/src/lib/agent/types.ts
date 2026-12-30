@@ -54,6 +54,13 @@ export type NewCompany = { name: string; url: string; score: number; jobs: numbe
 /** One where they know this many people. Without `entries` I have not found its job page yet. */
 export type KnownCompany = { name: string; people: number; entries: object[] | null };
 
+/** Why no search showed them a job they brought. `why` follows "because", and `says` stands alone. `fix`: the one change that helps, made when they press it. `way`: where they can do something about it themselves. */
+export type Missed = { says?: string; why?: string; fix?: { kind: string; label: string }; way?: { href: string; label: string } };
+
+type SavedEmail = { id: string; name: string; says: string; n?: string; alert?: true };
+/** The folder where they save emails for me. `left`: files that were there before they chose it. `lost`: I cannot open it. `tomorrow`: more than I read in a day. `asks`: every one that waits for them to say what it is. `read`: what I read there last. */
+export type MailFolder = { folder: string | null; left: number; lost: boolean; tomorrow: number; asks: SavedEmail[]; read: SavedEmail[] };
+
 /** What is wrong with a page I check. `owner`: whose it is instead. */
 export type BrokenBoard = { name: string; kind: "moved" | "gone" | "unreadable" | "other"; owner?: string };
 
@@ -112,8 +119,10 @@ export type Application = {
   doubt: boolean;
   /** The full study said to leave this one. */
   skip?: boolean;
-  /** They took the interview off and named no new day. */
+  /** They took the interview off, or did not come, and named no new day. */
   off?: boolean;
+  /** The interview should have begun, today or yesterday, so they can say that nobody came. */
+  may_be_no_show?: boolean;
   /** An interview is still to come. */
   ahead: boolean;
   /** The interview they had before the one that is planned now. */
@@ -167,6 +176,8 @@ export type Application = {
   test_reply: string | null;
   /** Messages the user sent. */
   sent: { num: number | null; date: string; /** My reply about a test beside an offer. */ test?: boolean }[];
+  /** The post they applied to, when it has closed or is not as I saved it. `on`: the day I looked. `was` is null for pay it did not name. */
+  post_now?: { on: string; closed: string | null; changes: { what: "title" | "pay" | "place"; was: string; is: string }[] } | null;
   /** The one question that would settle my doubt. */
   question: string | null;
   /** How many applications this company has now, and the one that goes before this one. */
@@ -203,7 +214,7 @@ export type OfferFigures = {
 export type Signs = { level: "none" | "caution" | "warning"; rounds: number; signs: { kind: string; round: string; what: string; quote: string }[]; means: string; ask: string[] };
 
 /** `by`: only for `sooner`, the day they have to answer the offer they have, when somebody named one. */
-type NextMessage = { purpose: "reply" | "follow_up" | "thank_you" | "chase" | "withdraw" | "sooner"; on: string; why: string; by?: string };
+type NextMessage = { purpose: "reply" | "follow_up" | "thank_you" | "new_time" | "chase" | "withdraw" | "sooner"; on: string; why: string; by?: string };
 
 export type Message = { subject: string | null; body: string; doubts?: Doubt[]; purpose: string; /** It says that they stay in their job. */ stays?: boolean; channel: string; to: string | null; /** `to` is a name from the web, and they have never been in touch. */ found?: boolean; /** It says that the CV is attached. */ cv?: boolean; by?: string; at: string; /** How many messages had gone out when I wrote it. Missing on older ones. */ logged?: number; /** What they promised, and the place in the words where I left a gap for it. */ keeps?: { what: string; before: string; after: string }[]; /** What they asked for that this reply does not answer. */ left_out?: string[] };
 
@@ -214,7 +225,7 @@ export type Reply = {
   interview: Interview | null; test: { what: string; hand_in: string | null; on: string | null; at: string | null; /** As `interview_there` of an application. */ there?: string | null } | null;
   /** The first day at work they say is settled, when it is not the one I have. */ start_on?: { on: string; quote: string }; hear_by: string | null; answer_by?: string | null; answer_at?: string | null; asks: string[]; /** What in it goes against their limits, in sentences. */ against?: string[]; answer: boolean; clash: string | null; kept: string | null; /** A clear no, saved as it came. */ by_itself?: true; /** What a no says about how it ended. Not on one read before I asked. */ ended?: { talked: boolean; reason: string | null; quote: string | null };
 };
-export type Interview = { /** When they told me the day themselves. */ told_at?: string; on: string | null; at: string | null; starts: string | null; /** The time zone it was set in. Not on one saved before I kept it. */ zone?: string; /** As `interview_there` of an application. */ there?: string | null; minutes: number | null; link: string | null; round: string | null; round_name: string | null; with: string[]; /** Their sentences about what happens in it. Not on one read before I kept them. */ says?: string[]; notes: string[]; /** They took it off and named no new day. */ off?: boolean; /** None of the times they offered works. */ none?: boolean };
+export type Interview = { /** When they told me the day themselves. */ told_at?: string; on: string | null; at: string | null; starts: string | null; /** The time zone it was set in. Not on one saved before I kept it. */ zone?: string; /** As `interview_there` of an application. */ there?: string | null; minutes: number | null; link: string | null; round: string | null; round_name: string | null; with: string[]; /** What the people who will be there do at the company. Not on one read before I looked for it. */ roles?: string[]; /** Their sentences about what happens in it. Not on one read before I kept them. */ says?: string[]; notes: string[]; /** They took it off and named no new day. */ off?: boolean; /** None of the times they offered works. */ none?: boolean };
 type TestPlan = { win: string; steps: { do: string; minutes: number }[]; leave_out: string[]; ask_first: string[]; explain: string[] };
 
 /** Their finished test against the task. `where`: the folder or address I read, `left`: what I did not read, `skipped`: lines of the task nothing here stands on. */
@@ -258,7 +269,7 @@ export type Kit = {
   signs?: Signs;
   offer?: {
     at?: string; text: string; promised: { promise: string; state: string; note: string }[]; summary: string;
-    clauses: { about: string; says: string; quote: string }[]; questions_for_them: string[]; lawyer_questions: string[]; reply: string; /** What else the reply asks for. Not on one read before I listed it. */ settle?: { what: string; why: string }[];
+    clauses: { about: string; says: string; quote: string }[]; questions_for_them: string[]; lawyer_questions: string[]; reply: string; /** Where it says one thing and the post, or another part of it, says another: `other` stands there. Not on one read before I looked. */ disagree?: { about: string; says: string; quote: string; against: "post" | "offer"; other: string }[]; /** What else the reply asks for. Not on one read before I listed it. */ settle?: { what: string; why: string }[];
     /** The reply with their other offer as a reason, once they agreed to it. */ lever?: Reason & { reply: string; doubts?: Doubt[] };
     /** The reason that an earlier reply gave them. */ heard?: { n: string; better: string | null };
     /** Claims in the reply that their history does not hold. */ doubts?: Doubt[];

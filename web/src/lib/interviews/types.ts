@@ -1,6 +1,6 @@
 export type RoundId = "full" | "recruiter" | "recorded" | "test" | "dsa" | "coding" | "sql" | "build" | "debug" | "lld" | "depth" | "design" | "projects" | "manager" | "people" | "behaviour" | "pay";
 /** `code`: they get an editor, in one of `languages`, and `language` is my pick. `tested`: what they write is run on tests. `starts`: it opens with the code on the screen, ready to fix. */
-export type Round = { id: RoundId; name: string; minutes: number; questions: number; about: string; listens: string[]; code?: boolean; tested?: boolean; starts?: boolean; language?: string; languages?: string[]; turned_down?: TurnedDown[] };
+export type Round = { id: RoundId; name: string; minutes: number; questions: number; about: string; listens: string[]; code?: boolean; tested?: boolean; starts?: boolean; language?: string; languages?: string[]; /** The jobs of the people who will be there, when their message said so and this is the round it is about. */ panel?: string[]; turned_down?: TurnedDown[] };
 /** Why someone else was turned down: one person's account, `by` whom and where. */
 type TurnedDown = { why: string; company: string | null; by: string; url: string };
 /** What a question comes from, and the page that says so: what people said of interviews at this company, or, with a `source`, a question that somebody was asked, which it is or is `built` on. */
@@ -28,7 +28,8 @@ export type Ran = { what: string; input: string; shown: boolean; ok: boolean; /*
 /** `shown` is what the interviewer put on the screen. `seconds` they spoke for, `spent` on the question in all. The optional ones are missing from older rounds. */
 export type Turn = {
   question: string; tests: string; follow_up: boolean; again: boolean; answer: string | null; seconds: number | null; feedback: Feedback | CodeFeedback | null;
-  real?: Reported | null; shown?: string | null; code?: Code | null; spent?: number | null;
+  /** The job of the person who would ask it, when their message said who will be there. */
+  by?: string | null; real?: Reported | null; shown?: string | null; code?: Code | null; spent?: number | null;
   /** The language I can run an answer in, if any. What came out of the code they sent, or why it could not be run. */
   runs?: string | null; ran?: Ran[] | null; cannot?: string | null;
 };

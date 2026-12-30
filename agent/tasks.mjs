@@ -33,6 +33,7 @@ import { readPackage } from './ctc.mjs';
 import { backing, heardOf, payToAsk, readOffer, reasonToGive, replyWithReason } from './offer.mjs';
 import { fileOutcome } from './outcome.mjs';
 import { answerReply, asChosen } from './reply.mjs';
+import { readSaved } from './saved-mail.mjs';
 import { checkTest } from './test-check.mjs';
 import { planTest, theirLimits } from './test-task.mjs';
 import { writePitch } from './pitch.mjs';
@@ -52,6 +53,7 @@ import { readsWorse, reviewCv } from './review.mjs';
 import { WORTH_APPLYING } from './score.mjs';
 import { sponsorOf } from './sponsor.mjs';
 import { planTalk, writeLines } from './talk.mjs';
+import { noShow } from './timeline.mjs';
 import { findWork } from './find-work.mjs';
 import { pauseNow } from './today.mjs';
 import { openedOn } from './trust.mjs';
@@ -236,10 +238,12 @@ const WORK = {
     }
     const job = loadJobs(getCallbackRoot(), { years: yearsOfExperience() }).find((entry) => entry.ids.includes(added.job));
     if (!added.known && job && viewOf(job) === 'best' && job.trust.verdict === 'verified') addWork({ kind: 'prepare', subject: job.id, label: `${job.company}: application`, input: { auto: true } });
-    return { job: added.job, ...(job && { name: `${job.title} at ${job.company}` }) };
+    return { job: added.job, ...(added.known && { known: true }), ...(job && { name: `${job.title} at ${job.company}` }) };
   },
   /** A job alert they brought. It reads its own file, so it goes on where it stopped, and does what they asked for since. */
   alert: (id, step) => readAlert(id, { root: getCallbackRoot(), step }),
+  /** What is new in the folder where they save emails for me. */
+  mail: (_, step) => readSaved(getCallbackRoot(), step),
   /** A job I left out by its title, read because they asked. From then on it is on the list like any other, as one found now. */
   async reread(id, step) {
     const { state, why, at, ...job } = loadReads().get(id) ?? {};
@@ -307,12 +311,16 @@ const WORK = {
   /** `subject` is a report number: these come after applying, when the post may be gone. */
   async message(n, step, input) {
     const kit = await tracked(n);
-    if (input.purpose === 'sooner' && !kit.in_hand) return; // the offer has gone since, or they took it back
+    // The offer has gone since, or they took it back. Or they said meanwhile that nobody came, or that somebody did.
+    const over = (now) => (input.purpose === 'sooner' ? !kit.in_hand : input.purpose === 'new_time' ? !noShow(now) : input.purpose === 'thank_you' && Boolean(noShow(now)));
+    if (over(kit)) return;
     step('Writing the message');
-    const message = await writeMessage({ job: { ...kit, against: kit.replies?.[0]?.against, wants: kit.replies?.[0]?.asks, choice: kit.replies?.[0]?.interview }, post: loadPost(kit.job_id) ?? '', answers: kit.answers, ...(input.purpose === 'more_time' && kit.offer && { received: kit.offer.text }), ...input });
+    // Of two messages that wait, it answers the one they are at.
+    const theirs = ({ replies }) => replies?.find(({ text }) => text === input.received) ?? replies?.[0];
+    const message = await writeMessage({ job: { ...kit, against: theirs(kit)?.against, wants: theirs(kit)?.asks, choice: theirs(kit)?.interview }, post: loadPost(kit.job_id) ?? '', answers: kit.answers, ...(input.purpose === 'more_time' && kit.offer && { received: kit.offer.text }), ...input });
     const { sent } = (await applicationsNow()).find((entry) => entry.n === String(Number(n)));
     // They may have pressed Undo, or picked a time, while I wrote.
-    saveKit(n, ({ messages = [], replies }) => { const fits = input.purpose === 'reply' ? asChosen(message, replies?.[0]?.interview, kit.replies?.[0]?.interview) : message; return fits ? { messages: [{ ...fits, logged: sent.length }, ...messages] } : {}; });
+    saveKit(n, (now) => { const { messages = [] } = now; const fits = input.purpose === 'reply' ? asChosen(message, theirs(now)?.interview, theirs(kit)?.interview) : !over(now) && message; return fits ? { messages: [{ ...fits, logged: sent.length }, ...messages] } : {}; });
   },
   /** Find who to write to about this job, and write to the first of them. With a `name`, only the message to that person. */
   async people(n, step, input, { kept } = {}) {
@@ -386,7 +394,7 @@ const WORK = {
       saveKit(n, ({ offer_halves: kept }) => ({ offer_halves: { ...(kept?.of === of && kept), of, [half]: made } }));
       return made;
     };
-    const halves = await Promise.allSettled([once('read', () => readOffer({ company: kit.company, title: kit.title, stated: kit.evaluation?.pay?.stated, place: loadJobs().find(({ ids }) => ids.includes(kit.job_id))?.place, asks: kit.asks, proof: backing(kit), wrote: wroteBefore(kit, partsOf(input.offer)[0]), keeps: kit.keeps, ...input })), once('package', () => readPackage({ company: kit.company, title: kit.title, offer: input.offer }))]);
+    const halves = await Promise.allSettled([once('read', () => readOffer({ company: kit.company, title: kit.title, post: loadPost(kit.job_id) ?? '', stated: kit.evaluation?.pay?.stated, place: loadJobs().find(({ ids }) => ids.includes(kit.job_id))?.place, asks: kit.asks, proof: backing(kit), wrote: wroteBefore(kit, partsOf(input.offer)[0]), keeps: kit.keeps, ...input })), once('package', () => readPackage({ company: kit.company, title: kit.title, offer: input.offer }))]);
     const failed = halves.flatMap(({ reason }) => reason ?? []);
     if (failed.length) throw failed.find(claudeIsAway) ?? failed[0];
     const [read, parts] = halves.map(({ value }) => value);

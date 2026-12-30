@@ -21,7 +21,7 @@ import { cvOf, loadKit, openAnswers, readJson, readText, writeWhole } from './ki
 import { approvedCv, history, onBreak, readProfile } from './person.mjs';
 import { checksFor, runTests } from './interview-code.mjs';
 import { payToAsk } from './offer.mjs';
-import { languageFor, languagesFor, levelOf, likelyRounds, ROUNDS, roundFor, startWith, trackOf, TRACKS } from './rounds.mjs';
+import { languageFor, languagesFor, levelOf, likelyRounds, panelFor, ROUNDS, roundFor, startWith, trackOf, TRACKS } from './rounds.mjs';
 import { OLD } from './claude.mjs';
 import { aboutTalk, dayWords, plus } from './timeline.mjs';
 import { addWork, alive, isBack, listWork, TRY_AGAIN_MS, workId } from './work.mjs';
@@ -212,6 +212,8 @@ export function loadTarget(n, root) {
     // The day they meet, until the talk has begun. Without its hour, until the evening.
     day: !hired && isBooked(kit) && entry.interview_on >= localToday() && !entry.signed_with && entry.stage !== 'closed' && !(next?.on === entry.interview_on && Date.parse(next.starts) < Date.now()) ? entry.interview_on : null,
     unnamed: next?.on >= localToday() && !next.round,
+    // What the people do whom they meet next, when a message said so.
+    panel: next && !next.off && !(next.on < localToday()) ? next.roles ?? [] : [],
     // Their own sentences about what happens in it: none when their message does not say, null when I have read no message about it.
     they_wrote: aboutTalk(kit)?.interview.says ?? null, app: meetsOn(kit?.replies),
     // What they corrected, then what the title says. A plain "Software Engineer" is the work they look for.
@@ -219,7 +221,7 @@ export function loadTarget(n, root) {
     n: entry.n, job_id: entry.job_id, company: entry.company, title: entry.title, status: entry.status,
     rounds: kit?.evaluation?.interview.rounds ?? [], questions: kit?.evaluation?.interview.questions ?? [], gaps: kit?.evaluation?.gaps ?? [],
     // An offer I have read, for the call about it, and a test I have checked, for the talk about it.
-    offer: /^offer$/i.test(entry.status) && kit?.offer ? { text: kit.offer.text, open: [...kit.offer.promised.filter((p) => p.state !== 'in the offer').map((p) => p.promise), ...(kit.offer.settle ?? []).map((s) => s.what)] } : null,
+    offer: /^offer$/i.test(entry.status) && kit?.offer ? { text: kit.offer.text, open: [...kit.offer.promised.filter((p) => p.state !== 'in the offer').map((p) => p.promise), ...(kit.offer.disagree ?? []).map((one) => one.says), ...(kit.offer.settle ?? []).map((s) => s.what)] } : null,
     asks: payToAsk(kit, entry.row, root),
     ask_first: kit?.evaluation?.ask_first ?? [],
     // What lies in front of the interviewer: the page and the letter for this job, and what its first reader doubted.
@@ -243,7 +245,7 @@ export function roundsFor({ target = null, track = null }, root) {
   const library = loadLibrary();
   const show = (id) => {
     const { ask, who: _, ...about } = roundFor(id, { ...who, offer: target?.offer });
-    const round = { ...about, turned_down: turnedDown({ round: id, company: target?.company }, library) };
+    const round = { ...about, panel: panelFor(target ?? {}, id), turned_down: turnedDown({ round: id, company: target?.company }, library) };
     return round.code ? { ...round, language: languageFor(round, theirs), languages: languagesFor(round) } : round;
   };
   const start = target?.offer ? { id: 'pay', why: 'They made you an offer, so this is the talk that is left.' } : carry && !booked ? { id: carry.round, why: 'You stopped partway through it.' } : startWith(likely, { booked, unnamed: target?.unnamed, wrote: target?.they_wrote, held: held.map((round) => round.id), practised });
@@ -352,7 +354,7 @@ export const resumeSession = async (id, root = getCallbackRoot(), start = startS
 
 /* What the app asks for. These return at once; the caller starts the steps that follow. */
 
-export const freshTurn = ({ question, tests, follow_up, shown = null, pattern = null, checks = null, real = null }, again = false) => ({ question, real, shown, pattern, tests, checks, follow_up, again, asked_at: new Date().toISOString(), answer: null, code: null, seconds: null, spent: null, feedback: null });
+export const freshTurn = ({ question, tests, follow_up, shown = null, pattern = null, checks = null, real = null, by = null }, again = false) => ({ question, real, by, shown, pattern, tests, checks, follow_up, again, asked_at: new Date().toISOString(), answer: null, code: null, seconds: null, spent: null, feedback: null });
 
 const newId = () => `${localToday()}-${randomBytes(3).toString('hex')}`;
 const jobOf = (target) => target && { n: target.n, company: target.company, title: target.title };

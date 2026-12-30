@@ -4,16 +4,21 @@
  */
 import { boardOfPosting } from '../engine/confirm-at-employer.mjs';
 import { normalizeCandidate, parseFileInput } from '../engine/paste-reply.mjs';
-import { classifyReply } from '../engine/reply-matcher.mjs';
-import { namedIn, unnamed } from '../web/src/lib/applications.mjs';
+import { checkCompanyMatch, classifyReply, parseFromHeader } from '../engine/reply-matcher.mjs';
+import { getCallbackRoot } from '../engine/path-resolver.mjs';
+import { HIRING_MAIL, namedIn, siteIn, unnamed } from '../web/src/lib/applications.mjs';
 import { holdsOffer } from '../web/src/lib/money.mjs';
 import { readPasted } from '../web/src/lib/pasted.mjs';
 import { looksLikeAlert } from './alert.mjs';
+import { siteNames } from './boards.mjs';
+import { sameCompany } from './companies.mjs';
 import { mailWords } from './email.mjs';
 import { jobId } from './job-reads.mjs';
+import { seeKit } from './kits.mjs';
 import { refusedJobSite, refusesSoftware } from './refused.mjs';
-import { fromWhereTheyWork, whoWrote } from './reply.mjs';
-import { HIRING_SYSTEMS, isJobBoard } from './trust.mjs';
+import { fromWhereTheyWork, onlyAWord, whoWrote } from './reply.mjs';
+import { isFreeMail } from './signs.mjs';
+import { HIRING_SYSTEMS, isJobBoard, loadKnown, ownPage } from './trust.mjs';
 
 const hostOf = (url) => new URL(url).hostname.replace(/^www\./, '');
 const on = (hosts) => (url) => hosts.test(hostOf(url));
@@ -61,7 +66,7 @@ const tight = (words) => words.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 const byTitleAlone = (text) => ({ company, title }) => tight(text).includes(tight(title)) && !tight(text).includes(tight(company.split(/[\s,.]+/)[0]));
 
 /** What a message is about, to say after the name of who wrote it. */
-function about(letter, { stage } = {}) {
+export function about(letter, { stage } = {}) {
   const { type } = classifyReply(letter);
   if (type === 'Offer') return '. It reads like an offer.';
   if (type === 'Interview') return stage === 'interview' ? ' about your interview.' : ' about an interview.';
@@ -70,6 +75,21 @@ function about(letter, { stage } = {}) {
   if (type !== 'Need Action') return '.';
   return /assessment|\btest\b|challenge|take[- ]home|assignment/i.test(`${letter.subject} ${letter.body_snippet}`) ? ' about a test.' : '. They ask you for something.';
 }
+
+const ROLES = /\b(?:careers?|jobs?|hiring|recruit(?:ing|ment|ers?)|talent|acquisition|hr|people|human resources|teams?|at|the|no-?reply|notifications?)\b/gi;
+/** Whether the company of this application sent it: its name or its site stands in the sender, or that address wrote about this application before. That an email names a company proves nothing: a friend, an agency and their own letter do too. A hiring system writes for every company, so there the sender or the subject has to name this one. A private address can carry any name, so it counts only when it wrote before. */
+export function isFrom({ from, subject }, { n, company }, { root, known }) {
+  const { name, email } = parseFromHeader(from);
+  const [site, called] = [email && `https://${email.split('@')[1]}`, siteIn(email)];
+  if (site && isJobBoard(site)) return false;
+  const wrote = Boolean(email) && Boolean(seeKit(n, root)?.replies?.some((reply) => !reply.scam && !reply.elsewhere && parseFromHeader(reply.from).email === email));
+  if (wrote || isFreeMail(email)) return wrote;
+  if (HIRING_MAIL.test(called)) return checkCompanyMatch(`${name}\n${subject}`, company) && !onlyAWord(company, `${name}\n${subject}`);
+  return sameCompany(name.replace(ROLES, ' ').trim(), company)
+    || Boolean(site) && (siteNames(company).some((own) => own.split('.')[0] === called.replace(/[^a-z\d]/g, '')) || ownPage(site, company, known).own);
+}
+
+export const speaksOf = (company) => `This speaks of ${company}, but it does not come from them as far as I can tell.`;
 
 const box = (to, label, text) => ({ to, label, text });
 /** More than two of one company, and they choose on the list. */
@@ -80,7 +100,7 @@ const forEach = (entries, one, rest) => (entries.length > 2 ? [rest] : entries.m
  * @param {{ applications: { n: string, company: string, title: string, stage: string, status: string, url: string, offer?: object | null }[], jobs: { id: string, ids: string[], company: string, title: string }[], root?: string }} mine
  * @returns {{ says: string, places: { to: string, label: string, text: string, n?: string, job?: string }[] }} One place when I am sure and two when I am not.
  */
-export function whatIsIt({ text: raw, html = '', email = false }, { applications, jobs, root }) {
+export function whatIsIt({ text: raw, html = '', email = false }, { applications, jobs, root = getCallbackRoot() }) {
   const text = raw.replace(/\r\n?|[\u2028\u2029]/g, '\n').trim();
   const { url: link, text: under } = readPasted(text);
   const add = (label = 'Add this job') => box('add', label, text);
@@ -136,6 +156,7 @@ export function whatIsIt({ text: raw, html = '', email = false }, { applications
 
   if (greets || /^(?:Rejected|Auto-confirmation|Offer|Interview)$/.test(classifyReply(letter).type)) {
     const what = invite ? 'an invite' : headed ? 'an email' : 'a message';
+    if (who && letter.from && !invite && !one.some((entry) => isFrom(letter, entry, { root, known: loadKnown(root) }))) return { says: `${speaksOf(who)}${several}`, places: theirBox };
     if (who) return { says: `This is ${what} from ${who}${invite ? '.' : about(letter, one[0])}${several}`, places: theirBox };
     const now = fromWhereTheyWork(text, root);
     if (now) return { says: `This is ${what} from ${now.company}, where you work now.`, places: [anyone('Put it with your applications')] };

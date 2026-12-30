@@ -46,7 +46,7 @@ export function stageReached(kit, sessions = [], before = []) {
   const real = sessions.filter((session) => session.kind === 'real' && Number(session.job?.n) === Number(kit?.n));
   const held = Boolean(kit?.interview_on) && !isBooked(kit) && !(no && beforeTalk(kit, no.at));
   const rang = kit?.replies?.findLast(({ call, kept, scam, elsewhere }) => call && kept && !scam && !elsewhere); // the first call whose notes they saved
-  const talked = Boolean(no?.ended?.talked || rang) || (!kit?.interview_on && before.some((status) => /^(interview|offer)$/i.test(status)));
+  const talked = Boolean(no?.ended?.talked || rang) || (!kit?.interview_on && !kit?.no_show && before.some((status) => /^(interview|offer)$/i.test(status)));
   const calls = Math.max(real.length, Number(held) + Number(Boolean(kit?.met)), Number(talked));
   if (calls > 1) return STAGES[3];
   if (!calls) return kit?.test ? STAGES[2] : STAGES[0];

@@ -37,8 +37,9 @@ import { followByHand, openQuestions, printAgain } from './questions.mjs';
 import { askNewest } from './newest.mjs';
 import { isOnline, NO_LINE } from './online.mjs';
 import { KEEPS_FAILING, leftToRead } from './read-jobs.mjs';
-import { askEmployers, findEmployers, recheck } from './recheck.mjs';
+import { askEmployers, findEmployers, recheck, recheckApplied } from './recheck.mjs';
 import { run } from './run.mjs';
+import { lookForMail } from './saved-mail.mjs';
 import { WORTH_APPLYING } from './score.mjs';
 import { signedFor } from './settle.mjs';
 import { givesLess, isOnFiles, isOnIndex, partOf } from './sources.mjs';
@@ -270,6 +271,7 @@ export async function lookOutside(root, part, { asked, step, reach, first = () =
   await part('Asking for the newest version', () => askNewest(root));
   await part('Finding logos', () => findLogos(root));
   const again = await part('Checking they are still open', () => recheck({ root, step }));
+  await part('Checking the posts you applied to', () => recheckApplied({ root, step }));
   await part('Checking whose careers pages they are', () => askEmployers({ root, step }));
   await part("Finding employers' own links", () => findEmployers({ root, step }));
   await part('Checking the companies you follow', () => checkBoards({ root }));
@@ -400,6 +402,7 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
   await prepare('Getting jobs ready');
   followByHand(root);
   await part('Putting aside what nobody answered', async () => putAside(await applicationsNow(root), root));
+  await part('Looking for emails you saved', async () => lookForMail(root, start));
   await part('Writing the messages that are due', async () => draftMessages(await applicationsNow(root), root));
   if (!rests) await part('Finding who to write to', async () => findMissingPeople(await applicationsNow(root), root));
   // A permit that ended yesterday may stand on a CV, and one from before an update may lack a line, or still ask about one that I can prove today.

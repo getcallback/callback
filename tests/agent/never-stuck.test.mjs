@@ -40,7 +40,7 @@ const ASKS = {
   work: ['your work', { picks: [`paper:${path.join(root, 'cv.md')}`] }],
 };
 /** These ask Claude nothing, or only through one of the others, or read the web first. */
-const OTHERS = ['backup', 'contact', 'find', 'first', 'links', 'look', 'morning', 'outcome', 'read', 'reason', 'reread', 'restore', 'weigh', 'wider'];
+const OTHERS = ['backup', 'contact', 'find', 'first', 'links', 'look', 'mail', 'morning', 'outcome', 'read', 'reason', 'reread', 'restore', 'weigh', 'wider'];
 
 const PLAIN = /^[A-Z][^{}<>]+\.$/;
 const TECHNICAL = /\b(?:undefined|null|NaN|JSON|exit code|stderr|E[A-Z]{4,}|TypeError|Error:|\w+\.m?js)\b/;
@@ -176,6 +176,7 @@ test('one part that fails takes no finished part with it, and is all that anothe
   claude.now('fits', [read]);
   await assert.rejects(doWork({ kind: 'offer', subject: '7', input }, () => {}));
   assert.equal(offered()?.at, before, 'half an offer is not shown');
+  assert.match(claude.told().find(({ prompt }) => /<promised>/.test(prompt)).prompt, /<post>\n[^<]{40}/, 'the offer is held against all of the post they applied to');
   claude.now('fits', [parts]);
   await doWork({ kind: 'offer', subject: '7', input }, () => {}); // the look back at the interviews fails too
   assert.equal(claude.told().filter(({ prompt }) => /<offer>/.test(prompt)).length, 1, 'the half that was read is not asked for again');

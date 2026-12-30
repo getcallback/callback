@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { formatInZone } from '../engine/ics-interview.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { toSettle, untrue } from './claims.mjs';
 import { askClaude } from './claude.mjs';
@@ -14,13 +15,13 @@ import { aboutPay, asksAddress, asksPresentPay } from '../web/src/lib/apply/sens
 import { PAY_NOW, toWhom } from '../web/src/lib/applications.mjs';
 import { leftOpen } from '../web/src/lib/calls.mjs';
 import { namesPay } from '../web/src/lib/money.mjs';
-import { asMessage, daysIn, greeting, languageOf, saysIn } from '../web/src/lib/their-language.mjs';
+import { asMessage, dayIn, daysIn, greeting, languageOf, saysIn } from '../web/src/lib/their-language.mjs';
 import { approvedCv, forbiddenPhrases, hidePrivatePay, keepsPay, neverSay, noticeWords, privatePay, profileSections, TEMPLATE, voice, whatTheyEarn, whyLooking } from './person.mjs';
 import { knownOf, theirWords } from './told.mjs';
 import { countriesOf, dayWords, invitations, onWeekend, workingDayBy } from './timeline.mjs';
 
 const PROMPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'prompts', 'message.md');
-const PURPOSES = Object.freeze({ reply: 'Reply to what the company wrote', follow_up: 'Follow up on an application', intro: 'Introduce themselves to someone at the company, who has never heard of them unless the engineer says so', thank_you: 'Thank an interviewer', chase: 'Ask where things stand after an interview, a test or a date they gave, in two or three warm sentences', withdraw: 'Tell the company they are out, because they took another job', more_time: 'Ask for more time to answer their offer', sooner: 'Ask whether they can decide sooner, because the engineer has an offer from another company', after_no: 'Thank the company after it said no, and leave the door open' });
+const PURPOSES = Object.freeze({ reply: 'Reply to what the company wrote', follow_up: 'Follow up on an application', intro: 'Introduce themselves to someone at the company, who has never heard of them unless the engineer says so', thank_you: 'Thank an interviewer', new_time: 'Ask kindly for a new time, because nobody from the company came to the interview', chase: 'Ask where things stand after an interview, a test or a date they gave, in two or three warm sentences', withdraw: 'Tell the company they are out, because they took another job', more_time: 'Ask for more time to answer their offer', sooner: 'Ask whether they can decide sooner, because the engineer has an offer from another company', after_no: 'Thank the company after it said no, and leave the door open' });
 /** What LinkedIn takes with an invitation from a free account. A paid one may write 300. */
 const LINKEDIN_LIMIT = 200;
 /** What the message may take for granted about the person `toWhom` chose. */
@@ -32,6 +33,8 @@ const KNOWN = {
 export const TIME_GAP = '[the time you pick]';
 /** A gap that leaves them the choice: "[Keep one: Yes, that works. / No, I cannot.]" */
 const YES_OR_NO = /\[[^\]]*(?<!\p{L})(?:yes|ja|oui|s[íì]|sim)(?!\p{L})[^\]]*(?<!\p{L})(?:no|nein|non|não|nee)(?!\p{L})[^\]]*\]/iu;
+/** Thanks for a talk that nobody came to. */
+const THANKS_FOR_TALK = /\bthank(?:s| you)(?: so much| very much)? for (?:(?:the|our|your|a) (?:\w+ )?(?:conversation|interview|talk|call|chat|meeting)|(?:taking the time|meeting|speaking|talking))\b/i;
 const A_DAY = /\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b|\bdeadline\b|\b(?:this|next|end of the) (?:week|month)\b|\b\d{1,2}(?:st|nd|rd|th)? (?:of )?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/i;
 
 const MESSAGE_SCHEMA = { type: 'object', additionalProperties: false, required: ['subject', 'note', 'body'], properties: { subject: { type: ['string', 'null'] }, note: { type: ['string', 'null'], description: `Only on LinkedIn: what goes with the invitation, under ${LINKEDIN_LIMIT - 10} characters` }, body: { type: 'string' } } };
@@ -69,9 +72,23 @@ const AN_OFFER = /\boff(?:er|re)|angebot|\boferta|\bproposta|aanb(?:od|ieding)/i
 
 /** What has happened with this company, as the application has it. */
 const talkOf = (on, about) => `${dayWords(on)}${about?.round_name ? `, ${about.round_name}` : ''}${about?.with?.length ? `, with ${about.with.join(' and ')}` : ''}.`;
-const soFar = ({ interview_on: on, interview, met, test, no_test, hear_by: by, offered, replies = [] }) => [
+/** The day of a talk as the company has it: 14:00 in New York is the day after in India. */
+const dayThere = ({ on, interview: talk }) => (talk?.there && talk.zone && talk.starts ? formatInZone(Date.parse(talk.starts), talk.zone).date : on);
+/** When it was to begin, on the clock of the company first, because the note is for them. */
+function hourOf(missed) {
+  const { at, there } = missed.interview ?? {};
+  return !at ? '' : ` It was set for ${there ? `${there} (${at}${dayThere(missed) === missed.on ? '' : ` on ${dayWords(missed.on)}`} where the engineer is)` : at}.`;
+}
+/** Does it name this day, with its month? "6 pm" is not the 6th. */
+function namesDay(body, day) {
+  const [date, month] = [Number(day.slice(8)), new Date(`${day}T00:00`).toLocaleDateString('en-GB', { month: 'short' }).slice(0, 3)];
+  const theirs = dayIn(day, languageOf(body), { weekday: undefined }).replaceAll('.', '\\.?').replace(/^(\d+)(?:er|\\\.\?)?/, '$1(?:er|\\.?[ºª°]|\\.)?'); // "1er février", "1º de fevereiro"
+  return new RegExp(`(?<!\\d)(?:${theirs}|0?${date}(?:st|nd|rd|th)? (?:of )?${month})|\\b${month}[a-z]*\\.? ${date}(?!\\d)`, 'i').test(body);
+}
+const soFar = ({ interview_on: on, interview, met, no_show: missed, test, no_test, hear_by: by, offered, replies = [] }) => [
   ...replies.filter(({ call, kept, scam, elsewhere }) => call && kept && !scam && !elsewhere).map(({ at, facts }) => hidePrivatePay(`They talked on the phone on ${dayWords(localToday(new Date(at)))}. ${facts.map(({ says }) => says).join(' ')}`)),
   met && `The interview before: ${talkOf(met.on, met)}`, on && `Their interview: ${talkOf(on, interview)}`,
+  missed?.on && !on && `Nobody from the company came to the interview they had agreed on: ${talkOf(dayThere(missed), missed.interview)}${hourOf(missed)}`,
   // I only know that nobody told me, and a talk after that day says that the company had it.
   test?.sent ? `They sent the test on ${dayWords(test.sent)}.` : no_test ? 'They decided not to do the test.' : test?.on && test.on < localToday() && ![on, met?.on].some((day) => day > test.on) && `The test was due on ${dayWords(test.on)}, and I do not know whether they sent it.`, by && `The company said it would write by ${dayWords(by)}.`,
   offered && 'The company made them an offer.',
@@ -117,7 +134,7 @@ export async function writeMessage({ job, post = '', purpose, channel, person = 
   const talkedWith = purpose === 'thank_you' && person === null && job.interview?.on === job.interview_on ? job.interview?.with ?? [] : [];
   const carries = purpose === 'thank_you' && job.review && job.review.on === job.interview_on ? job.review.thank_you.map((point) => `- ${point}`).join('\n') : '';
   const left = carries.match(/\[[^\]]+\]/g) ?? [];
-  const more = purpose === 'more_time' && until ? `The company wants an answer to its offer${job.answer_by ? ` by ${dayWords(job.answer_by)}` : ''}. They ask for until ${dayWords(until)}.` : purpose === 'chase' && !job.interview_on && invitations(job).length ? 'The company asked to talk, and no day is set yet. That day is what the engineer asks for.' : '';
+  const more = purpose === 'more_time' && until ? `The company wants an answer to its offer${job.answer_by ? ` by ${dayWords(job.answer_by)}` : ''}. They ask for until ${dayWords(until)}.` : purpose === 'chase' && !job.interview_on && (job.no_show || invitations(job).length) ? 'The company asked to talk, and no day is set yet. That day is what the engineer asks for.' : '';
   const hand = purpose === 'sooner' ? job.in_hand : null;
   // Nobody at the company answers on a weekend or a holiday, so a day there that is one leaves them less time than it says.
   const hear = hand?.by && workingDayBy(hand.by, countriesOf(job));
@@ -166,7 +183,7 @@ export async function writeMessage({ job, post = '', purpose, channel, person = 
       isBlank(body) && 'the message is empty. Write it.',
       tooWordy(body, purpose === 'reply' ? 260 : 200),
       invites !== Boolean(invitation) && (invites ? 'on LinkedIn, `note` holds the line that goes with the invitation.' : '`note` is only for a first message on LinkedIn, so it must be null.'),
-      ['follow_up', 'chase', 'withdraw', 'after_no', 'more_time', 'sooner'].includes(purpose) && /\[[^\]]+\]/.test(body) && 'it has a gap in brackets, and they send this one as it stands. Write it without.',
+      ['follow_up', 'new_time', 'chase', 'withdraw', 'after_no', 'more_time', 'sooner'].includes(purpose) && /\[[^\]]+\]/.test(body) && 'it has a gap in brackets, and they send this one as it stands. Write it without.',
       purpose === 'reply' && asksLess(body, job.asks, `${before}\n${theirs}`),
       talk && otherPay(body, `${theirs}\n${job.asks?.words ?? ''}`),
       (talk || aboutPay(received)) && leakedPay(body, secret(1000), 1000), // a smaller bare figure in a whole message is a day or a team
@@ -180,6 +197,8 @@ export async function writeMessage({ job, post = '', purpose, channel, person = 
       open && /pick\],? \(?(?:[A-Z][\w ]*|your|local|my) time\b/.test(body) && `${TIME_GAP} already says whose time it is, so leave the time zone beside it out.`,
       suits && YES_OR_NO.test(body) && 'it leaves a choice between yes and no, and the time suits them. Say yes to it, without a gap.',
       none && !/\[[^\]]+\]/.test(body) && 'none of the times works for them. Ask for others, with a gap in square brackets for the times that suit them.',
+      purpose === 'new_time' && !namesDay(body, dayThere(job.no_show)) && `it has to name the day of the interview, ${dayWords(dayThere(job.no_show))}, because it can go out a day later.`,
+      purpose === 'new_time' && THANKS_FOR_TALK.test(body) && 'nobody came, so it cannot thank them for a talk. Leave those thanks out.',
       more && !new RegExp(`\\b${Number(until.slice(8))}(?!\\d)`).test(body) && `it has to ask for until ${dayWords(until)}.`,
       more && /\b(?:an)?other (?:offer|compan|process|interview|role|job)/i.test(body) && 'it tells them about another company. Say only that the engineer wants to decide with care.',
       hand?.by && !new RegExp(`\\b${Number(hand.by.slice(8))}(?!\\d)`).test(body) && `it has to say that they answer their offer by ${dayWords(hand.by)}.`,
