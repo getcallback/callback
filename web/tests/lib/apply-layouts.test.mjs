@@ -43,7 +43,7 @@ after(async () => {
 });
 
 /** Read the form, fill it as the app would, and say what is in it afterwards. */
-async function fill(name) {
+async function fill(name, answers = [], more = {}) {
   const page = await browser.newPage();
   page.setDefaultTimeout(3000);
   page.setDefaultNavigationTimeout(30_000); // the first page of a cold browser is slow on a busy computer
@@ -51,7 +51,7 @@ async function fill(name) {
   seen.length = 0;
   const frame = page.frames().at(-1); // the form, also when it stands in a frame of the page
   const { fields } = await extractForm(frame);
-  const questions = matchFields({ fields, kit: { answers: [{ question: "Which of these have you used?", answer: "Python, Kafka" }] }, profile, history: pastAnswers(fields, past).answers });
+  const questions = matchFields({ fields, kit: { answers: [{ question: "Which of these have you used?", answer: "Python, Kafka" }, ...answers.map(([question, answer]) => ({ question, answer, from_you: true }))] }, profile: { ...profile, ...more }, history: pastAnswers(fields, past).answers });
   const id = `layout-${name}`;
   globalThis.__coApplySessions.set(id, { id, url: page.url(), title: "", fields, page, frame, createdAt: Date.now() });
   const { steps, issues } = await fillSession(id, fillValues({ questions, profile }), fields, cv, "Tara-Quill-CV.pdf");
@@ -63,7 +63,7 @@ async function fill(name) {
   await page.close();
   return { fields, questions, steps, issues, there, files, typed, asked: fields.map(({ label, type, required }) => `${label}${required ? " (needed)" : ""}: ${type}`) };
 }
-const layout = (name, about, check) => test(`${name}: ${about}`, async (t) => (browser ? check(await fill(name)) : t.skip("Chrome did not start")));
+const layout = (name, about, check, answers, more) => test(`${name}: ${about}`, async (t) => (browser ? check(await fill(name, answers, more)) : t.skip("Chrome did not start")));
 
 layout("greenhouse", "a button named Attach takes its group's name, and the CV goes to the CV only", ({ asked, files, typed }) => {
   assert.deepEqual(asked, ["First Name (needed): text", "Email (needed): text", "Resume/CV* (needed): file", "Cover Letter: file", "LinkedIn Profile: text"]);
@@ -127,6 +127,43 @@ layout("company", "traps stay empty and out of sight, and a file nobody named is
   assert.deepEqual(typed, { fullname: "Tara Quill", mail: "tara@example.test" });
   assert.deepEqual(questions.filter((q) => q.by_hand).map((q) => q.label), ["A file with no name"]);
 });
+
+layout("choices", "choices that the page draws itself are read, chosen once and looked at again", ({ asked, there, questions, steps, issues, fields }) => {
+  assert.deepEqual(asked, ["Full name * (needed): text", "Email * (needed): email", "Can you travel twice a year? * (needed): radio", "Which shift suits you?: radio", "Do you drive?: radio", "Which of these have you used?: checkbox", "I have worked from home before: checkbox",
+    "How many people did you lead?: radio", "Do you work at Tolva now?: radio", "Do you know anybody here?: radio", "I have read the privacy notice: checkbox", "Anything else?: textarea"]);
+  assert.deepEqual(fields.filter(({ options }) => options?.length).map(({ options }) => options.join("|")), ["Yes|No", "Early|Late", "Often|Never", "Python|Cobol|Kafka", "None|1 to 5|6 or more", "Yes|No", "Yes|No"]);
+  assert.deepEqual(there, ["Tara Quill", "tara@example.test", "Yes", "Late", "Never", "Python, Kafka", "yes", "1 to 5"]);
+  assert.deepEqual(questions.filter((q) => q.by_hand).map((q) => q.label), ["I have read the privacy notice"]);
+  const lost = fields.filter(({ label }) => /work at Tolva|know anybody/.test(label)).map(({ id }) => id); // one takes no press, and to press the other would send the form
+  assert.deepEqual(steps.filter(({ ok }) => !ok).map(({ fieldId }) => fieldId), lost);
+  assert.deepEqual(issues.flatMap(({ ids }) => ids ?? []).sort(), [...lost].sort());
+}, [["Can you travel twice a year?", "Yes"], ["Which shift suits you?", "Late"], ["Do you drive?", "Never"], ["I have worked from home before", "yes"], ["How many people did you lead?", "1 to 5"], ["Do you work at Tolva now?", "No"], ["Do you know anybody here?", "No"]]);
+
+layout("jazzhr", "boxes to tick with a name each are one question, but for those to agree to", ({ asked, fields, typed }) => {
+  assert.deepEqual(asked, ["Full name* (needed): text", "Email* (needed): email", "Can you work on weekends?* (needed): checkbox", "Do you live near Pune?* (needed): checkbox", "Which of these have you used?* (needed): checkbox", "I have a laptop of my own: checkbox", "I agree to the terms: checkbox"]);
+  assert.deepEqual(fields.map(({ options }) => options?.join("|")).filter(Boolean), ["Yes|No", "Yes", "Python|Cobol|Kafka"]);
+  assert.deepEqual(typed, { n: "Tara Quill", m: "tara@example.test", "q7-2": "No", "s.0": "918c", "s.2": "aa01" });
+}, [["Can you work on weekends?", "No"]]);
+
+layout("gem", "choices without a name belong to the words over them", ({ asked, fields, there }) => {
+  assert.deepEqual(asked, ["Full name: text", "Email: text", "Can you travel twice a year? * (needed): radio", "Where would you like to work? * (needed): radio"]);
+  assert.deepEqual(fields.flatMap(({ options }) => (options ? [options.join("|")] : [])), ["Yes|No", "Pune|Delhi|At home"]);
+  assert.deepEqual(there, ["Tara Quill", "tara@example.test", "No", "At home"]);
+}, [["Can you travel twice a year?", "No"], ["Where would you like to work?", "At home"]]);
+
+layout("teamtailor", "the word for a screen reader behind a star is no part of the name", ({ asked, typed }) => {
+  assert.deepEqual(asked, ["Do you live in Testland now?* We can only hire people who do. (needed): radio", "First name* (needed): text", "Nachname* (needed): text", "Email* (needed): email", "Portfolio* (needed): text"]);
+  assert.deepEqual(typed, { "c[first_name]": "Tara", "c[last_name]": "Quill", "c[email]": "tara@example.test" });
+});
+
+layout("workable", "the box that hands on the choice of a list is no question, and says that the list is needed", ({ asked }) => {
+  assert.deepEqual(asked, ["Full name (needed): text", "Email (needed): email", "Which shift suits you? (needed): select"]);
+});
+
+layout("units", "a unit beside a box is part of the question, and so is the name around the boxes of one pay", ({ asked, typed }) => {
+  assert.deepEqual(asked, ["Full name: text", "Email: email", "Notice period (weeks) * (needed): number", "Expected salary (€ per year): number", "Expected CTC (in LPA): number", "Years with Kafka: number", "Desired salary: amount* (needed): text", "Desired salary: currency* (needed): select", "Desired salary: payment period* (needed): select"]);
+  assert.deepEqual(typed, { n: "Tara Quill", m: "tara@example.test", w: "4", p: "60000", c: "EUR", t: "per year" }, "the two lists show their first choice by themselves");
+}, [], { cover_letter: { notice_period_days: 28 }, compensation: { target_range: "€60,000", currency: "EUR" } });
 
 test("a file the page threw away is said not to be attached, and one it took and cleared is", async (t) => {
   if (!browser) return t.skip("Chrome did not start");

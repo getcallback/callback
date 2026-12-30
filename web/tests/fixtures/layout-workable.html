@@ -1,0 +1,11 @@
+<!doctype html>
+<title>Data Engineer at Tolva</title>
+<!-- As Workable builds it: a list for the eye, and a second box beside it that hands the choice on. -->
+<style>.twin { position: absolute; opacity: 0; height: 100%; width: 100%; bottom: 0; left: 0; pointer-events: none } .select { position: relative }</style>
+<form action="/submitted" method="post">
+  <div><label for="n">Full name</label><input id="n" name="n" required></div>
+  <div><label for="m">Email</label><input id="m" name="m" type="email" required></div>
+  <div><div><span><strong>*</strong></span><span id="q1">Which shift suits you?</span></div>
+    <div class="select" data-input-type="select"><label><div><div><input id="q1-input" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="q1" placeholder="Select an option…" type="text" readonly></div></div></label><input name="QA_1" required class="twin" tabindex="-1" aria-hidden="true" value=""></div></div>
+  <button>Submit application</button>
+</form>

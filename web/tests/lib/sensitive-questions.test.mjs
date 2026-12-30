@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isSensitiveQuestion, sensitiveCategory, SENSITIVE_PATTERNS, asksPresentPay } from "../../src/lib/apply/sensitive-questions.mjs";
+import { isSensitiveQuestion, sensitiveCategory, SENSITIVE_PATTERNS, asksConsent, asksPresentPay, asksToAgree } from "../../src/lib/apply/sensitive-questions.mjs";
 
 const MUST_REFUSE = [
   ["visa", "Will you now or in the future require sponsorship for employment visa status?"],
@@ -36,6 +36,7 @@ const MUST_REFUSE = [
   ["salary", "Desired compensation"],
   ["salary", "What is your current pay?"],
   ["salary", "Expected hourly rate"],
+  ["salary", "Desired monthly gross (EUR)"],
   ["demographic", "What is your gender?"],
   ["demographic", "Do you identify as a protected veteran?"],
   ["demographic", "Please self-identify your race and ethnicity."],
@@ -62,6 +63,7 @@ const MUST_ALLOW = [
   "What is the most impactful thing you have built?",
   "Tell us about a time you disagreed with a decision and what you did.",
   "How do you approach code review on a team of eight?",
+  "How did you reach the target monthly gross margin?",
   "How would you design an app for senior citizens?",
   "Do you opt in to feature flags, or roll out to all?",
   "What would your first 90 days look like?",
@@ -371,4 +373,97 @@ What did you make better?
 What did you make faster in the search?
 What did you make there?
 What did you make at Pinewell that others still use?`.trim().split("\n")) assert.ok(!asksPresentPay(question), question);
+});
+
+test("what agrees to something is theirs to tick, in the languages of the forms I meet", () => {
+  for (const says of `
+Acconsento al trattamento dei miei dati personali ai sensi del GDPR
+Ho letto l'informativa sulla privacy
+Autorizzo la conservazione del mio CV per altre selezioni
+Wyrażam zgodę na przetwarzanie moich danych osobowych na potrzeby rekrutacji
+Zapoznałam się z polityką prywatności
+Oświadczam, że podane informacje są prawdziwe
+He leído y acepto la política de privacidad
+Consiento el tratamiento de mis datos personales
+Autorizo a la empresa a guardar mi currículum
+J’ai lu et j’accepte la politique de confidentialité
+Je consens au traitement de mes données dans le cadre du recrutement
+J'ai pris connaissance des conditions générales
+Ik ga akkoord met de privacyverklaring
+Ik geef hierbij toestemming voor de verwerking van mijn gegevens
+Ik heb de algemene voorwaarden gelezen
+Ich habe die Datenschutzhinweise gelesen
+Ich bin damit einverstanden, dass meine Daten gespeichert werden
+Hiermit bestätige ich die Richtigkeit meiner Angaben
+Li e aceito a política de privacidade
+Data consent
+Can you confirm that everything in this application is true and your own?`.trim().split("\n")) assert.deepEqual([asksConsent(says), sensitiveCategory(says)], [true, "consent"], says);
+  // To be written to about other things.
+  for (const says of `
+Keep me posted about new jobs at Tolva
+Yes, Tolva can contact me about other jobs
+I would like to receive the monthly newsletter
+Keep my CV for other openings
+Ich möchte über neue Stellen informiert werden
+Je souhaite recevoir des offres d'emploi par e-mail
+Quiero recibir novedades por correo
+Desidero ricevere aggiornamenti
+Ik wil graag nieuws ontvangen
+Chcę otrzymywać informacje o nowych ofertach`.trim().split("\n")) assert.ok(asksConsent(says), says);
+  assert.deepEqual([asksToAgree({ type: "checkbox", label: "Newsletter" }), asksConsent("Newsletter")], [true, false], "alone it is a list to be on, among others a way they heard of the job");
+  for (const says of `
+I have a driving licence
+Can you confirm which shifts suit you?
+How do you keep a team informed?
+Ich habe einen Führerschein
+Sind Sie mit Schichtarbeit einverstanden?
+¿Has leído algo sobre nosotros?
+Ga je akkoord met reizen?
+Czy masz prawo jazdy?`.trim().split("\n")) assert.ok(!asksToAgree({ type: "checkbox", label: says }), says);
+});
+
+test("a question that asks them to agree is theirs in each language, by its words or by its choices", () => {
+  const [yes, held] = [["Yes", "No"], (label, options, type = "radio") => asksToAgree({ type, label, options })];
+  for (const says of `
+May we keep your CV on file?
+Is it okay to contact you about similar roles?
+Do you agree to the processing of your data?
+Would you like to receive our newsletter?
+Data retention
+Marketing preferences
+Your answer
+Dürfen wir Ihre Bewerbung zwei Jahre speichern?
+Einverständnis
+Acceptez-vous que nous conservions votre candidature ?
+Consentement
+¿Podemos conservar tus datos?
+Consentimiento
+Concorda com o tratamento dos seus dados?
+Possiamo conservare il tuo CV?
+Consenso
+Mogen we je gegevens bewaren?
+Toestemming
+Czy wyrażasz zgodę na przetwarzanie danych?
+Zgoda`.trim().split("\n")) assert.ok(["radio", "checkbox", "select"].every((type) => held(says, yes, type)), says);
+  for (const options of [["Agree", "Disagree"], ["Accept", "Decline"], ["Opt in", "Opt out"], ["Akzeptieren", "Ablehnen"], ["Zgadzam się", "Nie zgadzam się"], ["I like tea", "Tolva may write to me about other jobs"]]) assert.ok(held("Our code of conduct", options), options[0]);
+  for (const says of `
+Can you travel twice a year?
+Do you have permission to work in India?
+Best way to contact you
+Let us know how you heard about us
+Have you written a newsletter?
+Would you share your code with us?
+Do you accept the pay we named?
+Do you agree to work at weekends?
+Are you interested in other roles in this team?
+To be considered for this role, you must live in Poland. Do you?
+Have you worked with clients before contract signature?
+Können Sie Schichtarbeit leisten?
+Avez-vous contacté des clients ?
+¿Aceptas viajar?
+Hai contattato clienti?
+Heb je klanten gebeld?
+Czy masz prawo jazdy?`.trim().split("\n")) assert.ok(!held(says, yes), says);
+  assert.ok(!held("I enjoy working in teams", ["Disagree", "Neutral", "Agree"]) && !held("Which of these have you run?", ["A newsletter", "Job alerts"]), "a scale and a list of work are ordinary");
+  assert.deepEqual([held("Phone number where we can contact you", [], "text"), held("May we contact your references?", [], "text")], [false, true], "in a box to write in only a question asks for a yes");
 });

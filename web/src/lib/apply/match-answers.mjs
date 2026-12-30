@@ -16,7 +16,7 @@ import { pickOption, pickPlace } from "./option-match.mjs";
 import { monthName, questionKey, twoDigits } from "./past-fields.mjs";
 import { dialAnswer, dialFields, phoneAnswer, phoneParts } from "./phone.mjs";
 import { isLetterLabel, isResumeLabel } from "./resume-label.mjs";
-import { asksAddress, asksPresentPay, isSensitiveQuestion, sensitiveCategory } from "./sensitive-questions.mjs";
+import { asksAddress, asksPresentPay, asksToAgree, isSensitiveQuestion, sensitiveCategory } from "./sensitive-questions.mjs";
 import { asksNotice, namesAnother, namesPlace, noticeAnswer, officeAnswer, othersIn, payAnswer } from "./told-once.mjs";
 import { isDay } from "../you/start.mjs";
 
@@ -66,8 +66,8 @@ const ASKS = {
 };
 /** "Name" beside "Vorname" asks for the last name, and "Nombre" beside "Apellidos" for the first. WordPress says only "First" and "Last". */
 const HALF = [[/^first$/, /^last$/, ASKS.first, "first name"], [/^last$/, /^first$/, ASKS.last, "last name"], [/^(?:name|nom|naam)$/, /^(?:vornamen?|prénoms?|prenoms?|voorna(?:am|men))$/, ASKS.last, "last name"], [/^(?:nombres?|nome)$/, /^(?:apellidos?|sobrenome|cognome|apelido)$/, ASKS.first, "first name"]];
-/** Their first or last name or their phone, in any of these languages: only who applies is asked for one of them. */
-export const asksWhoApplies = (label) => { const key = questionKey(label); return ASKS.first.test(key) || ASKS.last.test(key) || ASKS.phone.test(key); };
+/** Their name or their phone, in any of these languages. */
+export const asksWho = (label) => { const key = questionKey(label); return [ASKS.first, ASKS.last, ASKS.full, ASKS.phone].some((way) => way.test(key)); };
 /** What each field asks, as `ASKS` reads it. Two fields can only be read together, so this takes the whole form. */
 function askedBy(fields) {
   const keys = fields.map(({ label }) => questionKey(String(label ?? "").replace(/(?<=\p{L})\((?:s|n|en|es)\)/gu, "").replace(/\([^)]*\b(?:(?:call|text|reach|contact) you|10[- ]?digits?|without (?:the )?country code)\b[^)]*\)|^10[- ]?digits? /i, "")));
@@ -155,12 +155,13 @@ const fullLetter = (kit, profile) => {
   return `${greeting}\n\n${kit.letter.trim()}\n\n${close}\n${words(profile?.candidate?.full_name)}`.trim();
 };
 
-const isConsentBox = (field) => field.type === "checkbox" && [field.label, ...(field.options ?? [])].some((text) => sensitiveCategory(text) === "consent");
+/** To agree by a tick or a choice is theirs to do, in the form itself. Asked for in a text, the answer is theirs to give. */
+const isConsentBox = (field) => /^(?:checkbox|radio|select)$/.test(field.type) && asksToAgree(field);
 
 /** Only the user may answer this one, whatever was prepared for it. */
 function isPersonal(field) {
   const category = classifyApplyQuestion(field);
-  return (category !== null && category !== "essay") || isSensitiveQuestion(field.label);
+  return (category !== null && category !== "essay") || isSensitiveQuestion(field.label) || asksToAgree(field);
 }
 
 const WHERE_THEY_WILL_BE = /\byou (?:will|would|plan to) (?:be (?:based|located|working)|work)\b/i;
@@ -251,10 +252,10 @@ export function rightToWork(field, { profile, kit = null }) {
 const isGuess = (answer) => Boolean(answer?.options?.length && answer.doubts?.length);
 
 /** Why I leave a question about the person themselves to them. */
-function whyTheirs(label, category) {
-  const kind = sensitiveCategory(label);
+function whyTheirs(field, category) {
+  const kind = sensitiveCategory(field.label);
   if (category === "eeo" || kind === "demographic") return "This is personal, so I never fill it in.";
-  if (kind === "legal" || kind === "consent") return "You answer for this one yourself, so I never fill it in.";
+  if (kind === "legal" || kind === "consent" || asksToAgree(field)) return "You answer for this one yourself, so I never fill it in.";
   if (category === "salary-history" || kind === "salary") return "What you earn now is yours to give or to leave out.";
   if (category === "years") return "I cannot tell which number of years to give here.";
   return undefined;
@@ -333,7 +334,7 @@ export function matchFields({ fields: read, kit, profile, asks = null, history =
     const stated = fitted(field, said);
     const isLetter = isLetterLabel(label);
     const draft = saved?.answer || (isLetter ? fullLetter(kit, profile) : "");
-    const offered = (why, suggestion) => ({ ...question, why, note: once?.note ?? saved?.note ?? (suggestion ? undefined : whyTheirs(label, category)), ...(suggestion ? { suggestion, fits: fitted(field, suggestion) !== null } : {}) });
+    const offered = (why, suggestion) => ({ ...question, why, note: once?.note ?? saved?.note ?? (suggestion ? undefined : whyTheirs(field, category)), ...(suggestion ? { suggestion, fits: fitted(field, suggestion) !== null } : {}) });
     const fromThem = stated && { ...answered(stated, once?.from ?? "profile"), ...(once?.matched && { matched: once.matched }), ...(!visa && once?.note && { note: once.note }) };
     if (isPersonal(asksFor)) return fromThem || offered("personal", once && !part ? once.suggestion : draft || said);
 
