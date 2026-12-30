@@ -60,7 +60,7 @@ for (const exactFails of [false, true]) {
         } }),
       }),
     };
-    const page = { ...quiet, frames: () => [frame] };
+    const page = { ...quiet, frames: () => [frame], mainFrame: () => frame };
     const result = await withSession(frame, page, (id) => fillSession(id, {}, [cover, resume], "/fixture/cv.pdf"));
     assert.deepEqual(uploads, exactFails ? [] : [{ selector: '[data-co-field="resume"]', file: "/fixture/cv.pdf" }]);
     assert.equal(result.steps.length, 1);
@@ -80,7 +80,7 @@ test("the letter goes to the field for the letter, and the CV to its own", async
     locator: (selector) => ({ count: async () => 0, ...read, first: () => ({ setInputFiles: async ({ name, buffer }) => { uploads[selector.match(/"(.+)"/)[1]] = [name, String(buffer)]; } }) }),
   };
   const fields = [cover, resume, { id: "other", type: "file", label: "Letter of recommendation" }];
-  await withSession(frame, { ...quiet, frames: () => [frame] }, (id) => fillSession(id, {}, fields, cv, "Jane-CV.pdf", { path: letter, name: "Jane-Letter-Acme.pdf" }));
+  await withSession(frame, { ...quiet, frames: () => [frame], mainFrame: () => frame }, (id) => fillSession(id, {}, fields, cv, "Jane-CV.pdf", { path: letter, name: "Jane-Letter-Acme.pdf" }));
   assert.deepEqual(uploads, { cover: ["Jane-Letter-Acme.pdf", "007-letter.pdf"], resume: ["Jane-CV.pdf", "cv.pdf"] });
 });
 
@@ -103,7 +103,7 @@ test("CV upload carries the display name and leaves the file on disk as it was",
       first: () => ({ setInputFiles: async (file) => { uploads.push({ selector, file }); } }),
     }),
   };
-  const page = { ...quiet, frames: () => [frame] };
+  const page = { ...quiet, frames: () => [frame], mainFrame: () => frame };
   const result = await withSession(frame, page, (id) => fillSession(id, {}, [resume], onDisk, "Jane-Doe-Data-Engineer-CV.pdf"));
   assert.equal(result.steps[0].ok, true);
   assert.equal(uploads.length, 1);
@@ -126,7 +126,7 @@ test("CV upload without a display name still sends the path", async () => {
       first: () => ({ setInputFiles: async (file) => { uploads.push(file); } }),
     }),
   };
-  const page = { ...quiet, frames: () => [frame] };
+  const page = { ...quiet, frames: () => [frame], mainFrame: () => frame };
   await withSession(frame, page, (id) => fillSession(id, {}, [resume], "/fixture/cv.pdf"));
   assert.deepEqual(uploads, ["/fixture/cv.pdf"]);
 });

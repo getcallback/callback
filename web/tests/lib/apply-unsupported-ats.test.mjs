@@ -73,7 +73,7 @@ function pageForTrigger({ atsHref = null, applyHref = null } = {}) {
       },
       locator: () => standInControls(atsHref ? [{ text: "Apply now", href: atsHref }] : []),
       getByRole: () => apply,
-      frames() { return [this]; },
+      frames() { return [this]; }, mainFrame() { return this; },
     },
   };
 }
@@ -254,7 +254,7 @@ function careerPage(careerUrl, blockedHref, closed, options = {}) {
     evaluate: async () => {
       throw new Error("document is not defined");
     },
-    frames: () => [frame],
+    frames: () => [frame], mainFrame: () => frame,
     mainFrame: () => frame,
     locator(selector) {
       const hit = !options.noAtsLink && /myworkdayjobs|myworkdaysite|icims\.com|ultipro/.test(String(selector));

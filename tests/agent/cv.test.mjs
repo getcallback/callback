@@ -3,7 +3,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSyn
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { awardsForRoom, buildCv, changesWork, countedThere, cvPayload, cvSchema, draftFiles, factFixes, headlineProblem, isMade, joined, largerType, longHeadline, lookOf, mixed, notProven, overTwoLines, publishCv, roomFor, roomForMore, saidTwice, sameNeeds, sameOpening, toldAfter, unheldTitles, withLinks, unproven, unprovenVerbs, whyNoCv, withAwards, withoutLines, withoutLong, withTold, workLeft, writeCv, yearsOfTools } from '../../agent/cv.mjs';
+import { awardsForRoom, buildCv, changesWork, countedThere, cvPayload, cvSchema, draftFiles, factFixes, headlineProblem, isMade, joined, largerType, longHeadline, lookOf, mixed, notProven, overTwoLines, publishCv, roomFor, roomForMore, saidInAnswer, saidTwice, sameNeeds, sameOpening, toldAfter, unheldTitles, withLinks, unproven, unprovenVerbs, whyNoCv, withAwards, withoutLines, withoutLong, withTold, workLeft, writeCv, yearsOfTools } from '../../agent/cv.mjs';
 import { unknownName } from '../../agent/grounding.mjs';
 import { firstCv, sectionOrder, withDates } from '../../agent/grow.mjs';
 import { approvedCv, pagesFor, pagesOf } from '../../agent/person.mjs';
@@ -304,6 +304,12 @@ test('"brought down by 60%" is their "cut by 60%", and never the other way', () 
   const own = ['- Cut the baking time by 60% with a second oven', '- Raised the baking time by 60% with a slower oven'];
   const left = (line, i) => unprovenVerbs({ line, sourceLine: own[i].slice(2), added: ['brought'] }, own);
   assert.deepEqual([left('Brought the **baking time down by 60%** with a second oven', 0), left('Brought the baking time up by 60% with a second oven', 0), left('Brought in a second oven', 0), left('Brought the baking time down by 60% with a slower oven', 1)], [[], ['brought'], ['brought'], ['brought']]);
+});
+
+test('an answer to "You designed the tables. Why that way?" is about what they designed', () => {
+  const told = '- Asked "You designed the tables for the ferries. Why did you build them that way?" Said by them on 2026-12-31: "One table for the ferry and one for its stops."\n- Asked "How many ferries?" Said by them on 2026-12-31: "About 40 ferries in 3 ports."';
+  const said = (sourceLine, ...added) => saidInAnswer({ sourceLine, added }, told);
+  assert.deepEqual([said('Why did you build them that way?" Said by them on 2026-12-31: "One table for the ferry and one for its stops', 'designed'), said('One table for the ferry and one for its stops', 'designed', 'led'), said('About 40 ferries in 3 ports', 'designed'), said(undefined, 'designed'), said('One table for the ferry')], [true, false, false, false, false]);
 });
 
 test('two true lines in one are theirs to check, and a stronger verb is not', () => {

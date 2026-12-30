@@ -264,7 +264,7 @@ test("tryApplyTrigger reads the candidate links in one pass", async () => {
     goto: async (href) => { gotos.push(href); },
     locator: () => links,
     getByRole: () => standInControls(),
-    frames() { return [this]; },
+    frames() { return [this]; }, mainFrame() { return this; },
   };
   const acted = await tryApplyTrigger(page);
   assert.ok(acted && typeof acted === "object" && "followed" in acted);

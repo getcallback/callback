@@ -12,7 +12,7 @@ import { bestEmployers } from '../../agent/employers.mjs';
 import { ClaudeLimitError } from '../../agent/claude.mjs';
 import { standIn } from './stand-in.mjs';
 import { makeDemo } from '../../agent/demo.mjs';
-import { carry, firstOf, firstReady, hearing, look, keepPasses, quickPortals, saidSince, sayPost, unlike, viewLook, wantedFirst } from '../../agent/first-look.mjs';
+import { carry, firstOf, firstReady, hearing, look, keepPasses, quickPortals, reasonsAgainst, saidSince, sayPost, unlike, viewLook, wantedFirst } from '../../agent/first-look.mjs';
 import { jobId, loadReads, saveRead } from '../../agent/job-reads.mjs';
 import { changedBy } from '../../agent/read-jobs.mjs';
 import { loadJobs } from '../../agent/jobs.mjs';
@@ -564,6 +564,11 @@ test('of many jobs the ones least alike are shown, the better one first', () => 
   const jobs = [job('a', 'startup', 'AI Engineer'), job('b', 'startup', 'AI Engineer'), job('c', 'startup', 'AI Engineer'), job('d', 'big_company', 'AI Engineer'), job('e', 'startup', 'Staff AI Engineer', 'Pune')];
   assert.deepEqual(unlike(jobs, facts({})).map(({ id }) => id).slice(0, 3), ['a', 'e', 'd']);
   assert.deepEqual(unlike(jobs, facts({ size: ['x'], level: ['x'] })).map(({ id }) => id).slice(0, 3), ['a', 'e', 'b'], 'what they have told me is no reason to show one more');
+});
+
+test('one tap never shuts out every product company, because that is most of them', () => {
+  const reasons = (employer_type) => reasonsAgainst({ company: 'Alder', title: 'Backend Engineer', read: { employer_type, workplace: 'remote' } });
+  assert.deepEqual([reasons('product_company'), reasons('startup')], [['Not this kind of work', 'Not this company'], ['No startups', 'Not this kind of work', 'Not this company']]);
 });
 
 test('a free answer fills every field it speaks of, and what it answered in passing is not asked again', async (t) => {

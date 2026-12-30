@@ -278,7 +278,8 @@ const capital = (words) => words[0].toUpperCase() + words.slice(1);
 export function reasonsAgainst(job) {
   const traits = [...new Map(traitsOf(job).toReversed().map((trait) => [trait.id.split('-')[0], trait])).values()].toReversed(); // of "5 days", "4 or more" and "3 or more", the first
   const words = ({ said, company }) => (company ? 'Not this company' : said.startsWith('with ') ? capital(said.slice(5)) : said.startsWith('in ') ? `Not ${said}` : `No ${said.slice(3)}`);
-  const own = (theirs) => traits.filter(({ company }) => Boolean(company) === theirs).map(words);
+  // Most employers are product companies, so a no to all of them is never what one job tells me.
+  const own = (theirs) => traits.filter(({ id, company }) => id !== 'product_company' && Boolean(company) === theirs).map(words);
   return [...own(false), 'Not this kind of work', ...own(true)].slice(0, 3);
 }
 /** One post, as the page and the meeting keep it. A title that gives orders to an AI is no words for their notes. */

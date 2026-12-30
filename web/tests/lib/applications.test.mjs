@@ -221,7 +221,7 @@ test("an answer that is blank here may be blank on their form too, so I do not s
 
 test("beside a test or a talk, every note says whether its button is the green one", () => {
   const notes = readFileSync(new URL("../../src/components/applications/next-part.tsx", import.meta.url), "utf8").match(/<(?:Send|Write) .*?\/>/g);
-  assert.equal(notes.length, 5);
+  assert.equal(notes.length, 6);
   for (const note of notes) assert.match(note, / main=\{/, note);
 });
 

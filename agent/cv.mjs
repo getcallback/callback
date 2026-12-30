@@ -534,6 +534,10 @@ export const joined = ({ kind, value, line, added }, own) => {
   return added.every((word) => lines.some((other) => sharedWords(line, other, added) >= 2 && (inHistory([word], other) || !unprovenVerbs({ line, sourceLine: other, added: [word] }, lines).length)));
 };
 
+/** "You designed the tables. Why that way?": their answer is about what they designed, and has no word for it. It is asked again only when no other line of theirs holds that verb, which `joined` looks at. @param {string} told with my questions in it */
+export const saidInAnswer = ({ sourceLine, added = [] }, told) => Boolean(sourceLine) && added.length > 0
+  && told.split('\n').some((line) => flat(line).includes(flat(sourceLine)) && added.every((verb) => new RegExp(`\\byou ${verb}\\b`).test(flat(line.match(/\bAsked "([^"]*)"/)?.[1] ?? ''))));
+
 /** What the engine has against a page, without what a line of their history proves in other words. */
 export function notProven(found, payload, own, approved = null) {
   const said = inDigits(plainLines(payload).join('\n'));
@@ -606,7 +610,7 @@ export async function buildCv(payload, { json, html, pdf }, most = pagesOf(), vo
       const against = { ...facts, unsupportedFacts: facts.unsupportedFacts.filter((fact) => !open.includes(fact)) };
       return failed(factFixes(against), against);
     }
-    unsure = mixed(open.filter(({ kind }) => kind === 'drift').map(({ line, value }) => line ?? value), payload, known, approved)
+    unsure = mixed(open.filter((fact) => fact.kind === 'drift' && !saidInAnswer(fact, knownOf())).map(({ line, value }) => line ?? value), payload, known, approved)
       .map((line) => line.replace(/ +(?=[,;:)]|\.(?:\s|$))/g, '')); // a word in bold leaves a space behind
     const page = readFileSync(html, 'utf8');
     const voice = voiceTellMessage(voiceIssues(page, `${readFileSync(path.join(getCallbackRoot(), 'cv.md'), 'utf8')}\n${candidateOwnWords(getCallbackRoot())}`), 'the CV');

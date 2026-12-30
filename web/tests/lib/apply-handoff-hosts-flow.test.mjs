@@ -76,7 +76,7 @@ function pageWithApplyLink(href) {
       },
       locator: () => standInControls(),
       getByRole: () => apply,
-      frames() { return [this]; },
+      frames() { return [this]; }, mainFrame() { return this; },
     },
   };
 }
@@ -182,7 +182,7 @@ function careerPageLandingOn(landsOn, closed, onGoto) {
     evaluate: async () => {
       throw new Error("document is not defined");
     },
-    frames: () => [frame],
+    frames: () => [frame], mainFrame: () => frame,
     mainFrame: () => frame,
     locator: () => standInControls(),
     getByRole: () => standInControls(),
@@ -272,7 +272,7 @@ function careerPageMovingOnScroll(movesTo, closed, fields = APPLICATION_FIELDS, 
       if (typeof arg === "number") current = movesTo;
       throw new Error("document is not defined");
     },
-    frames: () => [frame],
+    frames: () => [frame], mainFrame: () => frame,
     mainFrame: () => frame,
     locator: () => standInControls(),
     getByRole: () => standInControls(),
@@ -398,7 +398,7 @@ function careerPageEmbedding(frameUrl, closed, { pageFields = [], frameFields = 
     evaluate: async () => {
       throw new Error("document is not defined");
     },
-    frames: () => [main, child],
+    frames: () => [main, child], mainFrame: () => main,
     mainFrame: () => main,
     locator: () => standInControls(),
     getByRole: () => standInControls(),
@@ -547,7 +547,7 @@ describe("the streamed drive refuses a listed host", { concurrency: 1 }, () => {
       title: async () => "Acme role",
       screenshot: async () => Buffer.from("career"),
       mainFrame: () => frame,
-      frames: () => [frame],
+      frames: () => [frame], mainFrame: () => frame,
       context: () => ({ pages: () => [] }),
       waitForTimeout: async () => {},
     };

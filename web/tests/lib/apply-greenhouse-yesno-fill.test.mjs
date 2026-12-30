@@ -45,7 +45,7 @@ function recordingSession() {
   };
   const page = {
     screenshot: async () => Buffer.from("fixture"),
-    frames: () => [frame],
+    frames: () => [frame], mainFrame: () => frame,
     waitForTimeout: async () => {},
     keyboard: { insertText: async () => {}, press: async () => {} },
   };

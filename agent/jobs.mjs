@@ -24,6 +24,7 @@ import { possible } from './too-new.mjs';
 import { ageOf, closingWords, hasClosed, judge, loadKnown, openedOn, ownPage, pastClosing, saidOf, signsOf } from './trust.mjs';
 import { named, stillHolds } from './why-here.mjs';
 import { outOfPlace } from './wishes.mjs';
+import { readable } from '../web/src/lib/money.mjs';
 
 /** Above this many years asked for, a job is a stretch for most people two levels below it. */
 export const STRETCH_YEARS_OVER = 1.5;
@@ -348,7 +349,7 @@ function afterStudy({ read, place, trust, tracked, said }, by_post, root) {
   const doubt = !said && kit && /^(?:verified|check)$/.test(trust.verdict) ? studyDoubt(kit) : null;
   return {
     trust: doubt ? { verdict: 'check', reasons: [doubt.what.replace(/\.$/, ''), ...(trust.verdict === 'check' ? trust.reasons : [])] } : trust,
-    estimate: study?.pay?.found ?? study?.pay?.more ?? null,
+    estimate: readable(study?.pay?.found ?? study?.pay?.more ?? '') || null,
     musts: study ? countMusts(study) : null,
     place: place === NO_PLACE && study?.where?.countries.length ? anyOf.format(study.where.countries.slice(0, 3)) : place,
     countries: study?.where?.countries ?? [],
