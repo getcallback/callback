@@ -19,6 +19,17 @@ const PERMIT_ABROAD = new RegExp(String.raw`(?<!\p{L})(?:visum|arbeits(?:erlaubn
 /** What the English list leaves out: what forms in India ask, and the same questions elsewhere in Europe. "Behindert" alone is also "hinders". */
 const PERSONAL_MORE = new RegExp(String.raw`(?<!\p{L})(?:dob|d\.o\.b|castes?|sc ?/ ?st|obc|transgender|lgbt\p{L}*|differently[- ]abled|married|blood group|salutation|mr\.? ?/ ?m(?:r?s|x)|geschlecht|geburts(?:datum|tag|ort|jahr)|familienstand|schwerbehinder\p{L}*|behinderung|konfession|anrede|date de naissance|situation (?:familiale|matrimoniale)|fecha de nacimiento|estado civil|género|gênero|data de nascimento|data di nascita|stato civile|geboorte(?:datum|plaats)|geslacht|burgerlijke staat|födelsedatum|fødselsdato|data urodzenia|płeć)(?!\p{L})|^\W*age\W*$`, "iu");
 
+/** To agree, to declare and to have read it, as forms say it in German, French, Spanish, Portuguese, Italian, Dutch and Polish. */
+const CONSENT_ABROAD = new RegExp(String.raw`(?<!\p{L})(?:${[
+  "ich (?:akzeptiere|erlaube|gestatte)", "ich habe [^.?!]{0,120}(?:gelesen|zur kenntnis genommen)", "(?:^\\W*|ich bin (?:\\p{L}+ ){0,2})einverstanden", "einverständniserklärung", "meine[rn]? (?:personenbezogenen |persönlichen )?daten", "verarbeitung (?:meiner|ihrer|deiner|der|von|personenbezogener) (?:\\p{L}+ )?daten", "allgemeinen? geschäftsbedingungen",
+  "j['’] ?(?:consens|ai (?:bien )?(?:lu|pris connaissance))", "je (?:consens|reconnais|donne mon (?:accord|consentement)|suis d['’]accord|m['’]engage)", "(?:politique|charte) de confidentialité", "(?:traitement|conservation|utilisation|collecte) (?:de (?:mes|vos|ces|leurs)|des) données", "données à caractère personnel", "conditions générales", "rgpd",
+  "(?:acepto|consiento|autorizo|(?:doy|otorgo|presto) mi consentimiento|he leído|estoy de acuerdo|manifiesto que)", "(?:política|aviso) de privacidad", "protección de datos", "(?:tratamiento de (?:los |mis |sus )?|mis )datos", "términos y (?:las )?condiciones",
+  "(?:aceito|consinto|li e (?:aceito|concordo|compreendi)|dou (?:o )?meu consentimento)", "política de privacidade", "(?:tratamento d(?:e|os) (?:meus |seus )?|meus )dados", "termos e condições", "lgpd",
+  "(?:acconsento|autorizzo|accetto|dichiaro|(?:presto|do|esprimo|fornisco) il (?:mio )?consenso|ho (?:letto|preso visione)|sono d['’]accordo)", "consenso al", "informativa (?:sulla |sul |per la )?(?:privacy|trattamento|protezione)", "trattamento dei (?:miei |tuoi |suoi |propri )?dati", "termini e (?:le )?condizioni",
+  "ik (?:accepteer|geef (?:\\p{L}+ ){0,2}toestemming|stem (?:\\p{L}+ ){0,2}in|ga (?:\\p{L}+ )?akkoord|heb [^.?!]{0,120}gelezen)", "^\\W*akkoord", "privacy ?(?:verklaring|beleid)", "algemene voorwaarden", "(?:mijn|uw|je|jouw|van) persoonsgegevens", "verwerking van (?:mijn|uw|je|jouw) gegevens",
+  "wyraża(?:m|nie) (?:\\p{L}+ )?zgod[ęy]", "zgoda na", "zgadzam się", "(?:akceptuję|oświadczam|potwierdzam)", "zapozna(?:łem|łam)", "danych osobowych", "polityk[aęią] prywatności", "rodo", "regulamin(?:u|em)?",
+].join("|")})(?!\p{L})`, "iu");
+
 /**
  * Category patterns, in the order they are tried. Never with a `g` flag: it keeps `lastIndex` between `.test()` calls,
  * and the pattern would miss every other question.
@@ -69,7 +80,7 @@ export const SENSITIVE_PATTERNS = [
     // To sign is theirs, also where a form takes their typed name for it. "What is your signature project?" is an ordinary question.
     category: "consent",
     pattern:
-      /\bsignature\b(?! (?!below|here|of)\p{L})|\bunterschrift\b|\b(?:typ|writ|enter)\w* (?:in )?(?:your|my) (?:\p{L}+ ){0,3}name\b[^?]{0,80}\b(?:sign|certif|agree|confirm|declar|attest|acknowledg)|\bname\b[^?]{0,20}\bto sign\b/iu,
+      /(?<!\b(?:contract|deal) )\bsignature\b(?! (?!below|here|of)\p{L})|\bunterschrift\b|\b(?:typ|writ|enter)\w* (?:in )?(?:your|my) (?:\p{L}+ ){0,3}name\b[^?]{0,80}\b(?:sign|certif|agree|confirm|declar|attest|acknowledg)|\bname\b[^?]{0,20}\bto sign\b/iu,
   },
   {
     // What they declare to be true. "How do you confirm a fix?" is an ordinary question.
@@ -77,7 +88,92 @@ export const SENSITIVE_PATTERNS = [
     pattern:
       /\bi (?:hereby |fully |also )*(?:certify|confirm|declare|attest|acknowledge|understand)\b|\bdo you (?:hereby )?(?:certify|attest|acknowledge)\b|\bby [^.?]{3,60}\byou (?:agree|confirm|certify|acknowledge)\b|^\W*(?:acknowledge?ment|declaration)\b|(?<!\p{L})(?:(?:ich|hiermit) (?:bestätige|versichere|erkläre)|je (?:certifie|confirme|déclare)|j['’](?:accepte|atteste|autorise)|(?:declaro|acepto|aceito|concordo|confirmo) (?:que|la|las|los|el|os?|as?|com)|ik (?:ga akkoord|verklaar|bevestig))(?!\p{L})/iu,
   },
+  { category: "consent", pattern: CONSENT_ABROAD },
+  {
+    // A choice between yes and no can ask it too: "Data consent", "Can you confirm that everything in this application is true?"
+    category: "consent",
+    pattern:
+      /^\W*(?:(?:data|privacy|marketing|candidate|applicant|gdpr|e-?mail|sms) )*consent\W*$|\bconfirm (?:that )?(?:everything|(?:all )?(?:(?:of )?(?:the|my|your) )?(?:information|answers?|details|statements?))\b[^.?!]{0,80}\b(?:true|correct|accurate|complete)\b/i,
+  },
 ];
+
+/** To let them write about other things: news, other jobs, a list of people. As somebody says it of themselves, so "Newsletter" as a way they heard of the job is none. */
+const LET_THEM_WRITE = [
+  "(?:keep|contact|e-?mail|text|call|notify|inform) me (?:about|up to date|updated|informed|posted|in mind|when|if|via|by|with|for|on)", "send me (?:\\p{L}+ ){0,3}(?:news|updates?|offers?|information|e-?mails?|messages?|alerts?|jobs|newsletters?)",
+  "(?:can|may|might) (?:contact|write to|e-?mail|call|text) me", "(?:can|may) we (?:contact|keep|e-?mail) you [^.?!]{0,40}(?:future|other|news)", "(?:keep|store|retain|save|share) my (?:\\p{L}+ ){0,3}(?:cv|resume|résumé|data|details|profile|application|information)",
+  "i(?:['’]d| would)? (?:also |only )?(?:like|love|want|wish) to (?:receive|be (?:contacted|notified|informed|considered|added|kept)|hear|subscribe|stay|join|get|opt)", "(?:subscribe|sign (?:me )?up|opt[- ]?in|add me) (?:to|for) (?:our|the|your|news|e-?mail|marketing|job alerts|updates|receive|get)", "(?:receive|get) (?:\\p{L}+ ){0,3}(?:newsletters?|marketing|promotional|job alerts)", "marketing (?:e-?mails?|messages?|communications?|purposes|materials?)", "unsubscribe", "(?:check|tick) (?:this|the) box to",
+  "(?:ich möchte|möchte ich) [^.?!]{0,80}(?:erhalten|informiert|kontaktiert|aufgenommen)", "newsletter (?:abonnieren|erhalten|bestellen)", "mich [^.?!]{0,60}(?:auf dem laufenden|kontaktier\\p{L}*|informier\\p{L}*)", "auf dem laufenden (?:halten|bleiben)",
+  "je (?:souhaite|veux|voudrais|désire) (?:\\p{L}+ )?(?:recevoir|être (?:contacté|informé|recontacté))", "(?:me (?:re)?contacter|tenez-moi|m['’]abonner?|m['’]inscri[rs]e?)", "(?:deseo|quiero|me gustaría) (?:recibir|ser (?:contactad|informad)|que me)", "(?:contactarme|mantenedme|mantenerme informad)", "(?:quero|desejo|gostaria de) (?:receber|ser (?:contactad|contatad|informad))",
+  "(?:desidero|voglio|vorrei) (?:ricevere|essere (?:contattat|informat|ricontattat))", "(?:contattarmi|ricontattarmi|tenetemi|iscrivermi)", "ik wil (?:graag )?[^.?!]{0,60}(?:ontvangen|op de hoogte)", "(?:houd|hou) (?:mij|me) op de hoogte", "mij [^.?!]{0,60}(?:benaderen|contacteren|op de hoogte)", "chc(?:ę|iał(?:a|e)?bym) (?:otrzymywać|dostawać|być informowan)", "(?:kontakt|kontaktować|kontaktowanie) (?:się )?ze mną",
+];
+/** Who asks how, which or when, or asks to be told something, asks for no yes. */
+const NO_YES = String.raw`\W*(?:please )?(?:(?:give|share|send|add)(?! (?:me|my|us (?:your )?(?:permission|consent)|permission|consent)(?!\p{L}))|let us know|provide|enter|link|how|when|what|which|where|who(?:se)?|why|describe|tell|explain|list|name|wie|wann|was|welche[rsnm]?|wo|warum|wer|beschreiben|erklären|nennen|comment|quand|quel(?:le)?s?|où|pourquoi|qui|décrivez|parlez|partagez|indiquez|c[óo]mo|cu[áa](?:ndo|l|les|ntos?|ntas?)|qu[ée]|d[óo]nde|quién|por qu[eê]|compart[ae]|indi(?:ca|que)|quando|qua(?:l|is|nt\p{L}+)|onde|quem|descreva|(?:com)?partilhe|come|quale|quali|dove|chi|perché|descriva|condivid[ia]|hoe|wanneer|wat|welke?|waar(?:om)?|wie|beschrijf|vertel|jak(?:i|a|ie|ich)?|kiedy|co|gdzie|skąd|który|dlaczego|opisz)(?!\p{L})`;
+/** Their own work: "Have you written a newsletter?" */
+const THEY_DO = String.raw`\W*(?:(?:did|had|has)(?!\p{L})|(?:have|do|can|could|would|are|were) you(?!\p{L})(?! (?:\p{L}+ )?(?:want|wish|happy|ok|okay|willing|comfortable|fine|interested|open|like|mind|let|allow))|(?:haben|hatten|können|arbeiten) sie|(?:hast|kannst) du|(?:avez|pouvez|savez)-vous|(?:has|ha|puedes|sabes?|tienes?|já|tem|hai|puoi) |(?:heb|kun|kunt|kan|hebt|werk) (?:je|jij|u) |czy (?:masz|możesz|umiesz|pracował\p{L}*) )`;
+/** To say yes, in all the ways forms have for it. "Do you agree that tests save time?" is an opinion, and "¿Aceptas viajar?" or "Do you agree to travel?" is about the work. */
+const TO_AGREE = [
+  "(?:agree|consent)(?=\\W*$| to(?! (?:work|travel|relocate|start|a (?:paid |short )?(?:trial|test))(?!\\p{L}))(?!\\p{L})| with (?:our|the|these|this)(?!\\p{L}))", "accept(?=\\W*$| (?:our|the|these|this|all|being)(?!\\p{L})(?! (?:pay|salary|range|offer)))", "(?:your|give(?: us)?) (?:permission|consent)(?!\\p{L})", "(?:allow|permit|let|authori[sz]e) (?:us|our|the company)(?!\\p{L})", "opt(?:ing)?[- ](?:in|out)(?!\\p{L})", "(?:certify|declare|acknowledge) (?:that|all)(?!\\p{L})", "(?:confirm|certify|declare|acknowledge) (?:that )?(?:all|everything|you have (?:read|understood|seen)|(?:the|this|your|my) (?:\\p{L}+ )?(?:above|answers?|information|statements?|application))(?!\\p{L})",
+  "(?:everything|(?:your|the|all) (?:\\p{L}+ )?(?:answers?|statements?|information|details))(?!\\p{L})[^.?!]*(?:true|correct|accurate|complete)(?!\\p{L})", "(?:read|seen|reviewed|understood) (?:\\p{L}+ ){0,4}(?:privacy|polic(?:y|ies)|terms|conditions|code of conduct)(?!\\p{L})",
+  "(?<! mit (?!daten|speicher|verarbeit)\\p{L}+ )einverstanden(?!\\p{L})", "einwillig\\p{L}*", "willig(?:en|st)(?!\\p{L})", "zustimm(?:en|ung)(?!\\p{L})", "stimm(?:en|st)(?!\\p{L})[^.?!]*(?<!\\p{L})zu(?!\\p{L})", "akzeptier(?:en|st)(?!\\p{L})", "(?:erlauben|gestatten) sie(?!\\p{L})", "(?:erlaubst|gestattest) du(?!\\p{L})", "agb(?!\\p{L})", "bestätig(?:en sie|st du)(?!\\p{L})", "(?:angaben|antworten)(?!\\p{L})[^.?!]*(?:wahr|richtig|korrekt|vollständig)", "in ordnung, wenn (?:wir|\\p{L}+ (?:ihr|dein))",
+  "accept(?:ez-vous|es-tu)(?=\\W*$| (?:que|le traitement|la|les (?:conditions|termes)|nos|notre|votre|de recevoir|d['’]être)(?!\\p{L}))", "(?:consent|autoris|certifi|attest|déclar|confirm)(?:ez-vous|es-tu)(?!\\p{L})", "d['’]accord(?! (?:avec (?:cette|l['’])|pour (?!que|rejoindre|recevoir|être)))", "votre accord(?!\\p{L})",
+  "acept(?:as?|an)(?=\\W*$| (?:que|el|la|los|las|nuestr\\p{L}+|recibir)(?!\\p{L}))", "(?:autoriz|consient|certific|declar)(?:as?|es?)(?!\\p{L})", "confirmas? que(?!\\p{L})", "consentimiento(?!\\p{L})", "de acuerdo(?! en )", "permites?(?!\\p{L})",
+  "aceitas?(?=\\W*$| (?:que|os?|as?|noss\\p{L}+|receber)(?!\\p{L}))", "concordas?(?!\\p{L})", "consentimento(?!\\p{L})", "confirmas? que(?!\\p{L})",
+  "accett[ai](?=\\W*$| (?:che|il|la|le|i|gli|l['’]|nostr\\p{L}+|di (?:ricevere|essere)))", "(?:autorizz[ai]|acconsent[ei]|dichiar[ai])(?!\\p{L})", "conferm[ai] che(?!\\p{L})", "consenso(?!\\p{L})", "d['’]accordo(?!\\p{L})", "permett[ei](?!\\p{L})",
+  "akkoord(?!\\p{L})(?! met (?!de |het |onze |dit |deze |dat |\\p{L}*(?:verwerk|gegevens|voorwaarden))\\p{L}+)", "toestemming(?!\\p{L})", "accepteert? (?:je|jij|u)(?!\\p{L})", "bevestigt? (?:je|jij|u) dat(?!\\p{L})", "goed als (?:we|wij)(?!\\p{L})", "ermee eens(?!\\p{L})",
+  "zgod[ęyaą](?!\\p{L})", "zgadza(?:sz)? się(?=\\W*$| (?:na|z)(?!\\p{L}))", "akceptuje(?:sz)?(?!\\p{L})", "potwierdza(?:sz)?(?!\\p{L})", "pozwala(?:sz)?(?!\\p{L})",
+];
+const KEEP = "(?:keep|kept|stor|retain|sav|hold|held|shar|us(?:e|ed|ing)(?!\\p{L})|process|pass|forward|transfer|collect)", PAPERS = "(?:cv|resume|résumé|data|details|application|profile|information|references?)(?!\\p{L})";
+/** What is theirs is kept or passed on, or somebody writes to them: about other jobs, with news. */
+const LETS_THEM = [
+  `${KEEP}\\p{L}* (?:on |back )?(?:\\p{L}+ )?(?:your|my|this) (?:\\p{L}+ )?${PAPERS}`, `(?:your|my) (?:\\p{L}+ )?${PAPERS}[^.?!]*(?<!\\p{L})(?:kept|stored|retained|saved|held|shared|used|processed|passed|forwarded|transferred)(?!\\p{L})`, "record (?:the|this|your|our) (?:interview|call|conversation)(?!\\p{L})", "(?<!(?:way|time|number|method|hours?|days?|where|how|address) (?:to|(?:so )?(?:we|us) (?:can|may|should)|(?:for us )?to) )(?:contact|e-?mail|text|notify|inform|message|write to)(?:ing)? (?:you|me|your references?)(?!\\p{L})", "call you (?=about|for|when|if|again)", "let (?:you|me) know(?!\\p{L})", "(?:consider (?:me|my|you|your)|be considered)(?!\\p{L})(?! for (?:this|the) (?:\\p{L}+ )?(?:job|role|position|opening|vacancy)(?!\\p{L}))", "be (?:contacted|notified|informed|updated)(?!\\p{L})",
+  "newsletters?(?!\\p{L})", "mailing list", "job alerts?(?!\\p{L})", "talent (?:pool|community|network|circle|bank)(?!\\p{L})", "(?:hear|updates|news)(?!\\p{L})[^.?!]*(?:from|about|on) (?:\\p{L}+ ){0,2}(?:us|jobs?|roles?|openings?|vacanc(?:y|ies)|opportunit(?:y|ies)|events?|offers?|news)(?!\\p{L})", "receive (?:\\p{L}+ )?(?:updates|news|e-?mails|messages|alerts|offers)(?!\\p{L})", "(?:interested in|receive|hear about) (?:\\p{L}+ )?(?:future|other|new|similar) (?:jobs?|roles?|openings?|vacanc(?:y|ies)|positions?|opportunit(?:y|ies))(?!\\p{L})(?! (?:in|on) (?:this|the) team)",
+  "(?:ihre[nrm]?|deine[nrm]?|meine[nrm]?|sie|ihnen|dich|dir|mich)(?!\\p{L})[^.?!]*(?:aufbewahr|speicher|behalten|kontaktier|anschreib|benachrichtig|informier|weiterleit|weitergeb|verarbeit|berücksichtig|aufzeichn)", "weitergabe (?:ihrer|deiner|meiner)(?!\\p{L})", "talent ?pool", "bewerberpool", "in kontakt(?!\\p{L})", "auf dem laufenden",
+  "(?:conserv|gard|stock|partag|transm|utilis|enregistr|trait)\\p{L}* (?:de )?(?:votre|vos|mes|mon|ma|ton|ta|tes)(?!\\p{L})", "(?:re)?contact(?:er|ée?)(?!\\p{L})", "infolettre", "vivier", "en contact(?!\\p{L})", "recevoir (?:nos|notre|des|les)(?!\\p{L})",
+  "(?:guard|conserv|almacen|compart|utiliz|usar|trat|grab)\\p{L}* (?:\\p{L}+ )?(?:tus?|sus?|mis?)(?!\\p{L})", "(?:contact|avis|inform|llam)(?:arte|arle|emos)(?!\\p{L})", "bolet[ií]n", "bolsa de (?:talentos?|trabajo|empleo)", "recibir (?:nuestr\\p{L}+|noticias|novedades|ofertas|alertas)",
+  "(?:guard|conserv|mant|armazen|partilh|compartilh|utiliz|usar|trat|grav)\\p{L}* (?:\\p{L}+ )?(?:teus?|tuas?|seus?|suas?|meus?|minhas?)(?!\\p{L})", "(?:conta(?:c)?t|avis|inform)(?:á-l[oa]|ar-te)(?!\\p{L})", "banco de talentos", "receber (?:\\p{L}+ )?(?:nossas?|nossos?|novidades|notícias|ofertas|alertas)(?!\\p{L})",
+  "(?:conserv|ten|condivid|utilizz|usare|tratt|registr)\\p{L}* (?:\\p{L}+ )?(?:tuo|tuoi|tua|tue|suo|suoi|sua|sue|mio|miei|mia|mie)(?!\\p{L})", "(?:ri)?contatt(?:arti|arla|at[oa])(?!\\p{L})", "in contatto(?!\\p{L})", "ricevere (?:\\p{L}+ )?(?:nostr\\p{L}+|novità|notizie|offerte|aggiornamenti)(?!\\p{L})",
+  "(?:je|jouw|uw|mijn) (?:\\p{L}+ )?(?:cv|gegevens|sollicitatie|profiel)(?!\\p{L})[^.?!]*(?:bewaren|delen|gebruiken|verwerken|opslaan|houden|doorgeven)", "(?:je|jou|u|mij)(?!\\p{L})[^.?!]*(?:benader|contacter|informer|geïnformeer|mailen|bellen)", "nieuwsbrief", "op de hoogte",
+  "może(?:my)?(?!\\p{L})[^.?!]*(?:zachow|przechow|udostępni|przetwarza|wykorzyst|nagr|kontaktować|dzwoni|wysyłać|wysłać|informować)", "newsletter\\p{L}*", "baz\\p{L}* talentów",
+];
+/** To agree or to let them, asked in any words: "May we keep your CV?", "Do you agree to ...?", "Interested in our newsletter?" */
+export const ASKS_A_YES = new RegExp(String.raw`^(?!${NO_YES})(?:[^]*?(?<!\p{L})(?:${TO_AGREE.join("|")})|(?!${THEY_DO})[^]*?(?<!\p{L})(?:${[...LET_THEM_WRITE, ...LETS_THEM].join("|")}))`, "iu");
+/** What a box says that stands alone, with nothing to choose between. */
+const A_LIST = /(?<!\p{L})(?:newsletters?|infolettre|bolet[ií]n|talent ?(?:pool|community|network)|job alerts?)(?!\p{L})/iu;
+/** The same as a title over choices, where nothing else is said. "Newsletters you have run" is work. */
+const TITLE_ALONE = new RegExp(String.raw`^\W*(?:(?:our|the|your|join(?: our| the)?|aufnahme in (?:den|unseren)|e-?mail) )*(?:${[
+  "newsletters?|mailing list|talent ?(?:pool|community|network|circle|bank)|job alerts?|consent|permission|authori[sz]ation|privacy|gdpr", "(?:data|cv|resume|résumé) (?:retention|storage|processing|sharing|protection|privacy|use)", "(?:marketing|communication|e-?mail|sms|text|whatsapp|notification|newsletter|privacy)(?: (?:and|&) \\p{L}+)? (?:preferences?|settings|choices?|updates?|permissions?|opt[- ]?in|communications?|alerts?|messages?)", "(?:stay|keep) (?:in touch|connected|informed|up to date)|(?:future|other) (?:jobs|roles|openings|vacancies|positions|opportunities)",
+  "einverständnis|einwilligung|zustimmung(?: zu[rm]? \\p{L}+)?|datenverarbeitung|datenspeicherung|datenschutz|bewerberpool|marketing", "consentement|vivier(?: de (?:talents|candidats))?|infolettre|confidentialité|communications? (?:commerciales?|marketing)|(?:traitement|conservation) des données",
+  "consentimiento|autorización|bolsa de (?:talentos?|empleo|trabajo)|bolet[ií]n|comunicaciones (?:comerciales|de marketing)|privacidad", "consentimento|autorização|banco de (?:talentos|currículos)|comunicações (?:comerciais|de marketing)|privacidade", "consenso|autorizzazione|comunicazioni (?:commerciali|di marketing)|banca dati(?: dei)? talenti|riservatezza",
+  "toestemming|akkoord|nieuwsbrief|gegevensverwerking", "zgod[ay](?: marketingow[ae])?|baza talentów|przetwarzanie danych|prywatność",
+].join("|")})\W*$`, "iu");
+/** Two choices of which one agrees: "Agree" and "Disagree", "Opt in" and "Opt out", "Yes, keep me posted" and "No thanks". With more of them it is a scale. */
+const A_YES = new RegExp(String.raw`^\W*(?:(?:yes|ja|oui|sí|sim|sì|si|tak)(?!\p{L})\W*)?(?:(?:please|i|we|ich|je|ik|gerne|graag) |j['’])*(?:${[
+  "agreed?|accept(?:ed)?|consent|allow|permit|approve|authori[sz]e|opt(?:ed)?[- ]?in|subscribe|(?:give|grant) (?:\\p{L}+ )?(?:consent|permission)|(?:contact|keep|e-?mail|text|send|notify|inform|add) me|keep my", "zustimmen|stimme (?:\\p{L}+ )?zu|einverstanden|akzeptieren?|erlauben?|informieren|kontaktieren", "accepter?|consentir|autoriser?|(?:suis )?d['’]accord",
+  "acept(?:o|ar)|autoriz(?:o|ar)|consiento|(?:estoy )?de acuerdo|doy mi consentimiento", "aceit(?:o|ar)|concord(?:o|ar)|consinto|de acordo", "accett(?:o|are)|acconsento|autorizz(?:o|are)|(?:sono )?d['’]accordo|(?:do|presto) il consenso", "(?:ga )?akkoord|accepte(?:ren|er)|toestaan|geef toestemming", "zgadzam się|akceptuj(?:ę|e)|wyrażam zgodę|zgoda",
+].join("|")})(?!\p{L})`, "iu");
+/** "Your choice" over them says nothing, and who agrees to that agrees to anything. */
+const SAYS_NOTHING = /^\W*(?:(?:your|please|make|choose|select|pick|an?|one|the) ?)*(?:choice|answer|response|reply|selection|option|one)?\W*$/i;
+
+const TO_CONSENT = SENSITIVE_PATTERNS.filter(({ category }) => category === "consent").map(({ pattern }) => pattern);
+/** What says that somebody agrees, declares or lets themselves be written to. extract.ts gets it too: what runs in the page cannot import it. */
+export const CONSENT = [...TO_CONSENT, new RegExp(`(?<!\\p{L})(?:${LET_THEM_WRITE.join("|")})`, "iu")];
+
+/** Whether to tick this, or to choose it, is to agree to something. That is theirs, whatever else the words are about. @param {string} text */
+export const asksConsent = (text) => { const said = String(text ?? "").normalize("NFC"); return CONSENT.some((way) => way.test(said)); };
+
+/**
+ * Whether to answer this is to agree to something, by the question and by its choices. In doubt it is.
+ * @param {{ type?: string, label?: string, options?: string[] }} field
+ */
+export function asksToAgree({ type = "", label = "", options = [] }) {
+  const said = String(label).normalize("NFC");
+  // In a box to write in, "Best number to contact you" asks for a number, and only a question for a yes.
+  if (!/^(?:checkbox|radio|select)$/.test(type)) return said.includes("?") && ASKS_A_YES.test(said);
+  if (ASKS_A_YES.test(said)) return true;
+  if (type === "checkbox" && !options.length) return asksConsent(said) || A_LIST.test(said);
+  if ([...TO_CONSENT, TITLE_ALONE].some((way) => way.test(said)) || options.some(asksConsent)) return true;
+  return options.length === 2 && ((said && SAYS_NOTHING.test(said)) || options.some((option) => A_YES.test(option.normalize("NFC"))));
+}
 
 const PAY = String.raw`(?:salar(?:y|ies)|ctc|cost to company|compensation|remuneration|wages?|lpa|stipend|day rate|hourly rate)`;
 /** Words that mean pay only beside "current", or with "at your last job". */
@@ -115,6 +211,7 @@ const PAY_NOW = [
 /** The pay they want, asked without the word salary: "What package are you looking for?", "How much do you hope to earn?" */
 const PAY_WANTED = [
   /\b(?:expected|desired|target|minimum|preferred|proposed|asking) (?:(?:annual|yearly|monthly|total|fixed|gross|net|base|hourly|daily|new) )*(?:pay|package|income|earnings|in[- ]?hand|take[- ]?home)\b/,
+  /\b(?:expected|desired|target|minimum|preferred) (?:annual|yearly|monthly) (?:gross|net)\W*(?:\([^)]*\)\W*)?$/, // and nothing behind it: "target monthly gross margin" is work
   /\b(?:pay|financial|income|wage|package|monetary|money) (?:expectations?|requirements?|demands?)\b/,
   /\b(?:pay|income|earnings|rate|money)\b (?:(?:do|would|are|did|will) )?you (?:(?:be|have) )?(?:expect|want|like|accept|look|hop|need|seek|ask|charg|in mind|prefer)/,
   /\b(?:what|which) (?:(?:annual|yearly|monthly|total|salary) )*package (?:do|would|are) you (?:expect|want|look|hop|seek|ask)/,

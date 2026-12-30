@@ -1,0 +1,15 @@
+<!doctype html>
+<title>Data Engineer at Tolva</title>
+<!-- As JazzHR and Keka build it: every box to tick has a name of its own, and the question stands over them in a label of nothing. -->
+<style>.box { display: block }</style>
+<form action="/submitted" method="post">
+  <div class="form-group"><label for="n">Full name<i>*</i></label><input id="n" name="n"></div>
+  <div class="form-group"><label for="m">Email<i>*</i></label><input id="m" name="m" type="email"></div>
+  <div class="form-group"><label for="q7">Can you work on weekends?<i>*</i></label><input type="hidden" id="q7" name="q[7]">
+    <label class="box" for="q7-1"><input type="checkbox" id="q7-1" name="q7-1" value="Yes">Yes</label><label class="box" for="q7-2"><input type="checkbox" id="q7-2" name="q7-2" value="No">No</label></div>
+  <div class="form-group"><label for="q8">Do you live near Pune?<i>*</i></label><input type="hidden" id="q8" name="q[8]"><label class="box" for="q8-1"><input type="checkbox" id="q8-1" name="q8-1" value="Yes">Yes</label></div>
+  <div class="validation"><label>Which of these have you used?<span>*</span></label>
+    <div class="input-container"><div class="form-check"><label><input type="checkbox" name="s.0" value="918c"> <span>Python</span></label></div><div class="form-check"><label><input type="checkbox" name="s.1" value="fcd8"> <span>Cobol</span></label></div><div class="form-check"><label><input type="checkbox" name="s.2" value="aa01"> <span>Kafka</span></label></div></div></div>
+  <div class="validation"><label>Before you send*</label><div><label><input type="checkbox" name="own"> I have a laptop of my own</label></div><div><label><input type="checkbox" name="ok"> I agree to the terms</label></div></div>
+  <button>Submit application</button>
+</form>

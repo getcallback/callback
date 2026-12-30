@@ -1,4 +1,6 @@
 import type { Page, Frame } from "playwright-core";
+import { whatFor } from "./apply-link.mjs";
+import { ASKS_A_YES, CONSENT } from "./sensitive-questions.mjs";
 
 export type ApplyField = {
   id: string; // our stable handle, also set as data-co-field on the live element
@@ -17,18 +19,21 @@ export type ApplyField = {
   nativeName?: string;
 };
 
-export type ExtractedForm = { title: string; url: string; fields: ApplyField[] };
+/** `around`: what stands around these boxes: the buttons of their form, the heading over it, and whether it is only at the edge of the page. */
+export type ExtractedForm = { title: string; url: string; fields: ApplyField[]; around?: { buttons: string[]; heading: string; aside: boolean } };
 
 // Read the form's STRUCTURE and TAG each control with a `data-co-field` id on the LIVE page, which the session keeps
 // open, so the fill can find each field again. Runs in the page, so it cannot import anything.
 // `known`: what I read here before. Such a field keeps its id, also when the page drew it anew, and the id of any other one starts with "new".
 export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): Promise<ExtractedForm> {
-  const data = await ctx.evaluate((known) => {
+  const data = await ctx.evaluate(({ known, consent, asksYes }) => {
     const normalize = (s: string | null | undefined) => (s || "").replace(/\s+/g, " ").trim();
     // Only for what is shown. A trailing star is read on the full text, before this cut.
     const clean = (s: string | null | undefined) => normalize(s).slice(0, 160);
     // A question is shown whole: its last words are often the instruction ("in 2-3 sentences").
-    const title = (s: string | null | undefined) => normalize(s).slice(0, 600);
+    const title = (s: string | null | undefined) => normalize(s).replace(NEEDED, "$1").replace(/^required\.\s?(?=\p{Lu})/iu, "").slice(0, 600);
+    /** The word that a screen reader gets behind the star: "First name*Required" (Teamtailor). */
+    const NEEDED = /(?<=\S\s*)([*\u2731])(?:(?:required|mandatory|erforderlich|pflichtfeld|obligatoire|requis|obligatorio|requerido|obrigatório|obbligatorio|verplicht|wymagane|obligatorisk\w*)(?=\s|$)|\s+\(?(?:required|mandatory)\)?$)/i;
     const isUuid = (s: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s.trim());
     // placeholders that pose as labels (Ashby, react-select)
     const isGenericPh = (s: string) => /^(start typing|select\b|choose|search\b|type\b(?=.)|--|-\s?none\s?-|please select|e\.?g\.?)/i.test(s.trim());
@@ -44,7 +49,7 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
     const pure = (node: Element | null): string => {
       if (!node) return "";
       const c = node.cloneNode(true) as Element;
-      c.querySelectorAll?.("input, select, textarea, option, button, a[class*='btn' i], [role=option], [class*='menu' i], [class*='select2' i]").forEach((n) => n.remove());
+      c.querySelectorAll?.("input, select, textarea, option, button, a[class*='btn' i], [role=option], [role=radio], [role=checkbox], [role=switch], [class*='menu' i], [class*='select2' i]").forEach((n) => n.remove());
       return normalize(c.textContent);
     };
     // A heading that also wraps the radios: drop each option's label, so a star after the question stays at the end.
@@ -64,10 +69,10 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
     };
 
     // A part of the page can keep its boxes to itself (shadow DOM), and no search of the page goes in there. One for cookies or a chat is no form.
-    const hosts = Array.from(document.querySelectorAll("*")).some((one) => one.shadowRoot);
+    const hosts = Array.from(document.querySelectorAll("*")).filter((one) => one.shadowRoot);
     /** Everything in here that fits, in the order of the page, such parts included. */
     const deep = (css: string, root: Document | Element | ShadowRoot = document): Element[] => {
-      if (!hosts) return Array.from(root.querySelectorAll(css));
+      if (root.getRootNode() === document && !hosts.some((one) => root.contains(one))) return Array.from(root.querySelectorAll(css));
       const found: Element[] = [];
       const walk = (at: Document | Element | ShadowRoot) => {
         into(at as Element);
@@ -141,23 +146,116 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
       let helper = node.closest('[class*="autofill" i]');
       while (helper && !(helper.getAttribute("class") ?? "").split(/\s+/).some((name) => /autofill/i.test(name) && !/[:[]|no-?autofill/i.test(name))) helper = helper.parentElement?.closest('[class*="autofill" i]') ?? null;
       if (helper && helper.querySelectorAll("input:not([type=hidden]), textarea, select").length < 2) return false;
-      // What a list that is drawn by the page (Material UI) hands on to the form. The list itself is the question.
-      if (tag === "input" && node.getAttribute("aria-hidden") === "true" && node.getAttribute("tabindex") === "-1" && Array.from(node.parentElement?.children ?? []).some(isList)) return false;
-      return !isTrap(node);
+      return !handsOn(node) && !isTrap(node);
     }
+
+    /** The box that hands the choice on to the form, beside a list or a choice that the page draws itself (Material UI, Workable, Radix). What is drawn is the question. */
+    const handsOn = (node: Element) => node.matches('input[aria-hidden="true"][tabindex="-1"]') && Array.from(node.parentElement?.children ?? []).some((one) => isList(one) || !!one.querySelector('[role="combobox"]') || (node.matches("[type=radio], [type=checkbox]") && one.matches(DRAWN) && !one.contains(node)));
+
+    /** A choice that the page draws itself, with no real box in it. */
+    const DRAWN = ':is([role="radio"], [role="checkbox"], [role="switch"], button[aria-pressed]):not(input)';
+    const TOOLS = '[role="toolbar"], [class*="toolbar" i], nav, header';
+    const PRESSED = "button[aria-pressed]:not([role=radio], [role=checkbox], [role=switch])";
+    const byId = (el: Element, id: string | null) => pure(id ? near(el).getElementById(id) : null);
+    /** What such a choice says: in it, in its label, or beside it where the box around both holds no other. */
+    const saysChoice = (el: Element) => pure(el) || normalize(el.getAttribute("aria-label")) || pure(el.id ? near(el).querySelector(`label[for="${CSS.escape(el.id)}"]`) : null) || pure(el.closest("label")) || (el.getAttribute("aria-labelledby") ?? "").split(/\s+/).map((id) => byId(el, id)).join(" ").trim()
+      || (el.parentElement && deep(`input, ${DRAWN}`, el.parentElement).filter((one) => !handsOn(one)).length === 1 ? pure(el.parentElement) : "");
+    const labelsOf = (el: Element) => [...Array.from((el as HTMLInputElement).labels ?? []), el.closest("label"), el.id ? near(el).querySelector(`label[for="${CSS.escape(el.id)}"]`) : null].filter((one): one is Element => !!one);
+    /** What stands between the first and the last of these that is no word of theirs. Another control is as good as a word, and so is a picture that says something. */
+    function wordsBetween(all: Element[], says: (one: Element) => string): string {
+      const outermost = (el: Element): Element => (hostOf(el) ? outermost(hostOf(el)!) : el);
+      const at = all.some((one) => near(one) !== near(all[0])) ? all.map(outermost) : all; // each can be in a part of its own
+      const [first, last, theirs] = [at[0], at[at.length - 1], new Set<Node>([...at, ...at.flatMap(labelsOf)])];
+      const range = document.createRange();
+      range.setStartBefore(first);
+      range.setEndAfter(last);
+      const walk = document.createTreeWalker(range.commonAncestorContainer, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, (node) => (theirs.has(node) || node.nodeName === "SCRIPT" || node.nodeName === "STYLE" ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT));
+      let words = "";
+      for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+        if (!(first.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING)) continue;
+        if (last.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) break;
+        if (node.nodeType === Node.TEXT_NODE) words += node.textContent;
+        else if ((node as Element).matches('input:not([type=hidden], [aria-hidden="true"]), textarea, select, [contenteditable]')) return "another";
+        else words += (node as Element).getAttribute("alt") ?? "";
+      }
+      // The words of a choice can also stand beside it, in a box that holds the two of them.
+      return normalize(all.filter((one) => !labelsOf(one).length && !pure(one)).map(says).reduce((left, one) => left.replace(one, ""), normalize(words)));
+    }
+    /** What a box around controls is called: by itself, or by a label that is for it. */
+    const nameOf = (box: Element) => normalize(box.getAttribute("aria-label")) || (box.getAttribute("aria-labelledby") ?? "").split(/\s+/).map((id) => byId(box, id)).join(" ").trim() || pure(box.id ? near(box).querySelector(`label[for="${CSS.escape(box.id)}"]`) : null);
+    /** A box that says which choices belong together. */
+    const GROUP = '[role="radiogroup"], [role="group"], fieldset, [aria-label], [aria-labelledby]';
+    const groupOf = (el: Element) => el.parentElement?.closest(GROUP);
+    const boxes = new Map<Element, Element | null>();
+    /** The box around choices that do not say which ones belong together: as far out as every choice differs and nothing stands between them, and never past a group. */
+    function boxAround(el: Element, css: string, says: (one: Element) => string): Element | null {
+      if (boxes.has(el)) return boxes.get(el)!;
+      let found: Element | null = null;
+      let held = [el];
+      for (let box = el.parentElement; box && box !== document.body && box.tagName !== "FORM"; box = box.parentElement) {
+        const all = deep(css, box).filter((one) => !one.closest(TOOLS));
+        if (all.length > held.length) {
+          if (all.some((one) => groupOf(one) !== groupOf(el)) || new Set(all.map(says)).size < all.length || wordsBetween(all, says)) break;
+          [found, held] = [box, all];
+        }
+        if (box.matches(GROUP)) break;
+      }
+      for (const one of held) boxes.set(one, found);
+      return found;
+    }
+    /** The box around the choices of one question. A box to tick and a switch have none: each can be a question by itself. */
+    const choiceBox = (el: Element) => (el.matches('[role="radio"]') ? closest(el, '[role="radiogroup"]') ?? boxAround(el, '[role="radio"]:not(input)', saysChoice) : el.matches(PRESSED) ? boxAround(el, PRESSED, saysChoice) : null);
+    const WRITES = 'textarea, [contenteditable], input[type="file"]';
+    /** Bold and Italic at a box to write in, "Upload a file" and "Paste text" at one for a file: these are about how to answer. A box that a choice opened has words of its own in front. */
+    function saysHow(box: Element): boolean {
+      let out = box;
+      while (out.parentElement && out.parentElement !== document.body && normalize(out.textContent) === normalize(box.textContent)) out = out.parentElement;
+      return deep(WRITES, out).some((one) => {
+        const range = document.createRange();
+        const before = !!(one.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING);
+        range.setStartAfter(before ? one : box);
+        range.setEndBefore(before ? box : one);
+        return !box.contains(one) && !normalize(range.toString());
+      });
+    }
+    const asks = new Map<Element, boolean>();
+    /** Buttons of which one is down when the page opens can also be the steps of the form, or how a list is shown. What I read as a question before stays one. */
+    function isQuestion(box: Element): boolean {
+      if (!asks.has(box)) {
+        asks.set(box, true); // groupLabel asks for it too
+        const all = deep(PRESSED, box);
+        asks.set(box, (!saysHow(box) && !all.some((one) => one.getAttribute("aria-pressed") === "true")) || known.some(({ label }) => label === title(groupLabel(all[0], all.map(saysChoice)))));
+      }
+      return asks.get(box)!;
+    }
+    /** The real box that this one is only the picture of, in the same label. */
+    const drawnOver = (el: Element) => {
+      const box = el.closest("label") ?? el.parentElement!;
+      const [real, more] = Array.from(box.querySelectorAll(el.matches('[role="radio"]') ? "input[type=radio]" : "input[type=checkbox]")).filter(isEligibleControl);
+      if (!real || more || deep(DRAWN, box).length > 1) return false;
+      const [own, its] = [saysChoice(el), pure(labelsOf(real)[0] ?? null)];
+      return !own || !its || own === its;
+    };
+    // A button that stays pressed can be anything: bold letters, a password to show. It is a choice beside another one, and not where a box to tick stands behind the two (Ashby).
+    const isChoice = (el: Element) => el.matches(DRAWN) && !el.querySelector("input") && (el.matches(PRESSED) ? !el.closest(TOOLS) && !el.parentElement!.querySelector("input[type=checkbox]") && !!choiceBox(el) && isQuestion(choiceBox(el)!) : !drawnOver(el));
 
     // Radios and checkboxes group by name within one form only: a newsletter's "consent" box is not ours.
     const sameForm = (a: Element, b: Element) => (a as HTMLInputElement).form === (b as HTMLInputElement).form;
     // Radios without a name (none, or name="") belong together only by the box around them.
-    const radioBox = (radio: Element) => radio.closest('[role="radiogroup"], fieldset');
+    const radioBox = (radio: Element) => radio.closest('[role="radiogroup"], fieldset') ?? ((radio as HTMLInputElement).name ? null : boxAround(radio, "input[type=radio]", (one) => pure((one as HTMLInputElement).labels?.[0] ?? null) || (one as HTMLInputElement).value));
     const sameRadios = (a: Element, b: Element) => near(a) === near(b) && sameForm(a, b) && (a as HTMLInputElement).name === (b as HTMLInputElement).name
       && (!!(a as HTMLInputElement).name || radioBox(a) === radioBox(b));
 
     // Another control in this box means that its first label belongs to someone else.
     function hasOtherControl(container: Element, el: Element): boolean {
       const ownName = (el as HTMLInputElement).name;
-      for (const node of deep("input, textarea, select", container)) {
+      for (const node of deep(`input, textarea, select, ${DRAWN}`, container)) {
         if (isIn(node, el) || !isEligibleControl(node)) continue;
+        if (node.matches(DRAWN)) {
+          const box = isChoice(node) && choiceBox(node);
+          if (box === false || (box && box === choiceBox(el))) continue;
+          return true;
+        }
         const type = ((node as HTMLInputElement).type || "").toLowerCase();
         if ((type === "radio" || type === "checkbox") && ownName && (node as HTMLInputElement).name === ownName) continue;
         if (type === "radio" && (el as HTMLInputElement).type === "radio" && !ownName && radioBox(el) && sameRadios(el, node)) continue;
@@ -182,23 +280,24 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
       return current === document.body;
     }
 
-    /** Whether these words stand beside this control or above it. Behind the control before it, or over the next column, they are for another one. */
-    function standsBy(words: Node, el: Element): boolean {
+    let controls: Element[] | undefined;
+    /** Whether these words stand beside this control or above it. Behind the control before it, or over the next column, they are for another one. `over`: they can be for a whole row of choices, which is as wide as it likes. */
+    function standsBy(words: Node, el: Element, over: boolean): boolean {
       const range = document.createRange();
       range.selectNode(words);
       const [at, box] = [range.getBoundingClientRect(), el.getBoundingClientRect()];
       const middle = (at.top + at.bottom) / 2;
       const inLine = (one: DOMRect) => one.top < middle && middle < one.bottom;
       if (box.width < 2 || inLine(box)) return true; // a file box is often hidden under its button
-      if (at.left >= box.right) return false;
-      const all = Array.from(document.querySelectorAll("input:not([type=hidden]), textarea, select"));
-      const before = all[all.indexOf(el) - 1]?.getBoundingClientRect();
+      if (!over && at.left >= box.right) return false;
+      controls ??= Array.from(document.querySelectorAll("input:not([type=hidden]), textarea, select"));
+      const before = controls[controls.indexOf(el) - 1]?.getBoundingClientRect();
       if (!before || before.width < 2) return true;
-      return inLine(before) ? at.left < before.left : box.top - at.bottom <= at.top - before.bottom + 8;
+      return inLine(before) ? at.left < before.left : over || box.top - at.bottom <= at.top - before.bottom + 8;
     }
 
     /** The words just before a control, on a plain page that has no labels. Not past another control, a label (it can be of either) or a heading of the page. */
-    function wordsBefore(el: Element): string {
+    function wordsBefore(el: Element, over = false, most = 300): string {
       const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT); // a page can have comments in between
       walk.currentNode = el;
       let words = "";
@@ -206,10 +305,10 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
         const at = node.nodeType === Node.TEXT_NODE ? node.parentElement! : node as Element;
         if ((el as HTMLInputElement).type === "file" && at.closest("label, button") && onlyUpload(at.closest("label, button")!.textContent || "")) continue; // its own button
         if (at.closest("label, h1, h2, button, select, textarea, script, style, [contenteditable]") || (node === at && at.matches("input, form, table"))) break;
-        if (node !== at && isVisibleNode(at)) words = (standsBy(node, el) ? node.textContent : "") + words;
+        if (node !== at && isVisibleNode(at)) words = (standsBy(node, el, over) ? node.textContent : "") + words;
         else if (/[\p{L}\p{N}]/u.test(words) && getComputedStyle(at).display !== "inline") break;
       }
-      return normalize(words).length <= 300 ? words : "";
+      return normalize(words).length <= most ? words : "";
     }
 
     /** The words right after a box to tick: <input type="radio"> Yes <input type="radio"> No. With "Yes" and "No" in front of their boxes there are none, or "No" would press Yes. */
@@ -301,7 +400,9 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
     /** A list that the page draws itself, and that is opened with a click. */
     const isList = (el: Element) => el.matches('button[role="combobox"], button[aria-haspopup="listbox"], :is(a, div, span)[role="combobox"][aria-haspopup="listbox"]') && !el.querySelector("input");
 
-    function labelFor(el: Element, isFile = (el as HTMLInputElement).type === "file"): string {
+    const labels = new Map<Element, string>();
+    const labelFor = (el: Element, isFile = (el as HTMLInputElement).type === "file") => labels.get(el) ?? labels.set(el, readLabel(el, isFile)).get(el)!;
+    function readLabel(el: Element, isFile: boolean): string {
       if (editors.has(el)) return editors.get(el)!.label;
       const ok = (s: string | null | undefined) => (isFile && onlyUpload(s || "") ? "" : named(s));
       const group = isFile && el.closest('[role="group"]');
@@ -317,6 +418,10 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
       // "Month" and "Year" are parts of a date, which has its name on the box around them.
       const date = /^(month|day|year)$/i.test(normalize(aria)) && el.closest("fieldset")?.querySelector("legend");
       if (date) return `${pure(date).replace(/\s*[*\u2731]$/, "")} ${normalize(aria).toLowerCase()}${starred(pure(date)) ? "*" : ""}`;
+      // "Amount", "Currency" and "Payment period" are parts of one pay in the same way (Personio).
+      const pay = /^(?:amount|currency|(?:pay(?:ment)? )?(?:period|frequency))$/i.test(normalize(aria)) && el.closest('[role="group"][aria-labelledby], fieldset');
+      const ofPay = pay && ((pay.getAttribute("aria-labelledby") ?? "").split(/\s+/).map((id) => byId(el, id)).join(" ").trim() || pure(pay.querySelector("legend")));
+      if (ofPay) return `${ofPay.replace(/\s*[*\u2731]$/, "")}: ${normalize(aria).toLowerCase()}${starred(ofPay) ? "*" : ""}`;
       if (ok(aria)) return aria!;
       const labelledby = el.getAttribute("aria-labelledby");
       if (labelledby) {
@@ -339,7 +444,7 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
       let c = el.parentNode as Element | null;
       for (let i = 0; i < 4 && c && c.nodeType !== Node.DOCUMENT_NODE; i++, c = c.parentNode as Element | null) {
         if (hasOtherControl(c, el)) break;
-        const lab = Array.from(c.querySelectorAll(`label, legend, [class*="label" i], [class*="title" i], h3, h4, h5${isFile && hosts ? ", h2" : ""}`))
+        const lab = Array.from(c.querySelectorAll(`label, legend, [class*="label" i], [class*="title" i], h3, h4, h5${isFile && hosts.length ? ", h2" : ""}`))
           .find((node) => isVisibleNode(node) && (!isFile || ok(pure(node))));
         if (lab && ok(pure(lab))) return titleOr(lab, el);
       }
@@ -374,23 +479,68 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
       return (el.matches("select") && ok((el as HTMLElement).title)) || ok(readable((el as HTMLInputElement).name)); // "": the page gives it no name
     }
 
+    const UNITS = new Set("€ $ £ ₹ eur usd gbp inr chf pln sek nok dkk cad aud sgd aed euro euros dollars rupees pounds lpa lakh lakhs lac lacs day days week weeks month months year years annum annually yearly monthly per in gross net p a m pa pm".split(" "));
+    /** "per month", "/ Monat", "hourly" and "in thousands", wherever they stand at a pay. */
+    const BY_WHAT = /(?:(?<!\p{L})(?:per|a|an|pro|par|al|à l['’]|por|na|om)\s+|\/\s*)(?:hour|hr|h|day|week|month|mo|year|yr|annum|stunde|tag|woche|monat|jahr|heure|jour|semaine|mois|an|hora|d[ií]a|semana|mes|mês|año|ano|ora|giorno|settimana|mese|anno|uur|dag|maand|jaar|godzin\p{L}*|dzień|tydzień|miesiąc|rok)(?!\p{L})|(?<!\p{L})(?:hourly|daily|weekly|monthly|yearly|annual(?:ly)?|monatlich\p{L}*|jährlich\p{L}*|stündlich\p{L}*|mensuel\p{L}*|annuel\p{L}*|mensual\p{L}*|anual\p{L}*|mensal\p{L}*|mensile|annuo|maandelijks|jaarlijks|miesięczn\p{L}*|roczn\p{L}*|thousands?|(?<!\d)k)(?!\p{L})/giu;
+    /** The question with the unit that stands beside its box: "weeks" behind it, or "€" in front. Only for a pay or a time, which mean nothing without one. For a pay, words that I do not know go in too: then nobody takes it for a year in euros. */
+    function withUnit(el: Element, label: string): string {
+      const isPay = /salar|\bpay\b|\bctc\b|compensation|remuneration|\bwages?\b|\bpackage\b/i.test(label);
+      if ((!isPay && !/\bnotice\b|\bto (?:start|join)\b/i.test(label)) || /: amount\W*$/i.test(label)) return label; // the lists beside an amount are questions of their own
+      const words = (text: string): string[] => normalize(text).toLowerCase().match(/[€$£₹]|\p{L}+/gu) ?? [];
+      const known = (text: string) => words(text).length > 0 && words(text).every((word) => UNITS.has(word)) && !/\d/.test(text);
+      const units: string[] = [];
+      const add = (text: string) => { if (!words(text).every((word) => words([label, ...units].join(" ")).includes(word))) units.push(normalize(text)); };
+      const box = el.getBoundingClientRect();
+      const inLine = (text: Node) => { const range = document.createRange(); range.selectNode(text); const at = range.getBoundingClientRect(); return box.top < (at.top + at.bottom) / 2 && (at.top + at.bottom) / 2 < box.bottom; };
+      for (let around = el.parentElement, out = 0; around && !units.length && out < 3 && around.tagName !== "FORM" && !deep("input:not([type=hidden], [type=radio], [type=checkbox]), textarea", around).some((one) => one !== el && isEligibleControl(one)); around = around.parentElement, out++) {
+        const alone = !hasOtherControl(around, el);
+        const texts = document.createTreeWalker(around, NodeFilter.SHOW_TEXT);
+        for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+          const [said, at] = [normalize(text.textContent), text.parentElement!];
+          if (!words(said).length || at.closest(`select, script, style, ${DRAWN}`) || !isVisibleNode(at)) continue;
+          if (known(said) && !at.closest("label, legend, button")) add(said);
+          else if (isPay && alone && inLine(text) && !/\d/.test(said) && words(said).length <= 3 && !/^\W*(?:optional|required|info|help|clear)\W*$/i.test(said)) add(said);
+        }
+        if (isPay && alone) for (const [said] of pure(around).matchAll(BY_WHAT)) add(said);
+        // A list of units, or buttons for them: of a pay the one that is chosen counts. A time is left to the person, who may choose another one.
+        for (const list of Array.from(around.querySelectorAll("select"))) if (choices(list).every(known)) (isPay ? [normalize(list.selectedOptions[0]?.textContent)].filter(known) : choices(list)).forEach(add);
+        for (const one of Array.from(around.querySelectorAll(`${DRAWN}, input[type=radio]`))) {
+          const said = labelsOf(one).map(pure)[0] || saysChoice(one);
+          if (known(said) && (!isPay || [one.getAttribute("aria-checked"), one.getAttribute("aria-pressed"), String((one as HTMLInputElement).checked)].includes("true"))) add(said);
+        }
+      }
+      const { placeholder } = el as HTMLInputElement;
+      if (known(placeholder)) add(placeholder);
+      if (isPay) for (const text of [placeholder, ...(el.getAttribute("aria-describedby") ?? "").split(/\s+/).map((id) => byId(el, id))]) for (const [said] of text.matchAll(BY_WHAT)) add(said);
+      return units.length ? label.trim().replace(/(\s*[*\u2731])?$/, (star) => ` (${units.join(" ")})${star}`) : label;
+    }
+
     // Whether radios without a name are one question. A fieldset can hold several: then a choice stands twice, there is
     // another control, or words that are no choice stand between the choices.
     function oneQuestion(radios: Element[], options: string[]): boolean {
       const box = radioBox(radios[0]);
       if (!box || new Set(options).size < radios.length) return false;
       if (box.getAttribute("role") === "radiogroup") return true;
-      const range = document.createRange();
-      range.setStartBefore(radios[0]);
-      range.setEndAfter(radios[radios.length - 1]);
-      const between = range.cloneContents();
-      between.querySelectorAll("label[for], label:has(input)").forEach((label) => label.remove());
-      return !hasOtherControl(box, radios[0]) && !normalize(between.textContent);
+      return !hasOtherControl(box, radios[0]) && !wordsBetween(radios, () => "");
     }
+
+    const [askYes, ...agree] = [asksYes, ...consent].map(([source, flags]) => new RegExp(source, flags));
+    const agrees = (text: string) => agree.some((way) => way.test(text));
+    /** A question with the words over its choices in which somebody agrees to something. Without them nobody sees what a "Yes" is for. */
+    function withAgreed(question: string, over: string): string {
+      const bare = (text: string) => normalize(text.replace(/[*\u2731]/g, " ")), asked = bare(question);
+      if (asked.includes(bare(over))) return question; // it is the question itself
+      const all = normalize(over).match(/[^.!?]+[.!?]*/g) ?? [];
+      const agreed = all.filter((one) => agrees(one) || (one.includes("?") && askYes.test(one.trim())));
+      const said = agreed.length ? agreed.filter((one) => !asked.includes(bare(one))).join(" ").trim() : agrees(all.join("")) ? normalize(over) : "";
+      return said ? withWords(question, said) : question;
+    }
+    const withWords = (question: string, more: string) => normalize(question).replace(/([?:.!])?(\s*[*\u2731])?$/, (_, end = ":", star = "") => `${end} ${more}${star}`);
 
     // The QUESTION of a radio group, NOT the first option's label: the group's own label or legend, else the first label
     // or heading near it that is not one of the options.
-    function groupLabel(firstRadio: Element, options: string[]): string {
+    const groupLabel = (first: Element, options: string[], title = titleOver(first, options)) => withAgreed(title, wordsBefore(labelsOf(first).find((one) => one.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING) ?? first, true, 3000));
+    function titleOver(firstRadio: Element, options: string[]): string {
       const rg = firstRadio.closest("[role=radiogroup], fieldset");
       if (rg) {
         const al = rg.getAttribute("aria-label");
@@ -411,16 +561,81 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
           'label, legend, h1, h2, h3, h4, h5, h6, [class*="question-title" i], [class*="heading" i], [class*="label" i], [class*="title" i], [class*="question" i]',
         );
         for (const c of Array.from(cands)) {
-          if (!isVisibleNode(c)) continue;
+          if (!isVisibleNode(c) || c.closest(DRAWN)) continue;
           const t = c.querySelectorAll("input[type=radio]").length > 1 ? textWithoutRadios(c) : pure(c);
           // Compared in full: cut at 160 characters, a real question could look like an option, or a long option like
           // the question.
           if (t && t.length > 2 && !optSet.has(t.toLowerCase()) && !isUuid(t) && !isGenericPh(t)) return t;
         }
       }
-      const words = normalize(wordsBefore(firstRadio));
+      // The name of a box that holds these choices and nothing else. With other words in there it is the name of a part of the page, and the words are the question.
+      let name = "";
+      for (let box = firstRadio.parentElement; !name && box && box.tagName !== "FORM" && !hasOtherControl(box, firstRadio); box = box.parentElement) {
+        name = named(nameOf(box));
+        const range = document.createRange();
+        range.setStart(box, 0);
+        range.setEndBefore(labelsOf(firstRadio)[0] ?? firstRadio);
+        if (name && !named(normalize(range.toString()).replace(name, ""))) return name;
+      }
+      const words = normalize(wordsBefore(firstRadio, true));
       const [first] = options; // "Can you travel? Yes ( ) No ( )" asks "Can you travel?"
-      return named(first && words.toLowerCase().endsWith(first.toLowerCase()) ? words.slice(0, -first.length) : words);
+      return named(first && words.toLowerCase().endsWith(first.toLowerCase()) ? words.slice(0, -first.length) : words) || name;
+    }
+
+    /** Whether these choices can be one column of a question that has several: "India" and "Europe" under "Which city?". Then each heading looks like a question, and nobody can tell which choices go together. */
+    function isColumn(box: Element, css: string, heading: string): boolean {
+      const asks = /[?:*\u2731]\W*$/;
+      if (box.matches(GROUP) || asks.test(heading)) return false;
+      const held = deep(css, box).length;
+      let out = box.parentElement!;
+      while (out.parentElement && out.tagName !== "FORM" && deep(css, out).length === held) out = out.parentElement;
+      const [first, ...more] = deep(css, out);
+      if (more.length < held) return false;
+      const range = document.createRange();
+      range.setStart(out, 0);
+      for (const one of deep("input:not([type=hidden]), textarea, select, button, [contenteditable]", out)) if (one !== first && one.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING) range.setStartAfter(one);
+      range.setEndBefore(first);
+      const [words, title] = [normalize(range.toString()), normalize(titleOver(first, deep(css, choiceBox(first) ?? first).map(saysChoice)))];
+      return asks.test(words.endsWith(title) ? words.slice(0, -title.length || undefined) : words);
+    }
+    type Asked = { title: string; boxes: Element[] } | null;
+    const asked = new Map<Element, { boxes: Element[]; found: Asked | undefined }>();
+    /** Whether the boxes to tick in here are one question. Undefined: nothing in here says so, and it can stand further out. */
+    function askedIn(box: Element, css: string, says: (one: Element) => string): { boxes: Element[]; found: Asked | undefined } {
+      const boxes = deep(css, box);
+      const all = new Set(boxes);
+      const own = boxes.map(says);
+      const judge = (): Asked | undefined => {
+        if (boxes.length === 1 && !/^(yes|no)$/i.test(own[0])) return undefined;
+        if (deep(`input, textarea, select, ${DRAWN}`, box).some((one) => !all.has(one) && isEligibleControl(one) && (!one.matches(DRAWN) || isChoice(one)))) return null;
+        if (new Set(own).size < boxes.length || own.some((text) => !text || agrees(text)) || boxes.some((one) => groupOf(one) !== groupOf(boxes[0])) || wordsBetween(boxes, says)) return null;
+        if (boxes.length > 1 && boxes.some((one) => (one as HTMLInputElement).required || one.getAttribute("aria-required") === "true")) return null;
+        const over = Array.from(box.querySelectorAll('label, legend, h2, h3, h4, h5, h6, [class*="question" i], [class*="label" i], [class*="title" i]')).reverse().find((node) => isVisibleNode(node) && !!(node.compareDocumentPosition(boxes[0]) & Node.DOCUMENT_POSITION_FOLLOWING) && !node.contains(boxes[0])
+          && !(node as HTMLLabelElement).control && pure(node).length > 2 && (node.matches("label, legend") || /[?:]\W*$|[*\u2731]$/.test(pure(node))));
+        if (!over) {
+          const words = normalize(wordsBefore(boxes[0], true));
+          return /[?*\u2731]$/.test(words) ? { title: words, boxes } : undefined;
+        }
+        const range = document.createRange();
+        range.setStartAfter(over);
+        range.setEndBefore(labelsOf(boxes[0]).find((one) => one.compareDocumentPosition(over) & Node.DOCUMENT_POSITION_PRECEDING) ?? boxes[0]);
+        const more = normalize(labelsOf(boxes[0]).length ? range.toString() : range.toString().replace(own[0], ""));
+        const title = withAgreed(pure(over), more);
+        // What stands between belongs to the question. Behind it one "Yes" can be for either, and nobody reads a page of terms in here.
+        if (!/\p{L}/u.test(more) || title !== pure(over)) return { title, boxes };
+        return boxes.length > 1 && more.length <= 300 ? { title: withWords(title, more), boxes } : null;
+      };
+      return { boxes, found: judge() };
+    }
+    /** The question over boxes to tick that have a name each (JazzHR, Keka), and those boxes. One that is needed by itself, or that agrees to something, is a question of its own. */
+    function underQuestion(el: Element, css: string, says: (one: Element) => string): Asked {
+      for (let box = el.parentElement, out = 0, held = 1; box && out < 8 && box !== document.body && box.tagName !== "FORM"; box = box.parentElement, out++) {
+        const { boxes, found } = asked.get(box) ?? asked.set(box, askedIn(box, css, says)).get(box)!;
+        if (boxes.length > held && held > 1) return null; // further out stand the boxes of other questions
+        if (found !== undefined) return found;
+        held = boxes.length;
+      }
+      return null;
     }
 
     const tagged = new Map(deep("[data-co-field]").map((el) => [el, el.getAttribute("data-co-field")!] as const));
@@ -435,7 +650,7 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
     for (const node of deep("input, textarea, select")) if (isTrap(node)) node.setAttribute("data-co-trap", "1");
 
     // Only a star at an end, or "(required)", is the required mark, read on the full label.
-    const starred = (label: string) => /^[*\u2731](?!\s*(required|indicates|mandatory|=))|[*\u2731]$|\(required\)$/i.test(normalize(label));
+    const starred = (label: string) => NEEDED.test(normalize(label)) || /^[*\u2731](?!\s*(required|indicates|mandatory|=))|[*\u2731]$|\(required\)$/i.test(normalize(label));
     const choices = (el: Element) => Array.from((el as HTMLSelectElement).options ?? []).map((o) => clean(o.textContent)).filter((o) => o && !/^\W*((please )?(select|choose|make a selection)\b)|^--|^-\s?none\s?-$/i.test(o));
     const fields: Array<Record<string, unknown>> = [];
     const seenRadio = new Set<Element>();
@@ -449,7 +664,16 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
     // A form that is built of such parts can do without a <form>. Then it has a box for the CV, and a search or a filter has none.
     const apart = (el: Element) => !!hostOf(el) && !closest(el, "form");
     const loose = deep("input").some((el) => apart(el) && (el as HTMLInputElement).type === "file");
-    const els = deep("input, textarea, select, [contenteditable], button, [role=combobox]:is(a, div, span)").filter((el) => !apart(el) || loose).filter((el) => (el.matches("button, a, div[role=combobox], span[role=combobox]") ? listButton(el) : !el.hasAttribute("contenteditable") || (rich(el) && labelFor(el))));
+    // Outside of a form such choices are in the menus of the page and in its box for cookies. A page can also do without any form (Gem).
+    const formless = !deep("form").some((form) => form.querySelector("input:not([type=hidden]), textarea"));
+    const PAGE = 'nav, header, footer, aside, dialog, [role="dialog"], [class*="cookie" i], [id*="cookie" i], [class*="consent" i], [id*="consent" i]';
+    // There its choices stand among its boxes to write in. With none of those, or with one to search in, the choices are the filters of a list.
+    const written = formless ? deep("input:not([type=hidden], [type=radio], [type=checkbox]), textarea, select, [contenteditable]").filter((el) => !el.closest(PAGE) && isEligibleControl(el)) : [];
+    let among: Element | null = written.length > 1 || (written[0] as HTMLInputElement)?.type === "file" ? written[0] : null;
+    while (among && !written.every((el) => isIn(el, among!))) among = among.parentElement ?? hostOf(among) ?? null;
+    const inForm = (el: Element) => !!closest(el, "form") || (!!among && isIn(el, among) && !el.closest(PAGE));
+    const seenChoice = new Set<Element>();
+    const els = deep(`input, textarea, select, [contenteditable], button, [role=combobox]:is(a, div, span), ${DRAWN}`).filter((el) => !apart(el) || loose).filter((el) => (el.matches(DRAWN) && !isList(el) ? isChoice(el) && inForm(el) : el.matches("button, a, div[role=combobox], span[role=combobox]") ? listButton(el) : !el.hasAttribute("contenteditable") || (rich(el) && labelFor(el))));
     let n = 0;
 
     for (const el of els) {
@@ -458,6 +682,7 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
       if (!isEligibleControl(el)) {
         // Listed without a mark on it: what is written behind the drawn one would not be seen, so this one is theirs to do.
         const hidden = el.matches("select, textarea") && ![...editors.values()].some(({ of }) => of === el) ? behind(el) : null;
+        if (handsOn(el) && (el as HTMLInputElement).required && fields.at(-1)?.combobox) fields.at(-1)!.required = true; // it stands behind its list
         if (hidden) fields.push({ id: `co${n++}`, type: tag === "select" ? "select" : "textarea", label: title(hidden.label), required: (el as HTMLSelectElement).required || starred(hidden.label), options: choices(el) });
         continue;
       }
@@ -477,6 +702,55 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
       const nativeId = (el as HTMLElement).id || undefined;
       const nativeName = (el as HTMLInputElement).name || undefined;
       const fid = `co${n++}`;
+
+      if (el.matches(DRAWN) && !isList(el)) {
+        if (seenChoice.has(el)) {
+          n--;
+          continue;
+        }
+        const kind = el.matches('[role="radio"]') ? '[role="radio"]' : el.matches(PRESSED) ? PRESSED : ':is([role="checkbox"], [role="switch"])';
+        const css = `${kind}:not(input)`;
+        const box = choiceBox(el);
+        const own = saysChoice(el);
+        const ticks = kind !== '[role="radio"]' && kind !== PRESSED;
+        const group = ticks ? closest(el, '[role="group"]:is([aria-label], [aria-labelledby])') : null;
+        const members = group ? deep(css, group) : [];
+        // A group with other boxes in it is a part of the form, not a question.
+        const alone = members.length > 0 && !members.some((one) => agrees(saysChoice(one))) && !deep(`input, textarea, select, ${DRAWN}`, group!).some((one) => !members.includes(one) && isEligibleControl(one) && (!one.matches(DRAWN) || isChoice(one)));
+        const under = !ticks ? null : alone ? { title: groupLabel(el, [], nameOf(group!)), boxes: members } : underQuestion(el, css, saysChoice);
+        const all = (box ? deep(css, box).filter((one) => choiceBox(one) === box) : under?.boxes ?? [el]).filter(isChoice);
+        all.forEach((one) => seenChoice.add(one));
+        const shown = all.filter(isEligibleControl);
+        // A choice behind which the form would be sent is theirs to press, so it gets no handle.
+        const sends = shown.some((one) => one.matches("button") && (one as HTMLButtonElement).type === "submit" && !!(one as HTMLButtonElement).form);
+        const mark = (one: Element, option?: string) => {
+          if (!sends) one.setAttribute("data-co-field", fid);
+          if (!sends && option) one.setAttribute("data-co-option", option);
+        };
+        if (ticks && !under) {
+          const raw = normalize(el.getAttribute("aria-label")) || (/^(on|off)$/i.test(own) ? labelFor(el) : own || labelFor(el));
+          mark(el);
+          fields.push({ id: fid, type: "checkbox", label: title(raw), required: requiredFor(raw), nativeId });
+          continue;
+        }
+        const options = shown.map((one) => clean(saysChoice(one)));
+        const raw = under?.title ?? groupLabel(el, options);
+        const needed = requiredFor(raw) || box?.getAttribute("aria-required") === "true" || group?.getAttribute("aria-required") === "true";
+        // As with the radios: what cannot be told apart is left to the person. Buttons without a question over them are none.
+        const clear = options.every(Boolean) && new Set(options).size === options.length && (ticks || (options.length > 1 && !isColumn(box!, css, raw)));
+        if (kind === PRESSED && (!clear || !title(raw))) {
+          n--;
+          continue;
+        }
+        if (!clear) {
+          fields.push({ id: fid, type: "radio", label: "", required: needed, options: [] });
+          continue;
+        }
+        shown.forEach((one, i) => mark(one, options[i]));
+        const several = kind === PRESSED ? /\b(?:all that apply|one or more|more than one|multiple|as many)\b/i.test(raw) : ticks;
+        fields.push({ id: fid, type: several ? "checkbox" : "radio", label: title(raw), required: needed, options });
+        continue;
+      }
 
       if (isCombobox) {
         el.setAttribute("data-co-field", fid);
@@ -550,11 +824,13 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
         const set = el.closest("fieldset");
         const inSet = Array.from(set?.querySelectorAll("input, textarea, select") ?? []) as HTMLInputElement[];
         const ownNames = inSet.every((box) => box.type === "checkbox") && new Set(inSet.map((box) => box.name)).size === inSet.length;
-        const setTitle = ownNames ? pure(set?.querySelector('legend, [class*="question-title" i], [class*="heading" i]') ?? null) : "";
+        const ofSet = ownNames ? pure(set?.querySelector('legend, [class*="question-title" i], [class*="heading" i]') ?? null) : "";
         // Decided on every box, so a group with one option hidden keeps its question.
-        const allBoxes = setTitle ? inSet : boxName
+        const named = ofSet ? inSet : boxName
           ? Array.from(near(el).querySelectorAll(`input[type=checkbox][name="${CSS.escape(boxName)}"]`)).filter((box) => sameForm(box, el))
           : [el];
+        const under = ofSet || named.length > 1 ? null : underQuestion(el, "input[type=checkbox]", (box) => clean(labelFor(box)));
+        const [setTitle, allBoxes] = under ? [under.title, under.boxes] : [ofSet, named];
         if (allBoxes.length > 1 || setTitle) {
           if (seenCheckbox.has(el)) {
             n--;
@@ -577,14 +853,12 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
             return text || value;
           };
           const options = boxes.map((box, i) => optionText(box, i)).filter(Boolean);
-          // The same words as the fill step in session.ts.
-          const consentLabel = (text: string) => /\b(i (have )?read|i agree|i consent|i accept|consent to|privacy notice|terms|gdpr|data protection)\b/i.test(text);
           boxes.forEach((box, i) => {
             box.setAttribute("data-co-field", fid);
             const shown = optionText(box, i) || String(i);
             box.setAttribute("data-co-option", shown);
             // A shared consent sentence was replaced by the value above, so mark the box from its own words.
-            if (consentLabel(fullLabels[i] || "") || consentLabel(shown)) box.setAttribute("data-co-consent", "1");
+            if (agrees(fullLabels[i] || "") || agrees(shown)) box.setAttribute("data-co-consent", "1");
           });
           const matchTexts = shared
             ? options
@@ -609,7 +883,7 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
       const type = tag === "textarea" || rich(el) ? "textarea" : ["email", "tel", "url", "number", "date", "checkbox", "file", "password"].includes(itype) ? itype : "text";
       // pattern="[0-9]{10}" says it too
       const ml = Math.max((el as HTMLInputElement).maxLength, 0) || Number((el as HTMLInputElement).pattern?.match(/^\^?(?:\[0-9\]|\\d)\{(?:\d+,)?(\d+)\}\$?$/)?.[1]);
-      const labelRaw = labelFor(el);
+      const labelRaw = type === "number" || type === "text" ? withUnit(el, labelFor(el)) : labelFor(el);
       const label = title(labelRaw);
       fields.push({
         id: fid,
@@ -657,8 +931,34 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
       // Claude can have marked a control that this reading passes over.
       if (again) for (const [el, id] of tagged) if (!el.hasAttribute("data-co-field") && left.some((one) => one.id === id)) el.setAttribute("data-co-field", id);
     }
-    return { title: document.title, fields };
-  }, known.map(({ id, label, nativeName, nativeId }) => ({ id, label, name: nativeName ?? nativeId })));
+    // A page can have a second form, for news or for a message to the company. What stands around each says which one is which.
+    const groups = new Map<Element, { first: Element; ids: string[] }>();
+    const firsts = new Map(deep("[data-co-field]").reverse().map((el) => [el.getAttribute("data-co-field")!, el]));
+    for (const { id } of fields) {
+      const first = firsts.get(String(id));
+      const form = first && closest(first, "form");
+      if (form) groups.set(form, { first: groups.get(form)?.first ?? first, ids: [...groups.get(form)?.ids ?? [], String(id)] });
+    }
+    const forms = Array.from(groups, ([form, { first, ids }]) => {
+      const heads = (box: Element) => Array.from(box.querySelectorAll("h1, h2, h3, h4, legend")).filter((one) => isVisibleNode(one) && !!(one.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING));
+      let above = heads(form);
+      for (let box = form.parentElement, out = 0; !above.length && box && out < 3 && box !== document.body; box = box.parentElement, out++) above = heads(box);
+      return {
+        ids,
+        buttons: Array.from(form.querySelectorAll("button:not([type=button], [type=reset]), input[type=submit]")).map((one) => normalize(one.tagName === "INPUT" ? (one as HTMLInputElement).value : one.textContent || one.getAttribute("aria-label"))).filter(Boolean),
+        heading: normalize(above[above.length - 1]?.textContent),
+        aside: !!form.closest('footer, aside, nav, [role="contentinfo"], [role="complementary"]'),
+      };
+    });
+    return { title: document.title, fields, forms };
+  }, { known: known.map(({ id, label, nativeName, nativeId }) => ({ id, label, name: nativeName ?? nativeId })), consent: CONSENT.map(({ source, flags }) => [source, flags]), asksYes: [ASKS_A_YES.source, ASKS_A_YES.flags] });
 
-  return { title: data.title, url: ctx.url(), fields: data.fields as ApplyField[] };
+  const all = data.fields as ApplyField[];
+  const asks = (ids: string[]) => all.filter(({ id }) => ids.includes(id));
+  // One for something else goes, and only beside one that says it is for the job.
+  const says = data.forms.map((form) => ({ ids: form.ids, what: whatFor(form, asks(form.ids)) }));
+  const others = says.some(({ what }) => what === "job") ? says.filter(({ what }) => what === "other" || what === "news").flatMap(({ ids }) => ids) : [];
+  const fields = all.filter(({ id }) => !others.includes(id));
+  const around = data.forms.filter(({ ids }) => fields.some(({ id }) => ids.includes(id))).sort((a, b) => b.ids.length - a.ids.length)[0];
+  return { title: data.title, url: ctx.url(), fields, around };
 }

@@ -66,3 +66,22 @@ export function pickApplyControl(names) {
   if (!fits.length || NOT_NOW.test(fits[0].name)) return -1;
   return (fits.find(({ name }) => name.search(SAYS_APPLY) === 0 && !NOT_NOW.test(name)) ?? fits[0]).at;
 }
+
+/** What only an application asks. */
+export const asksOfWork = (label = "") => /resume|résumé|\bcv\b|cover letter|linkedin|github|why |portfolio|sponsorship|relocat/i.test(label);
+const AN_APPLICATION = /(?<!\p{L})(?:applications?|bewerbung|candidatures?|candidatura|sollicitatie|aplikacja)(?!\p{L})/iu;
+/** A button or a heading over boxes for news, or for a call. */
+const FOR_NEWS = /\bsubscri|newsletter|\bjob alerts?\b|\bnew jobs\b|\b(?:book|request|get|schedule) (?:a |your )?(?:demo|quote|call|brochure)|call ?back|\babonn|suscri|iscriviti/i;
+/** Over boxes for a message, or for later. A company can take applications this way too, so these only say that a form behind Apply comes first. */
+const SOMETHING_ELSE = /\bsign ?up\b|\bcontact (?:us|sales|form)\b|\b(?:send|leave|write|drop)(?: us| me)?(?: a| your)? (?:message|line|note)\b|get in touch|talent (?:pool|community|network)|\b(?:have|any) (?:a )?questions?\b|\bdownload\b|nachricht senden|kontaktformular|envoyer (?:un|le|votre) message|enviar (?:un )?mensaje|invia (?:un )?messaggio/i;
+
+/**
+ * What a form is for, by what it asks and by the words around it: "job", "news", "other" for a message or a place at the edge of the page, or null when nothing says it.
+ * @param {{ buttons: string[], heading: string, aside: boolean } | undefined} around @param {{ label?: string, type?: string }[]} fields what it asks
+ */
+export function whatFor({ buttons, heading, aside } = { buttons: [], heading: "", aside: false }, fields = []) {
+  if (fields.some(({ type, label }) => type === "file" || asksOfWork(label))) return "job";
+  if ([...buttons, heading].some((text) => !OTHER_WAY.test(text) && (SAYS_APPLY.test(text) || AN_APPLICATION.test(text)))) return "job";
+  const says = (/** @type {RegExp} */ what) => what.test(heading) || (buttons.length > 0 && buttons.every((text) => what.test(text)));
+  return says(FOR_NEWS) ? "news" : aside || says(SOMETHING_ELSE) ? "other" : null;
+}

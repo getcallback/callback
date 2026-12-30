@@ -187,7 +187,7 @@ function careerPage(careerUrl, blockedHref, closed, options = {}) {
     url: () => current,
     evaluate: async () => {
       if (options.formAfterRedirect && String(current).includes("myworkdayjobs")) {
-        return { title: "Role", fields: [{ id: "co0", type: "email", label: "Email", required: true }] };
+        return { title: "Role", fields: [{ id: "co0", type: "email", label: "Email", required: true }], forms: [] };
       }
       throw new Error("document is not defined");
     },
