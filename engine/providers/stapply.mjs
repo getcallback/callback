@@ -15,6 +15,7 @@
 //     provider: stapply
 //     systems: [greenhouse, ashby]   # optional; the default is SYSTEMS below
 //     enough: 300                    # optional; start no further system once this many jobs are found
+//     seen: true                     # optional; say when the index last saw each job, as `seenAt`
 //     enabled: true
 //
 // Rows without a date are left out, because an old one cannot be told from a new one. SuccessFactors (UNDATED) is the
@@ -117,8 +118,8 @@ export default {
           return job?.title && job.company && titleWanted(job.title) && (placeWanted(job) || placeWanted(jobAt(i, true))) ? [i] : [];
         });
         if (!kept.length) continue;
-        const [{ url: links }, { is_remote: remote }, { is_stale: gone }] = await Promise.all([group.columns(['url']), group.columns(['is_remote']), group.columns(['is_stale'])]);
-        for (const i of kept) if (!gone[i] && /^https:\/\//.test(links[i] ?? '')) jobs.push({ ...jobAt(i, Boolean(remote[i])), url: links[i] });
+        const [{ url: links }, { is_remote: remote }, { is_stale: gone }, { fetched_at: seen }] = await Promise.all([group.columns(['url']), group.columns(['is_remote']), group.columns(['is_stale']), /** @type {any} */ (entry).seen ? group.columns(['fetched_at']) : /** @type {any} */ ({})]);
+        for (const i of kept) if (!gone[i] && /^https:\/\//.test(links[i] ?? '')) jobs.push({ ...jobAt(i, Boolean(remote[i])), url: links[i], ...(seen && { seenAt: toEpochMs(seen[i]) }) });
       }
     };
 

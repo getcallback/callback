@@ -25,9 +25,9 @@ export function refusesSoftware(url) {
 /** The same for a site of jobs. Notion holds pages of every kind, so a link there says nothing about a job. */
 export const refusedJobSite = (url) => { const name = refusesSoftware(url); return name !== 'Notion Sites' && name; };
 
-/** Whether an entry of portals.yml points at a place whose rules keep software out. */
+/** The name of the site when an entry of portals.yml points at a place whose rules keep software out, or false. */
 export function refusedEntry({ name, provider, careers_url, api }, { refused } = loadSources()) {
-  return Boolean(refusesSoftware(careers_url) || refusesSoftware(api)) || refused.some((no) => no.name === name || (no.provider && no.provider === provider));
+  return refusesSoftware(careers_url) || refusesSoftware(api) || (refused.find((no) => no.name === name || (no.provider && no.provider === provider))?.name ?? false);
 }
 
 /** Whether the site's own robots.txt closes this address to everyone. One that is missing or does not answer closes nothing. */

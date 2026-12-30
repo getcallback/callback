@@ -12,6 +12,7 @@ const { loadApplications } = await import('../../agent/applications.mjs');
 const { toCheck } = await import('../../agent/grounding.mjs');
 const { loadKit } = await import('../../agent/kits.mjs');
 const { loadPost } = await import('../../agent/job-reads.mjs');
+const { linksNow } = await import('../../agent/links.mjs');
 test.after(() => rmSync(root, { recursive: true, force: true }));
 
 test('the demo fills every list, and never writes over a folder with something in it', async () => {
@@ -20,6 +21,7 @@ test('the demo fills every list, and never writes over a folder with something i
   assert.deepEqual([...views].sort(), ['applied', 'best', 'closed', 'fake', 'passed', 'stretch', 'weak']);
   const stages = new Set(loadApplications(root).map((a) => a.stage));
   for (const stage of ['interview', 'applied', 'looked', 'closed']) assert.ok(stages.has(stage), stage);
+  assert.equal(linksNow(root).length, 3, 'and the page of jobs that only they can open');
   assert.doesNotMatch(readFileSync(path.join(root, 'data', 'job-reads.jsonl'), 'utf8'), /https:\/\/(?!jobs\.example\.com)/);
   await assert.rejects(makeDemo(root, { pdfs: false }), /not empty/);
 });

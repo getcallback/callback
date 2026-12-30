@@ -27,7 +27,6 @@ import { visibleMarkup } from './posting-guard.mjs';
 import { isWorkModelOnly } from './providers/greenhouse.mjs';
 import { buildLocation } from './providers/hirehive.mjs';
 import { isZohoRecordClosed, parseZohoDetailPage } from './providers/zoho-recruit.mjs';
-import { extractCandidateOpportunityDetail, extractLocations } from './providers/ultipro.mjs';
 import { postedAtFromDetail } from './providers/workday.mjs';
 import { DEFAULT_USER_AGENT } from './user-agent.mjs';
 import { flagValue, hasFlag, validateFlags } from './lib/cli-flags.mjs';
@@ -463,95 +462,6 @@ export function normalizeHireHiveJob(json, id, postingUrl, textCap = JD_TEXT_CAP
   };
 }
 
-// Read off rendered pages: the board explains these numbers nowhere.
-const ULTIPRO_WORK_MODELS = { 0: 'Hybrid', 1: 'On-site', 2: 'Remote' };
-
-// In the order and the words of the page's Qualifications section.
-const ULTIPRO_CRITERIA = [
-  ['SkillCriteria', 'Skill', (c) => [c.SkillName, c.MinimumScaleValueCode && c.MinimumScaleValueCode !== 'NONE' ? c.MinimumScaleValueDescription : '', c.SkillDescription]],
-  ['BehaviorCriteria', 'Behavior', (c) => [c.BehaviorName, c.BehaviorDescription]],
-  ['MotivationCriteria', 'Motivation', (c) => [c.MotivationName, c.MotivationDescription]],
-  ['EducationCriteria', 'Education', (c) => [c.DegreeName && `${c.DegreeName} or better${c.MajorName ? ` in ${c.MajorName}${c.Related ? ' or related field' : ''}` : ''}`]],
-  ['WorkExperienceCriteria', 'Experience', (c) => [ultiproYears(c.MinimumRequiredYears, c.MaximumRequiredYears), c.Description]],
-  ['LicenseAndCertificationCriteria', 'License or certification', (c) => [c.LicenseAndCertificationName]],
-];
-
-function ultiproYears(min, max) {
-  if (Number.isFinite(min) && Number.isFinite(max)) return `${min}-${max} years`;
-  if (Number.isFinite(min)) return `${min} years`;
-  return Number.isFinite(max) ? `Up to ${max} years` : '';
-}
-
-/**
- * UltiPro (UKG Pro Recruiting). There is no API for one posting, but the page holds its record. Another id, a changed
- * page or no record gives null.
- *
- * Qualifications go before the description: compactText cuts the end, and requirements must not be what it cuts.
- *
- * @param {any} html - the detail page's body
- * @param {string} id - the posting's opportunityId, lower-cased as the rung requests it
- * @param {string} postingUrl
- * @param {number} [textCap]
- */
-export function normalizeUltiproJob(html, id, postingUrl, textCap = JD_TEXT_CAP) {
-  let record;
-  try {
-    const found = extractCandidateOpportunityDetail(html, id);
-    if (found.status !== 'ok') return null;
-    record = found.detail;
-  } catch {
-    return null;
-  }
-  const body = jdHtmlToText(record.Description);
-
-  const str = (v) => (typeof v === 'string' && v.trim() ? v.replace(/\s+/g, ' ').trim() : '');
-  const meta = [];
-  const location = extractLocations(record.Locations);
-  if (location) meta.push(`Location: ${location}`);
-  const workModel = ULTIPRO_WORK_MODELS[record.JobLocationType];
-  if (workModel) meta.push(`Work model: ${workModel}`);
-  if (typeof record.FullTime === 'boolean') meta.push(`Job type: ${record.FullTime ? 'Full time' : 'Part time'}`);
-  if (str(record.JobCategoryName)) meta.push(`Job category: ${str(record.JobCategoryName)}`);
-  const pay = record.PayRangeVisible === true ? record.PayRange : null;
-  if (str(pay?.PayRangeMinimum) && str(pay?.PayRangeMaximum)) {
-    meta.push(`Pay range: ${str(pay.PayRangeMinimum)} to ${str(pay.PayRangeMaximum)} ${str(record.PayRangeCurrencyCode)}`.trim());
-  }
-  const amount = record.CompensationAmount;
-  if (str(amount?.Value)) {
-    const salaried = record.Salaried === true;
-    meta.push(`${salaried ? 'Salary' : 'Pay'}: ${[str(amount.Value), str(amount.Code), salaried ? 'per year' : ''].filter(Boolean).join(' ')}`);
-  }
-  if (typeof record.TravelRequired === 'boolean') {
-    const travel = str(record.TravelDescription);
-    meta.push(`Travel required: ${record.TravelRequired ? 'Yes' : 'No'}${travel ? ` (${travel})` : ''}`);
-  }
-  const posted = str(record.PostedDate).match(/^\d{4}-\d{2}-\d{2}/);
-  if (posted) meta.push(`Posted: ${posted[0]}`);
-  if (str(record.RequisitionNumber)) meta.push(`Req ID: ${str(record.RequisitionNumber)}`);
-
-  const qualifications = [];
-  for (const [key, label, words] of ULTIPRO_CRITERIA) {
-    const items = Array.isArray(record[key]) ? record[key].filter((c) => c && typeof c === 'object') : [];
-    for (const required of [true, false]) {
-      for (const c of items.filter((item) => (item.Required === true) === required)) {
-        const text = words(c).map(str).filter(Boolean).join(': ');
-        if (text) qualifications.push(`- ${label} (${required ? 'required' : 'preferred'}): ${text}`);
-      }
-    }
-  }
-
-  const title = compactText(str(record.Title), 300);
-  const text = body ? compactText([
-    meta.join('\n'),
-    qualifications.length ? `Qualifications:\n${qualifications.join('\n')}` : '',
-    body,
-  ].filter(Boolean).join('\n\n'), textCap) : '';
-  if (record.OpportunityIsClosed === true) return closedPosting(postingUrl, title, 'UKG OpportunityIsClosed: true', text);
-  if (!body) return null;
-
-  return { url: postingUrl, title, text };
-}
-
 /**
  * HiBob. `jobDescription` names each field by a path that ends in `/jobDescription/{field}`. A company can give the
  * sections names of its own.
@@ -727,7 +637,6 @@ export const JD_FETCHERS = {
   lever: (resolved, url, textCap, timeoutMs) => askApi(resolved, timeoutMs, (json) => normalizeLeverJob(json, url, textCap)),
   smartrecruiters: (resolved, url, textCap, timeoutMs) => askApi(resolved, timeoutMs, (json) => normalizeSmartRecruitersJob(json, url, textCap)),
   'zoho-recruit': (resolved, url, textCap, timeoutMs) => askApi(resolved, timeoutMs, (html) => normalizeZohoJob(html, resolved.parts.id, url, textCap)),
-  ultipro: (resolved, url, textCap, timeoutMs) => askApi(resolved, timeoutMs, (html) => normalizeUltiproJob(html, resolved.parts.id, url, textCap)),
   hirehive: (resolved, url, textCap, timeoutMs) => askApi(resolved, timeoutMs, (json) => normalizeHireHiveJob(json, resolved.parts.id, url, textCap)),
   hibob: (resolved, url, textCap, timeoutMs) => askApi(resolved, timeoutMs, (json) => normalizeHibobJob(json, url, textCap)),
   '4dayweek': fourDayWeek,

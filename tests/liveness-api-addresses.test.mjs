@@ -7,7 +7,6 @@ import { openOnBoard, resolveAtsApi } from '../engine/liveness-api.mjs';
 
 const UUID = '2f4f6cd5-2ad8-4a0c-847b-5b3c12cc63e9';
 const ZOHO = '100000000001853029';
-const UKG = '/EXA1000EXCO/JobBoard/0c8a6f9e-2b1d-4e57-9a3c-5d7f1e2b4c60';
 const ORACLE = 'https://acme.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1';
 const CXS = 'https://acme.wd3.myworkdayjobs.com/wday/cxs/acme/External/job/Berlin/QA-Engineer_R0419758-1';
 const WORKDAY = 'https://acme.wd3.myworkdayjobs.com/en-US/External/job/Berlin/QA-Engineer_R0419758-1';
@@ -52,10 +51,6 @@ const ADDRESSES = {
     const page = `https://acme.zohorecruit.${end}/jobs/Careers/${ZOHO}`;
     return [page, [page, `${page}/`, `${page}/Senior-Engineer`, `${page}?gh_jid=42`]];
   })),
-  ultipro: Object.fromEntries(['recruiting.ultipro.com', 'recruiting2.ultipro.com', 'recruiting.ultipro.ca'].map((host) => {
-    const page = `https://${host}${UKG}/OpportunityDetail?opportunityId=${UUID}`;
-    return [page, [page, `${page}&source=LinkedIn`, page.replace('Detail?', 'Detail/?'), page.replace(UUID, UUID.toUpperCase())]];
-  })),
   hirehive: {
     'https://acme.hirehive.com/api/v2/jobs/job_Ab12Cd': ['', '/', '?source=google_jobs_apply', '?gh_jid=42'].map((end) => `https://acme.hirehive.com/backend-engineer-berlin-Ab12Cd${end}`),
     'https://acme.hirehive.com/api/v1/jobs/214176': ['https://acme.hirehive.com/job/214176/backend-engineer', 'https://ACME.hirehive.com/job/214176/'],
@@ -75,11 +70,10 @@ const NOTHING = [
   'https://acme.wd1.myworkdayjobs.com/External/job/Berlin/Role..R1', 'https://acme.notworkdayjobs.com/External/job/Berlin/Role_R1', 'https://www.myworkdaysite.com/recruiting/acme/External/job/Remote/Role_R1', 'https://wd5.myworkdaysite.com/acme/External/job/Remote/Role_R1', 'https://wd5.myworkdaysite.com/recruiting/acme/External/job/Remote/Role..R1',
   'https://jobs.smartrecruiters.com.evil.test/Acme/123-title', `${ORACLE}/jobs`,
   'https://acme.zohorecruit.com/jobs/Careers', 'https://acme.zohorecruit.com/recruit/Portal.na', `https://acme.zohorecruit.com.evil.test/jobs/Careers/${ZOHO}`, `https://acme.evilzohorecruit.com/jobs/Careers/${ZOHO}`, `https://acme.zohorecruit.xyz/jobs/Careers/${ZOHO}`, `https://acme.zohorecruit.com/jobs/%2e%2e/${ZOHO}`, 'https://acme.zohorecruit.com/jobs/Careers/not-an-id',
-  `https://recruiting2.ultipro.com${UKG}/`, `https://recruiting2.ultipro.com${UKG}/OpportunityDetail`, `https://recruiting2.ultipro.com${UKG}/OpportunityDetail?opportunityId=12345`, `https://recruiting2.ultipro.com${UKG}/OpportunityDetail?opportunityId=${UUID}0`, `https://recruiting.ultipro.com.evil.example${UKG}/OpportunityDetail?opportunityId=${UUID}`, `https://recruiting2.ultipro.com/EXA%2F..%2FX/JobBoard/${UUID}/OpportunityDetail?opportunityId=${UUID}`,
   'https://acme.hirehive.com/', 'https://acme.hirehive.com/Embed', 'https://acme.hirehive.com/backend-engineer-berlin-Ab12Cd/apply', 'https://acme.hirehive.com/job/abc/x', 'https://www.hirehive.com/pricing-plans', 'https://app.hirehive.com/some-path', 'https://acme.hirehive.com.evil.test/backend-engineer-Ab12Cd', 'https://evilhirehive.com/backend-engineer-Ab12Cd',
   'https://acme.careers.hibob.com/jobs', 'https://acme.careers.hibob.com/jobs/12345', `https://acme.careers.hibob.com/jobs/${UUID}/apply/extra`, `https://acme.careers.hibob.com.evil.example/jobs/${UUID}`, `https://careers.hibob.com/jobs/${UUID}`,
   // Plain http, where the address is built from the page's own parts.
-  ...[`https://jobs.lever.co/acme/${UUID}`, `https://jobs.ashbyhq.com/acme/${UUID}`, 'https://boards.greenhouse.io/acme/jobs/1', 'https://apply.workable.com/acme/j/ABC12345', WORKDAY, `https://acme.zohorecruit.com/jobs/Careers/${ZOHO}`, `https://recruiting2.ultipro.com${UKG}/OpportunityDetail?opportunityId=${UUID}`, 'https://acme.hirehive.com/backend-engineer-Ab12Cd', `https://acme.careers.hibob.com/jobs/${UUID}`].map((url) => url.replace('https:', 'http:')),
+  ...[`https://jobs.lever.co/acme/${UUID}`, `https://jobs.ashbyhq.com/acme/${UUID}`, 'https://boards.greenhouse.io/acme/jobs/1', 'https://apply.workable.com/acme/j/ABC12345', WORKDAY, `https://acme.zohorecruit.com/jobs/Careers/${ZOHO}`, 'https://acme.hirehive.com/backend-engineer-Ab12Cd', `https://acme.careers.hibob.com/jobs/${UUID}`].map((url) => url.replace('https:', 'http:')),
   // The number of another job board's job that was left in the link says nothing about this one.
   ...['https://acme.recruitee.com/o/engineer', 'https://acme.jobs.personio.de/job/12345', 'https://careers-acme.icims.com/jobs/1234/engineer/job', 'https://jobs.jobvite.com/acme/job/oABC12', 'https://acme.teamtailor.com/jobs/123-engineer', 'https://acme.breezy.hr/p/abc-engineer', 'https://acme.bamboohr.com/careers/12', `https://ats.rippling.com/acme/jobs/${UUID}`, 'https://jobs.workable.com/view/abc/engineer', `http://jobs.lever.co/acme/${UUID}`, `http://acme.careers.hibob.com/jobs/${UUID}`].map((url) => `${url}?gh_jid=42`),
 ];

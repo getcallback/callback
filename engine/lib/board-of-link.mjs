@@ -16,7 +16,6 @@ import { resolveHomerunFeedUrl } from '../providers/homerun.mjs';
 import kula from '../providers/kula.mjs';
 import manatal from '../providers/manatal.mjs';
 import { resolveSite as resolveOracleSite } from '../providers/oraclecloud.mjs';
-import { resolvePaycomClientKey } from '../providers/paycom.mjs';
 import { resolveBoard as resolveTalentlinkBoard } from '../providers/talentlink.mjs';
 import { extractClient as extractTrakstarClient } from '../providers/trakstar.mjs';
 import { resolveWidgetUrl as resolveSoftgardenWidgetUrl } from '../providers/softgarden.mjs';
@@ -24,7 +23,7 @@ import { resolveWidgetUrl as resolveSoftgardenWidgetUrl } from '../providers/sof
 // Their providers read only HTTPS, so an http:// link becomes https://.
 const HTTPS_VENDORS = new Set([
   'adp-workforcenow', 'applicantpro', 'breezy', 'careerpuck', 'comeet', 'csod', 'darwinbox', 'deel', 'gem', 'homerun',
-  'inhire', 'inrecruiting', 'jazzhr', 'jobvite', 'join', 'keka', 'kula', 'manatal', 'oraclecloud', 'paycom',
+  'inhire', 'inrecruiting', 'jazzhr', 'jobvite', 'join', 'keka', 'kula', 'manatal', 'oraclecloud',
   'personio', 'polymer', 'recruitee', 'taleez', 'teamtailor', 'trakstar', 'varbi', 'workable', 'zoho-recruit',
 ]);
 
@@ -95,10 +94,6 @@ export function atsBoardUrlOf(rawUrl, vendor = atsVendorOf(rawUrl)) {
     // …/ms/candidatev2/<companyId>/careers/jobDetails/<id>
     const board = resolveDarwinboxBoard({ careers_url: u.href });
     return board ? `${board.origin}/ms/candidatev2/${board.companyId}/careers/allJobs` : null;
-  } else if (vendor === 'paycom') {
-    // …/portal/<clientKey>/jobs/<id>
-    const key = resolvePaycomClientKey({ careers_url: u.href });
-    return key ? `https://www.paycomonline.net/v4/ats/web.php/portal/${key}/career-page` : null;
   } else if (vendor === 'careerpuck') {
     // /job-board/<permalink>/job/<id>
     const permalink = careerPuckPermalinkOf(u.href);

@@ -24,6 +24,7 @@
 {"name":"Groww","website":"https://groww.in","careers":"https://groww.in/careers","reason":"I can read its board, but it had no engineering job in India or remote when I looked."},
 {"name":"Amazon","website":"https://amazon.com","careers":"https://www.amazon.jobs/en/search","reason":"The terms of its website do not allow software to read its jobs."},
 {"name":"Cisco","website":"https://cisco.com","careers":"https://careers.cisco.com","reason":"The terms of its website do not allow software to read its jobs."},
+{"name":"Oracle","website":"https://oracle.com","careers":"https://eeho.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_45001/jobs","system":"Oracle Cloud","reason":"The terms of its website do not allow software to read its jobs."},
 {"name":"Freshworks","website":"https://freshworks.com","careers":"https://careers.smartrecruiters.com/freshworks","system":"SmartRecruiters","reason":"SmartRecruiters, which runs its board, does not allow software to read it."},
 {"name":"Navi","website":"https://navi.com","careers":"https://navi.turbohire.co/","system":"TurboHire","reason":"TurboHire, which runs its board, does not allow software to read it."},
 {"name":"PayPal","website":"https://paypal.com","careers":"https://paypal.eightfold.ai/careers","reason":"The terms of its website do not allow software to read its jobs."},

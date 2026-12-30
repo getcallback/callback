@@ -21,7 +21,10 @@ export type Pitch = { at: string; need: string; evidence: Fact[]; role: string; 
 
 export type CompanyJob = Pick<AgentJob, "id" | "title" | "place" | "score" | "words" | "view">;
 /** `passed`: a job there is on their Not for me list. `known`: who they know there, and `people` the others. `visa`: the country a job there would take them to. */
-export type CompanyDetailData = { company: CompanyRecord; jobs: CompanyJob[]; fake: Pick<CompanyJob, "id" | "title">[]; passed: boolean; people: Person[]; known: Known[]; visa: Omit<Visa, "answer"> | null; research: Research | null; pitch: Pitch | null; watched: boolean; application: string | null };
+export type CompanyDetailData = { company: CompanyRecord; jobs: CompanyJob[]; fake: Pick<CompanyJob, "id" | "title">[]; passed: boolean; people: Person[]; known: Known[]; visa: Omit<Visa, "answer"> | null; research: Research | null; pitch: Pitch | null; watched: boolean; /** The site that keeps me from their job board, when it is on their list. */ closed: string | null; application: string | null };
+
+/** Why I do not check the jobs of this company. */
+export const keptOut = (company: string, site: string) => `${company.startsWith(site) ? `${company} does not let software read its jobs, so I cannot check them` : `${company} posts its jobs on ${site}, which does not let software in, so I cannot check them`}. Look there yourself.`;
 
 /** What the list needs from a company. The rest is fetched when the company is opened. */
 export type CompanyRow = Pick<CompanyRecord, "name" | "what" | "segment" | "stage" | "fit" | "client" | "hiresHere" | "avoid" | "studied"> & {

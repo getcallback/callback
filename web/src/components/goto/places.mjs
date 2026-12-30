@@ -16,6 +16,7 @@ export const PLACES = [
   place("/applications?wrote", "Paste what a company wrote", "reply email message answer", "Applications"),
   place("/applications/messages", "Follow-ups", "follow up remind chase", "Applications"),
   place("/jobs/alerts", "Your job alerts", "linkedin naukri indeed email", "Jobs"),
+  place("/jobs/links", "Jobs on sites I may not read", "links open yourself amazon wellfound", "Jobs"),
   place("/you/cv", "Your CV", "resume lebenslauf edit", "You"),
   place("/you/work", "Your work", "projects stories experience add", "You"),
   place("/you/profiles", "Your profiles", "linkedin naukri", "You"),

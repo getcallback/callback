@@ -57,7 +57,6 @@ large board, what it cannot see, and which settings it takes.
 | [MyNextHire](#mynexthire) | API | `https://<tenant>.mynexthire.com` |
 | NoDesk | RSS | `provider: nodesk`. Reads `https://nodesk.co/remote-jobs/index.xml` |
 | [Oracle Recruiting Cloud (ORC)](#oracle-recruiting-cloud-orc) | API | `<tenant>.fa[.<region>][.ocs].oraclecloud.com` |
-| [Paycom](#paycom) | API | `www.paycomonline.net/v4/ats/web.php/portal/<client-key>/...` |
 | [Personio](#personio) | Parser | `<slug>.jobs.personio.de` or `.com` |
 | [Phenom People](#phenom-people) | API | `provider: phenom` |
 | [Platsbanken (JobTech)](#platsbanken-jobtech) | API | `provider: jobtech` under `job_boards:` |
@@ -74,8 +73,6 @@ large board, what it cannot see, and which settings it takes.
 | [Taleo Enterprise Edition](#taleo-enterprise-edition) | API | `*.taleo.net/careersection/<section>/jobsearch.ftl` |
 | [Teamtailor](#teamtailor) | RSS | `<slug>.teamtailor.com` |
 | [Trakstar Hire](#trakstar-hire) | API | `https://<client>.hire.trakstar.com`, or the older `https://<client>.recruiterbox.com` |
-| [UKG Pro / UltiPro Recruiting](#ukg-pro--ultipro-recruiting) | API | `{host}/{tenant}/JobBoard/{boardId}/` |
-| [UKG Ready](#ukg-ready) | API | `https://secure<N>.saashr.com/ta/<company>.careers` |
 | [Varbi](#varbi) | RSS | `https://<tenant>.varbi.com`, under `tracked_companies:` |
 | We Work Remotely | RSS | Reads `https://weworkremotely.com/remote-jobs.rss`. The `<type>` of an item is its employment type |
 | [Workable](#workable) | API | `https://apply.workable.com/<slug>` |
@@ -319,12 +316,6 @@ A board for technology jobs in Chile and the rest of Latin America. Its terms le
 - Where to stop comes from the length of the list and the total. `hasMore` is not used, because some boards always say `false`.
 - An employer that has it only on its own domain, such as Dell (`enterpriseplatform.dell.com`), is not recognised. Name that host in `oracle_host:`: one bare host name, https only, and private addresses are refused.
 
-### Paycom
-
-- Any page under the portal will do, also a job. Or `provider: paycom` with `client_key`.
-- Takes the token that the page gives to everybody, then asks the job search of the portal for up to 200 jobs in one request, and warns when an employer has more.
-- The place is the text of the job. What the API calls a description is only its beginning, so none is kept. No date is read (looked at on two employers in 2026-11).
-
 ### Personio
 
 - Reads the list in the careers page, which says in which languages each job is written. When an employer has none there it reads the XML feed, and when that is switched off the links to jobs on the page. It warns when the page links jobs that are not in its list, because the page has changed then.
@@ -393,6 +384,7 @@ For an employer without a public API, or whose API closes itself to software, su
 - Of each `storage.stapply.ai/jobs/v1/<system>/jobs.parquet` only the columns with title, place and date are read, about 100 MB in all. In a few countries more systems of the same index are read, up to 5 MB: see [agent/sources.yml](../agent/sources.yml). A job stays when its title is wanted and its date is in the days the scan looks at (60 when there are none). One without a date is left out, unless it is on SuccessFactors, which hardly ever gives one. One marked as old is always left out.
 - A job links to the page of the employer. A system that cannot be read, or whose file is more than two days old, makes the board partial.
 - When the index or one of its systems is away, Callback reads the employers that the index showed this person before on their own boards, up to 400, once a day (`agent/found-boards.mjs`).
+- `seen: true` gives each job the day the index last saw it, as `seenAt`. `agent/links.mjs` uses it: see [Refused by name](#refused-by-name).
 
 ### Taleez
 
@@ -422,17 +414,6 @@ For an employer without a public API, or whose API closes itself to software, su
 
 - Reads `https://jsapi.recruiterbox.com/v1/openings?client_name=<client>`, 100 jobs a page with `limit` and `offset`. Pages: 20, at most 50. It stops at a short or empty page, at one it has seen, or at `meta.total` (also `total_count`).
 - An unknown employer is a 400 and fails. The description is taken from the list when it is there. A job has no date: `close_date` is another day, and the list has no `created_on`. It links to the board of the employer.
-
-### UKG Pro / UltiPro Recruiting
-
-- UKG has several hosts: `recruiting.ultipro.ca`, `recruiting.ultipro.com`, `recruiting2.ultipro.com`, `recruiting3.ultipro.com`. Each is recognised by its pattern, and the one of the employer is kept.
-- Asks `JobBoardView/LoadSearchResults`, 50 jobs a page with `Top` and `Skip`. Pages: 100. It stops at `totalCount`, or at a short or empty page. The limit of pages does not depend on `totalCount`, and a board it cuts is partial.
-
-### UKG Ready
-
-- Once called Kronos Workforce Ready. Anything after the `?` is fine, also `?ShowJob=<id>`.
-- Reads what the page loads, `/ta/rest/ui/recruitment/companies/%7C<company>/job-requisitions`, 100 jobs a page. Pages: 20, at most 100. `offset` is the number of the page there, from 1. It stops at a short or empty page, or at one it has seen. `_paging.total` does not end it, so a board whose last page is full costs one request more.
-- When the limit of pages ends on a full page the board is partial. That means "maybe not all", and not that jobs were missed. There is no date. An unknown company is a 410 and fails.
 
 ### Varbi
 
@@ -481,6 +462,10 @@ when you start the scan by hand, and a provider for a place on it is not accepte
 ones on it that a provider could otherwise be written for. The same list also names single employers, and sites such as
 LinkedIn, Naukri and Indeed.
 
+The open job index has jobs on some of these sites. `agent/links.mjs` keeps the 100 best of them by title, place and date in
+`data/links.json`, and Jobs shows up to ten as links for the person to open. Callback opens none of them. A site whose rules forbid a link as
+well has `links: false` in the list, and its jobs are never shown.
+
 | Place | Provider | Reason |
 | --- | --- | --- |
 | Getro | `getro` | robots.txt on api.getro.com closes every address, and the terms forbid crawling by hand or by machine. Read the companies on their own boards. |
@@ -496,6 +481,9 @@ LinkedIn, Naukri and Indeed.
 | iCIMS | `icims` | Its terms of use forbid any robot, spider or other automatic device. |
 | BambooHR | `bamboohr` | Its terms forbid copying content with any robot, spider or other automated device. |
 | Paycor | `paycor` | Its terms of use forbid any robot, spider or other automatic device. |
+| UKG | `ultipro` | robots.txt closes the list of jobs on every board, and its terms forbid robots. Read on 2026-12-30. |
+| UKG Ready | `ukg-ready` | robots.txt closes every address. Read on 2026-12-30. |
+| Paycom | `paycom` | robots.txt closes the address its job pages read, and its terms forbid software that extracts data. Read on 2026-12-30. |
 | Gupy | `gupy` | Its terms forbid to collect, copy or repeat any part of it, and to link to its jobs. |
 | CATS | `catsone` | Its terms forbid to crawl, scrape or spider any page, by hand or by machine. |
 | Apple | `apple` | The site's terms forbid robots. |

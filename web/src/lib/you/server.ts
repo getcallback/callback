@@ -282,7 +282,7 @@ export async function readGrowth() {
 
 type Entry = Record<string, unknown> & { name: string };
 type Portals = { tracked_companies?: Entry[]; job_boards?: Entry[] };
-const sources = () => agent<{ everyPlace(doc: Portals): Portals; placesIRead(doc: Portals): Promise<Portals> }>("sources");
+const sources = () => agent<{ everyPlace(doc: Portals): Portals; placesIRead(doc: Portals): Promise<Portals & Pick<Search, "closed">> }>("sources");
 
 const portals = () => portalsConfigPath(callbackRoot());
 
@@ -291,7 +291,8 @@ export async function readPortals(): Promise<Search | null | { error: string }> 
   if (!fs.existsSync(portals())) return null;
   try {
     const { placesIRead } = await sources();
-    return readSearch(await placesIRead(asMeant(loadPortalsDocument(portals()).doc))) as Search;
+    const places = await placesIRead(asMeant(loadPortalsDocument(portals()).doc));
+    return { ...readSearch(places), closed: places.closed } as Search;
   } catch (err) {
     if (err instanceof PortalsConfigError) return { error: howToMend(err) };
     throw err;

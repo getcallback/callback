@@ -17,6 +17,13 @@ import { jobId, savePost, saveRead } from './job-reads.mjs';
 import { saveKit, whereFound } from './kits.mjs';
 import { fitScore } from './score.mjs';
 
+/** Jobs on sites that I may not read. The site is one from agent/sources.yml, or the page leaves the job out. The rest of the link is made up. */
+const LINKS = [
+  ['Marrowby Robotics', 'Senior AI Engineer, Search', 'Bengaluru, India', 'https://jobs.smartrecruiters.com/example-marrowby/1000', 1, 0],
+  ['Fenlight', 'Machine Learning Engineer', 'Remote, India', 'https://example-fenlight.bamboohr.com/careers/1001', 6, 4],
+  ['Sorrelby Clinics', 'AI Engineer, Evaluation', 'Pune, India', 'https://ats.rippling.com/example-sorrelby/jobs/1002', 9, 0],
+];
+
 const daysAgo = (n) => new Date(Date.now() - n * 86_400_000).toLocaleDateString('en-CA');
 
 /** What I found when I looked through her work, before she has said yes or no to it. */
@@ -401,6 +408,8 @@ export async function makeDemo(root, { pdfs = true } = {}) {
   saveOwners(Object.fromEntries(jobs.filter(({ theirs }) => theirs).map(({ url, company, at }) => [ownerKey(url, company), { linked: true, site: `${slugOf(company)}.example.com`, at }])), root);
   const passed = jobs.find((job) => job.company === 'Stillwater Energy');
   put('data/pipeline.md', `# Pipeline — Pending URLs\n\n## Pending\n\n${jobs.map((job) => `- [${job === passed ? 'x' : ' '}] ${job.url} | ${job.company} | ${job.title} | ${job.place} | posted: ${job.posted}`).join('\n')}\n\n## Processed\n`);
+
+  put('data/links.json', { jobs: LINKS.map(([company, title, place, url, days, seen]) => ({ id: jobId(url), url, title, company, place, posted: daysAgo(days), seen: daysAgo(seen) })) });
 
   const rows = [];
   for (const [i, [company, status, ago]] of APPLICATIONS.entries()) {

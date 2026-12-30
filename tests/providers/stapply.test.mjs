@@ -85,6 +85,16 @@ await check('a job without a date is taken only from the system that gives none,
   const undated = async (system) => (await stapply.fetch({ systems: [system] }, { ...serve({ [system]: FILES.plain }), sinceMs, titleWanted })).filter((job) => !('postedAt' in job)).map(({ company }) => company);
   deepStrictEqual([await undated('ashby'), await undated('successfactors')], [[], ['Undated']]);
 });
+await check('the day the index last saw a job is asked for only by who wants it', async () => {
+  // The fixture has no such column, so its job texts take the name and the values of one. The footer is one byte shorter for each.
+  let text = FILES.plain.toString('latin1').replaceAll('a long text', '2026-12-29 ');
+  const names = text.split('\x0bdescription').length - 1;
+  text = text.replaceAll('\x0bdescription', '\x0afetched_at');
+  const file = Buffer.from(text, 'latin1');
+  file.writeUInt32LE(file.readUInt32LE(file.length - 8) - names, file.length - 8);
+  const jobs = async (more) => (await stapply.fetch({ systems: ['ashby'], ...more }, { ...serve({ ashby: file }), sinceMs, titleWanted })).map(({ seenAt }) => seenAt);
+  deepStrictEqual([await jobs({}), (await jobs({ seen: true })).map((ms) => new Date(ms).toLocaleDateString('en-CA'))], [[undefined, undefined], ['2026-12-29', '2026-12-29']]);
+});
 await check('one system that fails is named, and the others are still read', async () => {
   const jobs = await stapply.fetch({ systems: ['ashby', 'lever'] }, { ...serve({ ashby: FILES.plain }), sinceMs, titleWanted });
   deepStrictEqual(jobs.length, 2);

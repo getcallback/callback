@@ -13,7 +13,7 @@
  *   node engine/scan.mjs --help           # print the usage and exit
  */
 
-import { loadSources, refusedEntry } from '../agent/refused.mjs';
+import { loadSources, refusedEntry, refusesSoftware } from '../agent/refused.mjs';
 import { countryCodeOf, countryKeywordCodes, countryName, countrySlot, homeCountryCodes, isCountryKeyword, isLongerName, isPlaceIn, isRemoteAtHome, knownCity, namesHome, namesPlaceOutsideHome, placeCountryCodes, withUsStateComma, withoutCityCountryCode, withoutForeignRegionCode, withoutLongerNames, withoutNamesakesOf, withoutOwnRegion } from './providers/_country.mjs';
 import {
   closeSync,
@@ -299,6 +299,7 @@ function compileLocationKeywordList(value, { letsIn = false } = {}) {
       const exact = EXACT_LOCATION_PREFIX.exec(trimmed);
       if (exact) return compileExactLocation(exact[1]);
       if (DC_ENTRY_RE.test(trimmed)) return (lower) => DC_LOCATION_RE.test(lower);
+      if (letsIn && /^global$/i.test(trimmed)) return (lower) => GLOBAL_LABEL.test(lower);
       if (letsIn && trimmed.toLowerCase() === 'washington') {
         const state = compileLocationKeyword('washington');
         // `display` is passed only when `lower` is the URL hint.
@@ -453,6 +454,8 @@ const IN_CANADA = /^[^,;|/]+,\s*(?:ON|QC|AB|MB|NS|NB)$/;
 const NO_PLACE_LABEL = /^(?:hybrid|on[- ]?site|in[- ]?office|flexible|n\/a|(?:multiple|various|several|\d+\+?) (?:locations|cities|offices))$/;
 
 const WORLDWIDE_KEYWORD = /^(?:worldwide|global)$/;
+// In front of an office it is a part of its name: "Global HQ (Quito)", "Global Delivery Center, Hanoi". A home office is none.
+const GLOBAL_LABEL = /(?<![\p{L}\p{M}\p{N}])global(?![\p{L}\p{M}\p{N}]|(?:\s+|-)(?:headquarters|hq|(?:(?!(?:remote|home|or|and|with|any)\s)[^\s,;:|/()]+\s+){0,2}(?:center|centre|hub|park|campus|office))(?![\p{L}\p{N}]))/u;
 const GENERIC_REMOTE_ALLOW = new Set(['remote', 'remote work', 'work from home', 'anywhere', 'distributed', ...locationNameVariants('remote')]);
 const US_STATE_NAMES = new Set(USPS_STATES.map(([name]) => name).filter(name => !US_STATE_NAMES_ALSO_COUNTRIES.has(name)));
 const ENDS_IN_STATE_CODE = new RegExp(`,\\s*(?:${USPS_STATES.map(([, code]) => code).join('|')})[^\\p{L}\\p{N}]*$`, 'iu');
@@ -2161,6 +2164,7 @@ async function main() {
   let totalFilteredPostingAge = 0;
   // `skip` removes, `flag` keeps and notes.
   let totalFilteredAgency = 0;
+  let totalFilteredRefused = 0;
   let totalFilteredBlacklist = 0;
   let totalDupes = 0;
   const newOffers = [];
@@ -2321,6 +2325,11 @@ async function main() {
           totalFilteredAgency++;
           continue;
         }
+        // Nobody here may open it, so it must not take the place of one that can be read.
+        if (refusesSoftware(job.url)) {
+          totalFilteredRefused++;
+          continue;
+        }
         if (isOfferSeen(job, seenUrls, dedupSnapshot.identityPromotableUrls)) {
           totalDupes++;
           continue;
@@ -2456,7 +2465,7 @@ async function main() {
   if (!dryRun && addedOffers.length) console.log(`\n${pipelineRunHint()}`);
 
   if (jsonMode) {
-    const filtered = totalFilteredTitle + totalFilteredLocation + totalFilteredPostingAge + totalFilteredAgency + totalFilteredBlacklist;
+    const filtered = totalFilteredTitle + totalFilteredLocation + totalFilteredPostingAge + totalFilteredAgency + totalFilteredRefused + totalFilteredBlacklist;
     emitJsonReceipt({
       version: 'callback.scan.receipt@1',
       date,

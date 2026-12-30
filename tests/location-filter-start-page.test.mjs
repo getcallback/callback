@@ -34,6 +34,17 @@ for (const { country, city, remote, home, never } of PEOPLE) {
   });
 }
 
+test('"Global" is for everybody, except in the name of an office', () => {
+  const wants = buildLocationFilter(listFor('India', 'Bengaluru', true));
+  for (const label of ['Global', 'GLOBAL REMOTE', 'Global - Remote', 'Global – Remote', 'Global/Remote', 'Global  remote', 'Global\u00a0Remote', 'Global, Remote', 'Global; Remote', 'Global (Remote)', 'Remote (Global)', 'Remote, Global', 'Remote Global', 'Remote Global (excluding US)',
+    'Remote | Global | EMEA', 'Global | Remote', 'Remote – Global, async', 'Remote: Global hiring', 'Global Remote', 'Global remotely', 'Global fully remote', 'Global full remote', 'Global 100% remote', 'Global & Remote', 'Global + Remote', 'Global y remoto', 'Global ou remoto', 'Global Anywhere', 'Anywhere Global',
+    'Global: anywhere', 'Global Worldwide', 'Global WFH', 'Global work from home', 'Global, work from anywhere', 'Global Work From Anywhere', 'Global Home Office', 'Global - Home based', 'Global virtual', 'Global Virtual', 'Global distributed', 'Global Hybrid', 'Global Nomad', 'Global Team', 'Global team, remote',
+    'Remote - Global Team', 'Remote, Global Team', 'Global workforce', 'Global roles', 'Global Opportunity', 'Global Talent Pool', 'Global Location', 'Global Locations', 'Global Offices', 'Global - Any location', 'Global except US', 'Global (excl. US)', 'Global excluding China', 'Global timezones', 'Global time zones',
+    'Global, any time zone', 'Global (any timezone)', 'Global in any timezone', 'Global, but overlap with CET', 'Global with 4h CET overlap', 'Global within CET hours', 'Global EMEA', 'Global EMEA/APAC', 'Global / LATAM', 'Global or Berlin office', 'Global, remote office in Quito', 'Acme Global, Quito, Ecuador', 'Global Village, Quito']) assert.equal(wants(label, '', 'Engineer', {}), true, label);
+  for (const label of ['Global Headquarters, Quito, Ecuador', 'Global-Headquarters, Quito', 'Global HQ', 'Global HQ (Quito)', 'Global Head Office, Quito', 'Quito Global Business Park, Ecuador', 'Global Delivery Center, Hanoi, Vietnam', 'Global Capability Centre, Manila', 'Global R&D Hub, Hanoi', 'Global Tech Campus, Quito',
+    'Global Shared Services Centre, Manila', 'Global Office, Quito', 'GlobalLogic, Kyiv']) assert.equal(wants(label, '', 'Engineer', {}), false, label);
+});
+
 test('a plain "Remote" does not hide what the board or the address says', () => {
   const wants = buildLocationFilter(listFor('India', 'Bengaluru', true));
   assert.equal(wants('Remote', '', 'Engineer', { workplaceType: 'hybrid' }), false);

@@ -63,6 +63,11 @@ export type ReadySearches = { site: string; searches: { title: string; url: stri
 /** Jobs I left out by their title alone: the newest of them, and how many there are. */
 export type LeftOut = { total: number; jobs: { id: string; title: string; company: string; place: string | null; why: string }[] };
 
+/** A job on a site that keeps software out (`site`), which only the open index told me of. `seen`: the day it was last there, when that is a while ago. */
+export type JobLink = { id: string; url: string; site: string; title: string; company: string; place: string; posted: string; seen: string | null };
+/** `passed`: the ones they said no to. `none`: why there is no link, as `linksPage` in links.mjs has it. */
+export type JobLinks = { links: JobLink[]; passed: JobLink[]; none: "titles" | "off" | "yet" | null };
+
 /** A job that an alert email names. `state`: what came of it, or null before I looked. `why`: why I left it or could not find it. `now`: the job on their list. `careers`: the page of an employer that I may not read. */
 export type AlertJob = {
   key: string; title: string; company: string | null; place: string | null; pay: string | null; link: string | null;

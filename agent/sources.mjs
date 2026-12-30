@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { atsVendorOf, KNOWN_ATS_VENDORS } from '../engine/ats-vendor.mjs';
 import { validateFlags } from '../engine/lib/cli-flags.mjs';
 import { isMainModule } from '../engine/lib/is-main-module.mjs';
+import { localToday } from '../engine/lib/local-today.mjs';
 import { dedupeAgainstPortals } from '../engine/discover-ats.mjs';
 import { portalEntriesForDedupe } from '../engine/lib/portal-entries.mjs';
 import { fromTheirFiles, notASite } from '../engine/lib/scan-settings.mjs';
@@ -21,6 +22,7 @@ import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { countryCodeOf } from '../engine/providers/_country.mjs';
 import { makeHttpCtx } from '../engine/providers/_http.mjs';
 import { decodeEntities } from '../engine/providers/_html-entities.mjs';
+import { buildStaffingAgencyFilter } from '../engine/lib/staffing-agency-filter.mjs';
 import { isJobPosting } from '../engine/providers/_json-ld.mjs';
 import { jsonLdNodes } from '../engine/providers/_json-ld.mjs';
 import { loadProviders, resolveProvider } from '../engine/providers/_registry.mjs';
@@ -64,8 +66,18 @@ export function dueSources(today, reads = {}, country = '', list = loadSources()
     .sort((a, b) => b.quality - a.quality);
 }
 
-/** The person's portals.yml with the due feeds added, and without the places that refuse software. A feed they already list, on or off, stays as they set it. */
-export function scanList(portals, due) {
+/** Their list of agencies, or nothing when the scan would stop at it: it names nobody, or cannot be read. Only a mistake among names they never want to see (`skip`) stays, so that the scan says what is wrong. */
+function agenciesIn(block) {
+  try {
+    return buildStaffingAgencyFilter(block).mode && block;
+  } catch {
+    return block.mode === 'skip' && [block.agencies ?? [], block.hosts ?? []].flat().length > 0 && block;
+  }
+}
+
+/** The person's portals.yml with the due feeds added, and without the places that refuse software and a list of agencies that would stop the scan. A feed they already list, on or off, stays as they set it. */
+export function scanList({ staffing_agency_filter: block, ...portals }, due) {
+  const agencies = agenciesIn(block);
   const all = loadSources();
   const ours = new Set(all.sources.map(({ name }) => name));
   // One of ours that they only switched off or on has just its name in their file, so where it looks still follows them.
@@ -74,24 +86,23 @@ export function scanList(portals, due) {
   const listed = ({ name, read }) => theirs.some((board) => board.name === name || (board.provider === read.provider && !ours.has(board.name)));
   const added = due.filter((feed) => !listed(feed)).map(({ name, read }) => ({ name, ...read, enabled: true }));
   const refused = new Set(all.refused.map(({ provider }) => provider));
-  // The open index carries some of those places too. It leaves out their systems, and the scan drops their other
-  // jobs by address before anything opens one. A list of agencies the person only wants marked gives way to that.
-  const { staffing_agency_filter: agencies } = portals;
-  const skip = { ...(agencies?.mode === 'skip' && agencies), mode: 'skip', hosts: [...(agencies?.mode === 'skip' && agencies.hosts || []), ...all.refused.flatMap(({ hosts }) => hosts).filter((host) => host.includes('.'))] };
+  // The open index carries some of those places too. It leaves out their systems, and the scan drops their other jobs by address.
   const allowed = (entries) => entries.filter((entry) => !refusedEntry(entry, all))
     .map((entry) => (entry.provider === 'stapply' ? { ...entry, systems: (entry.systems ?? SYSTEMS).filter((name) => !refused.has(name)) } : entry));
-  return { ...portals, ...(portals.tracked_companies && { tracked_companies: allowed(portals.tracked_companies) }), job_boards: allowed([...added, ...theirs]), staffing_agency_filter: skip };
+  return { ...portals, ...(agencies && { staffing_agency_filter: agencies }), ...(portals.tracked_companies && { tracked_companies: allowed(portals.tracked_companies) }), job_boards: allowed([...added, ...theirs]) };
 }
 
 /** Everywhere I look. */
 export const everyPlace = (portals, root = getCallbackRoot()) => scanList(portals, feedsFor(wherePerson(root).country, loadSources()));
 
-/** The ones the scan has a reader for, which is all Settings may count or offer to tick: the scan passes over the others. */
+/** The ones the scan has a reader for, which is all Settings may count or offer to tick: the scan passes over the others. `closed`: those on their own list whose rules keep software out, with the name of the site. */
 export async function placesIRead(portals, root) {
   const providers = await loadProviders(path.join(HERE, '..', 'engine', 'providers'));
   const readable = (entries = []) => entries.filter((entry) => resolveProvider(entry, providers)?.provider);
   const { tracked_companies: companies, job_boards: boards, ...rest } = everyPlace(portals, root);
-  return { ...rest, tracked_companies: readable(companies), job_boards: readable(boards) };
+  const all = loadSources();
+  const closed = new Map([...(portals.tracked_companies ?? []), ...(portals.job_boards ?? [])].map((entry) => [entry.name, { name: entry.name, site: refusedEntry(entry, all) }]).filter(([name, { site }]) => name && site));
+  return { ...rest, tracked_companies: readable(companies), job_boards: readable(boards), closed: [...closed.values()] };
 }
 
 /** A place with fewer jobs than this says nothing by having few. */
@@ -234,6 +245,18 @@ const INDEX = 'stapply';
 const OWN_BOARDS = 400;
 const NO_INDEX = 'My largest source, the open job index, ';
 export const isOnIndex = (line) => line.startsWith(NO_INDEX);
+
+/** Whether the open index may be asked now: not when the person switched it off (`off`), nor while it is left alone after it turned me away. */
+export function openIndex(portals, root) {
+  const index = everyPlace(portals, root).job_boards.find(({ provider }) => provider === INDEX);
+  return { off: !index || index.enabled === false, rests: rests(readJson(readsFile(root))?.[index?.name], localToday()), name: index?.name };
+}
+
+/** It turned me away outside of a search, so the next searches leave it alone too. */
+export function restIndex(name, root) {
+  const reads = readJson(readsFile(root)) ?? {};
+  writeWhole(readsFile(root), `${JSON.stringify({ ...reads, [name]: { ...reads[name], refused: localToday() } }, null, 1)}\n`);
+}
 
 /** The systems of the open index with nothing of today in them. None when the person switched the index off. */
 function awayIn(index, receipt, before, today) {

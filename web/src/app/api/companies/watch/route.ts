@@ -4,6 +4,7 @@ import path from "node:path";
 import { NextResponse } from "next/server";
 import { runCoreCli } from "@/lib/core-cli";
 import { readJsonObject } from "@/lib/json-body";
+import { keptOut } from "@/components/companies/company-row";
 import { companiesModule, findCompany, openSystems, readDesk, refusesSoftware } from "../load";
 
 export const runtime = "nodejs";
@@ -22,7 +23,7 @@ export async function POST(req: Request) {
   if (!companyKey(name)) return NextResponse.json({ error: "Say which company to watch." }, { status: 400 });
   const company = await findCompany((await readDesk()).companies, name);
   const refuses = await refusesSoftware(company.url);
-  if (refuses) return NextResponse.json({ error: `${company.name} posts its jobs on ${refuses}, which does not let software in, so I cannot watch it. Look there yourself.` }, { status: 409 });
+  if (refuses) return NextResponse.json({ error: keptOut(company.name, refuses) }, { status: 409 });
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "callback-watch-"));
   try {
