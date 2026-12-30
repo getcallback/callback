@@ -9,6 +9,7 @@ test.after(() => rmSync(root, { recursive: true, force: true }));
 mkdirSync(path.join(root, 'config'));
 writeFileSync(path.join(root, 'config', 'profile.yml'), "location: { country: India, city: 'Pune, Mumbai' }\ncompensation: { minimum: 36 LPA }\ncover_letter: { notice_period_days: 60 }\n");
 const { hasHeard, heardOf, moreTime, namedPay, payToAsk, readOffer, reasonToGive, replyWithReason, shortfall, withReason } = await import('../../agent/offer.mjs');
+const { asChanged } = await import('../../web/src/lib/money.mjs');
 
 test('an offer is read with the rules of their country, and the reply never gives their limit away', async () => {
   let asked;
@@ -161,4 +162,33 @@ test('another offer is a reason for more, with only what is better in it, and ne
   const next = { heard: heardOf(offer, true) };
   assert.deepEqual([hasHeard(next, best), hasHeard({ heard: heardOf(next, false) }, best), hasHeard({ heard: heardOf(offer, false) }, best), hasHeard(next, { ...best, better: '₹70 lakh fixed a year' })], [true, true, false, false], 'one that went out is not given again, until there is more in it');
   assert.deepEqual([withReason(offer, null), withReason(offer, { ...best, better: '₹70 lakh fixed a year' }), withReason({ reply: 'x' }, best)], [null, null, null], 'a reason that is gone or has changed is not given');
+});
+
+test('where an offer disagrees with the post or with itself, both quotes stand in the texts, or it is left out', async () => {
+  const post = 'Engineer at Lumen Labs. This is a permanent job. You serve 30 days of notice.';
+  const letter = 'You join as Engineer on a contract for one year. The notice is 60 days.\n\nAnnex A: either side gives 90 days of notice.';
+  const with60 = { about: 'Notice', says: 'The letter has 60 days and the annex has 90.', quote: 'The notice is 60 days', against: 'offer', other: 'either side gives 90 days of notice' };
+  const contract = { about: 'Kind of contract', says: 'The post says permanent, and the offer is for one year.', quote: 'a contract for one year', against: 'post', other: 'This is a permanent job' };
+  let asked;
+  const read = async (disagree, offer = letter, attempt = 0) => { let wrong; const { disagree: kept } = await readOffer({ company: 'Lumen Labs', title: 'Engineer', offer, post, ask: async (given) => { asked = given; const data = { summary: 'x', clauses: [], disagree, promised: [], reply: 'Thank you.', settle: [], questions_for_them: [], lawyer_questions: [] }; wrong = given.check(data, attempt); return data; } }); return { wrong, kept }; };
+  assert.deepEqual(await read([with60, contract]), { wrong: null, kept: [with60, contract] });
+  assert.match(asked.prompt, /<post>\n[\s\S]*permanent job[\s\S]*<\/post>/, 'the whole post is there to compare with');
+  for (const made of [{ ...with60, other: 'either side gives 120 days' }, { ...contract, against: 'offer' }, { ...with60, other: with60.quote }, { ...with60, quote: '' },
+    { ...with60, quote: 'notice is 60 days', other: 'The notice is 60 days' }, { ...with60, says: 'The letter has 15 days and the annex has 180.' }]) {
+    const { wrong, kept } = await read([made, contract]);
+    assert.match(wrong, /`disagree` says/, made.other);
+    assert.deepEqual(kept, [contract]);
+  }
+  assert.equal((await read([{ ...with60, other: 'either side gives 120 days' }], letter, 2)).wrong, null, 'the rest of the offer is worth reading without it');
+  // Their newer message changes the letter that stands under it, so the two do not disagree.
+  const changed = asChanged('We have changed the notice to 45 days.', letter);
+  assert.deepEqual((await read([{ ...with60, quote: 'changed the notice to 45 days' }, with60], changed)).kept, [with60]);
+  // And once it says what the post says, the letter under it no longer counts against the post.
+  const notice = { about: 'Notice', says: 'The offer has 60 days and the post has 30.', quote: 'The notice is 60 days', against: 'post', other: 'You serve 30 days of notice' };
+  const kept = async (one, news) => (await read([one], news ? asChanged(news, letter) : letter)).kept.length;
+  assert.deepEqual([await kept(notice), await kept(notice, 'We have changed the notice to 30 days.'), await kept(notice, 'We have changed the notice to 45 days.')], [1, 0, 1]);
+  assert.deepEqual([await kept(contract, 'You are right, it is a permanent position.'), await kept(contract, 'Your first day is a Monday.')], [0, 1]);
+  const spelled = { ...with60, quote: 'Either side gives sixty days', says: 'The letter has 60 days and the annex has 90.' };
+  assert.equal((await read([spelled], letter.replace('The notice is 60 days', 'Either side gives sixty days'))).kept.length, 1, 'a letter can write its numbers out');
+  assert.deepEqual((await readOffer({ company: 'Lumen Labs', title: 'Engineer', offer: letter, ask: async () => ({ reply: 'Thank you.' }) })).disagree, [], 'a post I no longer have is no trouble');
 });

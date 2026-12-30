@@ -70,14 +70,14 @@ function namesIn(folder) {
 /** Where a path that they typed or copied really leads. */
 export function placeOf(given) {
   try {
-    return realpathSync(given.replace(/^~(?=\/|$)/, homedir()));
+    return realpathSync(given.replace(/^~(?=[\\/]|$)/, homedir()));
   } catch {
     throw new Error(`I cannot find ${given} on this computer.${MAC ? ' In Finder, pick the folder and press Option, Command and C to copy where it is.' : WIN ? ' In File Explorer, hold Shift, right-click the folder and choose Copy as path.' : ''}`);
   }
 }
 /** Windows copies a path with quotes around it, and a terminal shows it in either kind. */
-export const bare = (given) => given.trim().replace(/^(["'])((?:~|\/|[A-Z]:\\)(?:(?!\1)[^\n])*)\1$/i, '$2');
-const isPath = (one) => !one.includes('\n') && /^(?:[~/]|[A-Z]:\\)/i.test(one);
+export const bare = (given) => given.trim().replace(/^(["'])((?:~|\/|\\\\|[A-Z]:\\)(?:(?!\1)[^\n])*)\1$/i, '$2');
+const isPath = (one) => !one.includes('\n') && /^(?:[~/]|\\\\|[A-Z]:\\)/i.test(one);
 
 function fromFolder(given, root) {
   const folder = placeOf(given);

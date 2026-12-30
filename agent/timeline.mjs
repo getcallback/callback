@@ -6,7 +6,7 @@ import path from 'node:path';
 import { analyze, parseFollowups } from '../engine/followup-cadence.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { countryCodeOf } from '../engine/providers/_country.mjs';
-import { clockAt, TEST_REPLY, YES_REPLY } from '../web/src/lib/applications.mjs';
+import { clockAt, TEST_REPLY, unsaved, YES_REPLY } from '../web/src/lib/applications.mjs';
 import { dayWords as shortDay, midSentence } from '../web/src/lib/interviews/words.mjs';
 import { readText } from './kits.mjs';
 
@@ -151,7 +151,7 @@ export function whoWaits({ status, entry, kit, applied, owes, wrote, been, test,
   const you = (since) => ({ on: 'you', since, line: `They are waiting for you.${since ? ` ${since}.` : ''}` });
   const how = (reply) => (reply?.call ? 'You talked' : reply?.dated ? 'They wrote' : 'You showed me their message');
   const theyWrote = (reply) => `${how(reply)} ${when(wroteOn(reply))}`;
-  if (wrote) return kit.replies[0].answer ? you(theyWrote(kit.replies[0])) : null;
+  if (wrote) return unsaved(kit.replies).answer ? you(theyWrote(unsaved(kit.replies))) : null;
   const answered = word && sentSince(sent, word).length > 0;
   if (at === 'offer') {
     const { word: about } = besideOffer(kit, entry, false);
@@ -173,8 +173,9 @@ export function whoWaits({ status, entry, kit, applied, owes, wrote, been, test,
   const comes = kit?.test?.comes >= today && kit.test.comes;
   const promised = comes ? `Their test comes ${when(comes)}` : kit?.hear_by && !(mine > kit.hear_by) ? `They said they would write by ${day(kit.hear_by)}` : null;
   if (at === 'interview' && !meet && !answered && !promised && !calledOff(kit) && !testIn(kit, word)) return null; // they have not told me the day
+  const missed = noShow(kit);
   // The last thing that happened. On one day, what stands later here came later.
-  const [last, what] = [[applied, 'You applied'], [word && wroteOn(word), how(word)], [meet, 'You met'], [kit?.test?.sent, 'You sent the test in'], [kit?.no_test, 'You said no to the test'], [mine, { [MORE_TIME]: ASKED_TIME, [YES_REPLY]: 'You said yes' }[sent.at(-1)?.notes] ?? 'You wrote']].filter(([date]) => date).sort(([a], [b]) => a.localeCompare(b)).at(-1);
+  const [last, what] = [[applied, 'You applied'], [word && wroteOn(word), how(word)], [meet, 'You met'], [kit?.test?.sent, 'You sent the test in'], [kit?.no_test, 'You said no to the test'], [mine, { [MORE_TIME]: ASKED_TIME, [YES_REPLY]: 'You said yes' }[sent.at(-1)?.notes] ?? 'You wrote'], [missed && !sentSince(sent, missed).length && missed.on, 'They did not come']].filter(([date]) => date).sort(([a], [b]) => a.localeCompare(b)).at(-1);
   const since = promised ?? `${what} ${when(last)}`;
   return { on: 'them', since, line: `You are waiting for them. ${since}.`, last: promised && kit.hear_by > last ? kit.hear_by : last, ...(what === ASKED_TIME && { time: true }) };
 }
@@ -182,13 +183,22 @@ export function whoWaits({ status, entry, kit, applied, owes, wrote, been, test,
 /** They wrote last to send a test, on the way to a talk with no day yet, and it has gone in. */
 const testIn = (kit, word) => word?.kind === 'test' && Boolean(kit.test?.sent) && invitations(kit).length > 0;
 
-/** They took the interview off and have named no new day. */
-export const calledOff = (kit) => Boolean(!kit?.interview_on && kit?.replies?.find(({ interview }) => interview)?.interview.off);
+/** The talk that nobody from the company came to, until they write again or it has a new day. */
+export const noShow = (kit) => (kit?.no_show?.on && !kit.interview_on && !(standing(kit).word?.at > kit.no_show.at) ? kit.no_show : null);
+/** Can nobody have come to it? Once the talk should have begun. Not after they thanked them for it or went over it with me, nor once the company has written since, and nobody was to come to one they record. */
+export function mayBeNoShow(kit, today, now = Date.now(), entry = undefined) {
+  const { interview_on: day, interview, review } = kit;
+  const { heard, sent } = standing(kit, entry);
+  return Boolean(day) && !sent.some(({ date, notes }) => notes === THANKS && date >= day) && day <= today && review?.on !== day && !(heard > day) && !(interview?.on === day && (interview.round === 'recorded' || Date.parse(interview.starts) > now));
+}
+
+/** They took the interview off, or did not come, and have named no new day. */
+export const calledOff = (kit) => Boolean(noShow(kit) || (!kit?.interview_on && kit?.replies?.find(({ interview }) => interview)?.interview.off));
 
 /**
  * The next message to send, with the day for it, or why there is none.
  * @param {{ status: string, entry?: object, kit?: object | null, offer?: { by: string | null } | null, today: string }} input `entry` from `cadence`. `offer`: the one in their hand that they told me to mention to this company, with the day they have to answer it.
- * @returns {{ purpose: 'follow_up' | 'thank_you' | 'chase' | 'reply' | 'withdraw' | 'sooner', on: string, why: string, by?: string } | { stop: string, out?: true } | null} `out`: they took another job.
+ * @returns {{ purpose: 'follow_up' | 'thank_you' | 'new_time' | 'chase' | 'reply' | 'withdraw' | 'sooner', on: string, why: string, by?: string } | { stop: string, out?: true } | null} `out`: they took another job.
  */
 export function nextMessage({ status, entry, kit, offer = null, today }) {
   const at = status.toLowerCase();
@@ -206,6 +216,8 @@ export function nextMessage({ status, entry, kit, offer = null, today }) {
   const working = last && onWorkingDay(plus(last, 1), there);
   const sooner = since && !told
     ? { purpose: 'sooner', on: !(last >= since) ? since : working < (offer.by ?? '9') ? working : plus(last, 1), ...(offer.by && { by: offer.by }), why: `${offer.by ? `You have to answer your offer by ${dayWords(offer.by)}` : 'You have an offer'}, and they can only be faster if they know.` } : null;
+  const missed = /^(assessment|interview)$/.test(at) ? noShow(kit) : null;
+  if (missed && !sentSince(sent, missed).length && today < plus(dayOf(missed.at), 7)) return { purpose: 'new_time', on: dayOf(missed.at), why: 'Nobody came, and that can have many reasons. If there is no word from them in your mail, ask kindly for a new time.' };
   if (at === 'applied') {
     if (sooner ?? promise) return sooner ?? promise;
     if (entry?.nextFollowupDate) return { purpose: 'follow_up', on: onWorkingDay(entry.nextFollowupDate, there), why: sent.length ? 'This is the second and last one. After it, stop there.' : 'A week is long enough to wait. Send a short note with something new in it.' };
@@ -228,7 +240,7 @@ export function nextMessage({ status, entry, kit, offer = null, today }) {
   if (at === 'interview') {
     const day = kit?.interview_on;
     if (!day && (sooner ?? promise ?? owes)) return sooner ?? promise ?? null;
-    if (!day) return calledOff(kit) ? ask(heard, sentSince(sent, word), 'They took the interview off and named no new day. Ask for one.')
+    if (!day) return missed ? ask(missed.on, sentSince(sent, missed), 'They did not come to the interview, and they have named no new day. Ask for one.') : calledOff(kit) ? ask(heard, sentSince(sent, word), 'They took the interview off and named no new day. Ask for one.')
       : testIn(kit, word) ? askTest() : word && sentSince(sent, word).length ? ask(heard, sentSince(sent, word), 'They have not named a day yet. Ask for one.') : null;
     if (day > today) return sooner;
     const round = kit.interview?.on === day ? kit.interview.round : null;

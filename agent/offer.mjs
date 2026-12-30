@@ -12,10 +12,10 @@ import { toSettle, untrue } from './claims.mjs';
 import { askClaude } from './claude.mjs';
 import { whoHires } from './companies.mjs';
 import { leaving } from './ctc.mjs';
-import { currencyIn, inDigits, moneyIn, readPay, sayMoney } from '../web/src/lib/money.mjs';
+import { currencyIn, inDigits, moneyIn, partsOf, readPay, sayMoney } from '../web/src/lib/money.mjs';
 import { asksPresentPay } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { asksFigure } from '../web/src/lib/apply/told-once.mjs';
-import { asksLess, bannedPhrase, employerLinks, inventedPay, inventedQuote, leakedPay, nameIn, plainPauses, problems, sentences, within } from './grounding.mjs';
+import { asksLess, bannedPhrase, employerLinks, flat, inventedPay, inventedQuote, leakedPay, nameIn, plainPauses, problems, sentences, sharedWords, within } from './grounding.mjs';
 import { readText } from './kits.mjs';
 import { ruleCountry } from './leaving-rules.mjs';
 import { marketRules } from './market.mjs';
@@ -41,13 +41,28 @@ const text = { type: 'string' };
 const OFFER_SCHEMA = shape({
   summary: text,
   clauses: list(MOST, shape({ about: text, says: text, quote: text })),
+  disagree: list(MOST, shape({ about: text, says: text, quote: text, against: { enum: ['post', 'offer'] }, other: text })),
   promised: list(MOST, shape({ promise: text, state: { enum: ['in the offer', 'different', 'missing'] }, note: text })),
   questions_for_them: list(MOST), lawyer_questions: list(MOST), reply: text,
   settle: list(MOST, shape({ what: text, why: text })),
 });
 
-/** `stated`: the pay in their post. `place`: where the post says the job is. `wrote`: the company's earlier messages. `asks`: the one figure the reply may ask for, from `payToAsk`. `keeps`: they work there now, and the offer is for staying. */
-export async function readOffer({ company, title, offer, stated = null, place = null, promised = '', wrote = '', asks = null, proof = [], keeps = false, ask = askClaude }) {
+const numbersIn = (text) => (String(text).match(/\d[\d.,]*/g) ?? []).map((number) => number.replace(/\D/g, '').replace(/^0+(?=\d)/, ''));
+/** Whether two texts say those two things: the offer the one, and the post or the same letter the other. One inside the other is one thing. What a newer message changes does not disagree with the letter before it, and once it says what the post says, nor does that letter with the post. */
+const bothSay = (offer, post) => ({ says: told, quote, against, other }) => {
+  const [one, two] = [flat(quote), flat(other)];
+  const holds = (text, words) => flat(text).includes(words);
+  const named = numbersIn(`${quote} ${other} ${inDigits(`${quote} ${other}`)}`);
+  if (!one || !two || one.includes(two) || two.includes(one) || !numbersIn(told).every((number) => named.includes(number))) return false;
+  const [news, ...before] = partsOf(offer);
+  if (against !== 'post') return partsOf(offer).some((part) => holds(part, one) && holds(part, two));
+  const wants = numbersIn(inDigits(other));
+  const settled = before.length > 0 && !holds(news, one) && (wants.length ? wants.every((number) => numbersIn(inDigits(news)).includes(number)) : sharedWords(other, news, [quote]) > 0);
+  return holds(offer, one) && holds(post, two) && !settled;
+};
+
+/** `post`: the job post they applied to, as I saved it then. `stated`: the pay in it. `place`: where it says the job is. `wrote`: the company's earlier messages. `asks`: the one figure the reply may ask for, from `payToAsk`. `keeps`: they work there now, and the offer is for staying. */
+export async function readOffer({ company, title, offer, post = '', stated = null, place = null, promised = '', wrote = '', asks = null, proof = [], keeps = false, ask = askClaude }) {
   const { cover_letter: letters, location } = readProfile();
   const notice = keeps ? null : letters?.notice_period_days ?? null;
   const free = leaving(null, notice, undefined, ruleCountry(location?.country));
@@ -60,24 +75,27 @@ export async function readOffer({ company, title, offer, stated = null, place = 
   const given = [offer, stated, place, promised, wrote, asks?.words, script, limits, ...proof, notice, free?.last_day, own].join('\n');
   // Their own figure is only a secret while the offer and the post do not name it.
   const secret = privatePay().filter((n) => !leakedPay(`${offer}\n${stated ?? ''}\n${wrote}`, [n]));
-  const known = { own, said: `${own}\n${promised}`, figures: given, links: `${own} ${promised} ${script} ${proof.join(' ')} ${employerLinks(`${offer} ${wrote}`, company)}`, given, secret, company, to: title, asked: true };
+  const known = { own, said: `${own}\n${promised}`, figures: given, links: `${own} ${promised} ${script} ${proof.join(' ')} ${employerLinks(`${offer} ${wrote}`, company)}`, given: `${given}\n${post}`, secret, company, to: title, asked: true };
+  const real = bothSay(offer, post);
   const data = await ask({
     task: 'offer', schema: OFFER_SCHEMA,
     system: `${readFileSync(PROMPT, 'utf8')}\n\n<their_voice>\n${voice()}\n</their_voice>\n\n<negotiation_script>\n${script}\n</negotiation_script>\n\n${marketRules('offer')}`,
-    prompt: `${title} at ${whoHires(company)}. The engineer, who signs the reply, is ${approvedCv()?.candidate?.name ?? 'not named'}.\n\n${wrote && `${within('they_wrote_before', wrote)}\n\n`}<promised>\n${promised || 'Nothing noted.'}\n</promised>\n\n${stated ? `Their post said it pays: ${stated}.\n\n` : ''}${where && `${where}\n\n`}${limits && `<their_limits>\n${limits}\n</their_limits>\n\n`}${asks ? `They ask this company for ${asks.words}. That figure stands in place of the one in the script.\n\n` : ''}${proof.length ? `<their_proof>\n${proof.join('\n')}\n</their_proof>\n\n` : ''}${within('offer', offer)}${free ? `\n\nIf they resign today, their last day where they work now is ${free.last_day}. When the offer starts on that day or before it, the reply asks to move the start date. Name both dates in it and do not count the days between them, because code does that beside it. Their notice there is ${notice} days. When the offer gives them so long to answer that a start after serving it is no longer possible, the reply asks for a start at least ${notice} days after the day they sign, and names no day of its own.` : ''}${notice === 0 ? '\n\nThey have no job to leave, so say nothing about resigning or serving a notice there.' : ''}${keeps ? '\n\nThey work at this company now, and it offers this so that they stay. They never applied for it, and there is no first day, no notice and no resignation to speak of.' : ''}${letters?.start_from && !keeps ? `\n\nWhen they can start, in their own words: "${letters.start_from}". When the offer starts before that, the reply asks to move the start date.` : ''}${location?.permit_ends ? `\n\nThe last day of the work permit they have now is ${dayWords(location.permit_ends)} ${location.permit_ends.slice(0, 4)}.${filing ? '' : ' When the offer does not say by which day the company files for the next one, \`questions_for_them\` asks for that day.'}` : ''}${filing && `\n\n${filing}`}`,
-    check: (d) => problems(
+    prompt: `${title} at ${whoHires(company)}. The engineer, who signs the reply, is ${approvedCv()?.candidate?.name ?? 'not named'}.\n\n${wrote && `${within('they_wrote_before', wrote)}\n\n`}<promised>\n${promised || 'Nothing noted.'}\n</promised>\n\n${stated ? `Their post said it pays: ${stated}.\n\n` : ''}${where && `${where}\n\n`}${limits && `<their_limits>\n${limits}\n</their_limits>\n\n`}${asks ? `They ask this company for ${asks.words}. That figure stands in place of the one in the script.\n\n` : ''}${proof.length ? `<their_proof>\n${proof.join('\n')}\n</their_proof>\n\n` : ''}${post && `${within('post', post)}\n\n`}${within('offer', offer)}${free ? `\n\nIf they resign today, their last day where they work now is ${free.last_day}. When the offer starts on that day or before it, the reply asks to move the start date. Name both dates in it and do not count the days between them, because code does that beside it. Their notice there is ${notice} days. When the offer gives them so long to answer that a start after serving it is no longer possible, the reply asks for a start at least ${notice} days after the day they sign, and names no day of its own.` : ''}${notice === 0 ? '\n\nThey have no job to leave, so say nothing about resigning or serving a notice there.' : ''}${keeps ? '\n\nThey work at this company now, and it offers this so that they stay. They never applied for it, and there is no first day, no notice and no resignation to speak of.' : ''}${letters?.start_from && !keeps ? `\n\nWhen they can start, in their own words: "${letters.start_from}". When the offer starts before that, the reply asks to move the start date.` : ''}${location?.permit_ends ? `\n\nThe last day of the work permit they have now is ${dayWords(location.permit_ends)} ${location.permit_ends.slice(0, 4)}.${filing ? '' : ' When the offer does not say by which day the company files for the next one, \`questions_for_them\` asks for that day.'}` : ''}${filing && `\n\n${filing}`}`,
+    check: (d, attempt) => problems(
       inventedQuote(d.clauses.map((c) => c.quote), offer), leakedPay([...d.settle.map(({ what }) => what), ...d.questions_for_them].join('\n'), secret),
       // Every amount they read is one somebody stated. A sum of mine could be wrong, and the page has the sums that code made.
-      inventedPay({ '`reply`': d.reply, '`summary`': d.summary, '`clauses`': d.clauses.map((c) => c.says).join('\n'), '`promised`': d.promised.map((p) => p.note).join('\n'), '`settle`': d.settle.map((s) => `${s.what}\n${s.why}`).join('\n'), '`questions_for_them`': d.questions_for_them.join('\n'), '`lawyer_questions`': d.lawyer_questions.join('\n') }, `${offer}\n${stated ?? ''}\n${promised}\n${wrote}\n${asks?.words ?? ''}\n${script}\n${own}`),
+      inventedPay({ '`reply`': d.reply, '`summary`': d.summary, '`clauses`': d.clauses.map((c) => c.says).join('\n'), '`disagree`': (d.disagree ?? []).map((one) => `${one.about}\n${one.says}`).join('\n'), '`promised`': d.promised.map((p) => p.note).join('\n'), '`settle`': d.settle.map((s) => `${s.what}\n${s.why}`).join('\n'), '`questions_for_them`': d.questions_for_them.join('\n'), '`lawyer_questions`': d.lawyer_questions.join('\n') }, `${offer}\n${post}\n${stated ?? ''}\n${promised}\n${wrote}\n${asks?.words ?? ''}\n${script}\n${own}`),
       untrue(d.reply, known),
       asksLess(d.reply, asks, `${offer}\n${stated ?? ''}\n${promised}\n${wrote}`),
       asksForTime(d.reply) && '`reply` asks for another day to answer by. Leave that day alone, in `settle` too: a note of its own asks for more time.',
-      bannedPhrase([d.summary, ...d.clauses.map((c) => c.says)].join('\n'), VERDICTS),
+      bannedPhrase([d.summary, ...d.clauses.map((c) => c.says), ...(d.disagree ?? []).map((one) => one.says)].join('\n'), VERDICTS),
+      // Asked for once more. After that it is left out below, because the rest of the offer is worth reading without it.
+      attempt < 2 && (d.disagree ?? []).filter((one) => !real(one)).map((one) => `\`disagree\` says that "${one.quote}" in the offer and "${one.other}" in the ${one.against} disagree. Either I do not find both there as they stand, or the one is part of the other, or \`says\` has a number that neither has, or a newer message settled it. Copy the two exactly and take each number in \`says\` from them as it is written there, or leave the entry out.`).join(' '),
     ),
   });
   const reply = plainPauses(data.reply.replace(/^\s*subject:.*\n+/i, '')); // it goes into the thread they started
   const terms = ` ${inDigits(offer)}`; // "three months" of notice stands in the offer
-  return { ...data, reply, doubts: toSettle(reply, known).filter((one) => !(/^\d+ \p{L}+$/u.test(one) && terms.includes(` ${one}`))) };
+  return { ...data, disagree: (data.disagree ?? []).filter(real), reply, doubts: toSettle(reply, known).filter((one) => !(/^\d+ \p{L}+$/u.test(one) && terms.includes(` ${one}`))) };
 }
 
 /** What another offer pays for certain, in words they can say to a company, and never who made it. */

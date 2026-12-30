@@ -5,9 +5,11 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { localToday } from '../../engine/lib/local-today.mjs';
 
+process.env.TZ = 'Asia/Kolkata'; // where the made-up person lives, wherever this test runs
 process.env.CALLBACK_ROOT = mkdtempSync(path.join(tmpdir(), 'message-'));
 const { writeMessage } = await import('../../agent/message.mjs');
 const { checkApplication, writeAnswers } = await import('../../agent/application.mjs');
+const { momentOf } = await import('../../agent/reply.mjs');
 const { readPackage } = await import('../../agent/ctc.mjs');
 const { saveKit } = await import('../../agent/kits.mjs');
 const { readOffer } = await import('../../agent/offer.mjs');
@@ -47,6 +49,36 @@ test('a note asking for news knows what happened, and never has a gap in it', as
   assert.match(await german('[what you really do]'), /a gap in it is in English/);
   assert.match(await german('Ich lösche den Test'), /Leave each as a gap in square brackets, in the language of the message/);
   assert.match((await asked('after_no', 'Hello [name],\n\nThank you for the time you gave me.'))[1], /gap in brackets/);
+});
+
+test('a note about an interview nobody came to names its day, has no gap, and thanks nobody for a talk', async () => {
+  const job = { company: 'Sol', title: 'AI Engineer', interview_on: null, interview: null, no_show: { on: '2026-01-05', at: '2026-01-05T10:30:00Z', interview: { at: '15:30', there: '10:00 in Lisbon', round_name: 'Technical round', with: ['Mina Rao'] } }, replies: [{ at: '2026-01-02T10:00:00Z', kept: 'x', kind: 'interview', text: 'Can we talk on Monday 5 January?', from: 'Ana Ruiz <ana@sol.example>' }] };
+  let prompt;
+  const wrong = async (body, purpose = 'new_time') => { let said; const { to } = await writeMessage({ job, purpose, channel: 'Email', ask: async (asked) => { prompt = asked.prompt; said = asked.check({ subject: 'Our interview', body }); return { subject: 'Our interview', body }; } }); assert.equal(to, 'Ana Ruiz'); return said; };
+  assert.equal(await wrong('Hello Ana,\n\nI was in the call on Monday 5 January at 10:00 in Lisbon, and we seem to have missed each other. I would still like to talk. Which time would work for you?'), null);
+  assert.match(prompt, /Nobody from the company came to the interview they had agreed on: Monday,? 5 January, Technical round, with Mina Rao\. It was set for 10:00 in Lisbon \(15:30 where the engineer is\)\./);
+  assert.match(await wrong('Hello Ana,\n\nWe missed each other today. Which time would work for you?'), /name the day of the interview, Monday,? 5 January/);
+  assert.match(await wrong('Hello Ana,\n\nThank you for the conversation on 5 January. Which time would work next?'), /cannot thank them for a talk/);
+  assert.match(await wrong('Hello Ana,\n\nWe missed each other on 5 January. I am free on [your times].'), /gap in brackets/);
+  assert.match(await wrong('Hello Ana,\n\nI was in the call at 5 pm and we seem to have missed each other. Which time would work for you?'), /name the day of the interview/);
+  for (const day of ['January 5', '5th of January', '5 Jan']) assert.equal(await wrong(`Hello Ana,\n\nWe seem to have missed each other on ${day}. Which time would work for you?`), null, day);
+  assert.equal(await wrong('Guten Tag Ana,\n\nich war am Montag, den 5. Januar, im Gespräch, und wir haben uns wohl verpasst. Ich möchte weiterhin gern mit Ihnen sprechen. Welche Zeit passt Ihnen?'), null);
+  job.no_show = { ...job.no_show, on: '2026-02-01', at: '2026-02-01T10:30:00Z' };
+  for (const day of ['1º de fevereiro', '1 de fevereiro', '1.º de fevereiro']) assert.equal(await wrong(`Olá Ana,\n\nEu estava na chamada no dia ${day}, e acho que nos desencontrámos. Ainda gostaria muito de falar com vocês. Que horário seria bom para você?`), null, day);
+  assert.equal(await wrong('Bonjour Ana,\n\nJ’étais dans l’appel le 1er février, et nous nous sommes sans doute manqués. Je voudrais toujours vous parler. Quelle heure vous conviendrait ?'), null);
+  await wrong('Hello Ana,\n\nIs there a new day for our talk?', 'chase');
+  assert.match(prompt, /no day is set yet\. That day is what the engineer asks for/);
+});
+
+test('a note about a talk after midnight names the day that the company knows', async () => {
+  const there = momentOf({ date: '2027-01-05', time: '14:00', zone: 'America/New_York' });
+  const job = { company: 'Sol', title: 'AI Engineer', interview_on: null, interview: null, no_show: { on: there.on, at: '2027-01-05T19:30:00Z', interview: { ...there, round_name: null, with: [] } }, replies: [] };
+  assert.equal(there.on, '2027-01-06', 'it is the day after, where they live');
+  let prompt;
+  const wrong = async (day) => { let said; const body = `Hello,\n\nI was in the call on ${day} at 14:00 New York time, and we seem to have missed each other. Which time would work for you?`; await writeMessage({ job, purpose: 'new_time', channel: 'Email', ask: async (asked) => { prompt = asked.prompt; said = asked.check({ subject: 'Our interview', body }); return { subject: 'Our interview', body }; } }); return said; };
+  assert.equal(await wrong('Tuesday 5 January'), null);
+  assert.match(prompt, /agreed on: Tuesday,? 5 January\. It was set for 14:00 on Tuesday,? 5 January in New York \(00:30 on Wednesday,? 6 January where the engineer is\)\./);
+  assert.match(await wrong('Wednesday 6 January'), /name the day of the interview, Tuesday,? 5 January/);
 });
 
 test('the note to a stranger on LinkedIn leaves out where they work now, and the message after it may say it', async () => {

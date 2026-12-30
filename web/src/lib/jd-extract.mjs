@@ -7,7 +7,7 @@ import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { crc32, inflateRawSync } from "node:zlib";
-import { resolveCodeRoot } from "./core/code-root.mjs";
+import { rootFile } from "./core/code-root.mjs";
 import { extractPdfText, withLinks } from "./pdf-text.mjs";
 
 /** In characters. The same as MAX_PASTED_JD_CHARS in capture-jd.mjs. */
@@ -417,10 +417,8 @@ export async function readPdf(bytes, { load } = {}) {
   }
 }
 
-/** The child's script, in the checkout: assembled at run time, like the root scripts. */
-function pdfScript() {
-  return path.join(/* turbopackIgnore: true */ resolveCodeRoot(process.cwd(), process.env), "web", "scripts", `jd-pdf-text${".mjs"}`);
-}
+/** The child's script, in the checkout. The agent reads a file too, and it runs in the person's folder. */
+const pdfScript = () => rootFile("web/scripts/jd-pdf-text");
 
 /**
  * A PDF's text, read in a child Node process with a time limit and a small heap. The bytes go in on stdin and one line of

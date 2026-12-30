@@ -45,13 +45,13 @@ const step = (kind, title, why, button, href, company = '', about = '', closing 
 /** What to say about each message whose day has come: before I have written it, once I have, and in the list. */
 const WRITE = {
   reply: (a) => (a.called ? [`Confirm what you agreed with ${a.company}.`, `Your note to ${a.company} is ready.`, a.title] : [`${a.company} replied.`, `Your reply to ${a.company} is ready.`, a.title]), follow_up: (a) => [`Follow up with ${a.company}.`, `Your follow-up to ${a.company} is ready.`, a.title],
-  thank_you: (a) => [`Thank ${a.company} for the interview.`, `Your thank-you to ${a.company} is ready.`, `You met on ${dayWords(a.due)}`], chase: (a) => [`Ask ${a.company} for news.`, `Your note to ${a.company} is ready.`, 'Asking for news'],
+  thank_you: (a) => [`Thank ${a.company} for the interview.`, `Your thank-you to ${a.company} is ready.`, `You met on ${dayWords(a.due)}`], new_time: (a) => [`Ask ${a.company} for a new time.`, `Your note to ${a.company} is ready.`, 'They did not come to the interview'], chase: (a) => [`Ask ${a.company} for news.`, `Your note to ${a.company} is ready.`, 'Asking for news'],
   withdraw: (a) => [a.stage === 'offer' && a.waits?.on !== 'them' ? `${a.company} still waits for your answer.` : `Tell ${a.company} you are no longer applying.`, `Your note to ${a.company} is ready.`, a.staying ? 'You are staying where you are' : 'You took another job'],
   sooner: (a) => [`Ask ${a.company} to answer faster.`, `Your note to ${a.company} is ready.`, 'Asking them to answer faster'],
 };
 const UNSAVED = 'What they wrote last is not saved yet. Read it first, because it can change the time.';
 /** Once they have signed, while they take a break, and while I get their first application ready, only what another person is waiting for still counts. */
-const STILL_COUNTS = /^(offer|wrote|test|reply|thank-you|interview|withdraw)$/;
+const STILL_COUNTS = /^(offer|wrote|test|reply|thank-you|new-time|interview|withdraw)$/;
 /** This many notes that only ask for news are one thing to do, not a list to catch up on. */
 const TOGETHER = 3;
 const NUMBERS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
@@ -140,14 +140,14 @@ export function today({ applications, jobs, looks = null, daily = true, now = Da
   const tests = applications.filter((entry) => entry.test && (!entry.wrote || entry.test.soon) && !longPast(entry.test.on, day) && !offers.includes(entry)).sort((x, y) => (x.test.hours_left ?? Infinity) - (y.test.hours_left ?? Infinity));
   const write = (a) => {
     const [unwritten, written, about] = WRITE[a.message.purpose](a);
-    // The title says already who waits for whom, and nobody waits for a thank-you.
-    const waits = a.message.purpose === 'thank_you' ? null : a.stage === 'offer' || a.waits?.on === 'them' ? a.waits?.since && `${a.waits.since}.` : a.waits?.line;
+    // The title says already who waits for whom, and nobody waits for a thank-you, or for a note about a talk they did not come to.
+    const waits = /^(thank_you|new_time)$/.test(a.message.purpose) ? null : a.stage === 'offer' || a.waits?.on === 'them' ? a.waits?.since && `${a.waits.since}.` : a.waits?.line;
     const twice = [waits, a.message.why].every((words) => words?.startsWith('They said they would write by '));
     return { ...step(a.message.purpose.replace('_', '-'), a.drafted ? written : unwritten, [!twice && waits, a.message.why].filter(Boolean).join(' '), a.drafted ? 'Read your message and send it' : [DO_TEST, KEEP_PROMISE].includes(a.next) ? BUTTON[a.message.purpose] : a.next, `/applications/${a.n}#next`, a.company, which(a, about), null, FIRST.test(a.message.purpose) ? 'now' : null), ...(a.message.passed && { passed: true }) };
   };
   // They wait for this one, so it goes before what comes later with them. On the day itself, the interview goes first, and so does a test before a note that can wait an hour.
   const answer = (a) => step('reply', WRITE.reply(a)[a.drafted ? 1 : 0], a.clash?.say ?? a.waits?.line ?? 'They are waiting for you.', a.drafted ? (a.called ? 'Read your message and send it' : 'Read your reply and send it') : a.called ? 'Write it' : 'Reply to them', `/applications/${a.n}#next`, a.company, which(a, a.waits?.since ?? a.title), null, 'now');
-  const theirs = (a) => (a.wrote ? null : a.owes ? answer(a) : a.due && /^(sooner|thank_you)$/.test(a.message.purpose) ? write(a) : null);
+  const theirs = (a) => (a.wrote ? null : a.owes ? answer(a) : a.due && /^(sooner|thank_you|new_time)$/.test(a.message.purpose) ? write(a) : null);
   const withAnswer = (a, first, ...rest) => (!theirs(a) ? [first, ...rest] : a.next === DO_TEST || (meeting(a) && a.interview_on === day) ? [first, theirs(a), ...rest] : [theirs(a), first, ...rest]);
   const news = newsDue(applications, day);
   const many = news.length >= TOGETHER;

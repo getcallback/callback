@@ -10,6 +10,7 @@ const company = (/** @type {string} */ name) => `/companies?company=${encodeURIC
 export function resultOf({ kind, subject, result }) {
   if (result?.report) return [`/applications/${result.report}`, "Open the application"];
   if (kind === "alert") return ["/jobs/alerts", "See the jobs"];
+  if (kind === "mail") return ["/settings#emails", "See your folder"];
   if (result?.job) return [`/jobs?job=${result.job}`, "See the job"];
   if (kind === "ask") return result?.friend ? ["/you#people", "Read your note"] : [company(String(result?.company)), "Read the message"];
   if (/^(research|pitch)$/.test(kind)) return [company(subject), "See what I found"];
@@ -43,6 +44,8 @@ export const isLook = ({ kind, status }) => /^(morning|find|read|look|first)$/.t
 /** What they asked for and Today says nowhere else. An application, a message and an offer are steps there already. @type {Record<string, (company: string, result: Record<string, unknown>) => string>} */
 const READY = {
   alert: (_, { jobs, added }) => (jobs ? `I read your job alert. It names ${jobs === 1 ? "1 job" : `${jobs} jobs`}, and ${added || "none"} ${Number(added) > 1 ? "are" : "is"} new on your list.` : "I read the email you gave me, and found no jobs in it."),
+  // What I read there by myself is news only when it needs them.
+  mail: (_, { asks }) => (!asks ? "" : asks === 1 ? "An email you saved waits for you to say where it belongs." : `${asks} emails you saved wait for you to say where they belong.`),
   add: (_, result) => (result?.name ? `I read the job you added: ${result.name}.` : "I read the job you added."), evaluate: (at, { score, was }) => (!was ? `I studied the job at ${at}.` : `I weighed the job at ${at} again, and ${was === score ? `it stays at ${Number(score).toFixed(1)}` : `it went from ${Number(was).toFixed(1)} to ${Number(score).toFixed(1)}`}.`), research: (at) => `I read about ${at}.`, pitch: (at) => `The job you could propose to ${at} is written.`,
   cv: (at, { kept }) => (kept ? `I wrote your CV for ${at} again. The new one did not read better, so the one you had stays.` : `Your new CV for ${at} is ready.`), review: (at) => `I read your CV as the hiring manager at ${at} would.`, letter: (at) => `Your new letter and answers for ${at} are ready.`,
   test: (at) => `The plan for the test from ${at} is ready.`, check: (at) => `I compared your work with the task from ${at}.`, skills: () => "I found what to learn next.", lines: (_, { lines, stories }) => (lines?.length ? "New lines for your CV wait for your yes." : stories ? "A new story for your interviews waits for your yes." : "I saved what you told me. It gave no new line for your CV."), profiles: () => "Your profiles for other sites are written.",
@@ -61,11 +64,12 @@ export const newsIn = (work, now = Date.now()) => work.flatMap((item) => {
   // A note to a friend has a step of its own on Today.
   const result = item.status === "done" && READY[item.kind] && !item.input?.auto && !item.result?.friend ? resultOf(item) : null;
   if (!result || !(now - Date.parse(item.endedAt ?? "") < NEWS_FOR_MS) || item.seen) return [];
-  return [{ key: item.id, at: item.endedAt ?? "", say: unnamed(READY[item.kind](item.label.split(":")[0], item.result ?? {})), href: result[0], label: result[1] }];
+  const say = READY[item.kind](item.label.split(":")[0], item.result ?? {});
+  return say ? [{ key: item.id, at: item.endedAt ?? "", say: unnamed(say), href: result[0], label: result[1] }] : [];
 }).sort((a, b) => b.at.localeCompare(a.at));
 
 /** Are they on the page a link leads to? @param {string} href @param {string} path @param {{ get(name: string): string | null }} search */
 export function isAt(href, path, search) {
-  const [page, query] = href.split("?");
+  const [page, query] = href.split("#")[0].split("?");
   return page === path && [...new URLSearchParams(query)].every(([name, value]) => search.get(name) === value);
 }

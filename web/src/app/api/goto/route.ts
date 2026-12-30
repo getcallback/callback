@@ -19,7 +19,7 @@ export async function GET() {
 
 type Mail = { html: string; text: string };
 type Given = { text: string; html?: string; email?: boolean };
-type EmailModule = { emailText(bytes: Uint8Array): string; mailsIn(bytes: Uint8Array): Mail[]; mailWords(mail: Partial<Mail>): { text: string } };
+type EmailModule = { inLetters(bytes: Uint8Array): string; emailText(bytes: Uint8Array): string; mailsIn(bytes: Uint8Array): Mail[]; mailWords(mail: Partial<Mail>): { text: string } };
 
 /** The words in a file, or in what they pasted. */
 async function wordsIn(req: Request, bytes: Uint8Array): Promise<Given | { error: string }> {
@@ -28,11 +28,11 @@ async function wordsIn(req: Request, bytes: Uint8Array): Promise<Given | { error
   if (!form) return { error: "Only part of it arrived. Try again." };
   const file = form.get("file");
   if (!(file instanceof File)) return { text: String(form.get("text") ?? ""), html: String(form.get("html") ?? "") };
-  if (/\.(?:eml|ics|html?)$/i.test(file.name)) {
-    const [raw, { emailText, mailsIn, mailWords }] = [new Uint8Array(await file.arrayBuffer()), await agent<EmailModule>("email")];
+  if (/\.(?:eml|ics|html?|txt)$/i.test(file.name)) {
+    const [raw, { inLetters, emailText, mailsIn, mailWords }] = [new Uint8Array(await file.arrayBuffer()), await agent<EmailModule>("email")];
     if (/\.eml$/i.test(file.name)) return { text: emailText(raw), html: mailsIn(raw)[0]?.html, email: true };
-    const text = new TextDecoder().decode(raw);
-    return /\.ics$/i.test(file.name) ? { text } : { text: mailWords({ html: text }).text.replace(/\[link \d+\] /g, ""), html: text };
+    const text = inLetters(raw);
+    return !/\.html?$/i.test(file.name) ? { text } : { text: mailWords({ html: text }).text.replace(/\[link \d+\] /g, ""), html: text };
   }
   if (!/\.(?:pdf|docx|txt|md)$/i.test(file.name)) return { error: "I cannot read that kind of file. Save it as a PDF, or paste its words." };
   const read = await readGiven(again());
@@ -46,7 +46,7 @@ export async function POST(req: Request) {
   const given = await wordsIn(req, bytes);
   if ("error" in given) return no(given.error);
   const text = given.text.replace(/\r\n/g, "\n").trim(); // a form sends every line end so, and the box they go into does not keep it
-  if (!text) return no("There are no words in it that I can read. Paste them instead.");
+  if (!text || text.includes("\0")) return no("There are no words in it that I can read. Paste them instead.");
   if (text.length > MAX_CV_SOURCE_CHARS) return no(TOO_LONG);
   const [{ whatIsIt }, applications, jobs] = await Promise.all([agent<{ whatIsIt(given: Given, mine: { applications: Application[]; jobs: AgentJob[]; root: string }): object }>("goto"), readApplications(), readJobs()]);
   return NextResponse.json({ ...whatIsIt({ ...given, text }, { applications, jobs, root: callbackRoot() }), text });

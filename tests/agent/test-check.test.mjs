@@ -30,6 +30,20 @@ test('a folder is read without what tools made, what can hold a key, and what a 
   assert.deepEqual((await readWork('First line.\nSecond line.', { root })).read, [{ name: 'What you pasted', text: 'First line.\nSecond line.' }]);
 });
 
+test('a folder is found the way Windows writes it too', async (t) => {
+  await assert.rejects(readWork('"\\\\server\\share\\task"', { root }), (err) => err.message.startsWith('I cannot find \\\\server\\share\\task on'));
+  const names = ['HOME', 'USERPROFILE']; // Windows calls it by the second
+  const homes = names.map((name) => process.env[name]);
+  t.after(() => names.forEach((name, i) => { if (homes[i] === undefined) delete process.env[name]; else process.env[name] = homes[i]; }));
+  for (const name of names) process.env[name] = base;
+  const inbox = `${base}\\inbox`; // a Mac takes the sign for a letter of the name
+  mkdirSync(inbox);
+  t.after(() => rmSync(inbox, { recursive: true, force: true }));
+  writeFileSync(path.join(inbox, 'README.md'), 'Run it with make run.');
+  assert.equal(homedir(), base);
+  assert.equal((await readWork('~\\inbox', { root })).read.length, 1);
+});
+
 test('a public project is read file by file, and a private one says what to do instead', async () => {
   const asked = [];
   const open = async (url) => {

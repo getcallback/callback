@@ -25,6 +25,12 @@ export const leftUnsaid = (left) => `They also asked for ${new Intl.ListFormat("
 /** The address in "Noor Haddad <noor@kite.example>", or null. One that nobody reads is no address to write to. @param {string | null | undefined} from */
 export const addressIn = (from) => from?.match(/[^\s<>,;:"'()]+@[^\s<>,;:"'()]+\.[a-z]{2,}/i)?.[0].toLowerCase().replace(/^.*(?:no-?reply|do-?not-?reply|mailer-daemon|notifications?)[^@]*@.*$/, "") || null;
 
+/** Their message to ask about now: the oldest that waits for a yes, so that a note about parking hides no interview. One behind a message that is saved was passed over long ago. @param {Reply[] | undefined} replies newest first */
+export function unsaved(replies = []) {
+  const saved = replies.findIndex(({ kept }) => kept);
+  return (saved < 0 ? replies : replies.slice(0, saved)).at(-1);
+}
+
 /** What a company calls a person who speaks for them. The number of an application is a reference too. */
 const REFERENCES = /\breferences\b|\breferees?\b|\b(?:a|an|one)(?: [\w-]+)? reference\b(?! (?:number|code|id)\b)/i;
 /**
@@ -77,7 +83,7 @@ const writerOf = ({ from, signed }, company = "") => senderIn(from, company) ?? 
  * @returns {{ name: string | null, title: string, how: "wrote" | "written" | "found", why?: string } | null}
  */
 export function toWhom(kit, purpose, gone = 0) {
-  if (!kit || !/^(?:follow_up|chase|withdraw|more_time|sooner|after_no)$/.test(purpose)) return null;
+  if (!kit || !/^(?:follow_up|new_time|chase|withdraw|more_time|sooner|after_no)$/.test(purpose)) return null;
   const { messages = [], company } = kit;
   const replies = kit.replies?.filter(({ scam }) => !scam) ?? [];
   const found = kit.people?.found ?? [];
@@ -90,7 +96,7 @@ export function toWhom(kit, purpose, gone = 0) {
     ?? found.filter(({ message }) => message?.sent).sort((a, b) => String(b.message?.sent).localeCompare(String(a.message?.sent)))[0]?.name;
   if (written) return { name: written, title: titleOf(written), how: "written" };
   // Once they have met somebody there, a stranger is the wrong one to ask. Without a quote nothing shows that the person works there, and a colleague has no say in it.
-  const best = !/^(?:chase|more_time|after_no)$/.test(purpose) && !kit.interview_on && !kit.test && found.find(({ quote, role }) => quote && role !== "peer");
+  const best = !/^(?:new_time|chase|more_time|after_no)$/.test(purpose) && !kit.interview_on && !kit.test && found.find(({ quote, role }) => quote && role !== "peer");
   return best ? { name: best.name, title: best.title, how: "found", why: best.why } : null;
 }
 
@@ -111,13 +117,19 @@ export function addressFor({ to, body }, replies, people) {
   return wrote || ((to || greeted.length > 0) && people.find((person) => isFor(person.name))?.email) || null;
 }
 
-const MAIL_ONLY = /^(?:gmail|googlemail|outlook|hotmail|live|yahoo|icloud|proton|protonmail|greenhouse|greenhouse-mail|ashbyhq|lever|hire|workablemail|smartrecruiters|calendly|linkedin|myworkday|bamboohr|zoho|zohorecruit|freshteam|keka|darwinbox|icims|jobvite|teamtailor|teamtailor-mail|recruitee|breezy|personio|successfactors|taleo|oraclecloud|eightfold|rippling|hackerrank|hackerearth|codesignal|codility|goodtime|indeed|naukri|instahyre|wellfound)$/;
+/** Hiring systems write for every company that uses them. */
+export const HIRING_MAIL = /^(?:greenhouse|greenhouse-mail|ashbyhq|lever|workablemail|smartrecruiters|calendly|myworkday|bamboohr|zohorecruit|freshteam|keka|darwinbox|icims|jobvite|teamtailor|teamtailor-mail|recruitee|breezy|personio|successfactors|taleo|oraclecloud|eightfold|rippling|hackerrank|hackerearth|codesignal|codility|goodtime)$/;
+const MAIL_ONLY = /^(?:gmail|googlemail|outlook|hotmail|live|yahoo|icloud|proton|protonmail|hire|linkedin|zoho|indeed|naukri|instahyre|wellfound)$/;
+/** What the site of an address is called: "kite" for noor@mail.kite.co.uk. @param {string | null | undefined} address */
+export function siteIn(address) {
+  const host = address?.split("@")[1]?.toLowerCase().split(".") ?? [];
+  return host.at(host.length > 2 && /^(?:com?|net|org|ac|gov)$/.test(host.at(-2) ?? "") ? -3 : -2) ?? "";
+}
 /** The company and the job a message names, for the user to check. Empty when I cannot tell. @param {string} text */
 export function namedIn(text) {
   const title = text.match(/\b(?:(?:role|position|job|post) of|title(?: of)?) (?:an? |the )?([A-Z][\w/&+()' -]{3,70}?)(?= at | with | in |[.,;:!?\n]|$)/)?.[1] ?? text.match(/\b(?:the|our|an?) ([A-Z][\w/&+(),' -]{3,70}?) (?:role|position|opening|opportunity)\b/)?.[1] ?? "";
-  const host = addressIn(text.match(/^from:.*$/im)?.[0])?.split("@")[1].split(".") ?? [];
-  const site = host.at(host.length > 2 && /^(?:com?|net|org|ac|gov)$/i.test(host.at(-2) ?? "") ? -3 : -2) ?? "";
-  const company = text.match(/\b(?:at|with|from) ([A-Z][\w&'-]*(?: [A-Z][\w&'-]*){0,3})(?=[.,;:!?\n]| (?:and|as|for|is|has|on|we)\b)/)?.[1] ?? (site && !MAIL_ONLY.test(site) ? site[0].toUpperCase() + site.slice(1) : "");
+  const site = siteIn(addressIn(text.match(/^from:.*$/im)?.[0]));
+  const company = text.match(/\b(?:at|with|from) ([A-Z][\w&'-]*(?: [A-Z][\w&'-]*){0,3})(?=[.,;:!?\n]| (?:and|as|for|is|has|on|we)\b)/)?.[1] ?? (site && !MAIL_ONLY.test(site) && !HIRING_MAIL.test(site) ? site[0].toUpperCase() + site.slice(1) : "");
   return { company: company.trim(), title: title.trim() };
 }
 
@@ -353,6 +365,13 @@ export function arranged(applications, { sort, all, today }) {
 /** "Show 3 I would skip and 16 closed". @param {ReturnType<typeof grouped>} rest */
 export const showRest = (rest) => `Show ${new Intl.ListFormat("en").format(rest.map(({ rests, items }) => `${items.length} ${rests}`))}`;
 
+/** What became of the post they applied to, in words: a title, and a sentence for each thing that is not as it was. Never what that means for them, because nobody outside the company knows. @param {Application["post_now"]} post */
+export function postNews(post) {
+  if (!post) return null;
+  if (post.closed) return { title: "Their post is closed.", lines: [`${post.closed}.`] };
+  return { title: "Their post has changed.", lines: post.changes.map(({ what, was, is }) => (what === "title" ? `The title is now “${is}”. It was “${was}”.` : `The ${what} is now ${is}. It was ${was}.`)) };
+}
+
 /**
  * One row: what they do next, only when it is their turn, then the one fact that matters for it. `careful`: a day that runs out, or a clash.
  * @param {Application} entry @param {string} today @param {string | null} [work] where getting it ready stands, when I am at it or stopped halfway @returns {{ act: string | null, fact: string | null, careful: string | null }}
@@ -364,12 +383,12 @@ export function rowOf(entry, today, work = null) {
   if (entry.signed_with && !yours) return say(null, null);
   if (after) return say(next);
   const since = waits?.since ?? null;
-  if (test && !wrote && !test.later && next !== "Thank them") return say(test.hours_left < 0 ? "Past its deadline" : test.due && test.hours_left !== null ? `Due ${test.due}` : since);
+  if (test && !wrote && !test.later && !/^(?:Thank them|Ask for a new time)$/.test(next)) return say(test.hours_left < 0 ? "Past its deadline" : test.due && test.hours_left !== null ? `Due ${test.due}` : since);
   // Their day runs also while the company has the word.
   if (stage === "offer") return say(waits?.on === "them" && !yours ? by && by >= today && !signed(entry) ? `They want to hear by ${answerWords(entry, new Date(`${today}T12:00`))}` : waits.since : by && !signed(entry) ? by >= today ? `Answer by ${answerWords(entry, new Date(`${today}T12:00`))}` : `They wanted to hear by ${midSentence(dayWords(by, new Date(`${today}T12:00`)))}` : waits?.since ?? null);
   if (wrote) return say(since);
   if (day && stage === "interview" && (!message || ((owes || test) && day >= today))) return say(callWords(day, time, there), clash ? unnamed(`Overlaps with ${clash.company}`) : closing);
-  if (inPlay(entry) && !yours) return say(waits ? since : next);
+  if (inPlay(entry) && !yours) return say([waits ? since : next, postNews(entry.post_now)?.title.slice(0, -1)].filter(Boolean).join(". ") || null);
   if (inPlay(entry)) return say(!owes && due && due < today && message && "purpose" in message && message.purpose !== "reply" ? `Due since ${midSentence(dayWords(due, new Date(`${today}T12:00`)))}` : since);
   if (stage === "closed") return say(entry.no_answer ? null : next); // the group says it already
   if (late) return say(null);

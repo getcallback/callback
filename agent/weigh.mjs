@@ -36,7 +36,7 @@ function toWeigh(applications, root) {
       `The job: ${entry.title}`, ...rows.map((row) => `${row.name}: ${[row.cells[i].main, ...row.cells[i].notes].join('. ')}`), entry.answer_by && `Answer by: ${entry.answer_by}`,
       entry.keeps ? 'They work here now, and this is what it offers so that they stay.' : startOf(entry.offer.figures),
       ...(offer?.clauses ?? []).map(({ about, says }) => `${about}: ${says}`), ...(offer?.promised ?? []).filter(({ state }) => state !== 'in the offer').map(({ promise, note }) => `Promised and not settled: ${promise}. ${note}`),
-      ...[...(entry.offer.points ?? []), ...(offer?.settle ?? [])].map(({ what, why }) => `Still to settle: ${what}. ${why}`),
+      ...(offer?.disagree ?? []).map(({ about, says }) => `Still to settle: ${about}. ${says}`), ...[...(entry.offer.points ?? []), ...(offer?.settle ?? [])].map(({ what, why }) => `Still to settle: ${what}. ${why}`),
       signs?.signs.length && `What happened in their interviews there: ${signs.signs.map(({ what }) => what).join(' ')}`,
       evaluation?.verdict && `What I made of the job before: ${evaluation.verdict}`,
     ].filter(Boolean).join('\n') };

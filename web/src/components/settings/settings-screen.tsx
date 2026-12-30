@@ -3,12 +3,13 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Note } from "@/components/ui/note";
-import type { BrokenBoard } from "@/lib/agent/types";
+import type { BrokenBoard, MailFolder } from "@/lib/agent/types";
 import { cn } from "@/lib/cn";
 import { tell } from "@/lib/native";
 import { partNamed } from "@/lib/opened.mjs";
 import type { Search } from "@/lib/you/types";
 import { Claude, Command } from "./claude";
+import { Emails } from "./emails";
 import { Leaves } from "./leaves";
 import { Look } from "./look";
 import { Morning, type Schedule } from "./morning";
@@ -55,7 +56,7 @@ const Typed = ({ id, open, title, children }: { id?: string; open?: boolean; tit
   <details id={id} open={open} className="mt-3 text-sm"><summary className="font-medium">{title}</summary><div className="space-y-3 pt-1">{children}</div></details>
 );
 
-export function SettingsScreen({ search: loaded, schedule, signed, broken, copy, lines, version, newer }: { version: string; /** The version that waits for them. */ newer: string | null; copy: React.ReactNode; lines: Lines; broken: BrokenBoard[]; search: Search | null | { error: string }; schedule: Schedule; /** The company they signed with: I do not look then. */ signed: string | null }) {
+export function SettingsScreen({ search: loaded, schedule, signed, broken, mail, at, copy, lines, version, newer }: { /** When this page was read. */ at: string; mail: MailFolder; version: string; /** The version that waits for them. */ newer: string | null; copy: React.ReactNode; lines: Lines; broken: BrokenBoard[]; search: Search | null | { error: string }; schedule: Schedule; /** The company they signed with: I do not look then. */ signed: string | null }) {
   const [search, setSearch] = useState(loaded);
   const shown = usePart();
   const part = (id: PartId, children: React.ReactNode) => (
@@ -84,6 +85,7 @@ export function SettingsScreen({ search: loaded, schedule, signed, broken, copy,
         {part("morning", <>
           <Morning schedule={schedule} signed={signed} />
           <section id="where" className="mt-10"><h3 className="mb-2 font-semibold">Where I look</h3>{!search ? <NoSearch /> : "error" in search ? <Note title="I cannot read these now.">What to mend is at the top of this page.</Note> : <Watching search={search} broken={broken} onChange={setSearch} />}</section>
+          <section id="emails" className="mt-10"><h3 className="mb-2 font-semibold">Emails you save</h3><Emails mail={mail} at={at} mornings={schedule.installed} /></section>
         </>)}
         {part("claude", <Claude />)}
         {part("privacy", <>

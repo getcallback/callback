@@ -136,6 +136,12 @@ export async function fixBoards(names, root = getCallbackRoot()) {
   saveBoardCheck({ ...check, left: [...check.left, ...check.broken.filter((entry) => !chosen.includes(entry)).map(({ name }) => name)], broken: [] }, root);
 }
 
+/** The page with all jobs of the company of this one, when it is proven theirs and I can read it, or null. An address that is still the one job's own is not a page I can check for others. */
+export async function boardFor(job, providers = null) {
+  const url = job.own && job.trust.verdict === 'verified' && atsBoardUrlOf(job.url);
+  return url && url !== job.url && resolveProvider({ name: job.company, careers_url: url }, providers ?? await loadProviders(PROVIDERS), { skipIds: ['local-parser'] })?.provider ? url : null;
+}
+
 /**
  * Companies with a job worth their time that I met through some other source and do not check yet, best first. Only a page proven to be the company's own, so a fake one cannot get onto the list.
  * @returns {Promise<{ name: string, url: string, score: number, jobs: number }[]>}
@@ -149,9 +155,8 @@ export async function newCompanies(jobs, root = getCallbackRoot()) {
   const found = new Map();
   for (const job of fitting) {
     const key = companyKey(job.company);
-    const url = atsBoardUrlOf(job.url);
-    // An address that is still the one job's own is not a page I can check for others.
-    if (!unwatched.has(key) || !url || url === job.url || !resolveProvider({ name: job.company, careers_url: url }, providers, { skipIds: ['local-parser'] })?.provider) continue;
+    const url = unwatched.has(key) && await boardFor(job, providers);
+    if (!url) continue;
     const { score = 0, jobs: count = 0 } = found.get(key) ?? {};
     found.set(key, { name: job.company, url, score: Math.max(score, job.score), jobs: count + 1 });
   }

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "@/lib/use-router";
-import { useWorkItem } from "@/components/job-list/use-work";
+import { refresh, useWorkItem } from "@/components/job-list/use-work";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
@@ -20,7 +20,7 @@ import { Meeting, Overlap } from "./reply-card";
 import { NoTest, TestPart } from "./their-test";
 
 const WRITE: Record<string, (company: string) => string> = {
-  reply: (company) => `Reply to ${company}.`, follow_up: (company) => `Follow up with ${company}.`, thank_you: (company) => `Thank ${company} for the interview.`, chase: (company) => `Ask ${company} for news.`, withdraw: (company) => `Tell ${company} you are no longer applying.`, sooner: (company) => `Ask ${company} to answer faster.`,
+  reply: (company) => `Reply to ${company}.`, follow_up: (company) => `Follow up with ${company}.`, thank_you: (company) => `Thank ${company} for the interview.`, new_time: (company) => `Ask ${company} for a new time.`, chase: (company) => `Ask ${company} for news.`, withdraw: (company) => `Tell ${company} you are no longer applying.`, sooner: (company) => `Ask ${company} to answer faster.`,
 };
 
 /** The box for what they wrote stands under Messages. It opens there, with the keyboard in it. */
@@ -58,6 +58,20 @@ function DayForm({ n, day, at, onSaved }: { n: string; day: string; at: string; 
 function NextDay({ n }: { n: string }) {
   const [open, setOpen] = useState(false);
   return open ? <DayForm n={n} day="" at="" onSaved={() => setOpen(false)} /> : <button type="button" onClick={() => setOpen(true)} className="link block min-h-11 text-sm">We agreed on a day to talk</button>;
+}
+
+/** As long as I ask them to thank somebody for an interview, or to ask for news about it: nobody from the company came. */
+function NoShow({ n }: { n: string }) {
+  const router = useRouter();
+  const [problem, setProblem] = useState<string | null>(null);
+  const say = async () => {
+    const wrong = await send(`/api/applications/${n}`, "PATCH", { no_show: true });
+    setProblem(wrong);
+    if (wrong) return;
+    void refresh(); // I write the note now
+    router.refresh();
+  };
+  return <>{problem && <Note kind="problem" title={problem} />}<Button variant="ghost" onClick={say}>They did not come</Button></>;
 }
 
 /** What they told the company they would send or do. Only they know when it is done, so it stays until they say so. */
@@ -106,8 +120,9 @@ function Coming({ application, kit, practice, planned, main }: { application: Ap
       {changing && <DayForm n={n} day={day ?? ""} at={call?.at ?? ""} onSaved={() => setChanging(false)} />}
       <div className="flex flex-wrap items-center gap-2">
         {practise}
-        {call?.starts && <a href={`/api/applications/${n}/calendar`} className={buttonVariants({ variant: "secondary" })}>Add it to my calendar</a>}
+        {call?.starts && !application.may_be_no_show && <a href={`/api/applications/${n}/calendar`} className={buttonVariants({ variant: "secondary" })}>Add it to my calendar</a>}
         {!changing && <Button variant="ghost" onClick={() => setChanging(true)}>Change the day</Button>}
+        {application.may_be_no_show && <NoShow n={n} />}
       </div>
     </Band>
   );
@@ -146,7 +161,7 @@ export function NextPart({ application, kit, people, practice, planned, saving, 
   // On the day itself the interview comes first. Any other day, they are waiting for this.
   const meeting = coming && day === today();
   const later = coming && application.test?.later; // they meet before the test is due
-  const thanks = test && now?.purpose === "thank_you" && !application.owes;
+  const thanks = test && now && /^(thank_you|new_time)$/.test(now.purpose) && !application.owes;
   // As on Today and in the list: a test can go before a note that can wait an hour.
   const testFirst = application.next === "Do their test";
   const main = !meeting && !testFirst;
@@ -166,11 +181,13 @@ export function NextPart({ application, kit, people, practice, planned, saving, 
   const named = status === "Interview" && !coming && <NextDay n={n} />;
   // Before the note to them, because what they promised goes into it. And after it, because the day they promised to write by is only asked there.
   const goOver = went && kit?.review?.on !== went && <p className="text-sm"><Link href={`/interviews?open=real&job=${n}`} className="link">Go over what they asked</Link> while you still remember it.{now?.purpose === "thank_you" && " What you promised them then goes into this note."}</p>;
+  const absent = !coming && application.may_be_no_show && <div className="-ml-4"><NoShow n={n} /></div>;
   const note = now && (
     <Band title={WRITE[now.purpose](company)} why={now.why}>
       {goOver}
       {words}
-      {now.purpose === "chase" && named}
+      {/^(thank_you|chase)$/.test(now.purpose) && absent}
+      {/^(chase|new_time)$/.test(now.purpose) && named}
     </Band>
   );
   // Once they said no to the test, the application waits for the company, until they close it themselves.
@@ -193,8 +210,9 @@ export function NextPart({ application, kit, people, practice, planned, saving, 
         : refused ? <Refused n={n} company={company} saving={saving} onClose={onClose} />
         : message && "stop" in message ? <Band title={message.out ? `You are done with ${company}.` : `${company} has not answered.`} why={message.stop}>{goOver}{named}</Band>
         : person ? <Band title={`Now ${company} has to answer.`} why={`Only ${person.written ? "the" : "a"} message to ${person.name} is left for you.`}><a href="#follow-up" className={buttonVariants()}>{person.written ? "Read your message and send it" : "See who it is"}</a></Band>
-        : <Band title={owed ? `After that, ${company} has to answer.` : waiting && !goOver ? waitFor(message.on, company) : `Now ${company} has to answer.`} why={waiting ? (kit?.hear_by ? message.why : `If they do not answer by ${goOver ? onDay(message.on).replace(/^on /, "") : "then"}, I will help you write a short note.`) : "I will tell you when it is time to write."}>{goOver}{named}<a href="#wrote" onClick={toPaste} className={buttonVariants({ variant: "secondary" })}>{pasteName(company)}</a></Band>}
+        : <Band title={owed ? `After that, ${company} has to answer.` : waiting && !goOver ? waitFor(message.on, company) : `Now ${company} has to answer.`} why={waiting ? (kit?.hear_by ? message.why : `If they do not answer by ${goOver ? onDay(message.on).replace(/^on /, "") : "then"}, I will help you write a short note.`) : "I will tell you when it is time to write."}>{goOver}{absent}{named}<a href="#wrote" onClick={toPaste} className={buttonVariants({ variant: "secondary" })}>{pasteName(company)}</a></Band>}
       {meeting && first}
+      {now?.purpose === "new_time" && <Done title="You said that they did not come." path={`/api/applications/${n}`} method="PATCH" body={{ no_show: false }} />}
       {noteFirst && owed}
       {kit?.promised?.filter(({ done }) => done === today()).map(({ what }) => <Done key={what} title={`Done: ${what}`} path={`/api/applications/${n}`} method="PATCH" body={{ promised: what, done: false }} />)}
       {kit?.test?.sent === today() && <Done title="You sent the test in." path={`/api/applications/${n}/test`} />}

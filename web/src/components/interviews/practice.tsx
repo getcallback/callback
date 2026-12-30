@@ -273,6 +273,7 @@ function Current({ turn, past, round, languages, spent, onSent, session, act, la
     <h2 id={question} className={turn.question.length > (round.code ? 90 : 200) && !hidden ? "whitespace-pre-line text-pretty text-lg leading-relaxed" : "text-xl font-semibold @reading:text-2xl"}>{hidden ? voice.speaking ? "Listen to the question." : asked ? "Your turn. Take your time." : "Your question is ready." : <Coded text={turn.question} />}</h2>
     <p id={again} className="sr-only">Press Alt and Q, or Option and Q on a Mac, to hear the question again.{aloud && " Escape stops the voice."}</p>
     {turn.again && open && <p className="text-sm text-quiet">Second try. Use what you just read, in your own words.</p>}
+    {turn.by && <p className="text-sm text-quiet">I ask this as: {turn.by}.</p>}
     {turn.real && !hidden && <WhereFrom real={turn.real} />}
     {problem && round.code && (
       <FoldRow title="The problem" className="space-y-4">

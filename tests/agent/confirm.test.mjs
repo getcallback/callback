@@ -178,6 +178,9 @@ test('a job the person brings is read once, found at the employer, and refused w
   const [added] = loadJobs(root);
   assert.match(added.listing, /^local:jds\//, 'the pasted text stays on the list it was put on, so it can be passed on');
   assert.deepEqual(await addJob({ url: OWN }, with_), { job: id, known: true });
+  saveRead({ id: jobId(`${BOARD}/left`), url: `${BOARD}/left`, company: 'Acme', title: 'AI Engineer', at: '2026-12-01T09:00:00.000Z', state: 'dropped', why: 'It leads people' }, root);
+  const left = await addJob({ url: `${BOARD}/left` }, { ...with_, find: async () => ({ why: 'Not there' }) });
+  assert.deepEqual([loadReads(root).get(left.job).state, loadReads(root).get(left.job).left_out], ['read', 'It leads people'], 'one I left out by its title is read now, and says why they did not see it');
   const direct = await addJob({ url: `${BOARD}/dated` }, { ...with_, open: async () => ({ text: POST.repeat(3), posted: '2026-08-21' }) });
   assert.equal(loadReads(root).get(direct.job).posted, '2026-08-21', 'the date on the page stays with the job');
   const said = (input, over = {}) => addJob(input, { ...with_, ...over }).then(() => '', (err) => err.message);

@@ -1,5 +1,5 @@
-/** What they pasted or dropped. `more`: how many files came with this one. */
-export type Given = { text?: string; html?: string; file?: File; more?: number };
+/** What they pasted or dropped. `more`: how many files came with this one. `placed`: they said what it is. */
+export type Given = { text?: string; html?: string; file?: File; more?: number; placed?: () => void };
 /** `typed`: a name to look for. */
 export type Start = { typed?: string; given?: Given };
 

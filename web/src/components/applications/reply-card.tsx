@@ -36,7 +36,7 @@ const ASK = { day: "Which day did you agree on?", time: "At what time do you tal
 
 /** What is known about a call: who, how long, where and what to have ready. */
 export function Meeting({ interview }: { interview: Interview }) {
-  const facts = [["Round", interview.round_name], ["With", interview.with.join(", ")], ["How long", interview.minutes && `${interview.minutes} minutes`], ["Where", interview.link && <a href={interview.link} target="_blank" rel="noreferrer" className="link inline-flex min-h-5 items-center [overflow-wrap:anywhere] finger:min-h-11">{interview.link.replace(/^https?:\/\//, "")}</a>]].filter(([, value]) => value) as [string, React.ReactNode][];
+  const facts = [["Round", interview.round_name], ["With", interview.with.join(", ")], ["Their jobs", interview.roles?.join(", ")], ["How long", interview.minutes && `${interview.minutes} minutes`], ["Where", interview.link && <a href={interview.link} target="_blank" rel="noreferrer" className="link inline-flex min-h-5 items-center [overflow-wrap:anywhere] finger:min-h-11">{interview.link.replace(/^https?:\/\//, "")}</a>]].filter(([, value]) => value) as [string, React.ReactNode][];
   if (!facts.length && !interview.notes.length) return null;
   return (
     <div className="max-w-reading space-y-4 text-sm">

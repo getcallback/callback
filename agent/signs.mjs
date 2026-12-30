@@ -6,6 +6,8 @@ import { guardPosting } from '../engine/posting-guard.mjs';
 const MONEY = String.raw`(?:₹|rs\.?|inr|usd|eur|gbp|[$€£])\s?\d[\d,.]{0,20}|\d[\d,.]{0,20}\s?(?:(?:rupees|dollars|euros|usdt?|usdc|eur|gbp|inr)\b|[€£₹])`;
 const FREE_MAIL = String.raw`(?:gmail|googlemail|yahoo|ymail|outlook|hotmail|live|icloud|proton|protonmail|rediffmail|aol|gmx|mail|zohomail)`;
 const PLAIN_MAIL = String.raw`(?<![\w.+-])[\w.+-]+@${FREE_MAIL}\.[a-z.]{2,6}`;
+/** An address that anybody can have, so the name in front of it proves nothing. */
+export const isFreeMail = (email) => new RegExp(`@${FREE_MAIL}\\.[a-z.]{2,6}$`, 'i').test(email);
 const any = (...parts) => new RegExp(parts.join('|'), 'i');
 
 const COST = String.raw`\b(?:fees?|charges?|costs?|expenses|deposits?|amount)\b`;

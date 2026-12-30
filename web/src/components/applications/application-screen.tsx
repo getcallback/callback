@@ -14,8 +14,9 @@ import { ToPart } from "@/components/ui/to-part";
 import type { Application, Correction, Fact, Kit, MoreTime, PayTalk, Person, Question, JobDates, Settling, Reason } from "@/lib/agent/types";
 import type { Known } from "@/lib/you/types";
 import { whereToWrite } from "@/lib/apply/where-to-write.mjs";
-import { doubtsOnce, namesOf, pasteAt, pasteName, stillNew, unnamed, WORTH_APPLYING } from "@/lib/applications.mjs";
+import { doubtsOnce, namesOf, pasteAt, pasteName, postNews, stillNew, unnamed, unsaved, WORTH_APPLYING } from "@/lib/applications.mjs";
 import { cn } from "@/lib/cn";
+import { longDay } from "@/lib/interviews/words.mjs";
 import { STATUSES, statusName } from "@/lib/statuses.mjs";
 import { whyNotSaved } from "@/lib/stopped";
 import { useCommand } from "@/lib/use-command";
@@ -174,7 +175,8 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
   const reply = find("reply");
   // It lasts until their message is on the page, or the page would say for a moment that nobody wrote.
   const reading = isRunning(reply) && (reply!.step !== "Writing your reply" || newest?.text !== String(reply!.input?.text ?? "").trim());
-  const unread = newest && !newest.kept ? <ReplyCard key={newest.at} n={n} company={company} keeps={keeps} reply={newest} passed={application.passed} clash={application.clash} times={application.times} status={status} first={settling?.start_on ?? null} onStatus={setStatus} onKept={(changed) => { setKept(newest.at); if (!changed) setMoved(null); }} onDone={() => router.refresh()} /> : null;
+  const asks = unsaved(kit?.replies);
+  const unread = asks ? <ReplyCard key={asks.at} n={n} company={company} keeps={keeps} reply={asks} passed={application.passed} clash={application.clash} times={application.times} status={status} first={settling?.start_on ?? null} onStatus={setStatus} onKept={(changed) => { setKept(asks.at); if (!changed) setMoved(null); }} onDone={() => router.refresh()} /> : null;
   const suspect = application.scam && !unread ? received.find((entry) => entry.scam && !entry.posed) : null;
   const theirs = unread ?? (suspect ? <OnHold n={n} company={company} reply={suspect} why={application.scam!} saving={saving} sent={!before} onLetGo={() => setStatus(before ? "SKIP" : "Discarded")} onDone={() => router.refresh()} /> : null);
   const purpose = application.message && "purpose" in application.message ? application.message.purpose : null;
@@ -234,12 +236,14 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
   const away = [prepare, redoCv, redoLetter].find((item) => item?.status === "waiting");
   const failed = [untrue.length ? redoCv : prepare].find((item) => item?.status === "failed");
 
-  useCommand((moved === status || kept) && (sent || signed || !unread) && !saving && { id: "undo", title: "Undo", key: "mod+z", run: undoStatus });
+  useCommand((moved === status || kept) && (sent || signed || kept || !unread) && !saving && { id: "undo", title: "Undo", key: "mod+z", run: undoStatus });
+  const news = postNews(application.post_now);
   const notes = (
     <div className="mb-6 space-y-4 empty:hidden">
       {problem && !panel && <div ref={intoView}><Note kind="problem" title={problem} /></div>}
       {!before && client && stage !== "closed" && <ClientNote client={client} />}
-      {(moved === status || kept) && !sent && !unread && <Note kind="good" title={moved === status ? `Saved. This now says “${statusName(status, keeps)}”.` : "Saved."} action={<Button size="sm" variant="secondary" disabled={saving} onClick={undoStatus}>Undo</Button>} />}
+      {news && <Note inText title={news.title}>{news.lines.map((line) => <p key={line}>{line}</p>)}<p>I looked on {longDay(application.post_now!.on)}.{post && " The post as I saved it is still here, under “The job”."}</p></Note>}
+      {(moved === status || kept) && !sent && (kept || !unread) && <Note kind="good" title={moved === status ? `Saved. This now says “${statusName(status, keeps)}”.` : "Saved."} action={<Button size="sm" variant="secondary" disabled={saving} onClick={undoStatus}>Undo</Button>} />}
       {moved === null && status === "Rejected" && newest?.by_itself && !kit?.outcome && <Done title={`Saved. This now says “${statusName(status)}”.`} path={`/api/applications/${n}/reply`} method="POST" body={{ at: newest.at, undo: true }}>If I read it wrong, undo it and tell me.</Done>}
       {before && kit?.cv && <EditsLeft n={n} />}
       {before && jobId && kit?.cv && <NotOnPage told={kit.cv.told} letter={Boolean(kit.letter)} jobId={jobId} company={company} />}

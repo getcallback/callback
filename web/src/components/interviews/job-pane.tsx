@@ -163,6 +163,7 @@ export function JobPane({ n, round, jobs, past, tracks, problem, onStart, onDebr
         <p className="text-lg leading-relaxed"><strong>Next: {next.name}.</strong> {next.id === planned ? "Your plan has it for today." : next.id === rounds.start.id ? rounds.start.why : ""} {rest}</p>
         {answers > 0 ? <p>{answeredWords(answers, next.questions)} {STOP}</p>
           : <p>It takes about {next.minutes} minutes: {next.code ? "you write code and say what you are thinking" : `about ${next.questions} questions, one at a time, spoken or typed`}. {STOP}</p>}
+        {Boolean(next.panel?.length) && <p>Who will be there, as they wrote it: {new Intl.ListFormat("en-GB").format(next.panel!)}. I ask what people with these jobs ask.</p>}
         {!carryOn && <Pace />}
       </div>}
       {inMain && planPart}

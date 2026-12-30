@@ -131,6 +131,7 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
   const abroad = figures.stock_terms?.in_total && !figures.stock ? figures.stock_terms.value : null;
   const settle: Point[] = [
     ...offer.promised.filter((item) => item.state !== "in the offer").map((item) => ({ what: item.promise, why: item.note, state: item.state === "missing" ? "Not written" : "Written differently" })),
+    ...(offer.disagree ?? []).map(({ about, says, quote, against, other }) => ({ what: about, why: says, state: against === "post" ? "Not as in the post" : "Says two things", quotes: [["The offer", quote], [against === "post" ? "The post" : "And also", other]] as [string, string][] })),
     ...application.offer.points,
     ...(missing && total ? [{ what: `The parts do not add up to ${money(total.amount, currency)}`, why: missing > 0 ? `What they list comes to ${money(missing, currency)} less. ${abroad ? `The rest may be the shares, which they state in ${moneyName(abroad.currency)}. Ask how much of the total they are.` : "Ask what the rest is."}` : `What they list comes to ${money(-missing, currency)} more. Ask which figure is right.` }] : []),
     ...(leaving?.short_by ? [{ what: "They want you before you can leave", why: `If you resign today, your last day is ${longDay(leaving.last_day)}. They want you on ${leaving.short_by === 1 ? "that same day" : `${longDay(figures.start_on!)}, ${leaving.short_by - 1} ${leaving.short_by === 2 ? "day" : "days"} before it`}. Ask ${company} to move the start or pay for the buyout, and ask your employer if they allow one.` }] : []),
@@ -290,8 +291,8 @@ function GiveReason({ n, company, reason, given, work }: { n: string; company: s
   );
 }
 
-type Point = { what: string; why: string; state?: string; link?: { name: string; url: string } };
+type Point = { what: string; why: string; state?: string; /** Who says it, and their own words. */ quotes?: [string, string][]; link?: { name: string; url: string } };
 /** One row for each thing: what it is, where it stands, and why. What is good news is not in the colour of a warning. */
-const Points = ({ items }: { items: Point[] }) => <ul role="list" className="rows">{items.map((item) => <li key={`${item.what}${item.state}`}><div className="flex items-baseline justify-between gap-6"><span className="font-medium">{item.what}</span>{item.state && <span className={cn("shrink-0 text-sm font-medium", item.state === "Better" ? "text-good" : /^(New|New words|Different)$/.test(item.state) ? "text-quiet" : "text-careful")}>{item.state}</span>}</div><p className="text-sm text-quiet">{item.why}{item.link && <> <a href={item.link.url} target="_blank" rel="noreferrer" className="link">{item.link.name}</a></>}</p></li>)}</ul>;
+const Points = ({ items }: { items: Point[] }) => <ul role="list" className="rows">{items.map((item) => <li key={`${item.what}${item.state}${item.why}`}><div className="flex items-baseline justify-between gap-6"><span className="font-medium">{item.what}</span>{item.state && <span className={cn("shrink-0 text-sm font-medium", item.state === "Better" ? "text-good" : /^(New|New words|Different)$/.test(item.state) ? "text-quiet" : "text-careful")}>{item.state}</span>}</div><p className="text-sm text-quiet">{item.why}{item.link && <> <a href={item.link.url} target="_blank" rel="noreferrer" className="link">{item.link.name}</a></>}</p>{item.quotes?.map(([from, quote]) => <p key={from} className="mt-1 text-sm">{from}: &ldquo;{quote}&rdquo;</p>)}</li>)}</ul>;
 
 const Questions = ({ title, list }: { title: string; list: string[] }) => (list.length ? <div><h3 className="font-semibold">{title}</h3><ul role="list" className="rows">{list.map((item) => <li key={item}>{item}</li>)}</ul></div> : null);

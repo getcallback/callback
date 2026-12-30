@@ -21,6 +21,25 @@ const FIRST_JOB = { data: ['test', 'sql', 'dsa', 'projects', 'behaviour'], front
 /** A job that leads people: whoever they would work for comes first, and one round stays about systems. */
 const LEADING = TRACKS.leading.rounds;
 
+/** What somebody with this job asks about, whatever the round is. The first that fits their title counts, so a product owner comes before an owner, and of any other job the interviewer only knows its name. */
+const SEATS = [
+  [/\bproduct (?:manager|owner|lead)|(?:head|director|vp) of product|chief product|\bcpo\b|product design|\bdesigner/i, 'who the work was for, how they knew it helped, what they left out, and how they decide with people who do not write code'],
+  [/\b(?:co-?)?founders?\b|\bceo\b|chief executive|\bowner\b|gründer|geschäftsführer|fondat(?:eur|rice)|fundador/i, 'why this company and not another, what they would do first and why, what they do when nobody tells them what to do, and what the work does for a customer'],
+  [/security|privacy|\bciso\b|\bdpo\b|data protection|compliance|datenschutz|sicherheit/i, 'which data their systems touch and who can see it, what could leak or be abused, what they did against that, and what they would do on the day it happens'],
+  [/recruit|talent|\bhr\b|human resources|people (?:partner|team|operations)|personal(?:abteilung|referent)/i, 'why they look and why here, and whether the facts of the job fit: the place, the start and the way of working'],
+  [/manager|\bhead\b|director|\bvp\b|vice president|\bcto\b|\bcio\b|chief|\blead of\b|leiter|responsable/i, 'how they choose what comes first, what they did when a date slipped or people disagreed, how they work with others, and what they need from a manager'],
+  [/engineer|developer|scientist|architect|programmer|analyst|researcher|\blead\b|entwickler|développeu|desarrollador/i, 'how the work was really done: which part was theirs, the choice they made and what they gave up for it, what broke, and what it is like to work beside them'],
+];
+/** @param {string} role a job as the message names it */
+export const asksAbout = (role) => SEATS.find(([title]) => title.test(role))?.[1] ?? null;
+/** The jobs of the people they meet, for a practice of the round that is booked. Another round has other people in it, and in one with code the problem is what counts. */
+export function panelFor({ panel = [], booked = null } = {}, round = 'full') {
+  const theirs = round === 'full' || (booked ? round === booked : !/^(?:recruiter|recorded|pay)$/.test(round));
+  return theirs && !ROUNDS[round]?.code ? panel : [];
+}
+/** Whose turn it is to begin a topic: whoever has begun the fewest, in the order of the message. @param {string[]} panel @param {{ by?: string | null, follow_up: boolean, again?: boolean }[]} turns */
+export const whoseTurn = (panel, turns) => panel.map((role) => ({ role, begun: turns.filter(({ by, follow_up: more, again }) => by === role && !more && !again).length })).sort((a, b) => a.begun - b.begun)[0]?.role ?? null;
+
 const LED = 'Ask what they did as the one who leads only where their history or their answers show it, and never assume it. Where nothing shows it, ask whether they have done it yet. If they have not, that is a fair answer: ask for the closest thing they have done, or what they would do.';
 
 const CODE_LISTENS = ['The approach and its cost, before the code', 'Edge cases you name yourself', 'How you find your own mistake'];
