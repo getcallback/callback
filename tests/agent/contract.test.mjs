@@ -8,7 +8,7 @@ import { endsSoon, forContracts, unsaidEmployer } from '../../agent/contract.mjs
 import { jobId, loadReads, savePost, saveRead } from '../../agent/job-reads.mjs';
 import { loadJobs } from '../../agent/jobs.mjs';
 import { readPost } from '../../agent/read-jobs.mjs';
-import { fitScore, mostAgainst, scoreChange, scoreWords } from '../../agent/score.mjs';
+import { fitScore, mostAgainst, scoreChange, scoreParts } from '../../agent/score.mjs';
 
 const at = '2026-12-30T10:00:00Z';
 const them = { takes: false, years: 5 };
@@ -96,7 +96,7 @@ test('it takes half a point off, as low pay does, and the words of the score say
   const fit_why = { work: 'w', skills: 's', level: 'l', place: 'p', company: 'c' };
   const read = { fit: { work: 5, skills: 5, level: 4.5, place: 5, company: 5 }, fit_why, dealbreakers: [], pay_below_floor: false, ends: 'after 26 weeks' };
   assert.equal(fitScore(read), 4.4);
-  assert.match(scoreWords({ score: 4.4, read }), / It ends after 26 weeks, which takes 0\.5 off\.$/);
+  assert.deepEqual(scoreParts({ score: 4.4, read }, {}).off, ['It ends after 26 weeks, which takes 0.5 off.']);
   assert.deepEqual([mostAgainst(read), mostAgainst({ ...read, pay_below_floor: true }), mostAgainst({ ...read, fit: { ...read.fit, work: 3 } })], ['It ends after 26 weeks.', 'The pay is lower than you want. It ends after 26 weeks.', 'w'], 'the larger one is the catch');
   assert.equal(scoreChange({ ...read, ends: null, score: 4.9 }, { ...read, score: 4.4 }).why, 'It ends after 26 weeks.');
 });

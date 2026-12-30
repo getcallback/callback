@@ -47,8 +47,8 @@ The same thing looks the same everywhere, so use the part that is there:
 - **A list** is `rows`: 12px above and below, a line between them. A row that opens something is `row`, and has no lines.
 - **What opens** is `Fold` for a part of a page, with its fact at the far end, and a plain `<details>` for anything smaller. The mark at its left comes by itself.
 - **The one thing a page is about** sits on a `panel`. A quieter one is `rounded-2xl bg-soft px-5 py-4`.
-- **What a page is for** is `foot` when the page is longer than the screen: its button stays at the foot of the screen while they read. The buttons of a job stay at the top, and on a phone at the foot for as long as there is something to say no to (`Reader`). In a window that is very low nothing stays.
-- **The way back** is `Back`. It goes where the browser's own Back goes, so a list is as they left it.
+- **What a page is for** is `foot` when the page is longer than the screen: its button stays at the foot of the screen while they read. The buttons of a job stay at the top, in one line, and on a phone at the foot for as long as there is something to say no to (`Reader`). They are what the person can decide. A way out to read more, such as the post, is a link among the facts above them. In a window that is very low nothing stays.
+- **The way back** is `Back`. It goes where the browser's own Back goes, so a list is as they left it. A job opened from the comparison leads back to that.
 - **A link** inside a sentence is `link`. One that stands by itself is `link-alone`: its words are in the same place, and on a phone it is as big as a finger.
 - **Words somebody said** stand behind a grey line: `border-l-2 border-line pl-4`.
 - **An empty screen** is `Empty`: what will be here, and the way to start.
@@ -97,7 +97,7 @@ Nothing exists only in the window. In a browser the page has its own menu, title
 
 ## In a list
 
-A page with a list opens on the few things to look at first, five or at most ten, so it is seen whole. Under them each other list is one line with its name and its number (`ListLine`), and a place of its own that Back leaves again (`ListHead`). The search on the first page goes through all of the lists. A row says who it is, what it is, its score, and at most one word that matters.
+A page with a list opens on the few things to look at first, five or at most ten, so it is seen whole. Under them each other list is one line with its name and its number (`ListLine`), and a place of its own that Back leaves again (`ListHead`). The search on the first page goes through all of the lists. A row says who it is, what it is, its score, and at most one word that matters, on a line of its own, so it is always in the same place. Where the list stands alone, as on a phone, the first few jobs also say in one sentence why they are there.
 
 A list beside what it opens is `PickList`, and nothing else. It brings the keys of a list on a Mac, so no page writes its own:
 

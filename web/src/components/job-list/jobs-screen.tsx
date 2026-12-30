@@ -19,8 +19,9 @@ import { youKnow } from "@/lib/you/known-words.mjs";
 import { MOVES, PutRight, reasonNow, takeBack, tell, type Wrong } from "@/components/corrections/wrong";
 import { Empty, Note } from "@/components/ui/note";
 import { Looking } from "@/components/today/looking";
+import { CompareJobs } from "./compare-jobs";
 import { detailOf, JobDetail } from "./job-detail";
-import { arrange, countOf, EVERY, figureOf, listIn, listOf, openOn, REST, restOf, type JobRow, type Jobs, type Show, viewIn } from "./job-row";
+import { arrange, countOf, endOf, EVERY, figureOf, listIn, listOf, openOn, REST, restOf, type JobRow, type Jobs, type Show, viewIn } from "./job-row";
 import { LeftOut } from "./left-out";
 import { LOOK, LookLine } from "./look-line";
 import { markOpened, useOpened } from "./use-opened";
@@ -35,6 +36,8 @@ const LISTS: { id: Exclude<Show, "first">; label: string; about: string }[] = [
   { id: "passed", label: "Not for me", about: "Jobs you said no to, and jobs that break your limits." },
   { id: "rest", label: "The rest", about: "Weak matches, likely fakes, closed jobs and pages I could not read." },
 ];
+/** Side by side, more than these are too narrow to read. */
+const COMPARED_AT_MOST = 3;
 /** How many rows each part opens with, where there are several. */
 const AT_FIRST = 10;
 
@@ -49,12 +52,17 @@ function matches(row: JobRow, place: string, city: City | undefined, fits: (text
   return fits(text);
 }
 
-/** The one thing that sets a row apart: what runs out, then what I did, then a doubt that can stop them, then what helps them there. The job itself says the rest. */
-function flagOf({ closing, note, trust, known, sponsor }: JobRow, mine: string | null) {
+/** The one thing that sets a row apart: what runs out, then what I did, then a doubt that can stop them, then what helps them there. The job itself says the rest. `said`: on a phone the sentence of the row names who they know. */
+function flagOf(row: JobRow, mine: string | null, said = false) {
+  const { closing, note, trust, known, sponsor, asks, lifts } = row;
   if (closing) return <span className="font-medium text-careful">{closing}</span>;
   if (mine) return <span className="font-medium text-ink">{mine}</span>;
+  if (asks) return <span className="text-ink">{youKnow(known)}</span>;
   if (trust === "check") return note ? <span className="font-medium text-careful">{note}</span> : <Trust verdict="check" />;
-  if (known.length) return <span className="text-ink">{youKnow(known)}</span>;
+  const ends = endOf(row); // why it stands under others with a lower score
+  if (ends) return <span className="text-ink">{ends}</span>;
+  if (lifts) return <span className="text-ink">One thing missing</span>;
+  if (known.length) return <span className={said ? "text-ink @max-two/page:hidden" : "text-ink"}>{youKnow(known)}</span>;
   return sponsor ? <span className="text-ink">{sponsor}</span> : note;
 }
 
@@ -83,7 +91,7 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed, a
   const query = address.get("q") ?? "";
   const search = useDeferredValue(query);
   const fitting = useMemo(() => { const fits = searchFor(search); return rows.filter((row) => matches(row, place, city, fits)); }, [rows, place, city, search]);
-  const { back: soon, few, under, lists } = useMemo(() => arrange(fitting, lead), [fitting, lead]);
+  const { back: soon, few, ask, under, lists } = useMemo(() => arrange(fitting, lead), [fitting, lead]);
   const asList = address.get("view");
   // "best" and the closest there is are the first page, whatever it is called in an old link.
   const inAddress: Show = address.get("place") === "new" ? "new" : asList === "more" ? "more" : asList === lead || asList === "best" ? "first" : (listIn(asList) as Show | null) ?? "first";
@@ -101,7 +109,7 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed, a
   const lengthOf = (show: Show) => {
     if (whole || narrowed || show === "first" || show === "new") return lists[show].length;
     if (show === "more") return lists.more.length && (counts[lead] ?? 0) - few.length;
-    return (Object.keys(counts) as JobView[]).reduce((sum, id) => sum + (id !== lead && listOf(id) === show ? counts[id]! : 0), 0);
+    return (Object.keys(counts) as JobView[]).reduce((sum, id) => sum + (id !== lead && listOf(id) === show ? counts[id]! : 0), 0) - ask.filter((row) => listOf(row.view) === show).length;
   };
 
   const looking = useLooking();
@@ -109,7 +117,12 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed, a
   const [held, setHeld] = useState<string | null>(null);
   // An address can ask for one part of the last list, by the name it had when it was a list of its own.
   const part = view === "rest" ? REST.find(([id]) => id === asList)?.[0] : undefined;
-  const chosen = gone || (lost && !whole) ? null : picked ?? [...shown, ...(view === "first" ? lists.more : [])].find((row) => row.id === held) ?? shown.find((row) => row.view === part) ?? shown[0] ?? null;
+  /** The jobs they look at side by side. One that they open takes their place. */
+  const beside = asked ? [] : [...new Set((address.get("compare") ?? "").split(",").flatMap((id) => rows.find((row) => row.ids.includes(id)) ?? []))];
+  const compares = beside.length > 1;
+  /** The open job lies over the comparison they opened it from, so its Back leads there. */
+  const over = Boolean(asked && address.get("compare"));
+  const chosen = gone || compares || (lost && !whole) ? null : picked ?? [...shown, ...(view === "first" ? lists.more : [])].find((row) => row.id === held) ?? shown.find((row) => row.view === part) ?? shown[0] ?? null;
   const chosenId = chosen?.id ?? null;
   useEffect(() => { if (part && part !== shown[0]?.view) document.getElementById(`part-${part}`)?.scrollIntoView(); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- only on arrival
   /** The rest of the list did not come. */
@@ -152,11 +165,27 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed, a
   const look = async () => setNoLook(await askAgent(...LOOK, "Looking for new jobs"));
   /** The list on show, kept in the address when what is open on it changes. */
   const addressOf = (show: Show) => ({ view: show === "first" || show === "new" ? null : show, place: show === "new" ? "new" : place === "any" ? null : place });
-  const here = addressOf(view);
-  const pick = (id: string | null) => {
+  const here = { ...addressOf(view), compare: null };
+  const canCompare = lead === "best" && few.length > 1 && view === "first" && !searches;
+  /** The ones they compared last, for as long as this page is open. */
+  const [compared, setCompared] = useState<string | null>(null);
+  const compare = (ids: string) => { setCompared(ids); change({ ...here, job: null, compare: ids }); };
+  const toCompare = () => {
+    const last = compared?.split(",").every((id) => few.some((row) => row.id === id)); // they can have said no to one since
+    compare(last ? compared! : few.slice(0, COMPARED_AT_MOST).map(({ id }) => id).join(","));
+    requestAnimationFrame(() => document.querySelector<HTMLElement>("#beside h2")?.focus({ preventScroll: true }));
+  };
+  // Back on the list alone, the keyboard goes on from the button that led to the comparison.
+  const wasComparing = useRef(compares);
+  useEffect(() => {
+    if (wasComparing.current && !compares && !asked && document.activeElement === document.body) document.getElementById("compare")?.focus({ preventScroll: true });
+    wasComparing.current = compares;
+  }, [compares, asked]);
+  useCommand(canCompare && !compares && { id: "compare", title: "Compare the best jobs", run: toCompare });
+  const pick = (id: string | null, stays = !id && over) => {
     if (id && last?.why) setLast({ ...last, why: undefined }); // they went on, so I ask no longer
     setUnsaved(null);
-    change({ ...here, job: id });
+    change(stays ? { job: id } : { ...here, job: id });
   };
   const hrefTo = (show: Show) => {
     const to = new URLSearchParams(Object.entries(addressOf(show)).filter((entry): entry is [string, string] => entry[1] !== null)).toString();
@@ -246,6 +275,7 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed, a
   const next = chosen && after(chosen, false);
   const list = LISTS.find(({ id }) => id === view);
   const label = list?.label ?? "Jobs";
+  const behind = over ? "Side by side" : label;
   useTitle([picked && `${picked.title}, ${picked.company}`, list?.label, "Jobs"].filter(Boolean).join(", "));
   /** What they can see whole needs no search. */
   const many = narrowed || rows.length > AT_FIRST;
@@ -270,7 +300,8 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed, a
     };
   }) : view === "first" ? [
     { id: "soon", name: soon.length === 1 ? "You kept this one, and it closes soon" : "You kept these, and they close soon", rows: soon },
-    { id: "first", name: lead === "best" ? `Look at ${few.length === 1 ? "this one" : "these"} first` : rows.some((row) => row.view === "later" && row.home === "best") ? "These come closest after those you kept" : "No good match yet. These come closest.", rows: few },
+    { id: "first", beside: canCompare && <Button id="compare" variant="ghost" size="sm" className="-my-1 -mr-3 ml-auto aria-pressed:bg-fill-strong aria-pressed:text-ink" aria-pressed={compares} onClick={compares ? () => pick(null) : toCompare}>Compare</Button>, name: lead === "best" ? `Look at ${few.length === 1 ? "this one" : "these"} first` : rows.some((row) => row.view === "later" && row.home === "best") ? "These come closest after those you kept" : "No good match yet. These come closest.", rows: few },
+    { id: "ask", name: "You know somebody there, so ask first", rows: ask },
     { id: "more", name: LISTS[1].label, count: under.length, rows: under },
   ] : [{ id: view, rows: shown }];
   /** The window counts the new ones beside "Jobs", so this page says which they are, unless they are all there is on it. */
@@ -280,27 +311,30 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed, a
     const is = viewIn(row);
     const named = is === "fake" || is === "closed" || is === "unread"; // its heading says what is to say
     const pay = figureOf({ ...row, view: is });
+    // Where the job is not beside the list, the few to look at first say here why they stand there. Beside it, the job says it.
+    const why = few.includes(row) ? row.why : null;
     return (
       <PickRow opened={opened.has(row.id) && row.id !== picked?.id} tile={row.company} title={row.title} under={<>{row.company}, {row.place}{pay && <>, <span className="inline-block">{pay}</span></>}</>} score={named ? null : row.score}
-        side={named ? row.view === "later" && REST.find(([id]) => id === is)![1] : flagOf(row, row.ids.some((id) => preparing.includes(id)) ? "Getting ready" : mixed && row.ready ? "Ready" : null)} />
+        side={named ? row.view === "later" && REST.find(([id]) => id === is)![1] : flagOf(row, row.ids.some((id) => preparing.includes(id)) ? "Getting ready" : mixed && row.ready ? "Ready" : null, row.known.some((name) => why?.includes(name)))}
+        says={why} />
     );
   };
   /** On a phone the list is not beside the job, so its end leads on: to the job after it, or from the last one to the list. */
   const onward = next
     ? <section aria-labelledby="onward"><h3 id="onward" className="text-sm font-semibold">The next job</h3><a href={`/jobs?job=${next.id}`} onClick={(event) => { if (event.metaKey || event.ctrlKey || event.shiftKey) return; event.preventDefault(); pick(next.id); }} className="row -mx-3 mt-1 flex gap-3 px-3 py-2">{drawRow(next)}</a></section>
-    : <p className="text-sm text-quiet">This is the last one here. <button type="button" onClick={() => pick(null)} className="link -my-3 py-3">Back to {label}</button></p>;
+    : <p className="text-sm text-quiet">This is the last one here. <button type="button" onClick={() => pick(null)} className="link -my-3 py-3">Back to {behind}</button></p>;
   return (
     <PickList
       alone={!rows.length && !gone}
       label={label}
       asked={search || place !== "any" ? `${search} ${place}` : ""}
-      back={label}
+      back={behind}
       parts={parts}
       whole={whole}
       chosenId={chosen?.id}
-      open={Boolean(picked) || gone}
+      open={Boolean(picked) || gone || compares}
       hrefOf={(id) => (id ? `/jobs?job=${id}` : "/jobs")}
-      onPick={pick}
+      onPick={(id) => pick(id)}
       onNear={(id) => readAhead(detailOf(id))}
       onRead={(id) => markOpened(rows.find((row) => row.id === id)!.ids)}
       head={<ListHead title={label} about={list?.about} back={list && { href: hrefTo("first"), label: "Jobs", onGo: () => setHeld(null) }} action={!list && <a href="#add-job" className={buttonVariants({ variant: "secondary", size: "sm" })}>Add a job</a>}>
@@ -334,11 +368,12 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed, a
         {(searches || view === "rest") && <LeftOut query={search.trim()} searched={many} none={nowhere} onPick={(id) => change({ view: null, job: id })} />}
       </>}
       said={said}
-      stateOf={(row) => `${opened.has(row.id) && row.id !== picked?.id} ${mixed} ${row.ids.some((id) => preparing.includes(id))}`}
+      stateOf={(row) => `${few.includes(row)} ${opened.has(row.id) && row.id !== picked?.id} ${mixed} ${row.ids.some((id) => preparing.includes(id))}`}
       renderRow={drawRow}
     >
       {/* On a phone the title of the list is not there while a job is open. */}
-      {(picked || gone) && <h1 className="sr-only @two/page:hidden">Jobs</h1>}
+      {(picked || gone || compares) && <h1 className="sr-only @two/page:hidden">Jobs</h1>}
+      {compares && <CompareJobs jobs={beside.slice(0, COMPARED_AT_MOST)} among={few} onChange={(ids) => compare(ids.join(","))} onPick={(id) => pick(id, true)} />}
       {chosen && <JobDetail key={chosen.id} row={chosen} country={country} onPass={(row, done, why) => put(row, "passed", done, { why })} onKeep={(row, done) => put(row, "later", done)} onApplied={applied} unsaved={unsaved?.id === chosen.id ? unsaved.why : null} onNext={next ? () => pick(next.id) : null} onward={onward} back={back?.id === chosen.id && chosen.view !== "passed" ? label : null} onSay={say} before={said} saved={stays ? note : null} said={last?.entry?.at} />}
       {gone && <div className="page-edge page-top"><Note title="This job is no longer on your list." action={<a href="#add-job" className={buttonVariants({ variant: "secondary", size: "sm" })}>Add it again</a>}>Pick another one from the list. If its post is still up, you can add it again.</Note></div>}
     </PickList>

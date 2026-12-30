@@ -214,7 +214,7 @@ export function today({ applications, jobs, looks = null, daily = true, now = Da
   }
   // After a long rest, a page I have not opened since says nothing about today. The next look opens it again.
   const unseen = (job) => Date.parse(job.opened ?? job.foundAt) < now - OLD_AFTER_DAYS * 86_400_000;
-  const best = jobs.filter((job) => job.view === 'best' && job.score >= WORTH_APPLYING && !job.tracked && !mine.has(job.id) && !unseen(job)).sort((a, b) => Boolean(b.closing) - Boolean(a.closing));
+  const best = jobs.filter((job) => job.view === 'best' && job.score >= WORTH_APPLYING && !job.tracked && !mine.has(job.id) && !unseen(job));
   for (const a of written.filter((entry) => entry.late)) steps.push(step('late', `The job at ${a.company} may have closed.`, `${a.late_why} Open the post for ${a.title} before you spend time on it.`, a.next, `/applications/${a.n}`, a.company, a.title, a.closing));
   steps.push(...waits, ...(waits.length ? again : []));
   const fresh = onePerCompany(best.filter((job) => isNew(job, now)));
@@ -223,7 +223,7 @@ export function today({ applications, jobs, looks = null, daily = true, now = Da
   if (!steps.length && underWayNow) steps.push(step('first', held ? `Your application to ${underWayNow.company} waits for Claude.` : `I am getting your application to ${underWayNow.company} ready.`, held ? `${held.error} I start on this by myself ${whenBack(held.error)}.` : underWayNow.written === 'cv' ? 'Your CV is written, and I am on the letter and answers.' : 'I am writing your CV, a letter and the answers.', 'See how it is going', `/applications/${underWayNow.n}`));
   // A good job tops the page when it is new. An older one only when nobody is getting it ready: every morning I do that myself.
   const lead = best.find((job) => isNew(job, now)) ?? (applications.length && looks ? null : best[0]);
-  if (!steps.length && lead) steps.push(step('job', `${lead.company} looks right for you.`, lead.read?.top_reason ?? lead.title, 'Read the job', `/jobs?job=${lead.id}`));
+  if (!steps.length && lead) steps.push(step('job', `${lead.company} looks right for you.`, lead.why_here ?? lead.read?.top_reason ?? lead.title, 'Read the job', `/jobs?job=${lead.id}`));
   if (!steps.length && !applications.length && first?.status === 'failed') steps.push(step('first', 'Your first application is not ready yet.', first.error, 'See why it stopped', '/start'));
   if (!steps.length && !applications.length && !jobs.length) steps.push(step('find', "Time to find you some jobs.", "I go through companies' careers pages and job boards, and read the ones that fit you best.", 'Get started', '/start'));
   const out = underway(applications, day);

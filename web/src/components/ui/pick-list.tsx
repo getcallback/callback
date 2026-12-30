@@ -299,9 +299,11 @@ export function PickList<Row extends { id: string; name?: string; company?: stri
         ref={pane}
         onInput={() => { if (!open && chosenId) onPick(chosenId); }}
         onKeyDown={(event) => {
-          if (!/^(Escape|ArrowLeft)$/.test(event.key) || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || !chosenId || (event.target as HTMLElement).closest(OWN_KEYS)) return;
-          if (!isBeside()) onPick(null);
-          backTo(list.current!, chosenId);
+          if (!/^(Escape|ArrowLeft)$/.test(event.key) || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || !(chosenId || open) || (event.target as HTMLElement).closest(OWN_KEYS)) return;
+          const beside = isBeside();
+          if (!beside) onPick(null);
+          const row = chosenId ?? (beside ? stop : null); // what is open can be no row of its own
+          if (row) backTo(list.current!, row);
         }}
         className={cn("@container relative min-h-0", !open ? "@max-two/page:hidden" : turns && "@max-two/page:comes")}
       >
@@ -354,8 +356,8 @@ export function ListLine({ href, label, count, away, onGo }: { href: string; lab
   return <li>{away ? <Link href={href} className={look}>{says}</Link> : <ListLink href={href} onGo={() => { places.delete(label); onGo?.(); }} className={look}>{says}</ListLink>}</li>;
 }
 
-/** What a row of a pick list says: who it is, what it is, and how it scores. `side`: the one word that matters, at the end of the line or of the next one, so nothing is cut off. `opened`: they have read it, so it steps back. */
-export function PickRow({ tile, title, under, score, side, opened }: { opened?: boolean; tile: string; title: string; under: React.ReactNode; score: number | null; side?: React.ReactNode }) {
+/** What a row of a pick list says: who it is, what it is, and how it scores. `side`: the one word that matters, on a line of its own, so it is always in the same place. `opened`: they have read it, so it steps back. `says`: one sentence about it, only where what the row opens is not beside the list. */
+export function PickRow({ tile, title, under, score, side, opened, says }: { says?: string | null; opened?: boolean; tile: string; title: string; under: React.ReactNode; score: number | null; side?: React.ReactNode }) {
   return (
     <>
       <Tile name={tile} />
@@ -364,7 +366,9 @@ export function PickRow({ tile, title, under, score, side, opened }: { opened?: 
           <span className={cn("line-clamp-2 min-w-0 text-sm", opened ? "text-quiet @two/page:in-aria-[current=true]:font-medium @two/page:in-aria-[current=true]:text-ink" : "font-medium")}>{title}{opened && <span className="sr-only">, opened</span>}</span>
           {score !== null && <Fit score={score} className="shrink-0 text-sm" />}
         </span>
-        <span className="flow-root text-xs text-quiet">{under}{side && <span className="float-right ml-4">{side}</span>}</span>
+        <span className="block text-xs text-quiet">{under}</span>
+        {side && <span className="block text-xs text-quiet">{side}</span>}
+        {says && <span className={cn("mt-1 block max-w-field text-pretty text-sm @two/page:hidden", opened && "text-quiet")}>{says}</span>}
       </span>
     </>
   );

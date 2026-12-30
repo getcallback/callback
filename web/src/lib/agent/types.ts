@@ -12,9 +12,16 @@ type JobRead = {
   contract?: { kind: "permanent" | "fixed_term" | "contract" | "internship" | "part_time"; quote: string; months: number | null } | null;
   /** Work outside the ordinary working day, in the words of the post. */
   hours?: { kind: "shifts" | "on_call" | "weekends" | "other_time_zone"; quote: string } | null;
+  /** What a close study found on each part of the score. */
+  fit_why?: Partial<Record<"work" | "skills" | "level" | "place" | "company", string | null>> | null;
   /** The skill the post names first as a must, and whether their history shows it. */
   first_must?: { skill: string; shown: boolean } | null;
 };
+
+/** What speaks for a job and against it, each said once. `why`: why it stands where it does among the best ones. */
+export type Reasons = { why: string | null; fits: string | null; worry: string | null };
+/** Where a score comes from: its parts, and what took something off it. */
+export type ScoreParts = { parts: { name: string; word: string; says: string | null }[]; off: string[] };
 
 /** A study gave another score than the one before it: what moved it, by name, and both scores in a sentence. */
 type Rescored = { why: string | null; words: string } | null;

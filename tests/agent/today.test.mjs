@@ -27,6 +27,7 @@ test('a CV to write again never stands above an offer, also when they have answe
 
 test('with nothing prepared it points at the best job, and with nothing at all it offers to look', () => {
   assert.equal(today({ jobs: [job], applications: [] }).next.href, '/jobs?job=a');
+  assert.deepEqual([job, { ...job, why_here: 'You would own search alone.' }].map((one) => today({ jobs: [one], applications: [] }).next.why), ['It is your main work.', 'You would own search alone.'], 'once I have compared the jobs, it says why this one is first');
   const two = [application({ n: '1', job_id: 'a' }), application({ n: '2', job_id: 'b', company: 'Kite' })];
   assert.deepEqual([today({ jobs: [], applications: two }).next.company, today({ jobs: [], applications: two, start: 'b' }).next.company], [two[0].company, 'Kite'], 'the job I said I would start with is the one on top');
   assert.equal(today({ jobs: [], applications: [] }).next.kind, 'find');
@@ -107,7 +108,7 @@ test('an application whose job closes this week comes first and says when', () =
   assert.match(first.why, /^The job is AI Engineer\. Write to Noor Demo there first, with the note I wrote\. Then check what I wrote/);
   assert.equal(first.about, 'AI Engineer, after a note to Noor Demo');
   assert.equal(today({ jobs: [], applications: [application({ stage: 'looked', closing: 'Closes today' })] }).next.title, 'Lumen Labs is worth applying to, and the job closes today.');
-  assert.deepEqual(today({ jobs: [job, { ...job, id: 'b', company: 'Sol', score: 4.1, closing: 'Closes today' }], applications: [] }).next.href, '/jobs?job=b');
+  assert.deepEqual(today({ jobs: [{ ...job, id: 'b', company: 'Sol', score: 4.1, closing: 'Closes today' }, job], applications: [] }).next.href, '/jobs?job=b');
 });
 
 test('what is ready and closes today or tomorrow comes right after the interviews of these days, before what a company can wait for', () => {
@@ -148,13 +149,13 @@ test('a job that has stood on Today for a week makes room for the next, and an o
   mkdirSync(path.join(root, 'data'));
   const now = Date.parse('2026-01-09T10:00');
   const good = (id, over) => ({ ...job, id, ids: [id], company: `Co ${id}`, foundAt: '2026-01-01T01:00', ...over });
-  const jobs = [good('a'), good('b', { closing: 'Closes Monday 26 January' }), good('c'), good('d'), good('e')];
+  const jobs = [good('b', { closing: 'Closes Monday 26 January' }), good('a'), good('c'), good('d'), good('e')];
   const applications = [application({ stage: 'applied', status: 'Applied', yours: false, due: null, sent: [] })];
   const seen = (days, { visit = true, more = [] } = {}) => { const { list, list_is: kind } = todayNow({ applications: [...applications, ...more], jobs, schedule: { installed: true, time: '07:00', last: null } }, root, { now: now + days * 86_400_000, visit }); return [kind, list.map((row) => row.job.id).join('')]; };
   assert.deepEqual([seen(0), seen(6)], [['best', 'bac'], ['best', 'bac']]);
   assert.deepEqual([seen(7, { visit: false }), seen(7), seen(13)], [['best', 'bde'], ['best', 'bde'], ['best', 'bde']], 'one that is about to close stays');
   assert.deepEqual(seen(14), ['best', 'b']);
-  jobs.splice(1, 1);
+  jobs.shift();
   assert.deepEqual(seen(14), ['rest', ''], 'and they are still good jobs');
   jobs.push(good('f'));
   assert.deepEqual([seen(14), seen(14, { more: [application({ n: '3', company: 'Sol', stage: 'offer', status: 'Offer' })] })], [['best', 'f'], ['rest', '']]);

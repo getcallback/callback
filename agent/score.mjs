@@ -1,4 +1,6 @@
 /** Turn what Claude read in a job post into one fit score. Claude rates each part from 1 to 5; the arithmetic and the hard limits live here, so the same reading always gives the same score. */
+import { saidIn } from './said-in.mjs';
+
 export const WEIGHTS = Object.freeze({ work: 0.3, skills: 0.25, place: 0.2, level: 0.15, company: 0.1 });
 export const DEALBREAKER_CAP = 2.5;
 /** One of these parts at this mark is reason enough to say no, and four good ones would hide it in the sum. What the company is like is not. */
@@ -42,21 +44,48 @@ export const heldBy = ({ fit }, { stretch = false } = {}) => HOLDS_BACK.filter((
 /** @param {{ fit: Record<string, number | null>, dealbreakers: unknown[], pay_below_floor: boolean, ends?: string | null, legitimacy?: { tier: string } }} read `fit.company`: null when nothing shows it @param {{ stretch?: boolean }} [job] */
 export const fitScore = (read, job) => added(read, heldBy(read, job));
 
-const PARTS = { work: 'the work', skills: 'your skills', place: 'the place', level: 'the level', company: 'the company' };
+const PARTS = { work: 'the work', skills: 'your skills', level: 'the level', place: 'the place', company: 'the company' };
 const and = new Intl.ListFormat('en', { type: 'conjunction' });
-/** Where the score of a job comes from. Null when these parts do not make it, as with one that only the tracker has. */
-export function scoreWords({ score, read, stretch }) {
+const wordFor = (mark) => (mark === null ? 'not known yet' : mark >= 4 ? 'strong' : mark >= 3 ? 'fair' : 'weak');
+/** What the post alone says on a part, for a job I have not studied. */
+const FROM_POST = {
+  /** A study counts the skills itself (`musts`). A post can ask for something that I cannot check, such as a mark at school, so this counts only what I checked. */
+  skills({ musts, read: { must_have: has = [], missing: lacked = [] } }, { missing = lacked }) {
+    const of = has.length + lacked.length;
+    const got = of - missing.length;
+    return musts || !of ? [] : [
+      got > 0 && `You have ${got === of ? (of === 1 ? 'the one thing' : of === 2 ? 'both things' : `all ${of} things`) : `${got} of the ${of} things`} I checked.`,
+      missing.length > 0 && `I did not find ${missing.length === 1 ? 'this' : 'these'}: ${and.format(missing)}.`,
+    ];
+  },
+  level: ({ read: { min_years: asks } }, { years }) => [typeof asks !== 'number' ? 'It does not say how many years it asks for.' : asks > 0 ? `It asks for ${asks} ${asks === 1 ? 'year' : 'years'}${typeof years === 'number' ? `, and you have ${years}` : ''}.` : 'It asks for no years of experience.'],
+  place: ({ place }) => [place && `${place}.`],
+};
+/** What there is to say on a part, without what the reasons above it say already. */
+const saysOf = (part, job, about) => {
+  const { fit, fit_why: studied, top_reason, top_worry } = job.read;
+  if (part === 'company' && fit.company === null) return `${studied?.company ?? 'The post does not show what it is like.'} Check what it makes, who pays for it, and what people who work there say.`;
+  const lines = studied?.[part] ? [studied[part]] : FROM_POST[part]?.(job, about) ?? [];
+  return lines.filter((line) => line && ![job.why_here, top_reason, top_worry].some((above) => saidIn(line, above))).join(' ') || null;
+};
+/**
+ * Where the score of a job comes from: its five parts, each with a word and a sentence, and what took something `off`. Null when these parts do not make it, as with one that only the tracker has.
+ * @param {{ years?: number | null, missing?: string[] }} about `missing`: what they have still not told me of
+ */
+export function scoreParts(job, about) {
+  const { score, read, stretch } = job;
   if (!read?.fit?.work) return null;
   const [held, sum] = [heldBy(read, { stretch }), added(read, [])]; // an application can have a score from before a low mark held it back
   if (score !== sum && score !== added(read, held)) return null;
-  return [
-    `I give ${read.fit.company === null ? 'each part of a job' : 'five things'} a mark from 1 to 5, and each counts for a part of the score: ${and.format(weightsOf(read.fit).map(([part, weight]) => `${PARTS[part]} ${read.fit[part]} (${Math.round(weight * 100)}%)`))}.`,
-    read.fit.company === null && 'I found nothing that shows what the company is like, so it has no mark.',
-    read.pay_below_floor && `The pay is lower than you want, which takes off ${LOW_PAY_PENALTY}.`,
-    read.ends && `It ends ${read.ends}, which takes ${ENDS_PENALTY} off.`,
-    score < sum && `A mark of ${LOW_MARK} or less for ${and.format(held.map((part) => PARTS[part]))} keeps the score at ${LOW_MARK_CAP} or under.`,
-    read.dealbreakers.length > 0 && `It breaks one of your limits, so it cannot be above ${DEALBREAKER_CAP}.`,
-  ].filter(Boolean).join(' ');
+  return {
+    parts: Object.entries(PARTS).map(([part, name]) => ({ name: name[0].toUpperCase() + name.slice(1), word: wordFor(read.fit[part]), says: saysOf(part, job, about) })),
+    off: [
+      read.pay_below_floor && `The pay is lower than you want, which takes ${LOW_PAY_PENALTY} off.`,
+      read.ends && `It ends ${read.ends}, which takes ${ENDS_PENALTY} off.`,
+      score < sum && `With a weak mark for ${and.format(held.map((part) => PARTS[part]))}, the score stays under ${WORTH_APPLYING.toFixed(1)}.`,
+      read.dealbreakers.length > 0 && `It breaks one of your limits, so the score cannot be above ${DEALBREAKER_CAP}.`,
+    ].filter(Boolean),
+  };
 }
 
 /** What the study found on each part of the score, in a sentence that names it. An older study has only its lists, and they name what is missing and the place. */

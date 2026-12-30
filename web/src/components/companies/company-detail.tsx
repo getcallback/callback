@@ -101,7 +101,7 @@ export function CompanyDetail({ row, country, onAvoid, onStudied }: { row: Compa
             {row.segment && <span className="first-letter:uppercase">{row.segment}</span>}
             {inTheTop(row.stage) && <span className="first-letter:uppercase">{row.stage}</span>}
             {row.hiresHere && <span>{country ? `Hires in ${country}` : "Hires where you live"}</span>}
-            {row.application && <Link href={`/applications/${row.application}`} className="link">Your application there</Link>}
+            {row.application && <Link href={`/applications/${row.application}`} className="link -my-3 inline-flex min-h-8 items-center finger:min-h-11">Your application there</Link>}
             {!row.segment && !row.hiresHere && <span>{studied ? `Researched ${onDay(studied.at)}` : "Not researched yet"}</span>}
           </>}
         />

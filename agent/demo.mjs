@@ -121,7 +121,7 @@ const VOICE = '# How they write\n\nShort sentences. Plain words. Says what was b
 
 // company, title, city, workplace, office days, years, pay, days ago, fit [work, skills, level, place, company], what they would do, the best reason, the worry, what is missing
 const JOBS = [
-  ['Lumen Labs', 'Senior AI Engineer, Claims', null, 'remote', null, 4, '₹55 to 70 lakh fixed', 2, [5, 5, 5, 5, 4.5], 'Build the assistant that settles simple insurance claims without a person.', 'You already built this kind of assistant, on 2.4 million claims.', 'They want one quarter in three spent on call.', ['Kafka or streaming data']],
+  ['Lumen Labs', 'Senior AI Engineer, Claims', null, 'remote', null, 4, '₹55 to 70 lakh fixed', 2, [5, 5, 5, 5, 4.5], 'Build the assistant that settles simple insurance claims without a person.', 'You already built this kind of assistant, on 2.4 million claims.', 'They want one quarter in three spent on call.', ['Kafka or streaming data'], { read: { hours: { kind: 'on_call', quote: 'You are on call for one quarter in three' } } }],
   ['Quillstack', 'AI Engineer, Search', 'Bengaluru', 'hybrid', 2, 4, null, 5, [5, 4.5, 5, 4.5, 5], 'Own search and ranking for a writing tool with a small team.', 'Your reranker work is exactly what the first project needs.', 'Pay is not stated. Ask before the first call.', ['A/B tests on live traffic']],
   ['Hollis Voice', 'Applied AI Engineer', null, 'remote', null, 3, '$70,000 to 95,000', 1, [4.5, 4, 5, 5, 4], 'Turn phone calls into notes a clinic can trust.', 'Your evaluation work is what a clinic will ask about first.', 'It is all speech, which you have not worked on.', ['Voice or speech work', 'Kubernetes in production']],
   ['Oakline Health', 'Machine Learning Engineer', 'Bengaluru', 'hybrid', 3, 5, '₹48 to 60 lakh', 3, [4.5, 4.5, 5, 4.5, 4], 'Read lab reports from 200 hospitals into one format.', 'It is your invoice work again, where a mistake matters more.', 'Three days a week in the office.', ['Kubernetes']],
@@ -151,6 +151,11 @@ const JOBS = [
   ['Umbra Games', 'Machine Learning Engineer', null, 'remote', null, 4, '₹32 lakh', 13, [2.5, 2.5, 4, 4.5, 3], 'Match players of the same skill.', 'Remote, with a team that finishes at six.', 'The pay is lower than you want, and little of it uses language models.', ['C++', 'Low-latency serving'], {}],
   ['Stillwater Energy', 'AI Consultant', 'Denver', 'hybrid', 4, 5, '$120,000', 16, [2.5, 3.5, 3.5, 1, 2], 'Advise power companies on AI.', 'You would meet a lot of people.', 'It is slides more than building.', ['Client presentations'], { abroad: 'United States' }],
   ['Brindle', 'AI Product Engineer', 'Bengaluru', 'hybrid', 2, 4, '₹50 to 62 lakh', 18, [4.5, 4, 5, 4.5, 4], 'Own one feature from sketch to release.', 'You like seeing people use what you made.', 'Half the week is frontend.', ['React', 'TypeScript'], {}],
+  // It ends within a year, and the post says nothing of the company.
+  ['Birchwell', 'AI Engineer, Support Tools', null, 'remote', null, 4, '₹4.5 lakh a month', 4, [5, 4.5, 5, 5, null], 'Build the tools that answer support questions from old tickets.', 'Finding the right passage in old records is what your claims search does.', 'It is a new team, and nobody has decided yet what a good answer is.', ['Zendesk'], { read: { contract: { kind: 'fixed_term', quote: 'This is a fixed-term job of 26 weeks', months: 6 }, ends: 'after 26 weeks', hours: { kind: 'weekends', quote: 'You work one weekend in four' } } }],
+  // A little under 4.0: Tara knows somebody at the first, and one thing would lift the second.
+  ['Pennant Supply', 'Machine Learning Engineer, Ranking', 'Bengaluru', 'hybrid', 3, 4, '₹45 to 55 lakh', 6, [3.5, 3.5, 4, 4, 4], 'Decide which products a hardware shop shows first.', 'You have ranked results before, and measured whether it helped.', 'Most of the work is on tables of clicks, and little of it on text.', ['Spark at scale', 'A/B tests on live traffic', 'Java']],
+  ['Halden Books', 'AI Engineer, Internal Tools', null, 'remote', null, 3, null, 4, [4, 3.5, 4, 4, 3.5], 'Build the tools a publisher uses to check its books.', 'Checking a text against its source is what Second Reader does.', 'Half of the code is TypeScript, and you have not shown any.', ['TypeScript']],
 ];
 
 // company, status, what the user has: "ready" has a CV, letter and answers; "sent" has the same and went out.
@@ -163,14 +168,22 @@ const PREPARED = new Set(['Quillstack', 'Oakline Health', 'Redthread Legal', 'Sa
 
 /** The best jobs in the order I would look at them, and why each stands where it does. */
 const SHORTLIST = [
-  ['Lumen Labs', 'You would build the assistant that settles simple insurance claims, but they want one quarter in three spent on call.'],
+  ['Lumen Labs', 'This assistant decides without a person, so the whole job is making sure that it is right, but they want one quarter in three spent on call.'],
   ['Quillstack', 'You know Noor Ashby and Omar Finch there, and you would own search and ranking in a small team.'],
   ['Orrery Science', 'The whole job is evaluation, and your tests would decide whether a model ships, but they would like published papers.'],
   ['Hollis Voice', 'You would turn phone calls into notes that a clinic can trust, but the work is all speech, which you have not worked on.'],
   ['Mosslight', 'You would choose everything as their first AI hire, but it is five days a week in the office and asks for frontend work.'],
   ['Pinwheel Data', 'A small team that ships every week, but the post names no country, so ask if India is fine before you apply.'],
   ['Larkspur Learning', 'You would see children use it in week one, but the post is old, so ask first whether the job is still open.'],
+  ['Birchwell', 'You would build tools that answer from old tickets, but the work ends after 26 weeks and takes one weekend in four.'],
+  ['Pennant Supply', 'You know Asha Rowe there, who can tell you how much of the work is ranking and how much is tables of clicks.'],
+  ['Halden Books', 'You would build tools that check books against their sources, but half of the code is TypeScript.'],
 ];
+/** What the study found on each part, for the two that are studied and still on her list. */
+const FIT_WHY = {
+  Quillstack: { work: 'You would own search and ranking, which is the work you do now.', skills: 'I found no A/B tests on live traffic in your history. The rest of what they ask for is there.', level: 'It asks for 4 years, and you have 5.', place: 'It is two days a week in an office in Bengaluru, where you live.', company: 'It has about 60 people, and the team writes about its mistakes.' },
+  'Orrery Science': { work: 'You would design the tests that decide whether a model ships.', skills: 'They would like published papers. You have one, from a workshop.', level: 'It asks for 4 years, and you have 5.', place: 'It is remote, from anywhere in India.', company: 'It has about 60 people, and testing models is all it does.' },
+};
 
 // What Tara can say about each thing she has not done.
 const HONEST = {
@@ -189,12 +202,12 @@ const slugOf = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 export function jobFrom([company, title, city, workplace, office, years, pay, ago, [work, skills, level, place, employer], summary, reason, worry, missing, odd = {}], i) {
   const url = `https://jobs.example.com/${slugOf(company)}/${1000 + i}`;
   const placeName = odd.abroad ? `${city}, ${odd.abroad}` : city ?? 'Remote, India';
-  const post = `${title}\n${company}, ${placeName}\n\n${summary}\n\nWhat you will do\n- ${summary}\n- Decide how we measure whether it works, and keep measuring\n- Work with the people who use it every week\n\nWhat we are looking for\n- ${years}+ years of building software\n- Python, and a service you kept running\n- Experience with language models or search\n${missing.filter((gap) => !/years/.test(gap)).map((gap) => `- Nice to have: ${gap}`).join('\n')}\n\n${pay ? `Pay: ${pay}\n` : ''}${odd.asksForMoney ?? ''}${odd.offPlatformContact ?? ''}`;
+  const post = `${title}\n${company}, ${placeName}\n\n${summary}\n\nWhat you will do\n- ${summary}\n- Decide how we measure whether it works, and keep measuring\n- Work with the people who use it every week\n\nWhat we are looking for\n- ${years}+ years of building software\n- Python, and a service you kept running\n- Experience with language models or search\n${missing.filter((gap) => !/years/.test(gap)).map((gap) => `- Nice to have: ${gap}`).join('\n')}\n\n${[odd.read?.contract, odd.read?.hours].filter(Boolean).map(({ quote }) => `${quote}.\n`).join('')}${pay ? `Pay: ${pay}\n` : ''}${odd.asksForMoney ?? ''}${odd.offPlatformContact ?? ''}`;
   const read = {
     company, title, summary, employer_type: 'startup', open_to_them: odd.abroad ? 'no' : /^Remote with no/.test(worry) || /no country/.test(worry) ? 'unclear' : 'yes', workplace, office_days: office, city, min_years: years, pay, pay_below_floor: /lower than you want/.test(worry), closes_on: null,
     must_have: [...(years > FORM.years ? [] : [`${years}+ years`]), 'Python', 'Language models or search'], missing, ask_first: [pay ? 'How is the team set up?' : 'What is the pay range?', office === null ? 'Which hours do you share with the team?' : 'Are the office days fixed?'],
     dealbreakers: odd.abroad ? [{ what: 'It is not open to people in India', quote: null }] : [], fit: { work, skills, level, place, company: employer }, top_reason: reason, top_worry: worry,
-    employer_named: odd.employerNamed ?? true, asks_for_money: odd.asksForMoney ?? null, off_platform_contact: odd.offPlatformContact ?? null,
+    employer_named: odd.employerNamed ?? true, asks_for_money: odd.asksForMoney ?? null, off_platform_contact: odd.offPlatformContact ?? null, ...odd.read,
   };
   return { id: jobId(url), url, company, title, place: placeName, posted: daysAgo(ago), at: new Date(Date.now() - (i % 3) * 36_000_000).toISOString(), state: odd.closed ? 'closed' : 'read', read, score: fitScore(read), post, theirs: odd.employerPage ?? true, ...(odd.closed && { trust: { verdict: 'closed', reasons: [odd.closed] } }) };
 }
@@ -202,7 +215,7 @@ export function jobFrom([company, title, city, workplace, office, years, pay, ag
 export function evaluationOf(job) {
   const { read } = job;
   return {
-    fit_why: Object.fromEntries(Object.keys(read.fit).map((part) => [part, read.top_worry])), fit: read.fit, dealbreakers: [], pay_below_floor: false, decision: job.score >= 4 ? 'Apply' : 'Consider', score: job.score,
+    fit_why: FIT_WHY[job.company] ?? Object.fromEntries(Object.keys(read.fit).map((part) => [part, read.top_worry])), fit: read.fit, dealbreakers: [], pay_below_floor: false, decision: job.score >= 4 ? 'Apply' : 'Consider', score: job.score,
     verdict: `${read.top_reason} ${read.top_worry}`, archetype: 'AI Engineer',
     role: { domain: read.summary, function: 'Builds and runs the service', seniority: 'Senior, on their own ladder', team: 'Five to eight people', place: job.place }, where: { quote: job.place, countries: ['India'], permission: null, permission_quote: null }, work_auth: 'not_needed', checked: { on: daysAgo(1), open_on: daysAgo(1), own_page: true },
     needs: [
@@ -362,6 +375,7 @@ const LEFT_OUT = [
 // The connections the demo engineer exported from LinkedIn.
 const KNOWN = [
   ['Noor', 'Ashby', 'Quillstack', 'Staff Engineer, Search', '12 Mar 2022'], ['Omar', 'Finch', 'Quillstack', 'Talent Partner', '03 Aug 2025'], ['Sana', 'Birch', 'Saltmarsh Pvt. Ltd.', 'Senior Data Engineer', '19 Jul 2021'],
+  ['Asha', 'Rowe', 'Pennant Supply', 'Senior Engineer, Platform', '14 Feb 2023'],
   ['Kabir', 'Lowe', 'Oakline Health', 'Software Engineer', '05 Nov 2023'], ['Ines', 'Moor', 'Redthread Legal', 'Head of Product', '22 Jan 2024'], ['Ravi', 'Thorne', 'Kitebird Labs', 'Engineering Manager', '04 Mar 2024'],
 ];
 

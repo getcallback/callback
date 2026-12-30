@@ -122,9 +122,9 @@ final class Menus: NSObject {
         + places.enumerated().map { item($1.title, #selector(App.place), String($0 + 1), to: app, $1.href) }
         + [line(), item(calling.title, #selector(App.place), to: app, calling.href)]),
       sub("Job", [
-        can("Get My Application Ready", "prepare"), can("Open the Application", "open"), can("Open the Post", "post", "mod+o"), line(),
+        can("Ask Somebody You Know First", "ask"), can("Get My Application Ready", "prepare"), can("Open the Application", "open"), can("Open the Post", "post", "mod+o"), line(),
         can("I Applied", "applied"), can("Not for Me", "pass", "mod+backspace"), can("Keep for Later", "later"), can("Put It Back", "back"), sub("Change Stage", [], in: stages), line(),
-        can("Look for New Jobs", "look"),
+        can("Compare the Best Jobs", "compare"), can("Look for New Jobs", "look"),
       ], in: job),
       sub("Interview", [
         can("Join the Interview", "join"), line(),

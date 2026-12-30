@@ -417,7 +417,7 @@ test('the best new job is prepared before the old ones are checked, and the morn
   assert.equal(queued().length, 3);
 });
 
-test('among good jobs the ones of the last week are written for first, unless an older one is much better', (t) => {
+test('good jobs are written for in the order of the list, and one I chose is none they asked for', (t) => {
   const root = mkdtempSync(path.join(tmpdir(), 'morning-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   for (const [days, score] of [[20, 4.9], [2, 4.1], [6, 4.3], [9, 4.5]]) {
@@ -427,7 +427,7 @@ test('among good jobs the ones of the last week are written for first, unless an
   }
   const picked = prepareBest({ root, start: () => {} });
   const [first] = picked;
-  assert.deepEqual(picked.map(({ score }) => score), [4.9, 4.3, 4.5, 4.1]);
+  assert.deepEqual(picked.map(({ score }) => score), [4.9, 4.5, 4.3, 4.1]);
   assert.equal(askedFor(first.ids, root), false, 'I chose it, so they can still say no to it');
   addWork({ kind: 'prepare', subject: first.id, label: first.company }, root);
   assert.equal(askedFor(['another-link', first.id], root), true);

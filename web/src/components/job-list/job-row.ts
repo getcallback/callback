@@ -1,5 +1,6 @@
 import type { AgentJob, Application, JobView } from "@/lib/agent/types";
-import { moneyAt, readPay } from "../../lib/money.mjs";
+import { dayWords } from "../../lib/interviews/words.mjs";
+import { moneyAt, readPay, sayPay } from "../../lib/money.mjs";
 import { ended } from "../../lib/typeset.mjs";
 
 /** What the list needs from a job. The rest is fetched when the job is opened. */
@@ -16,6 +17,14 @@ export type JobRow = Pick<AgentJob, "id" | "company" | "title" | "place" | "ageD
   held: string | null; skip: boolean;
   /** They keep it for later and its post is about to close, so it is on the first page again. */
   back: boolean;
+  /** Why it stands where it does among the best ones, once I have compared them. */
+  why: string | null;
+  /** What the post says of how long the work lasts and when it is done, only where that is out of the ordinary. */
+  terms: string[];
+  /** A little under the line, and somebody they know there can say more than the post does. */
+  asks: boolean;
+  /** One thing that I did not find in their history would make it worth applying to. */
+  lifts: boolean;
 };
 
 const NEW_FOR_MS = 24 * 60 * 60 * 1000;
@@ -36,6 +45,7 @@ export function toRow(job: AgentJob, applications: ReadonlyMap<string, Applicati
   const mine = applications.get(job.tracked?.report ?? "");
   return {
     id, ids, company, title, place, ageDays, closing: /^(applied|closed|passed)$/.test(job.view) ? null : closing, score, words, view, home, avoided, ruled, url, seats, known: /^(closed|fake|passed)$/.test(job.view) ? [] : known, note: job.quality.note, aside: job.quality.aside, ready: mine?.stage === "ready", sponsor: offersVisa(job), held: mine && (mine.doubt || mine.after) ? mine.next : null, skip: Boolean(mine?.skip), pay: job.read && payWords(job), trust: trustOf(job.trust), application: job.tracked?.report ?? null,
+    why: job.why_here, terms: [job.read?.contract?.kind === "permanent" ? null : contractWords(job.read), hoursWords(job.read)].filter((words) => words !== null), asks: job.ask_first_person && view !== "later", lifts: Boolean(job.would_lift),
     remote: job.read?.workplace === "remote", isNew: isNew(job, now), back: view === "later" && job.later === "back",
   };
 }
@@ -72,6 +82,8 @@ export function firstOf<Row extends Pick<JobRow, "company" | "skip">>(rows: Row[
   return first;
 }
 
+/** More than these would be a list of its own, and not a word to a friend. */
+const ASK_AT_MOST = 3;
 /** What the page can show: the few to look at first, and each list behind them. */
 export type Show = "first" | "more" | "new" | Exclude<List, "best">;
 /** Every job that has not gone out, on its list. The best ones, or the closest there are, (`lead`), are on the first page, and on no other list as well. */
@@ -80,9 +92,10 @@ export function arrange(rows: JobRow[], lead = openOn(rows)) {
   const first = firstOf(best);
   const others = best.filter((row) => !first.includes(row));
   const short = others.length <= FEW;
-  const on = (list: List) => rows.filter((row) => row.view !== lead && listOf(row.view) === list);
+  const ask = firstOf(rows.filter((row) => row.asks && row.view !== "later" && row.view !== lead)).slice(0, ASK_AT_MOST);
+  const on = (list: List) => rows.filter((row) => row.view !== lead && listOf(row.view) === list && !ask.includes(row));
   const [back, aside] = [true, false].map((soon) => rows.filter((row) => row.view === "later" && row.back === soon));
-  return { back, few: first, under: short ? others : [], lists: { first: [...back, ...first, ...(short ? others : [])], more: short ? [] : others, later: [...back, ...aside.filter((row) => row.home !== "closed"), ...aside.filter((row) => row.home === "closed")], new: best.filter((row) => row.isNew), stretch: on("stretch"), passed: on("passed"), rest: on("rest") } satisfies Record<Show, JobRow[]> };
+  return { back, few: first, ask, under: short ? others : [], lists: { first: [...back, ...first, ...ask, ...(short ? others : [])], more: short ? [] : others, later: [...back, ...aside.filter((row) => row.home !== "closed"), ...aside.filter((row) => row.home === "closed")], new: best.filter((row) => row.isNew), stretch: on("stretch"), passed: on("passed"), rest: on("rest") } satisfies Record<Show, JobRow[]> };
 }
 
 /** The rows of the last list under their headings. Only the weaker matches show a score, so they stay in its order. The others start with the newest. */
@@ -105,7 +118,7 @@ export function countOf(rows: Pick<JobRow, "view">[]): Jobs["counts"] {
 /** What the first page of thousands of jobs has to bring: the start of every view, in its own order, and the job the address asks for. */
 export function startOf(rows: JobRow[], asked = ""): Jobs {
   const views = [...(["best", "later", "stretch", "passed", "applied"] as const).map((view) => rows.filter((row) => row.view === view)), ...restOf(rows).map((part) => part.rows)];
-  const start = views.flatMap((view) => view.filter((row, at) => at < FIRST || row.ids.includes(asked)));
+  const start = views.flatMap((view) => view.filter((row, at) => at < FIRST || row.asks || row.ids.includes(asked)));
   return { rows: start, counts: countOf(rows), whole: start.length === rows.length };
 }
 
@@ -117,12 +130,40 @@ export const permitSaid = (permit?: string | null) => (permit ? `The post says: 
 /** What a job pays, and never my estimate as if the post had said it. */
 export const payWords = ({ read, estimate }: Pick<AgentJob, "read" | "estimate">) => read?.pay ?? (estimate ? `Not stated. My estimate: ${estimate}` : "Not stated");
 
+const CONTRACTS = { permanent: "Permanent", fixed_term: "For a fixed time", contract: "Contract", internship: "Internship", part_time: "Part time" };
+const HOURS = { shifts: "Shifts", on_call: "On call", weekends: "Weekends", other_time_zone: "Hours of another time zone" };
+/** How long the work lasts, as the post says it, or null when it says nothing. */
+export const contractWords = (read: AgentJob["read"]) => (read?.ends ? `Ends ${read.ends}` : read?.contract ? `${CONTRACTS[read.contract.kind]}${read.contract.months ? `, ${read.contract.months} months` : ""}` : null);
+const hoursWords = (read: AgentJob["read"]) => (read?.hours ? HOURS[read.hours.kind] : null);
+
+/** What became of a job counts for more than how well it fits. One that is over or looks fake has no score anywhere. */
+const OVER: Partial<Record<JobView, string>> = { closed: "Closed", fake: "Likely fake" };
+const DECIDED: Partial<Record<JobView, string>> = { passed: "You said no to it", applied: "You applied to it" };
+/** Jobs beside each other, in the rows a person decides on. A row where no post says anything is left out. */
+export function compareRows(jobs: Pick<AgentJob, "read" | "estimate" | "place" | "score" | "words" | "view">[]) {
+  const row = (name: string, says: (job: (typeof jobs)[number]) => string | null | undefined, notes: (job: (typeof jobs)[number]) => (string | null)[] = () => []) => ({ name, said: jobs.map(says), notes: jobs.map((job) => notes(job).filter((note) => note !== null)) });
+  return [
+    row("Score", ({ view, score }) => OVER[view] ?? score?.toFixed(1) ?? "Not read yet", ({ view, words, score }) => [OVER[view] || score === null ? null : DECIDED[view] ?? words]),
+    row("Pay", ({ read }) => read?.pay, ({ read, estimate }) => [!read?.pay && estimate ? `My estimate: ${estimate}` : null]),
+    row("Place", ({ place }) => place),
+    row("Level", ({ read }) => (typeof read?.min_years === "number" ? `${read.min_years} ${read.min_years === 1 ? "year" : "years"} or more` : null)),
+    row("What fits", ({ read }) => read?.top_reason),
+    row("What may not", ({ read }) => read?.top_worry),
+    row("Contract", ({ read }) => contractWords(read)),
+    row("Hours", ({ read }) => hoursWords(read)),
+    row("Last day to apply", ({ read }) => read?.closes_on && dayWords(read.closes_on)),
+  ].filter(({ said, notes }) => said.some(Boolean) || notes.flat().length).map(({ name, said, notes }) => ({ name, cells: said.map((main, i) => ({ main: main || "Not stated", notes: notes[i] })) }));
+}
+
+/** That the work is over within a year, as its row says it. */
+export const endOf = ({ terms }: Pick<JobRow, "terms">) => terms.find((words) => words.startsWith("Ends "));
 /** What a row says of the pay: the figure alone, or null when the post states none that I am sure of. The job itself says the rest, and my estimate is no fact to choose by. */
-export function figureOf({ pay, view, place }: Pick<JobRow, "pay" | "view" | "place">) {
+export function figureOf({ pay, view, place, terms }: Pick<JobRow, "pay" | "view" | "place" | "terms">) {
   const read = !pay || pay.startsWith("Not stated") || /^(fake|closed)$/.test(view) ? null : readPay(pay, { home: moneyAt(place) });
   if (!read?.low) return null;
   const upTo = /\bup to\s{2}/i.test(read.rest); // the figure stood between those two spaces
-  return `${upTo ? "up to " : ""}${read.words}${read.open ? " or more" : ""}`;
+  const words = endOf({ terms }) && read.per !== "year" ? sayPay(read.said, read.currency, read.per) : read.words; // nobody is paid for a year of work that ends before
+  return `${upTo ? "up to " : ""}${words}${read.open ? " or more" : ""}`;
 }
 
 export function postedWords(ageDays: number | null): string {

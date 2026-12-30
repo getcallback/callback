@@ -9,8 +9,8 @@ const WRITE_AFTER_MS = 120;
 /** A list and what it opens take turns on the screen. */
 const onePane = () => !fits("two");
 
-/** The list an open item covers on a phone: its address, and how far down it was. Kept on the item's own step in the history, so a reload keeps it. */
-type List = { query?: string; at: number };
+/** The list an open item covers on a phone: its address, and how far down it was. Kept on the item's own step in the history, so a reload keeps it. A job can also cover the comparison it was opened from, with the list `under` that. */
+type List = { query?: string; at: number; under?: List };
 const listBehind = () => (window.history.state as { list?: List } | null)?.list;
 
 /**
@@ -53,11 +53,12 @@ export function useAddress(path: string) {
   const list = useRef<List | null>(null);
   const item = opened(query);
   useLayoutEffect(() => {
-    if (item) list.current ??= listBehind() ?? { at: 0 };
-    if (!list.current) return;
+    const left = list.current;
+    if (!item && !left) return;
+    const back = left?.query !== undefined && opened(left.query) === item;
+    list.current = back ? left.under ?? null : item ? listBehind() ?? left ?? { at: 0 } : null;
     // The page itself scrolls on a phone: what they open starts at its top.
-    if (onePane()) window.scrollTo(0, item ? 0 : list.current.at);
-    if (!item) list.current = null;
+    if (onePane()) window.scrollTo(0, back ? left.at : 0);
   }, [item]);
 
   const change = useCallback((changes: Record<string, string | null>) => {
@@ -69,16 +70,17 @@ export function useAddress(path: string) {
     const text = next.toString();
     const href = `${path}${text ? `?${text}` : ""}${window.location.hash}`;
     const [was, now] = [opened(query), opened(text)];
-    if (was && !now && list.current?.query !== undefined && onePane()) {
+    if (was && was !== now && list.current?.query !== undefined && now === opened(list.current.query) && onePane()) {
       if (waiting.current) clearTimeout(waiting.current.timer);
       waiting.current = null;
       setQuery(list.current.query);
       return window.history.back();
     }
     setQuery(text);
-    if (!was && now && onePane()) {
+    const over = next.has("compare") && next.has("job") && was === next.get("compare"); // a job from the comparison, which stays under it
+    if ((!was || over) && now && onePane()) {
       settle();
-      list.current = { query, at: window.scrollY };
+      list.current = { query, at: window.scrollY, under: list.current ?? undefined };
       return window.history.pushState({ list: list.current }, "", href);
     }
     if (waiting.current) clearTimeout(waiting.current.timer);

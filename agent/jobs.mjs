@@ -20,7 +20,7 @@ import { isAboveSenior, quality } from './quality.mjs';
 import { employerKey, hostOf, numberInUrl, openings, plainTitle, titleKey } from './same-job.mjs';
 import { DEALBREAKER_CAP, fitScore, fitWords, heldBy, mostAgainst, scoreChange, WORTH_APPLYING } from './score.mjs';
 import { visaNeeded } from './sponsor.mjs';
-import { ageOf, closingWords, judge, loadKnown, openedOn, ownPage, pastClosing, saidOf, signsOf } from './trust.mjs';
+import { ageOf, closingWords, hasClosed, judge, loadKnown, openedOn, ownPage, pastClosing, saidOf, signsOf } from './trust.mjs';
 import { named, stillHolds } from './why-here.mjs';
 import { outOfPlace } from './wishes.mjs';
 
@@ -290,15 +290,18 @@ function makeJobs(root, { years, now, key }) {
   };
   const list = jobs.map((job) => ({ ...job, known: people.get(job.id) ?? [], visa: job.read && visaNeeded(job, location), elsewhere: job.elsewhere && outOf(job) }))
     .map((job) => ({ ...job, quality: quality(job, wanted.get(keyOf(job.company)) ?? null, above) }))
-    .map((job) => ({ ...job, ...placeIn(job), would_lift: wouldLift(job), ask_first_person: asksFirst(job) }))
+    .map((job) => ({ ...job, ...placeIn(job), would_lift: wouldLift(job), ask_first_person: asksFirst(job, today) }))
     .sort(bestFirst);
-  return byRank(list);
+  // The one order, for every screen and for what I write next. In its group, a good job that closes soon cannot wait for the others.
+  const waits = (job) => job.score < WORTH_APPLYING || !job.closing;
+  return [0, 1, 2].flatMap((group) => [false, true].flatMap((late) => byRank(list.filter((job) => groupOf(job) === group && waits(job) === late))));
 }
 
 /** Under the line and not far below it. From here a word from somebody inside, or one thing I did not find in their history, can change the answer. */
 const NEAR_MISS = 3.5;
 const isNear = ({ score, quality: { aside }, trust, tracked }) => score >= NEAR_MISS && score < WORTH_APPLYING && !aside && !/^(?:closed|fake)$/.test(trust.verdict) && (!tracked || /^(?:evaluated|speculative)$/i.test(tracked.status));
-const asksFirst = (job) => job.known.length > 0 && isNear(job);
+/** Nobody is asked for a word about a job whose last day has passed, unless they told me that it is still open. */
+const asksFirst = (job, today) => job.known.length > 0 && isNear(job) && (job.said === 'open' || !hasClosed(job.read?.closes_on, today));
 /** What the post demands and I found no proof for, when that one thing alone would make a near miss worth applying to. Years are not something I can have overlooked. */
 function wouldLift(job) {
   const { read, musts, stretch } = job;
@@ -316,7 +319,7 @@ const catchOf = (study, before) => [...new Set([mostAgainst(study) ?? before, st
 /** What a study says of a job, in place of what the post alone made me think. The post's own words, such as its pay and its summary, stay. */
 const asStudied = (read, study) => ({
   ...read, fit: study.fit, dealbreakers: study.dealbreakers, top_reason: study.strengths?.[0] ?? read.top_reason, top_worry: catchOf(study, read.top_worry),
-  must_have: study.needs.filter(({ match }) => match === 'strong').map(({ need }) => need), missing: study.gaps.map(({ gap }) => gap), ask_first: study.ask_first,
+  must_have: study.needs.filter(({ match }) => match === 'strong').map(({ need }) => need), missing: study.gaps.map(({ gap }) => gap), ask_first: study.ask_first, fit_why: study.fit_why,
 });
 
 /** How much of what the post demands they can prove, counted in the study. `partly`: something close. `lacks`: what is not proven, the most important first. */

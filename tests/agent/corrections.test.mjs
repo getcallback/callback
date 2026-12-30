@@ -164,6 +164,15 @@ test('the right level changes the score and the list, by their own years', () =>
   assert.match(learned(root)[0].now, /confirm the level on other jobs from Juniper/);
 });
 
+test('once they put the level or the place right, the job no longer says what I had found on it', () => {
+  const kestrel = putUp('Kestrel', { read: { min_years: 9, fit_why: { work: 'It is search.', level: 'It asks for nine years.', place: 'It is in Delhi.' } } });
+  tell('level', kestrel, 'Too senior for me');
+  assert.deepEqual(kestrel().read.fit_why, { work: 'It is search.', level: 'You told me: “Too senior for me”.', place: 'It is in Delhi.' });
+  tell('level', kestrel, '5 years');
+  tell('place', kestrel, 'Pune');
+  assert.deepEqual(kestrel().read.fit_why, { work: 'It is search.', level: null, place: null }, 'the years and the place themselves say it');
+});
+
 test('other words about the level change nothing about the job, up or down', () => {
   yearsAre(5);
   const is = levelled('Kestrel');

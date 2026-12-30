@@ -20,7 +20,14 @@ const folder = mkdtempSync(join(tmpdir(), "apply-doubt-"));
 const cv = join(folder, "cv.pdf");
 writeFileSync(cv, "%PDF-1.4\n");
 let browser;
-before(async () => { browser = await chromium.launch({ channel: "chrome", headless: true }).catch((err) => { if (toolRequired("browser")) throw err; }); });
+before(async () => {
+  browser = await chromium.launch({ channel: "chrome", headless: true }).catch((err) => { if (toolRequired("browser")) throw err; });
+  // The first press in a new Chrome takes seconds on a slow computer. It is not what these tests are about.
+  const first = await browser?.newPage();
+  await first?.setContent("<button>Hello</button>");
+  await first?.click("button");
+  await first?.close();
+});
 after(async () => { await browser?.close(); rmSync(folder, { recursive: true, force: true }); });
 
 const YOU = `<div><label>Full name <input name="n"></label></div><div><label>Email <input type="email" name="m"></label></div>`;

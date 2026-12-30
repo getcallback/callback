@@ -15,10 +15,11 @@ import { Takes } from "@/components/ui/takes";
 import { known, read } from "@/lib/ahead";
 import { WORTH_APPLYING } from "@/lib/applications.mjs";
 import { cn } from "@/lib/cn";
-import type { AgentJob, Missed, Person, Question } from "@/lib/agent/types";
+import type { AgentJob, Missed, Person, Question, Reasons, ScoreParts } from "@/lib/agent/types";
 import { dayWords, onDay } from "@/lib/interviews/words.mjs";
 import { send } from "@/components/you/post";
-import { ended } from "@/lib/typeset.mjs";
+import { firstName } from "@/lib/their-language.mjs";
+import { capital, ended } from "@/lib/typeset.mjs";
 import { useCommand } from "@/lib/use-command";
 import { useOpener } from "@/lib/use-opener";
 import { useRouter } from "@/lib/use-router";
@@ -37,8 +38,8 @@ import { SomethingWrong, type Wrong } from "@/components/corrections/wrong";
 import { SwitchAccount } from "@/components/settings/claude";
 import { askAgent, useWork } from "./use-work";
 
-/** `people`: the others saved for the company, beside the ones they know (`known`). `ask`: what only they can tell me, and it can change what I think of this job. `how`: where its score comes from. */
-type Detail = { job: AgentJob; how: string | null; ask: Question | null; post: string | null; client: boolean | "maybe"; known: Known[]; people: Person[]; /** What they already had with this company, and the application it was. */ before: { n: string; says: string } | null; /** Why they may not want it, as they would say it. */ whyNot: string[]; /** What is missing that names no single skill. */ unnamed: string[]; /** Why no search showed them a job that they brought. */ missed: Missed | null };
+/** `people`: the others saved for the company, beside the ones they know (`known`). `ask`: what only they can tell me, and it can change what I think of this job. `how`: where its score comes from. `lifted`: they have told me since that they have the one thing that kept it under the line. */
+type Detail = { job: AgentJob; says: Reasons | null; how: ScoreParts | null; lifted: boolean; ask: Question | null; post: string | null; client: boolean | "maybe"; known: Known[]; people: Person[]; /** What they already had with this company, and the application it was. */ before: { n: string; says: string } | null; /** Why they may not want it, as they would say it. */ whyNot: string[]; /** What is missing that names no single skill. */ unnamed: string[]; /** Why no search showed them a job that they brought. */ missed: Missed | null };
 
 /** Where all about one job is. */
 export const detailOf = (id: string) => `/api/jobs/${id}`;
@@ -71,6 +72,9 @@ function facts(job: AgentJob, country: string): [string, string][] {
     ["Employer", EMPLOYERS[read.employer_type] ?? ""],
   ] as [string, string][]).filter(([, value]) => value);
 }
+
+/** They have sent one of them a message already, so I do not say again to talk to them. */
+const wroteTo = (known: Known[] = []) => known.some(({ draft }) => draft?.sent);
 
 /** The second click of a double click lands on the next job's button, so the job after one passed on ignores its first moments. */
 const SETTLE_MS = 500;
@@ -132,7 +136,7 @@ export function JobDetail({ row, country, onPass, onKeep, onApplied, unsaved, on
   const good = (row.score ?? 0) >= WORTH_APPLYING;
   /** They told me they do not want this, so its score is not what counts. */
   const unwanted = row.note === LOW_PAY || row.note === ELSEWHERE ? row.note : null;
-  const worth = !fake && !unwanted && !row.held && good;
+  const worth = !fake && !unwanted && ((!row.held && good) || Boolean(detail?.lifted));
   /** Still theirs to go for or leave. */
   const undecided = !closed && row.view !== "applied";
   /** The CV and the letter are written. A study alone has neither. */
@@ -141,8 +145,10 @@ export function JobDetail({ row, country, onPass, onKeep, onApplied, unsaved, on
   /** I have studied it and have no doubt, so its application only offers the same button again. */
   const studied = start && Boolean(prepared) && !row.held && row.view !== "passed";
   const again = failed ? "Try again" : null;
-  /** Why I would leave it, or null. */
-  const advice = !undecided || passedOn || row.score === null ? null : row.aside && good ? ASIDE[row.note ?? ""] ?? null : worth || (ready && !row.held) || (row.held && !row.skip && !fake) ? null : `I would skip this one.${good ? (row.skip ? " Its application says why." : "") : " A job under 4.0 usually takes more time than it is worth."}`;
+  /** Somebody they know there can say more than the post, and they have not written to them yet. */
+  const asks = start && row.asks && !worth && row.view !== "passed" && !wroteTo(detail?.known);
+  /** Why I would leave it, or null. One word from somebody, or one thing I did not find, can still change my mind. */
+  const advice = !undecided || passedOn || row.score === null || row.asks || row.lifts ? null : row.aside && good ? ASIDE[row.note ?? ""] ?? null : worth || (ready && !row.held) || (row.held && !row.skip && !fake) ? null : `I would skip this one.${good ? (row.skip ? " Its application says why." : "") : " A job under 4.0 usually takes more time than it is worth."}`;
   /** I advise against it, so the way out has more weight than the way in. */
   const leave = start && !again && advice !== null;
   /** It looks fake and I have not started on it, so the way out is the main button. */
@@ -150,13 +156,15 @@ export function JobDetail({ row, country, onPass, onKeep, onApplied, unsaved, on
   const leaves = undecided && row.view !== "passed";
   /** Neither yes nor no yet. */
   const keeps = leaves && !fakes && !later;
-  const prepares = start && !fake && Boolean(again || !prepared || studied) && { title: again ?? (worth ? "Get my application ready" : "Get it ready anyway"), main: worth };
+  const prepares = start && !fake && Boolean(again || !prepared || studied) && { title: again ?? (worth ? "Get my application ready" : asks ? "Get it ready" : "Get it ready anyway"), main: worth };
   const opens = Boolean(prepared) && (ready || !studied) && (ready ? { title: row.held ?? "Check it and apply", main: !row.held } : { title: "Open the application", main: row.view === "applied" });
   const post = /^https?:/.test(row.url) && row.url;
   const applies = undecided && (!prepared || studied) && !busy && !row.avoided && !fake;
   const router = useRouter();
   const application = `/applications/${prepared}`;
+  const askThem = asks && `Ask ${firstName(row.known[0]) ?? row.known[0]} first`;
   const keys = {
+    ask: useCommand(askThem && { id: "ask", title: askThem, main: true, run: () => { const people = document.getElementById("known"); people?.scrollIntoView(); people?.querySelector("button")?.focus(); } }),
     prepare: useCommand(prepares && { ...prepares, id: "prepare", run: getReady }),
     open: useCommand(opens && { ...opens, id: "open", run: () => router.push(application) }),
     post: useCommand(post && { id: "post", title: "Open the post", key: "mod+o", run: () => window.open(post, "_blank", "noreferrer") }),
@@ -177,19 +185,22 @@ export function JobDetail({ row, country, onPass, onKeep, onApplied, unsaved, on
           under={<><Link href={`/companies?company=${encodeURIComponent(row.company)}`} className="link">{row.company}</Link>, {row.place}</>}
           facts={<>
             {row.pay && !fake && !closed && <span>{row.pay.replace(/^Not stated/, "Pay not stated")}</span>}
+            {!fake && !closed && row.terms.map((words) => <span key={words} className="font-medium text-ink">{words}</span>)}
             {row.seats > 1 && <span>{row.seats} openings</span>}
             <span>{postedWords(row.ageDays)}</span>
             {row.closing && <span className="font-medium text-careful">{row.closing}</span>}
             {row.trust && <Trust verdict={row.trust} className="text-sm" />}
+            {post && <a href={post} aria-keyshortcuts={keys.post} target="_blank" rel="noreferrer" className="dims -my-3 inline-flex min-h-8 items-center gap-1 font-medium hover:text-ink finger:min-h-11">See the post <ArrowUpRight aria-hidden className="size-4" /></a>}
           </>}
         />
       }
       actions={<>
         {before && <div className="w-full @two/page:hidden max-strip:not-low:absolute max-strip:not-low:inset-x-0 max-strip:not-low:bottom-full max-strip:not-low:bg-page max-strip:not-low:px-5 max-strip:not-low:pt-2">{before}</div>}
         {fakes && <Button aria-keyshortcuts={keys.pass} onClick={() => pass(true)}>Not for me</Button>}
-        {prepares && <Button aria-keyshortcuts={keys.prepare} variant={worth ? "primary" : leave ? "ghost" : "secondary"} onClick={getReady}>{prepares.title}</Button>}
+        {asks && <a href="#known" aria-keyshortcuts={keys.ask} className={buttonVariants()}>{askThem}</a>}
+        {/* On a phone one row stays in reach, and a no belongs in it before this. */}
+        {prepares && <Button aria-keyshortcuts={keys.prepare} variant={worth ? "primary" : leave || asks ? "ghost" : "secondary"} className={cn(asks && "max-strip:order-1")} onClick={getReady}>{prepares.title}</Button>}
         {opens && <Link href={application} aria-keyshortcuts={keys.open} className={buttonVariants({ variant: opens.main ? "primary" : "secondary" })}>{opens.title}</Link>}
-        {post && <a href={post} aria-keyshortcuts={keys.post} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "secondary" })}>See the post <ArrowUpRight aria-hidden className="size-4" /></a>}
         {row.view === "passed"
           ? row.avoided
             ? <Link href={`/companies?company=${encodeURIComponent(row.company)}`} className={buttonVariants({ variant: "ghost" })}>You avoid {row.company}</Link>
@@ -210,7 +221,7 @@ export function JobDetail({ row, country, onPass, onKeep, onApplied, unsaved, on
       {!detail && !problem && <div className="late space-y-4 @max-two/page:min-h-dvh" aria-label="Loading the job"><Skeleton className="h-6 w-4/5" /><Skeleton className="h-6 w-3/5" /><Skeleton className="h-40 w-full" /></div>}
       {detail?.client && <ClientNote client={detail.client} />}
       {detail && (
-        <Reading detail={detail} n={prepared} country={country} undecided={undecided} skip={advice}>
+        <Reading detail={detail} n={prepared} country={country} undecided={undecided} asks={asks} skip={advice} onAdded={() => setTries((n) => n + 1)}>
           {saved ?? (
             <div className="-ml-4 flex flex-wrap items-start gap-x-1">
               <SomethingWrong view={row.view} onSay={(kind) => onSay(row, kind)} />
@@ -230,8 +241,8 @@ export function JobDetail({ row, country, onPass, onKeep, onApplied, unsaved, on
   );
 }
 
-/** `skip`: my advice against it. `children`: what they can say about this job once they have read whether it is real. */
-function Reading({ detail: { job, how, ask, post, known, people, before, unnamed, missed }, n, country, undecided, skip, children }: { detail: Detail; n: string | null; country: string; undecided: boolean; skip: string | null; children: React.ReactNode }) {
+/** `asks`: somebody they know there comes before anything else. `skip`: my advice against it. `onAdded`: there is something new on their CV. `children`: what they can say about this job once they have read whether it is real. */
+function Reading({ detail: { job, says, how, lifted, ask, post, known, people, before, unnamed, missed }, n, country, undecided, asks, skip, onAdded, children }: { detail: Detail; n: string | null; country: string; undecided: boolean; asks: boolean; skip: string | null; onAdded: () => void; children: React.ReactNode }) {
   const { read, trust, visa } = job;
   const list = (reasons: string[], className?: string) => <ul role="list" className={className}>{reasons.map((reason) => <li key={reason} className="letters">{ended(reason)}</li>)}</ul>;
   const others = people.length > 0 && (
@@ -272,6 +283,11 @@ function Reading({ detail: { job, how, ask, post, known, people, before, unnamed
     {children}
   </>;
   const doubted = trustOf(trust) === "check";
+  const lift = undecided ? job.would_lift?.what : undefined;
+  const missing = read.missing.filter((item) => item !== lift);
+  /** The first sentence says already whom they know there. */
+  const named = known.some(({ name }) => says?.why?.includes(name));
+  const rescored = job.rescored && <p className="text-pretty text-sm text-quiet">{job.rescored.why && !read.top_worry.includes(job.rescored.why) && `${ended(job.rescored.why)} `}{job.rescored.words}</p>;
   const real = (
     <section>
       <h3 className="text-lg font-semibold">{doubted ? "Check this first" : "Is it real?"}</h3>
@@ -283,16 +299,20 @@ function Reading({ detail: { job, how, ask, post, known, people, before, unnamed
     <>
       <div className="space-y-4">
         {visa && undecided && <VisaLine id={job.id} company={job.company} visa={visa} permit={read.permit} />}
-        <Verdict good={["Why it fits", read.top_reason]} catch={["Why it may not fit", read.top_worry]} />
+        {says?.why && <p className="text-pretty text-lg font-medium">{says.why}</p>}
+        {known.length > 0 && !asks && job.view !== "passed" && !wroteTo(known) && <p>{!named && `${youKnow(known.map(({ name }) => name))}. `}<a href="#known" className={named ? "link -my-1 inline-flex min-h-8 items-center finger:min-h-11" : "link"}>{undecided ? "Talk to them before you apply" : "Talk to them"}</a></p>}
+        <Verdict good={says?.fits ? ["Why it fits", says.fits] : undefined} catch={says?.worry ? ["Why it may not fit", says.worry] : undefined} />
         {read.dealbreakers.length > 0
           ? <Note kind="problem" title="This breaks one of your limits.">{read.dealbreakers.map((d) => d.what).join(" ")}</Note>
+          : asks ? !named && <p className="font-medium">It is close. Ask {known[0]?.name} about it before you decide.</p>
           : skip && !ask && <p className="font-medium">{skip}</p>}
-        {job.rescored && <p className="text-pretty text-sm text-quiet">{job.rescored.why && !read.top_worry.includes(job.rescored.why) && `${ended(job.rescored.why)} `}{job.rescored.words}</p>}
+        {lift && <Lift key={lift} what={lift} unnamed={unnamed.includes(lift)} has={lifted} onAdded={onAdded} />}
         {before && <p>{before.says} <Link href={`/applications/${before.n}`} className="link">See that application</Link></p>}
         {missed && undecided && <MissedLine key={job.id} id={job.id} missed={missed} />}
-        {known.length > 0 && job.view !== "passed" && <p>{youKnow(known.map(({ name }) => name))}. <a href="#known" className="link">{undecided ? "Talk to them before you apply" : "Talk to them"}</a></p>}
-        {how && <details className="text-sm"><summary className="font-medium">Why {job.score!.toFixed(1)}</summary><p className="text-pretty">{how}</p></details>}
+        {how ? <details className="text-sm"><summary className="font-medium">Why {job.score!.toFixed(1)}</summary>{rescored}<Why how={how} studied={job.musts !== null} /></details> : rescored}
       </div>
+
+      {asks && everyone}
 
       {undecided && <Questions questions={ask ? [ask] : []} />}
 
@@ -304,10 +324,10 @@ function Reading({ detail: { job, how, ask, post, known, people, before, unnamed
         {read.permit && !(visa && undecided) && <p className="text-sm">On who may work there, the post says: {ended(`“${read.permit}”`)}</p>}
       </section>
 
-      {(read.must_have.length > 0 || read.missing.length > 0) && (
+      {(read.must_have.length > 0 || missing.length > 0) && (
         <div className="grid gap-10 @sentence:grid-cols-2">
-          {read.must_have.length > 0 && <Points title="What you have" items={read.must_have} />}
-          {read.missing.length > 0 && <Points title="What is missing" items={read.missing} row={undecided ? (item) => <Missing item={item} unnamed={unnamed.includes(item)} /> : undefined} />}
+          {read.must_have.length > 0 && <Points title="What you have" says={job.musts && provenWords(job.musts)} items={read.must_have} />}
+          {missing.length > 0 && <Points title="What is missing" items={missing} row={undecided ? (item) => <Missing item={item} unnamed={unnamed.includes(item)} /> : undefined} />}
         </div>
       )}
 
@@ -315,21 +335,36 @@ function Reading({ detail: { job, how, ask, post, known, people, before, unnamed
 
       {!doubted && real}
 
-      {everyone}
+      {!asks && everyone}
 
       <WholePost post={post} />
     </>
   );
 }
 
+/** The parts of the score, each with a word and what I found, and under them what took something off. */
+const Why = ({ how: { parts, off }, studied }: { how: ScoreParts; studied: boolean }) => (
+  <>
+    <dl className="mt-2 space-y-3">
+      {parts.map(({ name, word, says }) => <div key={name} className="grid gap-x-6 @sentence:grid-cols-names"><dt className="text-quiet">{name}</dt><dd className="text-pretty"><span className="font-medium">{capital(word)}.</span> {says}</dd></div>)}
+    </dl>
+    {off.map((line) => <p key={line} className="mt-3 text-pretty">{line}</p>)}
+    {!studied && <p className="mt-3 text-pretty text-quiet">I have read only the post so far. This can change once I study the company.</p>}
+  </>
+);
+
+/** How much of what the post demands they can prove, counted in the study. */
+const provenWords = ({ proven, of }: { proven: number; of: number }) => (proven < of ? `${proven || "None"} of the ${of} things it demands ${proven === 1 ? "is" : "are"} proven.` : of === 1 ? "The one thing it demands is proven." : of === 2 ? "Both things it demands are proven." : `All ${of} things it demands are proven.`);
+
 const WholePost = ({ post }: { post: string | null }) => post && (
   <div className="@three/page:hidden"><Fold title="Read the whole post"><PostText>{post}</PostText></Fold></div>
 );
 const PostText = ({ children }: { children: string }) => <div className="letters mt-3 whitespace-pre-line break-words text-sm">{children.replace(/\*\*/g, "").replace(/\n{3,}/g, "\n\n")}</div>;
 
-const Points = ({ title, items, row }: { title: string; items: string[]; row?: (item: string) => React.ReactNode }) => (
+const Points = ({ title, says, items, row }: { title: string; says?: string | null; items: string[]; row?: (item: string) => React.ReactNode }) => (
   <section>
     <h3 className="text-lg font-semibold">{title}</h3>
+    {says && <p className="mt-1 text-sm text-quiet">{says}</p>}
     <ul role="list" className="rows text-sm">{items.map((item) => <li key={item} className="group">{row ? row(item) : item}</li>)}</ul>
   </section>
 );
@@ -343,5 +378,17 @@ function Missing({ item, unnamed }: { item: string; unnamed: boolean }) {
       <div className="flex items-baseline justify-between gap-6"><span className="min-w-0">{item}</span>{!open && <Change ref={opener} aria-label={`I have done this: ${item}`} onClick={() => setOpen(true)}>I have done this</Change>}</div>
       {open && <div className="mt-3"><Add start={{ skill: item, unnamed }} onCancel={() => setOpen(false)} /></div>}
     </>
+  );
+}
+
+/** The one thing that keeps a job just under the line. When they have done it, they say so right here, and then the job is worth applying to. */
+function Lift({ what, unnamed, has, onAdded }: { what: string; unnamed: boolean; has: boolean; onAdded: () => void }) {
+  const [open, setOpen] = useState(() => isReading(what));
+  const opener = useOpener(open);
+  return (
+    <div>
+      <p>{has ? <><span className="font-medium">You have this now: {what}.</span> So this job is worth applying to.</> : <><span className="font-medium">Have you done this: {what}?</span> With it, this job is worth applying to.</>}</p>
+      {open ? <div className="mt-3"><Add start={{ skill: what, unnamed }} onAdded={onAdded} onCancel={() => setOpen(false)} /></div> : !has && <Button ref={opener} className="mt-3" variant="secondary" onClick={() => setOpen(true)}>I have done this</Button>}
+    </div>
   );
 }

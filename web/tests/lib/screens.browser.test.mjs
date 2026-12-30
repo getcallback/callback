@@ -88,10 +88,13 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
   await change(practice, () => ({ language: "Python", wants_next: false, turns: [freshTurn({ question: "Give me twice the number.", shown: "double(4) -> 8", tests: "Nothing", follow_up: false, checks })] }), root);
   const { id: finished } = startPractice({ round: "manager", track: "backend", story: "The night the queue filled" }, root);
   await change(finished, () => ({ ended: new Date().toISOString(), wants_next: false, turns: [], debrief: { move_on: "close", headline: "Say the number first.", ready: ["You explain it well."], not_ready: [], work_on: [{ kind: "told_badly", what: "The result comes last", how: "Start with it.", better: "Wrong answers fell from 14% to 3%." }], stories: [], new_story: null } }), root);
+  const jobOf = (company) => fs.readFileSync(path.join(root, "data", "job-reads.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line)).find((job) => job.company === company).id;
+  const besides = `/jobs?compare=${["Lumen Labs", "Quillstack", "Orrery Science"].map(jobOf).join(",")}`;
   const screens = [
     "/", "/jobs", "/jobs/links", "/companies", "/applications", "/interviews", "/you", "/you/work", "/you/cv", "/settings", "/start", "/activity",
     ...applications.map((n) => `/applications/${n}`),
     ...applications.slice(0, 1).map((n) => `/applications/${n}/cv`),
+    ...["Birchwell", "Pennant Supply", "Halden Books"].map((company) => `/jobs?job=${jobOf(company)}`), besides,
     `/interviews/${practice}`, `/interviews/${finished}`, `/interviews?past=${finished}`, `/interviews?application=${applications[0]}`, "/this-page-does-not-exist",
   ];
 
@@ -108,7 +111,7 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
         for (let screen = queue.shift(); screen; screen = queue.shift()) {
           errors = [];
           await page.goto(new URL(screen, url).href, { waitUntil: "load" });
-          await page.locator("h1").first().waitFor({ timeout: 15_000 }).catch(() => {});
+          await page.locator("h1:visible").first().waitFor({ timeout: 15_000 }).catch(() => {});
           await page.locator(".skeleton").first().waitFor({ state: "detached", timeout: 15_000 }).catch(() => errors.push("still loading after 15 seconds"));
           if (screen.startsWith("/applications/") && (await page.title()).startsWith("Application")) errors.push("the application is not found");
           for (const problem of [...errors, ...(await page.evaluate(problems, { phone: name === "phone" }))]) bad.push(`${screen}: ${problem}`);
@@ -695,6 +698,164 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await page.close();
   });
 
+  await t.test("a job says why it is here before anything else, and what its score is made of in five lines and in words", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const open = async (company) => { await page.goto(new URL(`/jobs?job=${jobOf(company)}`, url).href, { waitUntil: "networkidle" }); return page.locator("article"); };
+    let job = await open("Quillstack");
+    const top = (text) => job.getByText(text).first().evaluate((el) => el.getBoundingClientRect().top);
+    const [why, fits, against] = [await top(/^You know Noor Ashby and Omar Finch there/), await top("Why it fits"), await top("Why it may not fit")];
+    assert.ok(why < fits && against < 400, "all three are in sight at once");
+    assert.equal(await job.getByText(/^You know /).count(), 1, "whom they know is said once");
+    await job.getByText("Both things it demands are proven.").waitFor();
+    await job.getByText("Why 4.8", { exact: true }).focus();
+    await page.keyboard.press("Enter");
+    assert.deepEqual(await job.locator("details[open] dt").allInnerTexts(), ["The work", "Your skills", "The level", "The place", "The company"]);
+    job = await open("Birchwell");
+    for (const fact of ["Ends after 26 weeks", "Weekends"]) await job.getByText(fact, { exact: true }).waitFor();
+    await job.getByText("Why 4.4", { exact: true }).click();
+    const said = await job.locator("details[open]").innerText();
+    assert.match(said, /The company\s+Not known yet\. .*Check what it makes[\s\S]*It ends after 26 weeks, which takes 0\.5 off\./);
+    assert.doesNotMatch(said, /\d\.\d\d|%/);
+    await page.close();
+  });
+
+  await t.test("on a phone the first jobs say in one sentence why they are there, and beside an open job they do not", async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await page.goto(new URL("/jobs", url).href, { waitUntil: "networkidle" });
+    const says = page.getByRole("region", { name: "Look at these first" }).getByText(/^You know Noor Ashby and Omar Finch there, and/);
+    assert.equal(await says.isVisible(), true);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    assert.equal(await says.isVisible(), false);
+    await page.close();
+  });
+
+  await t.test("the buttons of a job stand in one line beside the list, and the word of a row is always in the same place", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    for (const width of [1440, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const company of ["Pennant Supply", "Lumen Labs", "Halden Books"]) {
+        await page.goto(new URL(`/jobs?job=${jobOf(company)}`, url).href, { waitUntil: "networkidle" });
+        const tops = await page.locator("article .buttons > *").evaluateAll((buttons) => buttons.map((button) => Math.round(button.getBoundingClientRect().top)));
+        assert.ok(tops.length > 3 && new Set(tops).size === 1, `${company} at ${width}: ${tops}`);
+      }
+    }
+    for (const width of [1440, 1024, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(new URL("/jobs", url).href, { waitUntil: "networkidle" });
+      for (const words of ["Ready", "You know Asha Rowe there", "Old post", "Ends after 26 weeks"]) {
+        const [word, facts] = await page.locator("[data-row]").getByText(words, { exact: true }).first().evaluate((el) => { const line = el.closest(".block"); return [line, line.previousElementSibling].map((one) => { const box = document.createRange(); box.selectNodeContents(one); return box.getBoundingClientRect(); }).map(({ left, top, bottom }) => ({ left, top, bottom })); });
+        assert.ok(Math.abs(word.left - facts.left) < 1 && word.top >= facts.bottom - 2, `"${words}" at ${width}`);
+      }
+    }
+    await page.close();
+  });
+
+  await t.test("a job a little under the line where they know somebody stands under the best, and the main key leads to that person", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(new URL("/jobs", url).href, { waitUntil: "networkidle" });
+    const row = page.getByRole("region", { name: "You know somebody there, so ask first" }).locator("[data-row]");
+    assert.match(await row.innerText(), /You know Asha Rowe there/);
+    await row.focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("link", { name: "Ask Asha first" }).waitFor();
+    await page.locator("#known").waitFor();
+    assert.equal(await page.getByText(/I would skip this one/).count(), 0);
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await page.waitForFunction(() => document.activeElement.closest("#known"));
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), "Write to them");
+    await page.close();
+  });
+
+  await t.test("the one thing that keeps a job under the line is asked where they read it, and with it the job is worth applying to", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const file = path.join(root, "cv.md");
+    const was = fs.readFileSync(file, "utf8");
+    const line = "- Built the review screen in TypeScript";
+    const entry = { section: "Projects", role: null, title: "Review screen", entry: line, instead: null, facts: [{ fact: "You built it", quote: "built" }] };
+    await page.route("**/api/you/add", async (route) => {
+      if (route.request().method() === "POST") return route.fulfill({ json: { entries: [entry], questions: [], stories: 0, problem: null } });
+      fs.writeFileSync(file, was.replace(/^- .+$/m, (first) => `${first}\n${line}`));
+      return route.fulfill({ json: { added: [entry], kept: [], cvs: 0 } });
+    });
+    try {
+      await page.goto(new URL(`/jobs?job=${jobOf("Halden Books")}`, url).href, { waitUntil: "networkidle" });
+      const job = page.locator("article");
+      await page.locator("[data-row]", { hasText: "Halden Books" }).filter({ hasText: "One thing missing" }).waitFor();
+      await job.getByText("Have you done this: TypeScript?").waitFor();
+      assert.equal(await job.getByRole("heading", { name: "What is missing" }).count(), 0, "it is asked once");
+      await job.getByRole("button", { name: "I have done this" }).click();
+      await page.keyboard.type("I built a review screen in it");
+      await job.getByRole("button", { name: "Show me the line" }).click();
+      await job.getByRole("button", { name: "Put on my CV" }).click();
+      await job.getByText("You have this now: TypeScript.").waitFor();
+      await job.getByRole("button", { name: "Get my application ready" }).waitFor();
+      await job.getByText(/^On your CV now/).waitFor();
+    } finally {
+      fs.writeFileSync(file, was);
+    }
+    await page.close();
+  });
+
+  await t.test("the best jobs stand side by side with what is different first, and on a phone one under the other", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(new URL("/jobs", url).href, { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: "Compare" }).focus();
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => document.activeElement.textContent === "Side by side");
+    const table = page.getByRole("table");
+    await table.waitFor();
+    const heads = () => table.getByRole("columnheader").getByRole("link").allInnerTexts();
+    assert.deepEqual(await heads(), ["Lumen Labs", "Quillstack", "Orrery Science"]);
+    const facts = await table.getByRole("row").evaluateAll((rows) => rows.slice(1).map((row) => [row.querySelector("th").textContent, row.querySelectorAll("td").length]));
+    assert.deepEqual(facts.map(([name]) => name).slice(0, 2), ["Score", "Pay"]);
+    assert.ok(facts.findIndex(([, cells]) => cells === 1) > facts.findLastIndex(([, cells]) => cells === 3), "what is the same comes last");
+    const which = page.getByRole("group", { name: "Which jobs, two or three" });
+    await which.getByRole("button", { name: "Quillstack" }).click();
+    await page.waitForFunction(() => document.querySelectorAll("table thead th").length === 2);
+    assert.equal(await which.getByRole("button", { name: "Lumen Labs" }).isDisabled(), true, "one alone is nothing to compare");
+    await which.getByRole("button", { name: "Hollis Voice" }).click();
+    await page.waitForFunction(() => document.querySelectorAll("table thead th").length === 3);
+    assert.deepEqual(await heads(), ["Lumen Labs", "Orrery Science", "Hollis Voice"]);
+    await table.getByRole("link", { name: "Orrery Science" }).click();
+    await page.locator("article h2", { hasText: "Research Engineer, Evaluation" }).waitFor();
+    await page.getByRole("button", { name: "Compare" }).click();
+    assert.deepEqual(await heads(), ["Lumen Labs", "Orrery Science", "Hollis Voice"], "the ones they picked are still picked");
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await tooWide(page), 0);
+    const pay = table.getByRole("row").filter({ has: page.getByRole("rowheader", { name: "Pay" }) }).getByRole("cell");
+    const tops = await pay.evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().top));
+    assert.deepEqual(tops, tops.toSorted((a, b) => a - b));
+    assert.equal(new Set(tops).size, 3);
+    assert.match(await pay.first().innerText(), /^Lumen Labs\s/);
+    await page.close();
+  });
+
+  await t.test("on a phone, Back from a job opened in the comparison leads there first and then to the list, and the keyboard goes along", async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const on = (words) => page.waitForFunction((text) => document.activeElement.textContent === text, words, { timeout: 5_000 });
+    await page.goto(new URL("/jobs", url).href, { waitUntil: "networkidle" });
+    for (const back of [() => page.goBack(), () => page.locator("#main-content .page-top a:visible").first().press("Enter")]) {
+      await page.getByRole("button", { name: "Compare" }).press("Enter");
+      await on("Side by side");
+      await page.getByRole("table").getByRole("link", { name: "Quillstack" }).press("Enter");
+      await on("AI Engineer, Search");
+      assert.equal((await page.locator("#main-content .page-top a:visible").first().innerText()).trim(), "Side by side");
+      await back();
+      await page.getByRole("table").waitFor();
+      await back();
+      await on("Compare");
+      assert.equal(new URL(page.url()).search, "");
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const compare = page.getByRole("button", { name: "Compare" });
+    await compare.click();
+    assert.equal(await compare.getAttribute("aria-pressed"), "true");
+    await compare.click();
+    assert.equal(await page.getByRole("table").count(), 0, "a second press closes it");
+    await page.close();
+  });
+
   await t.test("after a no the next job is open, and what I did stands under the list and not in its page", async () => {
     for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
       const page = await browser.newPage({ viewport });
@@ -1170,6 +1331,29 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     assert.equal(await page.locator("iframe").evaluate((el) => el.contentDocument.activeElement.dataset.path), "experience.0.bullets.1");
     await page.keyboard.press("ControlOrMeta+z");
     assert.deepEqual(await lines.allTextContents(), before);
+    // A quick hand lets go before the last move is drawn.
+    await lines.nth(0).hover();
+    const [grip, under] = [page.getByTitle("Drag to move"), await lines.nth(1).boundingBox()];
+    await grip.hover();
+    await page.mouse.down();
+    await grip.evaluate((el, clientY) => ["pointermove", "pointerup"].forEach((type) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, clientY }))), under.y + under.height);
+    await page.mouse.up();
+    assert.deepEqual((await lines.allTextContents()).slice(0, 2), [before[1], before[0]], "it lands where the hand let go");
+    await page.keyboard.press("ControlOrMeta+z");
+    // Taken at the edge of what they see, it stays under the hand. The page comes along once the hand goes on that way.
+    const top = async () => (await page.locator("iframe").boundingBox()).y;
+    await lines.nth(0).evaluate((el) => el.scrollIntoView());
+    await lines.nth(0).hover();
+    await grip.hover();
+    const [was, hand] = [await top(), await grip.boundingBox()];
+    await page.mouse.down();
+    await page.waitForTimeout(300);
+    assert.equal(await top(), was, "the page stands still under a hand that does");
+    await page.mouse.move(hand.x + 8, hand.y - 20);
+    await page.waitForTimeout(300);
+    assert.ok(await top() > was, "the page comes along");
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
     await page.close();
   });
 
