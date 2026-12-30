@@ -170,7 +170,7 @@ test('the window in a browser', async (t) => {
     await tab.keyboard.press('Enter');
     assert.equal(await heading(tab), 'Applied AI Engineer');
     await tab.getByRole('button', { name: 'Not for me', exact: true }).last().press('Enter');
-    assert.equal(await heading(tab), 'LLM Engineer');
+    assert.equal(await heading(tab), 'Founding AI Engineer');
     await tab.keyboard.press('ControlOrMeta+z');
     assert.equal(await heading(tab), 'Applied AI Engineer');
     await tab.locator('.live-row[aria-current]').focus();
@@ -179,7 +179,7 @@ test('the window in a browser', async (t) => {
     assert.equal(await tab.evaluate(() => document.activeElement.matches('.live-row[aria-current]')), true, 'who had the keyboard has it again');
     await tab.keyboard.press('ArrowDown');
     await tab.keyboard.press('Enter');
-    assert.equal(await heading(tab), 'LLM Engineer');
+    assert.equal(await heading(tab), 'Founding AI Engineer');
     for (const [light, way] of [['Close the window', 'Open it again'], ['Put the window away', 'Bring Callback back']]) {
       await tab.getByRole('button', { name: light }).press('Enter');
       await tab.waitForFunction((words) => document.activeElement.textContent === words, way, { timeout: 5000 }); // the keyboard is where the window can be brought back

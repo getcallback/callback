@@ -20,9 +20,11 @@ import { isAboveSenior, quality } from './quality.mjs';
 import { employerKey, hostOf, numberInUrl, openings, plainTitle, titleKey } from './same-job.mjs';
 import { DEALBREAKER_CAP, fitScore, fitWords, heldBy, mostAgainst, scoreChange, WORTH_APPLYING } from './score.mjs';
 import { visaNeeded } from './sponsor.mjs';
+import { possible } from './too-new.mjs';
 import { ageOf, closingWords, hasClosed, judge, loadKnown, openedOn, ownPage, pastClosing, saidOf, signsOf } from './trust.mjs';
 import { named, stillHolds } from './why-here.mjs';
 import { outOfPlace } from './wishes.mjs';
+import { readable } from '../web/src/lib/money.mjs';
 
 /** Above this many years asked for, a job is a stretch for most people two levels below it. */
 export const STRETCH_YEARS_OVER = 1.5;
@@ -152,9 +154,17 @@ export function byRank(jobs) {
     .flatMap((job) => [...ranked.splice(0, ranked.findLastIndex((one) => (groupOf(one) - groupOf(job) || bestFirst(one, job)) < 0) + 1), job]);
   return [...others, ...ranked];
 }
-/** What the best jobs looked like side by side (shortlist.mjs): the place of each and why it has it, by its id. A file that is missing or broken gives none, and then the rule alone decides. */
+/** The last comparison of the best jobs (shortlist.mjs). It only helps, so a file that is missing, broken or closed to me gives none, and then the rule alone decides. */
+export function lastOrder(root) {
+  try {
+    return readJson(path.join(root, 'data', 'shortlist.json'));
+  } catch {
+    return null;
+  }
+}
+/** The place of each of them and why it has it, by its id. */
 function ranks(root) {
-  const { at, jobs } = readJson(path.join(root, 'data', 'shortlist.json')) ?? {};
+  const { at, jobs } = lastOrder(root) ?? {};
   return new Map(Array.isArray(jobs) ? jobs.map((job, i) => [job?.id, { ...job, at, rank: i + 1 }]) : []);
 }
 /** A study can move the score of a job a little, and it keeps its place. More than this, or over the line, and it is another job than the one I compared. */
@@ -245,7 +255,7 @@ function makeJobs(root, { years, now, key }) {
     const last = postsNow.get(entry);
     if (last && last.row === JSON.stringify(rowOf(entry, last))) return last.listing;
     // Older readings asked about India. The lowest pay they would take, and whether a contract is fine, can change after I read a post.
-    const read = entry.read ? { ...entry.read, ends: endsSoon(entry.read, { title: entry.title, at: entry.read_at ?? entry.at, them }), open_to_them: entry.read.open_to_them ?? entry.read.open_to_india, permit: aboutPermit(entry.read.permit), pay_below_floor: lowest.tooLow(entry.read.pay, entry.read.pays_by_day) } : null;
+    const read = entry.read ? { ...entry.read, ...(entry.read.missing && { missing: possible(entry.read.missing) }), ends: endsSoon(entry.read, { title: entry.title, at: entry.read_at ?? entry.at, them }), open_to_them: entry.read.open_to_them ?? entry.read.open_to_india, permit: aboutPermit(entry.read.permit), pay_below_floor: lowest.tooLow(entry.read.pay, entry.read.pays_by_day) } : null;
     const word = saidOf(entry);
     const company = nameOf(entry);
     const avoided = avoids(entry.read?.company || entry.company, entry.url) || avoids(company, entry.url); // or by the shorter name they see
@@ -319,12 +329,12 @@ const catchOf = (study, before) => [...new Set([mostAgainst(study) ?? before, st
 /** What a study says of a job, in place of what the post alone made me think. The post's own words, such as its pay and its summary, stay. */
 const asStudied = (read, study) => ({
   ...read, fit: study.fit, dealbreakers: study.dealbreakers, top_reason: study.strengths?.[0] ?? read.top_reason, top_worry: catchOf(study, read.top_worry),
-  must_have: study.needs.filter(({ match }) => match === 'strong').map(({ need }) => need), missing: study.gaps.map(({ gap }) => gap), ask_first: study.ask_first, fit_why: study.fit_why,
+  must_have: study.needs.filter(({ match }) => match === 'strong').map(({ need }) => need), missing: possible(study.gaps.map(({ gap }) => gap)), ask_first: study.ask_first, fit_why: study.fit_why, close_to: study.close_to ?? null,
 });
 
 /** How much of what the post demands they can prove, counted in the study. `partly`: something close. `lacks`: what is not proven, the most important first. */
 function countMusts({ needs = [] }) {
-  const musts = needs.filter(({ importance }) => importance === 'must');
+  const musts = needs.filter(({ need, importance }) => importance === 'must' && possible([need]).length);
   const which = (...matches) => musts.filter(({ match }) => matches.includes(match));
   return musts.length ? { proven: which('strong').length, partly: which('partial').length, of: musts.length, lacks: which('partial', 'none').map(({ need }) => need) } : null;
 }
@@ -339,7 +349,7 @@ function afterStudy({ read, place, trust, tracked, said }, by_post, root) {
   const doubt = !said && kit && /^(?:verified|check)$/.test(trust.verdict) ? studyDoubt(kit) : null;
   return {
     trust: doubt ? { verdict: 'check', reasons: [doubt.what.replace(/\.$/, ''), ...(trust.verdict === 'check' ? trust.reasons : [])] } : trust,
-    estimate: study?.pay?.found ?? study?.pay?.more ?? null,
+    estimate: readable(study?.pay?.found ?? study?.pay?.more ?? '') || null,
     musts: study ? countMusts(study) : null,
     place: place === NO_PLACE && study?.where?.countries.length ? anyOf.format(study.where.countries.slice(0, 3)) : place,
     countries: study?.where?.countries ?? [],

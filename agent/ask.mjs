@@ -15,11 +15,11 @@ import { companyNamed, emptyCompany, loadCompanies } from './companies.mjs';
 import { bannedPhrase, isBlank, plainPauses, problems, tooWordy } from './grounding.mjs';
 import { loadPost } from './job-reads.mjs';
 import { loadJobs, viewOf } from './jobs.mjs';
-import { readText } from './kits.mjs';
+import { loadKit, readText } from './kits.mjs';
 import { idOf, keepAsk, knownAt, loadAsks, loadCircle, personKey, stepOf, whatFollows } from './network.mjs';
 import { forbiddenPhrases, hidePrivatePay, neverSay, privatePay, profileSections, TEMPLATE, voice, whyLooking, yearsOfExperience } from './person.mjs';
 import { dayWords } from './timeline.mjs';
-import { knownOf, theirWords } from './told.mjs';
+import { didThere, knownOf, theirWords } from './told.mjs';
 
 const PROMPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'prompts', 'ask.md');
 const employer = (name, root) => companyNamed(loadCompanies([], root), name) ?? emptyCompany(name);
@@ -68,8 +68,10 @@ export async function writeAsk({ company, name, how = '', last = null, n = null,
   if (before && !(remind ? next && !before.reminder : next)) throw new Error(`There is nothing more to ask ${name} for.`);
   const known = before ? before.how : how.trim();
   const step = remind ? stepOf(before) : before ? next.then : !known ? 'view' : (last === 'years' || (!last && person.old)) && !WANTS_REFERRAL.test(known) ? 'hello' : 'ask';
-  const job = await jobAt(company, n ?? before?.n, root);
-  const them = hidePrivatePay([whyLooking(root), profileSections(['Claims To Keep Out'], root), knownOf(root)].join('\n\n'), root);
+  const which = n ?? before?.n;
+  const job = await jobAt(company, which, root);
+  const did = didThere((which && loadKit(which, root)) || {}, root);
+  const them = hidePrivatePay([whyLooking(root), profileSections(['Claims To Keep Out'], root), knownOf(root), did].filter(Boolean).join('\n\n'), root);
   const facts = theirWords(them);
   const stage = !job ? 'There is no open job there right now.' : `The job: ${job.title} at ${company}. ${job.applied ?? 'They have not applied yet.'}`;
   // With no job in sight they may have written to a friend already (circle.mjs), and this message goes on from there.
@@ -77,7 +79,7 @@ export async function writeAsk({ company, name, how = '', last = null, n = null,
   const talked = before ? soFar(before, said.trim()) : note ? soFar(note.sent ? note : note.last, note.sent ? '' : note.said) : '';
   const prompt = `To: ${person.name}${person.title ? `, ${person.title}` : ''} at ${company}.\nThis message: ${KIND[step]}${remind ? ' It is a reminder, because the last one got no answer.' : ''}\n${stage}\n\n<how_they_know_each_other>\n${known || `Connected on LinkedIn. ${before ? 'They had never talked before these messages.' : 'They have never really talked.'}`}\n</how_they_know_each_other>${talked && `\n\n<so_far>\n${talked}\n</so_far>`}${toWriters(company, root, { n: job?.n, ids: job ? [job.id] : [] })}\n\n<post>\n${(job?.id && loadPost(job.id, root) || '').slice(0, 9000)}\n</post>`;
   const theirs = `${known} ${talked}`;
-  const about = { own: `${facts}\n${known}`, said: `${facts} ${theirs} ${stage}`, given: `${facts} ${prompt}`, links: theirs, typed: theirs, secret: privatePay(root), company, to: `${job?.title ?? ''} ${name}`, root };
+  const about = { own: `${facts}\n${known}`, said: `${facts} ${theirs} ${stage}`, given: `${facts} ${prompt}`, links: `${theirs} ${did}`, typed: theirs, secret: privatePay(root), company, to: `${job?.title ?? ''} ${name}`, root };
   const written = await ask({
     task: 'message', schema: ASK_SCHEMA, prompt, system: `${readFileSync(PROMPT, 'utf8')}\n\n<their_voice>\n${voice(root)}\n</their_voice>\n\n<engineer>\n${them}\n</engineer>${neverSay(TEMPLATE, root)}`,
     check: ({ message, forward }) => {

@@ -55,7 +55,7 @@ export function theirWords(told) {
   // noticeWords() has no heading of its own, and what they keep out can stand right in front of it.
   const known = told.replace(/^## Claims To Keep Out\n[\s\S]*?(?=^#{1,2} |^<|^(?:Notice period: |When they can start, |They have no notice )|(?![\s\S]))/gm, '').replace(/^(\W*|- .+?: )Asked "(How many years\b[^"\d]*)" (?:Said by them on \S+ )?"([1-9][\d.]*)\+?(?: years?)?\.?"$/gim, '$1$3 years: $2').replace(/^(?:Asked:|- Not true of them:) .*$/gm, '');
   const lines = historyLines(known).filter((line) => line.startsWith('- ') && !line.includes('Asked "'));
-  return known.replace(/^(\W*|- .+?: )Asked "(.*?)" (?!"Yes\b[^"]{0,20}"$)(?=Said by them|")/gm, (_, about, question) => (/\w/.test(about) ? about : `${about}${aboutWhat(question, lines)}`));
+  return known.replace(/^(\W*|- .+?: )Asked "(.*?)" (?!"Yes\b[^"]{0,20}"$)(?=Said by them|Told on |")/gm, (_, about, question) => (/\w/.test(about) ? about : `${about}${aboutWhat(question, lines)}`));
 }
 
 /** Their history and all they told me since: what every step knows about them, and what every claim about them is checked against. A fact is good everywhere or nowhere. `stories`: false for a step that has the saved stories beside it. */
@@ -65,12 +65,29 @@ export function knownOf(root = getCallbackRoot(), { stories = true } = {}) {
   return [history(root), told && `## What they told me since\n\n${told}`, untrue && `## What they said is not true of them, so do not claim it\n\n${untrue}`].filter(Boolean).join('\n\n');
 }
 
+/** What they did before they wrote to one company, in their own words, for every text to that company. It is about that employer, so what is written to another one never has it. */
+export function didThere({ did_first: did } = {}, root = getCallbackRoot()) {
+  if (!did) return '';
+  const ask = `What came of the small thing to do first${did.what ? `: ${did.what.replaceAll('"', "'").replace(/\s+/g, ' ')}` : '?'}`;
+  return hidePrivatePay(`## What they did for this company before they write to it (a first message, a follow-up or a letter there can say it, with its link)\n\n- Done by them: ${inTheirWords([{ ask, words: [did.words, did.link].filter(Boolean).join(' '), on: null }])}`, root);
+}
+const LONGEST_DID = 600;
+/** What they typed of it, as it is kept, or an error in words for them. `what`: the thing I had proposed, because another study can propose another one. */
+export function readDid({ words, link } = {}, what = null) {
+  const [said, page] = [words, link].map((text) => (typeof text === 'string' ? text.replace(/\s+/g, ' ').trim() : ''));
+  if (!said) return { error: 'Say in a line what came out of it.' };
+  if (said.length > LONGEST_DID) return { error: `Say it in ${LONGEST_DID} letters or fewer.` };
+  const address = page && (/^https?:\/\//i.test(page) ? page : `https://${page}`);
+  if (page && !(URL.canParse(address) && /^\S+\.\S+$/.test(page))) return { error: 'That is no web address. Copy it from your browser.' };
+  return { did: { at: new Date().toISOString(), words: said, link: address || null, what } };
+}
+
 /** Home, health, a permit and pay: the reason behind a wish, and no employer's to know. */
 const NOT_THEIRS_TO_KNOW = /\[private\]|\b(?:because|since|as i|so(?: that)? i|(?:he|she|her|him|his)\b|kids?|child(?:ren)?|sons?|daughters?|baby|(?:young|old|eld)est|family|husband|wife|partner|parents?|mother|father|mum|mom|dad|pick(?:ing)?[- ]?(?:up|them)|day ?care|nursery|pregnan\w*|(?:be|get|stay) (?:at )?home|health\b(?! ?(?:care|tech))|ill(?:ness)?|sick|doctors?|therapy|depress\w*|anxi\w*|disab\w*|burn\w* ?out|divorc\w*|visas?|permits?|sponsor\w*|pay|paid|pays|salary|ctc|lpa|money|earn\w*)\b/i;
 /** What they want of a job, as far as an employer may hear it: the kind of work and of company, the hours, the place. "Part time if possible, my youngest is 6" is part time. It proves nothing about them, so no claim is checked against it. */
 export function wishes(root = getCallbackRoot()) {
   const lines = hidePrivatePay(theirWords(profileSections(['Your Target Roles', 'Companies They Want'], root)), root).split('\n').filter((line) => /[^\s|#]/.test(line) && !/^\s*[|#]/.test(line));
-  return lines.map((line) => line.replace(/^.*?Said by them on \S+: /, '').replaceAll('"', '').split(/[.!?]+(?:\s+|$)|,(?!\d)\s*|;\s*|\s+(?=(?:because|since|as i|so(?: that)? i)\b)/i).filter((part) => part.trim() && !NOT_THEIRS_TO_KNOW.test(part) && !namesPay(part)).join('; ')).filter(Boolean).map((line) => `- ${line}`).join('\n');
+  return lines.map((line) => line.replace(/^.*?(?:Said by them|Told) on \S+: /, '').replaceAll('"', '').split(/[.!?]+(?:\s+|$)|,(?!\d)\s*|;\s*|\s+(?=(?:because|since|as i|so(?: that)? i)\b)/i).filter((part) => part.trim() && !NOT_THEIRS_TO_KNOW.test(part) && !namesPay(part)).join('; ')).filter(Boolean).map((line) => `- ${line}`).join('\n');
 }
 
 /** Everything a letter or a form may say about them. */

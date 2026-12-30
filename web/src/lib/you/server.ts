@@ -19,7 +19,7 @@ import { addBoard, changeSearch, readSearch, switchEntry } from "./search.mjs";
 import type { Circle, Copy, DetailKey, FormChanged, Found, Friend, Gaps, Known, LearningPlan, Listing, Network, NoteKey, Notes, Old, Outcomes, Proposal, Search, Searched, SearchWas, Sponsor, TalkView, Visa, VisaAnswer } from "./types";
 
 type GrowModule = {
-  readGaps(root: string, most: undefined, jobs: AgentJob[]): Gaps; stillMissing(missing: string[], root: string): string[]; skillNamed(line: string): string | null; loadPlan(root: string): LearningPlan | null; whatWorked(root: string): Promise<Outcomes | null>;
+  readGaps(root: string, most: undefined, jobs: AgentJob[]): Gaps; stillMissing(missing: string[], root: string): string[]; tooManyYears(post: string, missing: string[], root: string): { says: string[]; missing: string[] }; skillNamed(line: string): string | null; loadPlan(root: string): LearningPlan | null; whatWorked(root: string): Promise<Outcomes | null>;
   placeEntry(cv: string, entry: { section: string; role: string | null; title: string; entry: string; instead?: string | null }): string | null;
   onPage(page: object, was: string, now: string): object;
   afterEdit(page: object, was: string, now: string): { page: object; still: string[] };

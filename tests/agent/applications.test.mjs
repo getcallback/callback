@@ -22,6 +22,7 @@ test('a tracker status and the prepared files decide where an application stands
 
 test('the next step names what is missing and never pushes a weak match', () => {
   assert.equal(nextStep({ stage: 'ready', status: 'Evaluated', score: 4.5 }), 'Check it and apply');
+  assert.equal(nextStep({ stage: 'ready', status: 'Evaluated', score: 4.5, write_first: { name: 'Noor Demo', say: 'Ask Noor first', written: false } }), 'Ask Noor first', 'the list names the step the page asks for');
   assert.equal(nextStep({ stage: 'ready', status: 'Evaluated', score: 4.5, weak: true }), 'See what is missing');
   assert.equal(nextStep({ stage: 'ready', status: 'Evaluated', score: 4.1, doubt: true }), 'Read what I would check first');
   assert.equal(nextStep({ stage: 'looked', status: 'Evaluated', score: 4.1, doubt: true }), 'Decide if you want it');
@@ -288,9 +289,9 @@ test('once a job is studied, its reasons, its catch, its place and its questions
   writeFileSync(path.join(root, 'data', 'job-reads.jsonl'), JSON.stringify({ id: jobId(url), url, company: 'Acme', title: 'AI Engineer', posted: '2026-01-04', at: '2026-01-04T00:00Z', state: 'read', score: 4.7, trust: { verdict: 'verified', reasons: [] }, read: { pay: null, fit, dealbreakers: [], top_reason: 'From the post', top_worry: 'The post gives no location.', must_have: ['Python'], missing: [], ask_first: ['Where is it?'] } }));
   writeFileSync(path.join(root, 'data', 'applications.md'), `| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n| 1 | 2026-01-05 | Acme | AI Engineer | 4.4/5 | Evaluated |  | [001](reports/001.md) |  | ${url} |\n`);
   saveKit('001', { url, evaluation: { score: 4.4, fit: { ...fit, level: 3, skills: 4.3 }, dealbreakers: [], fit_why: { level: 'It is a lead role, one step above yours.' }, where: { countries: ['Canada', 'United States'] },
-    strengths: ['They need Python, and you ran a service in it.'], needs: [{ need: 'Python', match: 'strong' }, { need: 'Go', match: 'none' }], gaps: [{ gap: 'You have no Go.' }], ask_first: ['Who does it report to?'], decision: 'Apply', legitimacy: { tier: 'High Confidence', signals: [], doubt: null }, pay: { stated: null, market: 'Others pay more.', found: '₹35 lakh for this level', more: null } } }, root);
+    strengths: ['They need Python, and you ran a service in it.'], needs: [{ need: 'Python', match: 'strong' }, { need: 'Go', match: 'none' }], gaps: [{ gap: 'You have no Go.' }], ask_first: ['Who does it report to?'], decision: 'Apply', legitimacy: { tier: 'High Confidence', signals: [], doubt: null }, pay: { stated: null, market: 'Others pay more.', found: 'INR 35,00,000 to 48,50,000 for this level', more: null } } }, root);
   const [job] = loadJobs(root, { now: new Date('2026-01-05T12:00') });
-  assert.deepEqual([job.score, job.estimate], [4.4, '₹35 lakh for this level']);
+  assert.deepEqual([job.score, job.estimate], [4.4, '₹35 to 48.5 lakh for this level']);
   const { top_reason, top_worry, must_have, missing, ask_first } = job.read;
   assert.deepEqual([job.place, top_reason, top_worry, must_have, missing, ask_first], ['Canada or United States', 'They need Python, and you ran a service in it.', 'It is a lead role, one step above yours.', ['Python'], ['You have no Go.'], ['Who does it report to?']]);
   assert.deepEqual(job.rescored, { why: top_worry, words: 'I gave this 4.7 when I had read only the post, and I give it 4.4 after I studied it.' });
@@ -409,7 +410,7 @@ test('one company sees one application at a time: the one sent, or else the best
   mkdirSync(path.join(root, 'data'));
   const put = (first) => writeFileSync(path.join(root, 'data', 'applications.md'), `| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n${[['Acme', 4.2, first], ['Acme', 4.6, 'Evaluated'], ['Sol', 4.1, 'Evaluated']].map(([company, score, status], i) => `| ${i + 1} | 2026-01-02 | ${company} | Role ${i + 1} | ${score}/5 | ${status} |  | [00${i + 1}](reports/00${i + 1}.md) |  | https://a.example/${i + 1} |`).join('\n')}\n`);
   for (const n of [1, 2, 3]) saveKit(n, { cv: {}, letter: 'Hello', evaluation: { decision: 'Apply', ask_first: ['Which team?'] } }, root);
-  const after = () => Object.fromEntries(loadApplications(root, { today: '2026-01-05' }).map((entry) => [entry.n, entry.after && [entry.after.n, entry.after.sent]]));
+  const after = (today = '2026-01-05') => Object.fromEntries(loadApplications(root, { today }).map((entry) => [entry.n, entry.after && [entry.after.n, entry.after.sent]]));
   put('Evaluated');
   assert.deepEqual(after(), { 1: ['2', false], 2: null, 3: null });
   saveKit(1, { first: true }, root);
@@ -418,6 +419,11 @@ test('one company sees one application at a time: the one sent, or else the best
   saveKit(2, { first: true }, root);
   put('Applied');
   assert.deepEqual(after(), { 1: null, 2: ['1', true], 3: null }, 'one that has gone out still leads');
+  assert.equal(loadApplications(root, { today: '2026-01-05' }).find(({ n }) => n === '2').next, 'Wait for the one you sent', 'and the list says so');
+  assert.deepEqual([after('2026-01-15')[2], after('2026-01-16')], [['1', true], { 1: null, 2: null, 3: null }], 'two weeks without an answer, and the next one can go');
+  saveKit(1, { replies: [{ at: '2026-01-10T09:00:00Z', kept: true, kind: 'question', answer: false }] }, root);
+  assert.deepEqual(after('2026-01-16')[2], ['1', true], 'they answered, so it waits');
+  saveKit(1, { replies: [] }, root);
   // The weaker one closes tomorrow. It stands first in the list, and the best one still leads.
   put('Evaluated');
   saveKit(2, { first: undefined }, root);
@@ -444,6 +450,40 @@ test('the offer that runs out first is first, and one that ran out or names no d
   // A later message can give more time, and one from before I read the offer cannot.
   const answerOf = (at) => { saveKit('4', { offer: { ...loadKit('4', root).offer, at: '2026-12-24T10:00:00Z' }, replies: [{ at, kind: 'other', kept: at, answer_by: '2027-01-08' }] }, root); return loadApplications(root, { today: day }).find(({ company }) => company === 'Soon').answer_by; };
   assert.deepEqual([answerOf('2026-12-23T10:00:00Z'), answerOf('2026-12-25T10:00:00Z')], ['2026-12-28', '2027-01-08']);
+});
+
+test('a post that wants no notes gets none: no follow-up, and nobody there to write to', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'cb-hush-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'data'));
+  writeFileSync(path.join(root, 'data', 'applications.md'), '| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n| 1 | 2026-01-02 | Quillstack | AI Engineer | 4.5/5 | Applied |  | [001](reports/001.md) |  | https://a.example/1 |\n');
+  saveKit('001', { url: 'https://a.example/1', company: 'Quillstack', people: { at: '2026-01-02T09:00Z', found: [{ name: 'Imran Vale', title: 'Head of Search' }] } }, root);
+  const followUps = new Map([['1', { appliedDate: '2026-01-02', nextFollowupDate: '2026-01-09', followups: [] }]]);
+  const now = (post) => { savePost(jobId('https://a.example/1'), post, root); const [{ message, person, next }] = loadApplications(root, { today: '2026-01-03', followUps }); return [message.purpose ?? message.stop, person?.name ?? null, next]; };
+  assert.deepEqual(now('You will build search. Contact us with any question.'), ['follow_up', 'Imran Vale', 'Wait, then follow up']);
+  assert.deepEqual(now('You will build search. Please do not contact us about your application.'), ['Their post asks people not to write to them, so wait for their answer.', null, 'Wait for their answer']);
+
+  // Before they apply it is the same, except for somebody they know there.
+  writeFileSync(path.join(root, 'data', 'questions.json'), JSON.stringify({ 'silence:1': { q: { kind: 'silence', to: { change: 'person' } }, answer: { value: 'yes' } } }));
+  saveKit('001', { cv: { pdf: 'x.pdf' }, letter: { body: 'x' } }, root);
+  writeFileSync(path.join(root, 'data', 'applications.md'), readFileSync(path.join(root, 'data', 'applications.md'), 'utf8').replace('Applied', 'Evaluated'));
+  const first = (post, known) => { savePost(jobId('https://a.example/1'), post, root); return loadApplications(root, { today: '2026-01-03', jobs: [{ id: jobId('https://a.example/1'), ids: [jobId('https://a.example/1')], read: {}, trust: {}, known }] })[0].write_first?.name ?? null; };
+  assert.equal(first('You will build search.'), 'Imran Vale');
+  assert.equal(first('Please do not contact us about your application.'), null);
+  assert.equal(first('Please do not contact us about your application.', ['Noor Demo']), 'Noor Demo');
+});
+
+test('somebody they know there is asked before the application goes, unless the job closes before an answer can come', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'cb-inside-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'data'));
+  writeFileSync(path.join(root, 'data', 'applications.md'), '| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n| 1 | 2026-01-02 | Quillstack | AI Engineer | 4.5/5 | Evaluated |  | [001](reports/001.md) |  | https://a.example/1 |\n');
+  saveKit('001', { url: 'https://a.example/1', company: 'Quillstack', cv: { pdf: 'x.pdf' }, letter: { body: 'x' }, people: { at: '2026-01-02T09:00Z', found: [{ name: 'Imran Vale', title: 'Head of Search' }] } }, root);
+  const first = (known, closes_on = null) => loadApplications(root, { today: '2026-01-03', jobs: [{ id: jobId('https://a.example/1'), ids: [jobId('https://a.example/1')], read: { closes_on }, trust: {}, known }] })[0].write_first;
+  assert.deepEqual(first(['Noor Demo', 'Ila Demo']), { name: 'Noor Demo', say: 'Ask Noor first', written: false, known: true });
+  assert.equal(first([]), null, 'a stranger only once they said yes to that');
+  assert.equal(first(['Noor Demo'], '2026-01-05'), null);
+  assert.equal(first(['Noor Demo'], '2026-01-09').name, 'Noor Demo');
 });
 
 test('after they applied, an open question only counts when their form asked it', (t) => {

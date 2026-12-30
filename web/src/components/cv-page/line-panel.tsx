@@ -135,7 +135,7 @@ export function BareLines({ cv, onPick }: { cv: Cv; onPick: (path: string) => vo
   return (
     <section className="pt-6">
       <h2 className="px-5 text-base font-semibold">Lines without a number</h2>
-      <p className="px-5 text-sm text-quiet">A number is what a reader remembers. Open a line, and tell me more if you know one.</p>
+      <p className="px-5 text-sm text-quiet">A line with no number is no fault. If you know one, open the line and tell me.</p>
       <ul role="list" className="mt-1 px-2">
         {bare.slice(0, 5).map(({ path, text }) => <li key={path}><button type="button" onClick={() => onPick(path)} className="row block w-full text-left text-sm"><span className="line-clamp-2">{plain(text)}</span></button></li>)}
       </ul>

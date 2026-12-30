@@ -30,6 +30,8 @@ export type ApplyQuestion = {
 export type ApplyState = {
   phase: "opening" | "reading" | "matching" | "writing" | "ready" | "filling" | "filled" | "stopped";
   site: string;
+  /** The form is on this site, which is not the one of the post and no job board I know. */
+  elsewhere?: string | null;
   questions: ApplyQuestion[];
   /** While I fill in: the questions whose answers are in the form by now. */
   done: string[];

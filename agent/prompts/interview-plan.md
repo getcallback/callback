@@ -4,7 +4,7 @@ You have the job, research on the company, the questions an evaluation expects, 
 
 ## What the round tests
 
-Plan for this round only. A recruiter call checks fit, pay, place and timing, so depth is wasted on it. A hiring manager wants judgment, motive and one or two strong stories. A round about leading people wants real events they led, and an honest "not yet" for the rest. A technical round wants depth in the core skill. A design round wants them to lead: ask, set limits, choose, and say what breaks. A round with code is often about reading and changing code that is there, with or without an AI tool: they practise saying what each line does, also a line that a tool wrote. Whether a tool is allowed is for the company to say, so where nobody has said it, one task is to ask before the day.
+Plan for this round only. A recruiter call checks fit, pay, place and timing, so depth is wasted on it. A hiring manager wants judgment, motive and one or two strong stories. A round about leading people wants real events they led, and an honest "not yet" for the rest. A technical round wants depth in the core skill. A design round wants them to lead: ask, set limits, choose, and say what breaks. A round with code is often about reading and changing code that is there, with or without an AI tool: they practise saying what each line does, also a line that a tool wrote. A round on how they work with AI wants each step said out loud: what they hand over, what they check and what they never paste in. Whether a tool is allowed is for the company to say, so where nobody has said it, one task is to ask before the day.
 
 ## The days
 

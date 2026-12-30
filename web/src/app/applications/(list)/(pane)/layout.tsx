@@ -16,5 +16,5 @@ export default async function ApplicationsLayout({ children }: { children: React
   const { sentList } = await agent<{ sentList(applications: Application[], root: string): SentList | null }>("stuck");
   const { byToday } = await agent<{ byToday(applications: Application[], root: string): Application[] }>("today");
   const preparing = (await work()).listWork(root).filter(({ kind, status, stopped }) => kind === "prepare" && status !== "done" && !stopped);
-  return <ApplicationsScreen applications={byToday(applications, root)} weighed={typeset(weighed(applications, root))?.said ?? null} office={sentList(applications, root)} preparing={preparing.map(({ subject, status, label }) => ({ job: subject, status, company: label.replace(/: application$/, "") }))}>{children}</ApplicationsScreen>;
+  return <ApplicationsScreen applications={byToday(applications, root)} weighed={typeset(weighed(applications, root))?.said ?? null} office={sentList(applications, root)} preparing={preparing.map(({ subject, status, label, error }) => ({ job: subject, status, error, company: label.replace(/: application$/, "") }))}>{children}</ApplicationsScreen>;
 }

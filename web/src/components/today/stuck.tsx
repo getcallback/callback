@@ -39,5 +39,5 @@ function LookNow() {
   const asked = useWorkItem(...LOOK);
   const [problem, setProblem] = useState<string | null>(null);
   if (asked && /^(queued|running|waiting)$/.test(asked.status)) return <span className="text-sm text-quiet">I am looking now.</span>;
-  return <>{problem && <span role="alert" className="text-sm text-problem">{problem}</span>}<Button size="sm" variant="secondary" onClick={async () => setProblem(await askAgent(...LOOK, "Looking for new jobs"))}>Look now</Button></>;
+  return <>{problem && <span role="alert" className="text-sm font-medium text-problem">{problem}</span>}<Button size="sm" variant="secondary" onClick={async () => setProblem(await askAgent(...LOOK, "Looking for new jobs"))}>Look now</Button></>;
 }

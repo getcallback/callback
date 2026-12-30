@@ -5,6 +5,9 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { writeAnswers } from '../../agent/application.mjs';
 import { checkResearch, researchCompany, tellable } from '../../agent/research.mjs';
+import { plus } from '../../agent/timeline.mjs';
+import { localToday } from '../../engine/lib/local-today.mjs';
+import { newThere, whenWords } from '../../web/src/lib/new-there.mjs';
 
 const source = 'https://kestrel.example/blog';
 const theirs = { fact: 'Kestrel Maps answers 4 million searches a day.', source, figures: [{ quote: 'We answer 4 million searches a day', whose: null }] };
@@ -47,6 +50,30 @@ test('a quote may leave words out or write a figure another way, and a figure of
   const pay = (fact) => checkResearch({ pay: [{ fact, source }] }, found);
   assert.equal(pay('Senior engineers there report ₹35 to 48 lakh fixed.'), null);
   assert.match(pay('Senior engineers there report 62 lakh fixed.'), /says 62 lakh, which is not in what you were given/);
+});
+
+test('what is new there has a day of the last half year and a quote that a search gave, and a new leader a name and a role in it', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'research-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const [lately, old, soon] = [-40, -200, 20].map((days) => plus(localToday(), days));
+  const said = (day) => new Date(`${day}T00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  const found = `Links: [{"title":"Blog","url":"${source}"}] Tessa Orme joins Kestrel Maps as **Head of Data** (${said(lately)}). On ${said(old)} it opened an office in Pune, and on ${said(soon)} it opens one in Oslo. Two months ago it shipped offline maps. Our new Head of Data will speak in ${lately.slice(0, 7)}.`;
+  const leader = { fact: 'Tessa Orme is their new Head of Data.', source, quote: 'Tessa Orme joins Kestrel Maps as Head of Data', when: lately, kind: 'leader', who: { name: 'Tessa Orme', role: 'Head of Data' } };
+  const check = (more) => checkResearch({ new_there: [{ ...leader, ...more }] }, found);
+  assert.deepEqual([check(), check({ when: lately.slice(0, 7) })], [null, null], 'with a day, or with its month alone');
+  const shipped = { kind: 'launch', who: null, fact: 'They shipped offline maps.', quote: 'it shipped offline maps' };
+  for (const [more, why] of [
+    [{ when: old }, /last half year/], [{ when: soon }, /last half year/], [{ when: '' }, /no real day/], [{ when: `${lately.slice(0, 7)}-32` }, /no real day/], [{ when: 'last month' }, /no real day/],
+    [{ ...shipped, when: plus(localToday(), -61) }, /no search result gives/],
+    [{ quote: 'Tessa Orme takes over data at Kestrel Maps' }, /in no search result/], [{ quote: 'Our new Head of Data will speak' }, /both their name and their new role/], [{ who: null }, /both their name and their new role/],
+    [{ source: 'https://kestrel.example/press' }, /no search result gave the page/],
+  ]) assert.match(check(more) ?? '', why, JSON.stringify(more));
+  const answer = { new_there: [{ ...leader, when: old }, leader] };
+  const kept = await researchCompany({ company: 'Kestrel Maps' }, { root, ask: async ({ check: again }) => { again(answer, 0, found); again(answer, 1, found); return answer; } });
+  assert.deepEqual(kept.new_there, [leader], 'only the wrong one is left out');
+  const later = new Date(Date.now() + 170 * 86_400_000);
+  assert.deepEqual([newThere(kept).length, newThere(kept, 30).length, newThere(kept, undefined, later).length, newThere({ stage: [] }), newThere(null)], [1, 0, 0, [], []], 'and what was new when I read it is not new for ever');
+  assert.deepEqual([whenWords('2026-11-04', new Date(2026, 11, 1)), whenWords('2026-11')], ['4 November', 'November 2026']);
 });
 
 test('a wrong fact costs one more search and is then left out, and without any search nothing is kept', async (t) => {

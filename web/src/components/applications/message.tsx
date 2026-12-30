@@ -33,6 +33,9 @@ export function Written({ message, children }: { message: Message; children?: Re
   );
 }
 
+/** What is left to do in Callback after they sent it somewhere else. */
+export const THEN = "When you have sent it, press “I sent it” here.";
+
 /** The message that still waits to be sent. */
 export const unsent = (kit: Kit | null, { draft }: Application) => kit?.messages?.find((message) => message.at === draft) ?? null;
 
@@ -65,13 +68,14 @@ export function Send({ application, replies, message, people, main = true, name 
       <Doubts claims={message.doubts?.filter((doubt) => text.includes(typeof doubt === "string" ? doubt : doubt.claim))} />
       <NotSaved of={saved} />
       {problem && <Note className="mt-4" kind="problem" title={problem} />}
-      {mail && <p id={where} className="mt-4 text-sm text-quiet [overflow-wrap:anywhere]">{email ? <>It goes to {email}{!message.to && email === last && ", who wrote to you last"}.</> : `I do not have ${message.to ? `the address of ${message.to}` : "their address"}, so you put it in yourself.${other ? ` ${unnamed(`${company} wrote to you from ${other}.`)}` : ""}`}</p>}
+      <p id={where} className="mt-4 text-sm text-quiet [overflow-wrap:anywhere]">{!mail ? `Copy it and send it${message.to ? ` to ${message.to}` : ""} on ${message.channel}.` : email ? <>It goes to {email}{!message.to && email === last && ", who wrote to you last"}.</> : `I do not have ${message.to ? `the address of ${message.to}` : "their address"}, so you put it in yourself.${other ? ` ${unnamed(`${company} wrote to you from ${other}.`)}` : ""}`} {THEN}</p>
       {message.cv && <p className="mt-4 text-sm font-medium">Attach your CV before you send it. <a href={`/api/applications/${n}/file?download`} className="link">Download it</a></p>}
       {message.found && <p className="mt-4 text-sm text-quiet">I found {message.to} on the web, and the two of you have never been in touch. If you know somebody better, change the name before you send it.</p>}
       <div className="mt-4 flex flex-wrap items-center gap-2">
         {mail && <a href={mail} aria-describedby={where} aria-keyshortcuts={keys} className={buttonVariants({ variant: main ? "primary" : "secondary" })}>Open in my email</a>}
-        <Button variant={mail || !main ? "secondary" : "primary"} onClick={log}>I sent it</Button>
-        <span className="px-3"><Copy text={text} what="the message" /></span>
+        {!mail && <Copy text={text} what="the message" className={buttonVariants({ variant: main ? "primary" : "secondary" })} />}
+        <Button variant="secondary" onClick={log}>I sent it</Button>
+        {mail && <span className="px-3"><Copy text={text} what="the message" /></span>}
         {gaps.length > 0 && <p role="status" className="text-sm font-medium text-careful">Still to fill in: {gaps.join(", ")}</p>}
       </div>
     </div>
@@ -103,7 +107,7 @@ export function Write({ n, company, purpose, first = null, people, received = ""
   const Mention = <Field label={purpose === "thank_you" ? "One thing you talked about" : "Anything to mention"} className="@sentence:col-span-2"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder={purpose === "thank_you" ? "How they test each release" : undefined} /></Field>;
   return (
     <form onSubmit={sends(draft)} className="max-w-reading space-y-4">
-      {until ? <Field label="Ask for until" className="max-w-field"><Input type="date" required min={today()} value={day} onChange={(e) => setDay(e.target.value)} /></Field> : purpose === "thank_you" && Mention}
+      {until ? <Field label="Ask for time until" className="max-w-field"><Input type="date" required min={today()} value={day} onChange={(e) => setDay(e.target.value)} /></Field> : purpose === "thank_you" && Mention}
       {(problem ?? (work?.status === "failed" ? work.error : null)) && <Note kind="problem" title={problem ?? work?.error ?? ""} />}
       <Button type="submit" variant={main ? "primary" : "secondary"} aria-keyshortcuts={keys} disabled={busy}>{busy ? "Writing it" : "Write it for me"}</Button>
       <details><summary className="text-sm font-medium">Change who it goes to</summary><div className="mt-3 grid gap-4 @sentence:grid-cols-2">{Where}{To}{purpose !== "thank_you" && !fixed && Mention}</div></details>

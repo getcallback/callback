@@ -63,7 +63,7 @@ export function FirstJob({ view: { first, nothing, look, cv, told, door }, act, 
     const wrong = (entry && (await takeBack(entry.id))) ?? (await pass(no!.first, false));
     if (wrong) setNo({ ...no!, entry, wrong });
   });
-  useCommand(no && { id: "undo", title: "Undo", key: "mod+z", run: undo });
+  useCommand(no && { id: "undo", title: "Undo Not for me", key: "mod+z", run: undo });
   return (
     <div className="page-edge page-top pb-24">
       <div className="max-w-reading @beside/page:grid @beside/page:max-w-page @beside/page:grid-cols-aside @beside/page:gap-12">
@@ -145,7 +145,7 @@ function Job({ first, look, asked, act, onNo }: { first: First; look: Look; aske
   const press = async (step: () => Promise<string | null>) => { setSaving(true); setProblem(await step()); setSaving(false); };
   const getReady = async () => { const wrong = await askAgent("prepare", id, `${company}: application`); if (!wrong) await act({}); return wrong; };
   const start = useCommand(asks && !saving && { id: "prepare", title: "Get my application ready", main: true, run: () => press(getReady) });
-  const keys = useCommand(good && !saving && { id: "pass", title: "Not this kind of job", key: "mod+backspace", run: () => press(onNo) });
+  const keys = useCommand(good && !saving && { id: "pass", title: "Not for me", key: "mod+backspace", run: () => press(onNo) });
   const elsewhere = others.count > 0 ? <Link href={`/jobs?view=${others.view}`} className={buttonVariants({ variant: good ? "ghost" : "primary" })}>See {others.view === "best" ? some(others.count, "other good job", "other good jobs") : `${others.count} more that ${others.count === 1 ? "comes" : "come"} close`}</Link> : !good && <Link href="/you#want" className={buttonVariants()}>Change what I look for</Link>;
   if (!good) return (
     <>
@@ -171,7 +171,7 @@ function Job({ first, look, asked, act, onNo }: { first: First; look: Look; aske
           <p className="mt-1 text-lg text-quiet">{company}</p>
         </div>
       </div>
-      {why && <section className="mt-6"><h2 className="text-sm font-semibold">Why it fits you</h2><p className="mt-1 text-pretty text-xl font-medium @max-reading:text-lg">{why}</p></section>}
+      {why && <section className="mt-6"><h2 className="text-sm font-semibold">Why it fits</h2><p className="mt-1 text-pretty text-xl font-medium @max-reading:text-lg">{why}</p></section>}
       {worry && <section className="mt-4"><h2 className="text-sm font-semibold text-careful">Why it may not fit</h2><p className="mt-1 text-pretty">{worry}</p></section>}
       <Facts className="mt-6 @sentence:grid-cols-names" facts={facts} />
       {halted && <Stopped stopped={halted} again={["prepare", id, `${company}: application`]}>{halted.limit ? "What I have so far is saved. Leave the computer on, and it will be on Today." : kept("What I have so far", halted)}</Stopped>}
@@ -179,7 +179,7 @@ function Job({ first, look, asked, act, onNo }: { first: First; look: Look; aske
       <div className="mt-6 flex flex-wrap gap-2">
         {asks && <Button aria-keyshortcuts={start} disabled={saving} onClick={() => press(getReady)}>Get my application ready</Button>}
         <Open href={done && weak ? `${here}#cv` : here} main={main && !asks}>{label}</Open>
-        <Button variant="ghost" aria-keyshortcuts={keys} disabled={saving} onClick={() => press(onNo)}>Not this kind of job</Button>
+        <Button variant="ghost" aria-keyshortcuts={keys} disabled={saving} onClick={() => press(onNo)}>Not for me</Button>
         {elsewhere}
       </div>
       {ready && <p className="mt-4 text-pretty text-sm text-quiet">{study?.checked && `${real(study, url)} `}Nothing goes to {company} until you send it.</p>}

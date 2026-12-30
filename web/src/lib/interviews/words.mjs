@@ -142,8 +142,11 @@ export function restWords(day, practised, today = new Date()) {
   const { away } = day ? placed(day, today) : { away: null };
   if (away === 0) return `The interview is today. ${practised ? "Do the one short exercise from your practice, and read" : "Read"} the likely questions once more, then rest.`;
   if (away !== 1) return null;
-  return practised ? "The interview is tomorrow, and you have practised today. Do the one short exercise from it, then rest." : "The interview is tomorrow. Do this once today, then stop. You will do better rested.";
+  return practised ? "The interview is tomorrow, and you have practised today. Do the one short exercise from it, then rest." : "The interview is tomorrow. Do this once today, then stop. Sleep helps you pay attention.";
 }
+
+/** What to open and what to close before they share their screen and work with their own AI tools, or null for any other round and while it is further away. Today says the same. @param {string | null | undefined} round @param {string | null} day */
+export const readyWords = (round, day, today = new Date()) => (round === "withai" && day && [0, 1].includes(placed(day, today).away) ? "Have this ready: a small task that you know, your AI tools signed in, and private files and any employer’s code closed." : null);
 
 /** How far a practice they stopped had come. @param {number} answers @param {number} questions about how many it has */
 export const answeredWords = (answers, questions) => (answers < questions ? `You have answered ${answers} of about ${questions} questions.` : `You have answered ${answers} questions, so you can finish it.`);

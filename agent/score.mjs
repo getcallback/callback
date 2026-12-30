@@ -1,6 +1,7 @@
 /** Turn what Claude read in a job post into one fit score. Claude rates each part from 1 to 5; the arithmetic and the hard limits live here, so the same reading always gives the same score. */
 import { saidIn } from './said-in.mjs';
 
+/** The weights and the limits below are our own. No study gives them. */
 export const WEIGHTS = Object.freeze({ work: 0.3, skills: 0.25, place: 0.2, level: 0.15, company: 0.1 });
 export const DEALBREAKER_CAP = 2.5;
 /** One of these parts at this mark is reason enough to say no, and four good ones would hide it in the sum. What the company is like is not. */
@@ -10,7 +11,7 @@ const HOLDS_BACK = ['work', 'skills', 'level', 'place'];
 const LOW_PAY_PENALTY = 0.5;
 /** What a job that ends within a year loses (contract.mjs). */
 const ENDS_PENALTY = 0.5;
-/** Under this the agent says so and does not push. */
+/** Under this the agent says so and does not push. The line is ours, and the person decides. */
 export const WORTH_APPLYING = 4;
 
 /** Version 1.9.1 cannot open a job whose company has no mark, and they can go back to it. So a file says 3 there, with a flag beside the marks, and whoever loads one gets the null again. */

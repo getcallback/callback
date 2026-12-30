@@ -73,10 +73,10 @@ export function Answers({ question: { id, choices, words, what, quote }, size, k
         </Select>
       ) : (
         <div className="flex flex-wrap gap-2">
-          {choices.map(({ value, say, href, best, words: more }) => (href ? (/^https:/.test(href)
+          {choices.map(({ value, say, href, told, best, words: more }) => (href ? (/^https:/.test(href)
             // A page outside the app opens in their browser, and that press is the answer.
             ? <a key={value} href={href} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "secondary" })} onClick={() => give(value)}>{say}</a>
-            : <Link key={value} href={href} className={buttonVariants({ variant: "secondary" })}>{say}</Link>) : (
+            : <Link key={value} href={href} className={buttonVariants({ variant: "secondary" })} onClick={told ? () => void give(value) : undefined}>{say}</Link>) : (
             <Button key={value} size={size} variant={best || !choices.some((other) => other.best) ? "secondary" : "ghost"} className="max-w-full whitespace-normal text-left" disabled={saving} onClick={() => (more ? setOpen({ value, label: more.label, date: false, pick: more.pick }) : give(value))}>{say}</Button>
           )))}
           {words && <Button size={size} variant={choices.some((choice) => choice.best) ? "ghost" : "secondary"} disabled={saving} onClick={() => setOpen({ value: "", label: words.label, date: words.type === "date" })}>{words.label}</Button>}

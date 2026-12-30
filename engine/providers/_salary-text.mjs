@@ -152,7 +152,7 @@ function rangeBounds(toNum, loText, loUnit, hiText, hiUnit) {
  * @returns {{min: number, max: number, mid: number} | null}
  */
 export function parseAmount(raw) {
-  let s = unifyRangeDashes(raw).trim();
+  let s = unifyRangeDashes(raw).replace(/\s+/g, ' ').trim();
   if (!s || s === '?' || s === '-' || /^(n\/?a|null)$/i.test(s)) return null;
   if (ZH_HINT_RE.test(s)) return parseChineseAmount(s);
   // On the whole text, before anything is cut away: "Monthly salary: 5,000 USD" names its period in the label.

@@ -65,7 +65,7 @@ async function lastDone() {
 export default async function TodayPage() {
   // Someone new starts with the first meeting. There is nothing to show them here before it.
   if (readUser() === null) redirect("/start");
-  const [{ reasonsOf }, { next: first, waiting: others, list, list_is: kind, ready, open, fresh, closest, sent, questions, away, aside, stuck, written, unread, signed, pause, permit, exercise, newer, copy, naukri }, { listWork, cannotSave }, claude, done] = await Promise.all([agent<ReasonsModule>("why-here"), readToday(), work(), claudeNow(), lastDone()]);
+  const [{ reasonsOf }, { next: first, waiting: others, list, list_is: kind, ready, open, fresh, closest, sent, questions, away, aside, stuck, written, unread, signed, pause, permit, exercise, newer, copy, naukri, pace }, { listWork, cannotSave }, claude, done] = await Promise.all([agent<ReasonsModule>("why-here"), readToday(), work(), claudeNow(), lastDone()]);
   const now = new Date();
   const today = dayOf(now);
   const none = first.href === "/start";
@@ -77,6 +77,8 @@ export default async function TodayPage() {
   const waiting = others.filter((other) => !stoppedFor(other, failed));
   const broke = failed.filter((item) => item !== top);
   const next = step.kind === "find" && none ? (works.some(isLook) ? LOOKING : NONE_YET) : step;
+  /** The note above says already that Claude is away, and when I go on. */
+  const said = Boolean(stuck && /used up/.test(stuck.title) && next.why.startsWith(stuck.title));
   const papers = step.kind === "ready" ? await papersFor(next.href) : null;
   // Other people wait for an answer, and what I finished for them does not. It is read here and not in the browser, so nothing moves once the page is there.
   const { days, later } = byDay<Row & { kind: string }>([
@@ -88,17 +90,18 @@ export default async function TodayPage() {
   ], today, step.day === today || step.day === "now");
   const jobs = signed || pause || none || kind === "top" || kind === "rest" ? [] : list;
   const isReady = ({ kind }: { kind: string }) => kind === "ready";
+  const isMessage = ({ kind }: { kind: string }) => /^(follow-up|chase|person)$/.test(kind);
   const send = ready - [step, ...days.flatMap(({ rows, more }) => [...rows, ...more])].filter(isReady).length;
-  const can = waitsWords({ send, read: kind === "ready" ? 0 : jobs.length, others: later.filter((row) => !isReady(row)).map(({ title }) => title) });
+  const can = waitsWords({ send, read: kind === "ready" ? 0 : jobs.length, write: later.filter(isMessage).length, others: later.filter((row) => !isReady(row)).map(({ title }) => title) });
   // The Jobs page opens on the good ones, or on the closest when there is none.
   const all = kind === "ready" ? { href: "/applications", words: ready > list.length ? `See all ${ready}` : null } : kind === "new" && fresh > list.length && fresh < open ? { href: "/jobs?place=new", words: `See all ${fresh} new jobs` } : kind === "near" ? { href: "/jobs?view=weak", words: "See the rest" } : { href: "/jobs", words: open > list.length ? `See all ${open} ${open === 1 ? "job" : "jobs"}` : null };
   return (
     <div className="page-edge page-top pb-24">
       <KeepPlace />
       <div className="max-w-page">
-        <div className="mb-3 flex min-h-8 flex-wrap items-center justify-between gap-x-6">
+        <div className="mb-3 flex min-h-8 flex-wrap items-center justify-between gap-x-6 gap-y-2">
           <p className="text-sm text-quiet">{now.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}</p>
-          {sent && <Link href="/applications?wrote" className="link-alone text-sm">Paste what a company wrote</Link>}
+          {sent && <Link href="/applications?wrote" className={buttonVariants({ size: "sm", variant: "secondary" })}>Paste what a company wrote</Link>}
         </div>
         {away && (
           <section aria-label="While you were away" className="mb-10 max-w-reading">
@@ -111,7 +114,7 @@ export default async function TodayPage() {
           <section aria-label="Next" className={cn("panel relative overflow-hidden bg-canvas @two/page:flex @two/page:items-center", papers && "@two/page:min-h-panel")}>
             <div className="relative z-10 min-w-0 max-w-reading flex-1">
               <h1 className="text-balance break-words text-3xl font-semibold @max-reading:text-2xl">{next.title.replace(/(\d) ([ap]m)\b/g, "$1\u00a0$2")}</h1>
-              <p className="mt-3 text-pretty text-lg text-quiet">{next.why}</p>
+              {!said && <p className="mt-3 text-pretty text-lg text-quiet">{next.why}</p>}
               {next.button && <MainLink href={next.href}>{next.button}</MainLink>}
             </div>
             {papers && <Papers cv={papers.cv} letter={papers.letter} />}
@@ -142,8 +145,8 @@ export default async function TodayPage() {
           <Questions questions={questions} onToday />
           {exercise && !none && <Exercise exercise={exercise} />}
           {can && (
-            <details open={permit?.pace?.behind && jobs.length > 0} suppressHydrationWarning>
-              <summary className="py-5 text-sm"><span className="grid gap-x-6 gap-y-1 @two/page:-ml-5 @two/page:grid-cols-names"><h2 className="font-semibold @two/page:pl-5"><span className="@two/page:whitespace-nowrap">When you have time</span></h2><span className="text-quiet">{can}</span></span></summary>
+            <details open={Boolean(pace) || (permit?.pace?.behind && jobs.length > 0)} suppressHydrationWarning>
+              <summary className="py-5 text-sm"><span className="grid gap-x-6 gap-y-1 @two/page:-ml-5 @two/page:grid-cols-names"><h2 className="font-semibold @two/page:pl-5"><span className="@two/page:whitespace-nowrap">When you have time</span></h2><span className="text-pretty text-quiet">{pace ?? can}</span></span></summary>
               <div className="space-y-6 pb-5">
                 {later.length > 0 && (
                   <div>
@@ -192,7 +195,7 @@ export default async function TodayPage() {
         <section aria-label="The end of today" className="space-y-2 border-line pt-6 text-sm text-quiet not-empty:border-t">
           {!NOTHING_TO_DO.test(step.kind) && <p className="text-lg font-semibold text-ink">That is all for today.</p>}
           {signed ? <Looking {...signed} said={signed.keeps && step.kind === "signed"} /> : pause ? step.kind !== "quiet" && <p>You are on a break until {longDay(pause.until)}. <Link href="/settings#morning" className="link">Change the day</Link></p>
-            : !none && !jobs.length && kind !== "top" && <p>{open ? <>{open === 1 ? "1 job is" : `${open} jobs are`} on <Link href="/jobs" className="link">Jobs</Link>, for later.</> : <>I have no strong match right now. {closest > 0 && <>Some come close. <Link href="/jobs" className="link">See the closest</Link></>}</>}</p>}
+            : !none && !jobs.length && kind !== "top" && (open > 0 || closest > 0 || next.href !== NONE_YET.href) && <p>{open ? <>{open === 1 ? "1 job is" : `${open} jobs are`} on <Link href="/jobs" className="link">Jobs</Link>, for later.</> : <>{next.href !== NONE_YET.href && "I have no strong match right now. "}{closest > 0 && <>Some come close. <Link href="/jobs" className="link">See the closest</Link></>}</>}</p>}
           {!none && <p>{done} <Link href="/activity" className="link whitespace-nowrap">See all activity</Link></p>}
           {copy && <Note title={copy.title} action={<Link href="/settings#copy" className={buttonVariants({ size: "sm", variant: "secondary" })}>Save a copy</Link>}>{copy.why}</Note>}
           {newer && <p>Version {newer} of Callback is out. <Link href="/settings#update" className="link">See how to get it</Link></p>}

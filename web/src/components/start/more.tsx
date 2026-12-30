@@ -46,13 +46,13 @@ export function More({ file, extra, busy, error, act, onExtra }: { /** The PDF I
   const have = [file && "your LinkedIn page", extra.github.trim() && "your GitHub", extra.ai.trim() && "what your AI knows"].filter(Boolean) as string[];
   return (
     <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)} className="mt-8 border-y border-line">
-      <summary className="py-3 text-sm font-medium hover:text-link">{have.length ? `I also read ${and.format(have)}` : "I have more for you to read"}</summary>
+      <summary className="py-3 text-sm font-medium hover:text-link">{have.length ? `I also read ${and.format(have)}` : "Give me your LinkedIn or GitHub too, and I ask you less"}</summary>
       <div className="grid gap-6 pb-6 pt-1">
         <p className="text-pretty text-sm text-quiet">All of this is optional. I show you what I found, and only what you tick counts. Then I ask you less.</p>
         <div>
           <Field label="What your AI already knows" hint="Do you talk to ChatGPT, Claude or another AI? Ask it this, and paste its answer here."><Textarea mic={false} placeholder="Its answer" value={extra.ai} onChange={(event) => onExtra({ ...extra, ai: event.target.value })} className="field-sizing-content max-h-64 min-h-14" /></Field>
           <Button size="sm" variant="secondary" className="mt-2" onClick={async () => { const problem = await copyText(ASK_AI); setWrong({ copy: problem }); setCopied(!problem); }}><AsWide most="Copy the question">{copied ? "Copied" : "Copy the question"}</AsWide></Button>
-          {wrong.copy && <><p role="alert" className="mt-2 text-sm text-problem">{wrong.copy}</p><p className="mt-2 whitespace-pre-wrap text-sm">{ASK_AI}</p></>}
+          {wrong.copy && <><p role="alert" className="mt-2 text-sm font-medium text-problem">{wrong.copy}</p><p className="mt-2 whitespace-pre-wrap text-sm">{ASK_AI}</p></>}
         </div>
         <div>
           <p id="linkedin" className="text-sm font-medium">Your LinkedIn page</p>
@@ -63,7 +63,7 @@ export function More({ file, extra, busy, error, act, onExtra }: { /** The PDF I
             <Button size="sm" variant="secondary" disabled={busy} aria-describedby="linkedin linkedin-hint" onClick={() => picker.current?.click()}>{file ? "Another file" : "Choose the PDF"}</Button>
             {file && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void act({ do: "more", profile: null })}>Take it away</Button>}
           </div>
-          {(wrong.file ?? (badAddress ? null : error)) && <p role="alert" className="mt-2 text-sm text-problem">{wrong.file ?? error}</p>}
+          {(wrong.file ?? (badAddress ? null : error)) && <p role="alert" className="mt-2 text-sm font-medium text-problem">{wrong.file ?? error}</p>}
         </div>
         <Field label="Your GitHub" hint="I read what everybody can see there." error={badAddress ?? undefined} className="max-w-field"><Input ref={address} inputMode="url" autoCapitalize="none" spellCheck={false} placeholder="github.com/your-name" value={extra.github} onChange={(event) => onExtra({ ...extra, github: event.target.value })} /></Field>
       </div>

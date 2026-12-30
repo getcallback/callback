@@ -1,6 +1,7 @@
 /** Where the result of a finished piece of work is, and whether they have still to see it. */
 
 import { unnamed } from "./applications.mjs";
+import { waitWords } from "./when-back.mjs";
 
 /** @typedef {{ id: string, kind: string, subject: string, label: string, status: string, endedAt?: string, seen?: boolean, final?: boolean, input?: { auto?: boolean } | null, result?: Record<string, unknown> | null }} Item */
 
@@ -10,6 +11,7 @@ const company = (/** @type {string} */ name) => `/companies?company=${encodeURIC
 export function resultOf({ kind, subject, result }) {
   if (result?.report) return [`/applications/${result.report}`, "Open the application"];
   if (kind === "alert") return ["/jobs/alerts", "See the jobs"];
+  if (kind === "reply") return [`/applications/${Number(subject)}`, "See what they wrote"];
   if (kind === "mail") return ["/settings#emails", "See your folder"];
   if (result?.job) return [`/jobs?job=${result.job}`, "See the job"];
   if (kind === "ask") return result?.friend ? ["/you#people", "Read your note"] : [company(String(result?.company)), "Read the message"];
@@ -32,6 +34,13 @@ export const nameOf = ({ kind, label }) => (kind === "prepare" ? label.replace(/
 /** What to show of the work. Filing how an application ended, choosing what to ask them and listing jobs on sites that I may not read are my own bookkeeping, so they are said only when they fail. @template {Pick<Item, "kind" | "status">} T @param {T[]} work */
 export const worthSaying = (work) => work.filter(({ kind, status }) => !/^(links|outcome|talk)$/.test(kind) || status === "failed");
 
+/** What stands under Applications before the first one is there. @param {{ status: string, company: string, error?: string | null }[]} making */
+export function firstsWords(making) {
+  const [firsts, wait, each] = making.length > 1 ? ["applications", "wait", "Each one is"] : ["application", "waits", "It is"];
+  return making.every(({ status }) => status === "waiting") ? { title: `Your first ${firsts} ${wait} for Claude.`, why: waitWords(making[0].error) }
+    : { title: `I am getting your first ${firsts} ready.`, why: `${making.map(({ company }) => company).join(", ")}. ${each} here once its CV and letter are done.` };
+}
+
 /** What ended before it was done, and not because they stopped it. @template {Pick<Item, "kind" | "status"> & { stopped?: boolean }} T @param {T[]} work */
 export const brokeOff = (work) => worthSaying(work).filter(({ status, stopped }) => status === "failed" && !stopped);
 
@@ -39,13 +48,17 @@ export const brokeOff = (work) => worthSaying(work).filter(({ status, stopped })
 export const stoppedFor = (step, broke) => (step.kind === "looked" ? broke.find(({ kind, label }) => kind === "prepare" && label === `${step.company}: application`) : undefined);
 
 /** Am I looking for new jobs with this? @param {Pick<Item, "kind" | "status">} item */
-export const isLook = ({ kind, status }) => /^(morning|find|read|look|first)$/.test(kind) && /^(queued|running)$/.test(status);
+const LOOKS = /^(morning|find|read|look|first)$/;
+export const isLook = ({ kind, status }) => LOOKS.test(kind) && /^(queued|running)$/.test(status);
+/** One that goes on by itself once Claude or the internet is back. */
+export const waitsToLook = ({ kind, status }) => LOOKS.test(kind) && status === "waiting";
 
 /** What they asked for and Today says nowhere else. An application, a message and an offer are steps there already. @type {Record<string, (company: string, result: Record<string, unknown>) => string>} */
 const READY = {
   alert: (_, { jobs, added }) => (jobs ? `I read your job alert. It names ${jobs === 1 ? "1 job" : `${jobs} jobs`}, and ${added || "none"} ${Number(added) > 1 ? "are" : "is"} new on your list.` : "I read the email you gave me, and found no jobs in it."),
   // What I read there by myself is news only when it needs them.
   mail: (_, { asks }) => (!asks ? "" : asks === 1 ? "An email you saved waits for you to say where it belongs." : `${asks} emails you saved wait for you to say where they belong.`),
+  reply: (at) => `${at} said no. It is with the closed ones now.`,
   add: (_, result) => (result?.name ? `I read the job you added: ${result.name}.` : "I read the job you added."), evaluate: (at, { score, was }) => (!was ? `I studied the job at ${at}.` : `I weighed the job at ${at} again, and ${was === score ? `it stays at ${Number(score).toFixed(1)}` : `it went from ${Number(was).toFixed(1)} to ${Number(score).toFixed(1)}`}.`), research: (at) => `I read about ${at}.`, pitch: (at) => `The job you could propose to ${at} is written.`,
   cv: (at, { kept }) => (kept ? `I wrote your CV for ${at} again. The new one did not read better, so the one you had stays.` : `Your new CV for ${at} is ready.`), review: (at) => `I read your CV as the hiring manager at ${at} would.`, letter: (at) => `Your new letter and answers for ${at} are ready.`,
   test: (at) => `The plan for the test from ${at} is ready.`, check: (at) => `I compared your work with the task from ${at}.`, skills: () => "I found what to learn next.", lines: (_, { lines, stories }) => (lines?.length ? "New lines for your CV wait for your yes." : stories ? "A new story for your interviews waits for your yes." : "I saved what you told me. It gave no new line for your CV."), profiles: () => "Your profiles for other sites are written.",
@@ -61,8 +74,8 @@ const NEWS_FOR_MS = 3 * 86_400_000;
  * @param {Item[]} work @param {number} [now]
  */
 export const newsIn = (work, now = Date.now()) => work.flatMap((item) => {
-  // A note to a friend has a step of its own on Today.
-  const result = item.status === "done" && READY[item.kind] && !item.input?.auto && !item.result?.friend ? resultOf(item) : null;
+  // A note to a friend has a step of its own on Today. What a company wrote has one too, but for a no that I saved from their folder of emails.
+  const result = item.status === "done" && READY[item.kind] && (item.kind === "reply" ? item.result?.no : !item.input?.auto) && !item.result?.friend ? resultOf(item) : null;
   if (!result || !(now - Date.parse(item.endedAt ?? "") < NEWS_FOR_MS) || item.seen) return [];
   const say = READY[item.kind](item.label.split(":")[0], item.result ?? {});
   return say ? [{ key: item.id, at: item.endedAt ?? "", say: unnamed(say), href: result[0], label: result[1] }] : [];

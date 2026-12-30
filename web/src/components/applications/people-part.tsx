@@ -17,7 +17,8 @@ import { copyText } from "@/lib/copy";
 import { useDraft } from "@/lib/use-draft";
 import { whenBack } from "@/lib/when-back.mjs";
 import type { Known } from "@/lib/you/types";
-import { onDay } from "./band";
+import { onDay, send } from "./band";
+import { SmallFirst } from "./small-first";
 import { isRunning, usePageWork } from "./use-page-work";
 import { Copy, Doubts, patch } from "./words";
 
@@ -26,10 +27,11 @@ const ROLES: Record<string, string> = { lead: "Leads the team", recruiter: "Hire
 const search = (words: string) => `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(words)}`;
 const same = (a: string) => (b: { name: string }) => a.trim().toLowerCase() === b.name.trim().toLowerCase();
 
-/** Who at the company to write to about this job, and the words for each. I look for them by myself, and I never send anything. `people`: everybody I have found at this company so far. `past`: their schools and past employers. `connected`: they gave me their LinkedIn connections. `known`: those of them who work there, who have a place of their own. `says`: whom their post says to write to. */
-export function PeoplePart({ application: { n, company, stage }, kit, people, past, connected, known, says }: { application: Application; kit: Kit | null; people: Person[]; past: string[]; connected: boolean; known: Known[]; says: string | null }) {
+/** Who at the company to write to about this job, and the words for each. I look for them by myself, and I never send anything. `people`: everybody I have found at this company so far. `past`: their schools and past employers. `connected`: they gave me their LinkedIn connections. `known`: those of them who work there, who have a place of their own. `says`: whom their post says to write to. `small`: I know that few people work there. */
+export function PeoplePart({ application: { n, company, stage, person: now }, kit, people, past, connected, known, says, small }: { application: Application; kit: Kit | null; people: Person[]; past: string[]; connected: boolean; known: Known[]; says: string | null; small: boolean }) {
   const work = usePageWork(n).find("people");
   const busy = isRunning(work);
+  const router = useRouter();
   const [problem, setProblem] = useState<string | null>(null);
   const [other, setOther] = useState({ name: "", title: "", note: "" });
   const asked = useSearchParams().get("to"); // the company page links here with the person picked
@@ -38,7 +40,9 @@ export function PeoplePart({ application: { n, company, stage }, kit, people, pa
   const all = [...found, ...rest];
   const first = asked && all.find(same(asked));
   const rows = first ? [first, ...all.filter((person) => person !== first)] : all;
-  const [shown, setShown] = useState(4);
+  /** The one the page speaks of at the top, whose note a link there leads to. */
+  const next = rows.findIndex(now ? same(now.name) : ({ message }) => Boolean(message && !message.sent));
+  const [shown, setShown] = useState(Math.max(4, next + 1));
   const ask = async (label: string, input?: object) => setProblem(await askAgent("people", n, `${company}: ${label}`, input));
   const failed = problem ?? (work?.status === "failed" ? work.error : null);
   const looked = kit?.people?.at;
@@ -47,7 +51,8 @@ export function PeoplePart({ application: { n, company, stage }, kit, people, pa
     <div className="max-w-reading space-y-6">
       {says && <p className="text-pretty [overflow-wrap:anywhere]">Their post says whom to write to: “{says}”</p>}
       <p className="text-pretty text-sm text-quiet">{rows.length ? `Write to one person at a time${/^(ready|looked)$/.test(stage) ? ", on the day you apply or just before" : ""}. If nobody answers in three days, write to the next one.` : !named ? <>The post does not name the employer, so there is nobody I can look for. If you know who it is, <a href="#add-job" className="link">add the job again</a>: paste the text of the post, with the name of the company above it.</> : looked ? `I looked ${onDay(new Date(looked).toLocaleDateString("en-CA"))} and found nobody ${says ? "else " : ""}I am sure of. A wrong name would cost you more than none.` : "I look for who leads this team and who hires for it, and I write a short note to them."}</p>
-      {rows.length > 0 && <ul role="list" className="rows">{rows.slice(0, shown).map((person) => <Row key={person.name} n={n} company={company} person={person} busy={busy} writing={busy && (work?.input?.name ? same(String(work.input.name))(person) : work?.step?.endsWith(person.name) ?? false)} onAsk={ask} />)}</ul>}
+      <SmallFirst name={n} first={kit?.evaluation?.try_first} did={kit?.did_first} save={async (did_first) => { const wrong = await send(`/api/applications/${n}`, "PATCH", { did_first }); if (!wrong) router.refresh(); return wrong; }} />
+      {rows.length > 0 && <ul role="list" className="rows">{rows.slice(0, shown).map((person, i) => <Row key={person.name} id={i === next ? "note" : undefined} n={n} company={company} person={person} small={small} did={kit?.did_first?.at} busy={busy} writing={busy && (work?.input?.name ? same(String(work.input.name))(person) : work?.step?.endsWith(person.name) ?? false)} onAsk={ask} />)}</ul>}
       {busy && <p data-said data-wait className="at-work text-sm text-quiet">{work?.step ?? "I start on this in a moment"}. <Takes seconds={60} /></p>}
       {work?.status === "waiting" && <Note title={work.error ?? "Your Claude plan is used up."} action={<SwitchAccount />}>I continue with this {whenBack(work.error)}.</Note>}
       {failed && !busy && <Note kind="problem" title={failed} />}
@@ -77,13 +82,14 @@ export function PeoplePart({ application: { n, company, stage }, kit, people, pa
   );
 }
 
-function Row({ n, company, person, busy, writing, onAsk }: { n: string; company: string; person: Found; busy: boolean; writing: boolean; onAsk: (label: string, input: object) => Promise<void> }) {
-  const { name, title, role, why, source, profile, message } = person;
+/** `did`: when they said what they did first. */
+function Row({ id, n, company, person, small, did, busy, writing, onAsk }: { id?: string; n: string; company: string; person: Found; small: boolean; did?: string; busy: boolean; writing: boolean; onAsk: (label: string, input: object) => Promise<void> }) {
+  const { name, title, role, why, source, profile, new_there: fresh, message } = person;
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [note, setNote] = useDraft(`mention-${n}-${name}`);
   const [problem, setProblem] = useState<string | null>(null);
-  const write = () => { setOpen(false); return onAsk(`write to ${name}`, { name, title, note }); };
+  const write = (paid_week = message?.paid_week === true) => { setOpen(false); return onAsk(`write to ${name}`, { name, title, note, paid_week }); };
   const mark = async (sent: boolean) => {
     const left = await patch(n, { person: name, sent });
     setProblem(left && typeof left === "object" && "error" in left ? left.error : left === "waiting" ? "Callback is not running, so this is not saved. Try again when it runs." : null);
@@ -113,14 +119,14 @@ function Row({ n, company, person, busy, writing, onAsk }: { n: string; company:
     </div>
   );
   return (
-    <li>
+    <li id={id} className="scroll-mt-6">
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2 text-sm">
         <span className="min-w-0 flex-1 basis-40">
           <span className="font-medium">{name}</span>
           <span className="block">{[title, ROLES[role ?? ""]].filter(Boolean).join(". ")}</span>
-          {why && <span className="mt-1 block text-pretty text-quiet">{why}</span>}
+          {why && <span className="mt-1 block text-pretty text-quiet">{why}{/* for them alone: said to that leader it would sound like advice */}{fresh && " New leaders sometimes change their team, so a note may reach them at a good time."}</span>}
         </span>
-        {writing ? <Button size="sm" variant="secondary" aria-disabled>Writing</Button> : !message && <Button size="sm" variant="secondary" disabled={busy} aria-label={`Write it for me, to ${name}`} onClick={write}>Write it for me</Button>}
+        {writing ? <Button size="sm" variant="secondary" aria-disabled>Writing</Button> : !message && <Button size="sm" variant="secondary" disabled={busy} aria-label={`Write it for me, to ${name}`} onClick={() => write()}>Write it for me</Button>}
       </div>
       <div className="flex flex-wrap gap-x-6 text-sm">
         {profile ? <PersonLink person={{ name, link: profile }} className="" /> : <a href={there} target="_blank" rel="noreferrer" aria-label={`Find ${name} on LinkedIn`} className="link-alone">Find on LinkedIn</a>}
@@ -132,12 +138,14 @@ function Row({ n, company, person, busy, writing, onAsk }: { n: string; company:
         <>
           {words}
           {open && (
-            <form className="mt-4 space-y-3" onSubmit={sends(write)}>
+            <form className="mt-4 space-y-3" onSubmit={sends(() => write())}>
               <Field label="Anything to mention"><Input autoFocus value={note} onChange={(e) => setNote(e.target.value)} placeholder="I use your product at work" /></Field>
               <div className="flex flex-wrap gap-2"><Button type="submit" variant="secondary" disabled={busy}>Rewrite</Button><Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button></div>
             </form>
           )}
+          {message.did !== did && <p className="mt-4 text-sm text-quiet">{did ? "It does not say yet what you did first." : "It was written with what you did first, and you took that back."} <button type="button" disabled={busy} className="link" onClick={() => write()}>Rewrite it</button></p>}
           {!open && <div className="mt-4 flex flex-wrap items-center gap-2"><Button variant="secondary" onClick={() => mark(true)}>{message.note ? "I sent the invitation" : "I sent it"}</Button><Button variant="ghost" disabled={busy} onClick={() => setOpen(true)}>Change it</Button></div>}
+          {!open && (message.paid_week || (small && role !== "peer")) && <div className="mt-2 flex flex-wrap items-center gap-x-3 text-sm text-quiet"><Button variant="ghost" size="sm" className="-ml-3" disabled={busy} onClick={() => write(!message.paid_week)}>{message.paid_week ? "Leave out the paid week" : "Offer a paid week"}</Button>Check your contract first if you have a job now.</div>}
         </>
       ))}
       {problem && <Note className="mt-3" kind="problem" title={problem} />}

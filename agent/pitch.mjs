@@ -8,17 +8,18 @@ import { askClaude } from './claude.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { companyFile } from './companies.mjs';
 import { asThem, bannedPhrase, inventedNumber, isBlank, plainPauses, problems, tooWordy } from './grounding.mjs';
-import { readJson, writeWhole } from './kits.mjs';
+import { asOneStep, readJson, writeWhole } from './kits.mjs';
 import { forbiddenPhrases, hidePrivatePay, neverSay, privatePay, profileSections, readProfile, TEMPLATE, voice, whyLooking } from './person.mjs';
-import { knownOf, theirWords } from './told.mjs';
+import { didThere, knownOf, theirWords } from './told.mjs';
 import { tellable } from './research.mjs';
+import { notPublic, TRY_FIRST } from './try-first.mjs';
 
 const PROMPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'prompts', 'pitch.md');
 const text = { type: 'string' };
 const FIELDS = {
   need: text, evidence: { type: 'array', maxItems: 4, items: { type: 'object', additionalProperties: false, required: ['fact', 'source'], properties: { fact: text, source: text } } },
   role: text, first_90_days: { type: 'array', minItems: 2, maxItems: 3, items: text }, proof: text, who: text, risk: text, conviction: { type: 'number', minimum: 1, maximum: 5 }, message: text,
-  try_first: { anyOf: [{ type: 'null' }, { type: 'object', additionalProperties: false, required: ['what', 'where'], properties: { what: text, where: text } }] },
+  try_first: TRY_FIRST,
 };
 const PITCH_SCHEMA = { type: 'object', additionalProperties: false, required: Object.keys(FIELDS), properties: FIELDS };
 
@@ -26,20 +27,24 @@ const fileOf = (company, root) => path.join(root, 'data', 'pitches', companyFile
 
 export const loadPitch = (company, root = getCallbackRoot()) => readJson(fileOf(company, root));
 
+const save = (company, root, change) => asOneStep(fileOf(company, root), () => { const entry = change(loadPitch(company, root)); if (entry) writeWhole(fileOf(company, root), JSON.stringify(entry, null, 1)); return entry; });
+
+/** What came of the small thing they did first, from `readDid`, or null to take it back. */
+export const didBefore = (company, did, root = getCallbackRoot()) => save(company, root, (pitch) => pitch && { ...pitch, did_first: did });
+
 /** The first evidence whose address is not one we read, as a sentence for the writer. */
 export function unknownSource(evidence, known) {
   const loose = evidence.find(({ source }) => !known.includes(source));
   return loose ? `"${loose.source}" is not one of the addresses you were given. Copy one exactly, or drop that evidence.` : null;
 }
 
-const WORTH_SENDING = 4;
-/** Where a company puts what anyone may read and run: its code, its documentation, its API. */
-const PUBLIC = /^https?:\/\/(?:[^/]*\.)?(?:github\.com|gitlab\.com|huggingface\.co|npmjs\.com|pypi\.org|readthedocs\.io)\/|^https?:\/\/(?:docs?|developers?|api|dev)\.|^https?:\/\/[^?#]*\/(?:docs?|documentation|developers?|api|reference)(?:[/?#]|$)/i;
+/** Under this, the case is a guess. */
+export const WORTH_SENDING = 4;
 /** The one thing to try before writing has to stand on something they published, and on a case worth the evening. */
 export function wrongTry({ try_first: first, conviction }, known) {
   if (!first) return null;
   if (conviction < WORTH_SENDING) return '`try_first` is null when `conviction` is under 4: the case is not worth their evening.';
-  return known.includes(first.where) && PUBLIC.test(first.where) ? null : `"${first.where}" is not public code, documentation or an API from the addresses you were given. Copy one that is, or make \`try_first\` null.`;
+  return notPublic(first, known);
 }
 
 const LONGEST_WHO = 60;
@@ -62,7 +67,7 @@ export function notToThem({ need, role, first_90_days: days, proof, who, risk, m
 export async function writePitch({ company, research, root = getCallbackRoot(), ask = askClaude }) {
   const web = Object.values(research).filter(Array.isArray).flat().filter(tellable).map(({ fact, source }) => ({ fact, source }));
   const facts = [...web, ...company.signals.map(({ signal, date, url }) => ({ fact: `${signal} (${date ?? 'no date'})`, source: url }))];
-  const about = hidePrivatePay([whyLooking(), profileSections(['Claims To Keep Out']), knownOf()].join('\n\n'));
+  const about = hidePrivatePay([whyLooking(), profileSections(['Claims To Keep Out']), knownOf(), didThere(loadPitch(company.name, root) ?? {}, root)].join('\n\n'));
   const proven = theirWords(about);
   const prompt = `Company: ${company.name}\nToday: ${localToday()}\n\n<company>\n${JSON.stringify({ facts, people: company.people.map(({ name, title }) => ({ name, title })) }, null, 1)}\n</company>`;
   const known = { own: proven, links: about, given: `${proven} ${prompt}`, secret: privatePay(), company: company.name, to: company.people.map((person) => person.name).join(' '), root };
@@ -77,6 +82,5 @@ export async function writePitch({ company, research, root = getCallbackRoot(), 
   });
   const entry = { company: company.name, at: new Date().toISOString(), ...pitch, message: plainPauses(pitch.message),
     doubts: [...toSettle(pitch.message, known), ...toSettle(pitch.proof, known, asThem)] };
-  writeWhole(fileOf(company.name, root), JSON.stringify(entry, null, 1));
-  return entry;
+  return save(company.name, root, (before) => ({ ...entry, ...(before?.did_first && { did_first: before.did_first }) }));
 }

@@ -6,7 +6,7 @@ import { callbackRoot } from "@/lib/callback";
 import { getProfilePath } from "@/lib/core/profile-path.mjs";
 import { inRoot, mayLeave, readOwn } from "@/lib/you/server";
 import { readApplyProfile } from "./blank-unknown.mjs";
-import { classifyEmpty } from "./diagnose";
+import { awake, classifyEmpty } from "./diagnose";
 import { driveSession } from "./drive";
 import { handoffAllowed } from "./handoff-gate.mjs";
 import type { ApplyIssue } from "./issue";
@@ -14,7 +14,7 @@ import { answerIndex, copyList, fillValues, fitted, hasTheirName, matchByMeaning
 import { type Past, pastAnswers, type Used } from "./past-fields.mjs";
 import { isLetterLabel, isResumeLabel } from "./resume-label.mjs";
 import { saysSent } from "./sent-words.mjs";
-import { allowSending, blockSending, closeSession, extractCurrent, fillSession, finalizeDrivenSession, getSession, handoffSession, looksLikeApplicationForm, openSession, readOpenPage, refusedDestination } from "./session";
+import { allowSending, blockSending, closeSession, extractCurrent, fillSession, finalizeDrivenSession, getSession, handoffSession, looksLikeApplicationForm, openSession, otherSite, readOpenPage, refusedDestination } from "./session";
 import type { ApplyQuestion, ApplyState, Ask } from "./types";
 import { cvUploadName, letterUploadName } from "./upload-name.mjs";
 import { isUnsafeApplyUrlError } from "./url-guard.mjs";
@@ -162,7 +162,9 @@ async function read(run: Run, n: string) {
 
   state.notes = form.issues.map((issue) => issue.code).filter((code) => NOTES.includes(code));
   if (run.cvPath && !form.fields.some((field) => field.type === "file" && isResumeLabel(field.label))) state.cv.state = "unasked";
-  const print = printOf(getSession(opened.id)?.frame.url() ?? "", form.fields);
+  const at = getSession(opened.id)?.frame.url() ?? "";
+  state.elsewhere = await otherSite(at, url);
+  const print = printOf(at, form.fields);
   run.last = { print, used: await answer(run, n, form.fields, print, askClaude) };
   await leaveOutUnasked(run, n);
   state.phase = "ready";
@@ -446,7 +448,7 @@ function watch(run: Run & { sessionId: string }) {
   const look = async () => {
     if (run.ended || run.state.sent || page.isClosed()) return;
     try {
-      const frames = await Promise.all(page.frames().map((frame) => frame.locator(TO_FILL_IN).evaluateAll((fields) => {
+      const frames = await Promise.all((await awake(page)).map((frame) => frame.locator(TO_FILL_IN).evaluateAll((fields) => {
         const open = fields.filter((field) => field.getClientRects().length > 0);
         return { form: open.length > 0, read: open.some((field) => field.hasAttribute("data-co-field")), text: document.body?.innerText ?? "" };
       }).catch(() => null)));

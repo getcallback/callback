@@ -53,7 +53,8 @@ export function Ties({ figures: f, at, company }: { figures: OfferFigures; at: s
     <dl className="rows max-w-reading">
       {answer && <Row name="They want your answer by" value={capital(answerWords({ answer_by: answer, answer_at: at }))} />}
       {start && <Row name="They want you to start on" value={longDay(start)} />}
-      {leaving && (
+      {leaving?.resigned && <Row name="Your last day where you work now" value={longDay(leaving.last_day)} />}
+      {leaving && !leaving.resigned && (
         <Row name="Your notice where you are now" value={`${leaving.mine} days`}>
           {leaving.resign_by && !leaving.short_by ? answer && leaving.resign_by < answer ? `To serve all of it before that day, you would resign by ${longDay(leaving.resign_by)}, and they give you until ${longDay(answer)} to answer. Ask for a later start.` : `To serve all of it, resign by ${longDay(leaving.resign_by)}, once you have their signed letter.` : `If you resign today, your last day is ${longDay(leaving.last_day)}. Wait for their signed letter first.`}
         </Row>

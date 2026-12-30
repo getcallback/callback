@@ -17,7 +17,7 @@ writeFileSync(path.join(root, 'modes', '_profile.md'), '## Work They Want Less O
 const held = (n, company, fixed, place) => {
   const offer = { text: 'x', reply: 'x', pay: { currency: 'INR', fixed, notes: '' }, clauses: [{ about: 'Place of work', says: place, quote: 'x' }], promised: [], settle: [{ what: `Weeks on call at ${company}`, why: 'The offer names no pay for them.' }] };
   saveKit(n, { company, title: 'Engineer', offer }, root);
-  return { n, company, title: 'Engineer', status: 'Offer', stage: 'offer', answer_by: '2999-12-28', score: 4.2, offer: { figures: offerFigures(offer), not_written: 0 } };
+  return { n, company, title: 'Engineer', status: 'Offer', stage: 'offer', answer_by: '2999-12-28', score: 4.2, offer: { figures: offerFigures(offer), not_written: [] } };
 };
 const made = { take: 'Fern', close: true, rests_on: ['Remote work comes before pay'], why: 'You put remote work before pay, and Fern is remote. You give up ₹60 lakh fixed at Kite.', change: 'If Kite puts remote work in writing, I would look again.' };
 

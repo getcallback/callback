@@ -278,14 +278,15 @@ const capital = (words) => words[0].toUpperCase() + words.slice(1);
 export function reasonsAgainst(job) {
   const traits = [...new Map(traitsOf(job).toReversed().map((trait) => [trait.id.split('-')[0], trait])).values()].toReversed(); // of "5 days", "4 or more" and "3 or more", the first
   const words = ({ said, company }) => (company ? 'Not this company' : said.startsWith('with ') ? capital(said.slice(5)) : said.startsWith('in ') ? `Not ${said}` : `No ${said.slice(3)}`);
-  const own = (theirs) => traits.filter(({ company }) => Boolean(company) === theirs).map(words);
+  // Most employers are product companies, so a no to all of them is never what one job tells me.
+  const own = (theirs) => traits.filter(({ id, company }) => id !== 'product_company' && Boolean(company) === theirs).map(words);
   return [...own(false), 'Not this kind of work', ...own(true)].slice(0, 3);
 }
 /** One post, as the page and the meeting keep it. A title that gives orders to an AI is no words for their notes. */
 function rowOf(job) {
   const kind = /^(?:other|unclear)$/.test(job.read.employer_type) ? '' : job.read.employer_type.replaceAll('_', ' ').replace(/^ai /, 'AI ');
   const years = job.read.min_years && `${job.read.min_years}+ years`;
-  return { id: job.id, ids: job.ids, url: job.url, urls: job.listings, own: job.own, company: job.company, title: job.title, about: [job.place, kind, years].filter(Boolean).join(' · '), reasons: reasonsAgainst(job), words: factsLine([`${job.title} at ${whoHires(job.company)}`, kind, job.place].filter(Boolean), ', ').replaceAll('"', "'") };
+  return { id: job.id, ids: job.ids, url: job.url, urls: job.listings, own: job.own, company: job.company, title: job.title, about: [job.place, kind, years].filter(Boolean).join(', '), reasons: reasonsAgainst(job), words: factsLine([`${job.title} at ${whoHires(job.company)}`, kind, job.place].filter(Boolean), ', ').replaceAll('"', "'") };
 }
 const canShow = (job) => job.read && job.trust.verdict === 'verified';
 /** The posts for the last page, with what they said of them. None while there are too few, and none once the meeting is over. */

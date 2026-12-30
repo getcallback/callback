@@ -16,7 +16,7 @@ import { buildCandidateUrls, deriveSlug } from './discover-ats.mjs';
 import { buildBoardUrl } from './lib/ats-board-url.mjs';
 import { forEachScanHistoryLine, forEachScanHistoryTextLine, scanHistoryCell } from './lib/scan-history-columns.mjs';
 import { loadYaml } from './lib/yaml-document.mjs';
-import { boardTruncation, markTruncated } from './lib/board-truncation.mjs';
+import { boardTruncation, cutFields, markTruncated } from './lib/board-truncation.mjs';
 
 const TITLE_MATCH = 0.8;
 
@@ -182,7 +182,7 @@ export function makeBoardLister(httpCtx = makeHttpCtx()) {
     try {
       const jobs = await resolved.provider.fetch(entry, ctx);
       if (!Array.isArray(jobs)) return null;
-      const kept = jobs.filter((j) => j?.title && j?.url);
+      const kept = jobs.filter((j) => j?.title && j?.url).map(cutFields);
       const cut = boardTruncation(jobs);
       return cut ? markTruncated(kept, cut.reason || 'truncated') : kept;
     } catch { return null; }

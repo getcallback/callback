@@ -121,7 +121,7 @@ test("the language, and where the sound goes, are said as they are", () => {
   assert.match(whereWords("online", { ...chrome, userAgent: `${chrome.userAgent} Edg/159.0` }), /to Microsoft/);
   assert.match(whereWords("online", { userAgent: "Safari/605", vendor: "Apple Computer, Inc." }), /it goes to Apple/);
   assert.equal(whereWords("online", { userAgent: "Firefox/160.0", vendor: "" }), "");
-  for (const way of ["mac", "computer", "getting"]) assert.match(whereWords(way, chrome), /^The sound stays on this/);
+  for (const way of ["mac", "computer", "getting"]) assert.match(whereWords(way, chrome), /^Your voice stays on this/);
   assert.match(problemWords("parts", false, chrome), /Press again.+to Google/);
 });
 

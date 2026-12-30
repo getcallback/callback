@@ -77,6 +77,7 @@ test('one they closed because they took another job is not asked about', () => {
 test('how far it got is read from what happened', () => {
   const real = { kind: 'real', job: { n: '4' } };
   assert.deepEqual([stageReached({ n: '004' }), stageReached({ n: '004', test: {} }), stageReached({ n: '004', interview_on: '2026-01-01' }), stageReached({ n: '004' }, [real, real])], ['No call yet', 'Their test', 'The first call', 'The later rounds']);
+  assert.deepEqual([stageReached({ interview_on: '2026-01-01', offer: {} }), stageReached({}, [], ['Applied', 'Offer', 'Offer', 'Rejected'])], ['The last round', 'The last round'], 'whoever takes an offer back had made one');
   const said = (kind, day, more) => ({ kind, at: `${day}T12:00:00Z`, kept: 'x', ...more });
   const [task, no] = [(day) => said('test', day, { test: {} }), (day) => said('rejection', day)];
   const talk = { interview_on: '2026-01-10', test: {} };

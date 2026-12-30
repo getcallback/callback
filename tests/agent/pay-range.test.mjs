@@ -200,6 +200,9 @@ test('what they would settle for is private in every part of the profile where t
     ['What They Would Trade', 'I would take 38 LPA for a remote job', 3_800_000], ['Level They Want', 'Senior, and I would go down to 40 lakh for a lead role', 4_000_000], ['Company Size They Want', '20 to 200 people, and 39 lakh is enough there', 3_900_000],
     ['Work They Want Less Of', 'reporting, unless it pays 37 lakh', 3_700_000], ['Companies They Want', 'Fernbank, even for 35 lakh', 3_500_000], ['Your Exit Narrative', 'I would take 33 lakh to get out', 3_300_000],
   ]) assert.deepEqual(secret(title, said), [least], said);
+  // The first meeting writes the same line with other words in front (`notesFor` in start.mjs).
+  writeFileSync(path.join(root, 'modes', '_profile.md'), '## What They Would Trade\n\nAsked "What matters most to you?" Told on 2026-12-20: "They pay me 24"\n');
+  assert.ok(privatePay(root).includes(2_400_000));
   for (const [title, said] of [['Company Size They Want', 'A startup that raised $20 million is fine'], ['Your Exit Narrative', 'I saved them ₹2 crore a year'], ['Your Target Roles', 'evaluations in a team of 5']]) assert.deepEqual(secret(title, said), [], `${said}: no secret`);
   person();
 });

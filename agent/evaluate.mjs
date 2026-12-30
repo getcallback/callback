@@ -29,6 +29,9 @@ import { passedBecause } from './corrections.mjs';
 import { lessons } from './outcome.mjs';
 import { run } from './run.mjs';
 import { knownOf, theirWords } from './told.mjs';
+import { notPublic, TRY_FIRST } from './try-first.mjs';
+import { newThere } from '../web/src/lib/new-there.mjs';
+import { noteOn } from './too-new.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CODE_ROOT = path.dirname(HERE);
@@ -59,6 +62,7 @@ const EVALUATION_SCHEMA = shape({
     permission: { enum: ['offered', 'refused', null], description: 'offered: the post offers a visa or sponsorship. Help with moving house is not that. refused: it will not sponsor, or takes only people who may already work there, citizens, permanent residents or people whom an export or clearance rule allows. Null when it says neither' },
     permission_quote: { ...maybe, description: 'The words that offer or refuse it, copied exactly' },
   }),
+  close_to: { anyOf: [{ type: 'null' }, shape({ what: { enum: ['sells', 'runs'], description: 'sells: the work is on what the company sells. runs: it is on what the company needs for itself, such as internal tools, reports or its own systems' }, quote: { ...text, description: 'The words of the post that show it, copied exactly' } })], description: 'Null when the post does not say' },
   needs: list(12, shape({ need: text, quote: text, importance: { enum: ['must', 'should', 'nice'] }, match: { enum: ['strong', 'partial', 'none'] }, proof: maybe })),
   strengths: list(4),
   gaps: list(5, shape({ gap: text, answer: text })),
@@ -73,6 +77,7 @@ const EVALUATION_SCHEMA = shape({
   risks: { ...list(5), description: 'What could make them regret taking this job. What `ask_first` asks and anything about pay is said there already' },
   ask_first: list(4),
   to_answer: { ...list(10), description: 'Questions the post itself tells applicants to answer when they apply, copied exactly. Empty when it has none, which is usual' },
+  try_first: TRY_FIRST,
   ask_you: { ...maybe, description: 'One question to the engineer, about a fact only they know. Null when there is none, which is usual' },
   keywords: { type: 'array', minItems: 8, maxItems: 20, items: text },
 });
@@ -82,8 +87,8 @@ const WORK_AUTH = { sponsors: '✅ Sponsors', not_needed: '➖ Not needed', unst
 const INPUT = /\bour program\b|\bno (?:pay|salary|market) research\b|\bthe research (?:step|block|section|notes?|supports?|gives?|gave|shows?|showed|finds?|found|has|had|is empty|was empty|does not|did not|returned|says?|I was given)\b|\b(?:what|the \w+) I was given\b/i;
 
 /** A study that talks about the request it answers means nothing to the person who reads it. */
-export function talksOfInput({ fit_why, verdict, gaps, strengths, level_plan, pay, legitimacy, risks, ask_first, ask_you }) {
-  const words = JSON.stringify([fit_why, verdict, gaps, strengths, level_plan, pay.market, legitimacy.signals, legitimacy.doubt, risks, ask_first, ask_you]).match(INPUT)?.[0];
+export function talksOfInput({ fit_why, verdict, gaps, strengths, level_plan, pay, legitimacy, risks, ask_first, ask_you, try_first: first }) {
+  const words = JSON.stringify([fit_why, verdict, gaps, strengths, level_plan, pay.market, legitimacy.signals, legitimacy.doubt, risks, ask_first, ask_you, first?.what]).match(INPUT)?.[0];
   return words ? `"${words}" is about your own request, which they never see. Say what you found or did not find, as "I".` : null;
 }
 
@@ -91,8 +96,9 @@ const unproven = ({ match, proof }) => match === 'strong' && !proof;
 /** The person reads `doubt` as the warning, so a suspicious employer needs one. */
 const unexplained = ({ legitimacy: { tier, doubt } }) => (tier === 'Suspicious' && !doubt ? '`legitimacy` has the tier "Suspicious" and no `doubt`. Give the strongest sign as the `doubt`, or change the tier when there is none.' : null);
 
-const researchText = (research) => Object.entries(research).filter(([, value]) => Array.isArray(value) && value.length)
-  .map(([name, entries]) => `${name.replaceAll('_', ' ')}:\n${entries.map((e) => `- ${e.fact} (${e.source})`).join('\n')}`).join('\n\n');
+/** What is new there is told with its day, and only while it is new. */
+const researchText = (research) => Object.entries({ ...research, new_there: newThere(research) }).filter(([, value]) => Array.isArray(value) && value.length)
+  .map(([name, entries]) => `${name.replaceAll('_', ' ')}:\n${entries.map((e) => `- ${e.fact} (${e.when ? `${e.when}, ` : ''}${e.source})`).join('\n')}`).join('\n\n');
 
 /** "Worked for 5 years on a booking system" comes from the dates of that job, so no line of theirs has the number. "5 years of Java" is another claim, and so is a tool that the job does not name. */
 const withoutJobTime = (proof, about) => proof.replace(/\b(worked\b[^.,;\d]{0,60}?)\bfor (?:about |almost |nearly |over )?(\d+) years?\b([^.,;]{0,80})/gi, (all, before, years, after) => {
@@ -101,15 +107,20 @@ const withoutJobTime = (proof, about) => proof.replace(/\b(worked\b[^.,;\d]{0,60
   return !extractSkills(work).size && jobsOf(about).some(fits) ? all.replace(/\d+ years?/, 'years') : all;
 });
 
-/** `given`: what else stood in the request, such as the title and the visa record, and `days`: the days in it. */
-export function checkEvaluation(data, { post, about, found = '', last = false, given = '', days = [] }) {
+/** The evening's work it proposes: a page they published that I read, and no number of its own. */
+const wrongFirst = (first, { post, about, found = '', given = '', days = [], pages = [] }) => first && problems(notPublic(first, pages), inventedNumber({ '`try_first`': first.what }, `${post} ${found} ${about} ${given}`, days));
+
+/** `given`: what else stood in the request, such as the title and the visa record, `days`: the days in it, and `pages`: the addresses in it. */
+export function checkEvaluation(data, read) {
+  const { post, about, found = '', last = false, given = '', days = [] } = read;
   fitScore(data); // throws on a mark that is not from 1 to 5, so the study is asked for again
   return problems(
     data.closes_on && !isDay(data.closes_on) && '`closes_on` must be a real day, written YYYY-MM-DD, or null.',
-    inventedQuote([...data.needs.map((n) => n.quote), ...data.dealbreakers.map((d) => d.quote), data.where.quote, data.where.permission_quote], post),
+    inventedQuote([...data.needs.map((n) => n.quote), ...data.dealbreakers.map((d) => d.quote), data.close_to?.quote ?? null, data.where.quote, data.where.permission_quote], post),
     ...(last ? [] : data.needs.filter(unproven)).map((n) => `"${n.need}" has the match "strong" and no \`proof\`. Give the proof, or change the match to "partial" or "none".`),
     inventedNumber(Object.fromEntries(data.needs.filter((n) => n.proof).map((n) => [`the proof for "${n.need}"`, withoutJobTime(n.proof, about)])), about),
     data.fit_why && inventedNumber(Object.fromEntries(Object.entries(data.fit_why).map(([part, why]) => [`\`fit_why\` for ${part}`, why])), `${post} ${found} ${about} ${given}`, days),
+    wrongFirst(data.try_first, read),
     data.pay && inventedNumber({ '`found`': data.pay.found ?? '', '`more`': data.pay.more ?? '' }, `${post} ${found}`),
     data.pay && inventedPay({ '`stated`': data.pay.stated }, post),
     data.pay && inventedPay({ '`market`': data.pay.market }, `${post} ${found}`),
@@ -142,11 +153,14 @@ export async function evaluateJob({ job, post, research, openOn = null, sponsor 
   const known = before ? `\n\n<with_this_employer_before>\n${before.says}\n</with_this_employer_before>\nIn there "you" is the engineer. This employer is not new to them, so do not write as if it were. An earlier application is no mark for or against this job by itself. When it changes what they should do, or what an interviewer will ask, say so in \`verdict\` or in \`gaps\`, with what happened and when.` : '';
   // A need whose words are still not in the post after the last try is left out, so it does not cost them the study.
   const inPost = ({ quote }) => !inventedQuote([quote], post);
+  const given = { post, about: theirs, found, pages: Object.values(research ?? {}).filter(Array.isArray).flat().map(({ source }) => source), given: `${job.title} ${job.company} ${job.place} ${visa_record ?? ''} ${before?.says ?? ''}`, days: [job.posted, today(), openOn, ...newThere(research).map(({ when }) => when).filter(isDay)] };
+  // Neither is worth the study. What is still wrong with one after the last try goes, and the rest stays.
+  const extras = ({ close_to: near, try_first: first }) => ({ close_to: near && inPost(near) ? near : null, try_first: first && !wrongFirst(first, given) ? first : null });
   const judged = await ask({
     task: 'evaluate', schema: EVALUATION_SCHEMA,
     system: `${readFileSync(path.join(HERE, 'prompts', 'evaluate.md'), 'utf8')}\n\n<engineer>\n${about}\n</engineer>\n\n${marketRules('study')}`,
-    prompt: `${job.title} at ${whoHires(job.company)}, ${job.place}. Posted: ${job.posted ?? 'not given'}. Today: ${today()}.${openOn ? ` You opened its page on ${openOn} and saw no notice that the job is closed.` : ''}${pay_below_floor ? ' The pay it states is below what they would take.' : ''}${ends ? ` The job ends ${ends}, and they have not said that this is fine for them.` : ''}${job.stretch ? ' It asks for more years than they have and is on a list of its own for that, so a low `level` does not hold its score at 3.9.' : ''}\n\n<research>\n${found}\n</research>${visa_record ? `\n\n<visa_record>\n${visa_record}\n</visa_record>` : ''}${known}\n\n<post>\n${post}\n</post>`,
-    check: (data, attempt) => problems(checkEvaluation(attempt < 2 ? data : { ...data, needs: data.needs.filter(inPost) }, { post, about: theirs, found, last: attempt === 2, given: `${job.title} ${job.company} ${job.place} ${visa_record ?? ''} ${before?.says ?? ''}`, days: [job.posted, today(), openOn] }), attempt < 2 && unexplained(data), attempt < 2 && talksOfInput(data), ...(attempt > 0 ? [] : [
+    prompt: `${job.title} at ${whoHires(job.company)}, ${job.place}. Posted: ${job.posted ?? 'not given'}. Today: ${today()}.${openOn ? ` You opened its page on ${openOn} and saw no notice that the job is closed.` : ''}${pay_below_floor ? ' The pay it states is below what they would take.' : ''}${ends ? ` The job ends ${ends}, and they have not said that this is fine for them.` : ''}${job.stretch ? ' It asks for more years than they have and is on a list of its own for that, so a low `level` does not hold its score at 3.9.' : ''}${noteOn(post)}\n\n<research>\n${found}\n</research>${visa_record ? `\n\n<visa_record>\n${visa_record}\n</visa_record>` : ''}${known}\n\n<post>\n${post}\n</post>`,
+    check: (data, attempt) => problems(checkEvaluation(attempt < 2 ? data : { ...data, ...extras(data), needs: data.needs.filter(inPost) }, { ...given, last: attempt === 2 }), attempt < 2 && unexplained(data), attempt < 2 && talksOfInput(data), ...(attempt > 0 ? [] : [
       // The letter is written from a proof. Whether one takes too much credit is not certain, so I ask once and then keep it.
       ...data.needs.map(({ need, proof }) => { const why = proof && tooMuchCredit(asThem(proof), theirs); return why && `in the proof for "${need}", ${why}`; }),
       // Research can find pay the post left out. The writer cannot know it is too low, so I say so once.
@@ -156,6 +170,7 @@ export async function evaluateJob({ job, post, research, openOn = null, sponsor 
   // One missing proof is no reason to lose the whole study.
   judged.needs = judged.needs.map((need) => (unproven(need) ? { ...need, match: 'partial' } : need));
   judged.needs = judged.needs.filter(inPost);
+  Object.assign(judged, extras(judged));
   pay_below_floor ||= low(judged) || underMinimum(judged.pay.stated, undefined, undefined, paysByDay(post));
   // A figure of theirs that is not below it, or in another currency, stays the one to give. A range that starts under it and goes well above counts.
   const { stated, more } = judged.pay;
@@ -169,6 +184,8 @@ export async function evaluateJob({ job, post, research, openOn = null, sponsor 
   // The marks stay. Whoever is asked to look at them again raises one to keep "Apply". The verdict argued for something else, so it goes too.
   const lowered = no && judged.decision !== 'Skip' ? { decision: 'Skip', verdict: `Skip it. ${no.replace(/\.?$/, '.')}` }
     : judged.decision === 'Apply' && score < WORTH_APPLYING && { decision: 'Consider', verdict: `I would apply to better matches first. ${mostAgainst({ ...judged, pay_below_floor, ends }, WORTH_APPLYING) ?? ''}`.trim() };
+  // An evening is worth it only for a job that they may apply to.
+  if (!/^(?:Apply|Research first)$/.test((lowered || judged).decision)) judged.try_first = null;
   return { ...judged, ...lowered, visa_record, pay_below_floor, ends, score, work_auth };
 }
 

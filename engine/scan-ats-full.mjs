@@ -28,6 +28,7 @@ import greenhouse from './providers/greenhouse.mjs';
 import lever from './providers/lever.mjs';
 import ashby from './providers/ashby.mjs';
 import { buildLocationFilter, loadSeenUrls, appendToPipeline, appendToScanHistory, refreshListingKey, isOfferSeen, markOfferSeen, findBlacklistEntry, loadBlacklist, PORTALS_PATH, PIPELINE_PATH, pipelineRunHint } from './scan.mjs';
+import { cutFields } from './lib/board-truncation.mjs';
 import { localToday } from './lib/local-today.mjs';
 import { printScanSummaryHeader } from './lib/scan-summary-marker.mjs';
 import { validateFlags, flagValue, hasFlag } from './lib/cli-flags.mjs';
@@ -784,6 +785,7 @@ async function main() {
   const processJobs = (jobs, sourceName, count) => {
     for (const job of jobs) {
       if (!job.url || !job.title) continue;
+      cutFields(job);
       const dateClass = classifyPostingDate(job, cutoff);
       if (dateClass === 'stale') continue;
       if (dateClass === 'undated') { droppedNoDate++; count('droppedNoDate'); continue; }

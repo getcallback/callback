@@ -87,7 +87,7 @@ async function firstJob(id: string, saved: { ready: boolean; unfinished?: boolea
     weak: kit?.cv?.review?.advance === "no", letter: kit?.letter != null, letter_unasked: kit?.letter === "" && Boolean(kit.letter_unasked), answers: kit?.answers?.length ?? 0, yours: kit?.answers?.filter((a) => a.needs_you && !a.answer).length ?? 0, stopped,
     doing: item?.status === "running" || item?.status === "queued" ? item.step ?? "Starting" : null,
     others: { view, count: others.filter((entry) => entry.view === view).length },
-    id: job.id, next, whyNot: (await agent<{ likelyReasons(job: AgentJob): string[] }>("habits")).likelyReasons(job), ready, unfinished: unfinished && !ready, n, url: job.url, study: study ? { checked: study.checked, legitimacy: study.legitimacy } : null, company: job.company, title: job.title, place: job.place, pay: payWords(job), permit: job.visa && permitSaid(job.read?.permit), why: job.read?.top_reason ?? null, worry: against ?? job.read?.top_worry ?? null,
+    id: job.id, sent: job.view === "applied", next, whyNot: (await agent<{ likelyReasons(job: AgentJob): string[] }>("habits")).likelyReasons(job), ready, unfinished: unfinished && !ready, n, url: job.url, study: study ? { checked: study.checked, legitimacy: study.legitimacy } : null, company: job.company, title: job.title, place: job.place, pay: payWords(job), permit: job.visa && permitSaid(job.read?.permit), why: job.read?.top_reason ?? null, worry: against ?? job.read?.top_worry ?? null,
     cv: kit?.cv ? `/api/applications/${n}/file?picture&at=${encodeURIComponent(kit.at)}` : null,
   };
 }

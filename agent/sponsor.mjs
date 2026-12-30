@@ -232,8 +232,8 @@ export function permitDay(location, { today = localToday(), company = null } = {
   return { on, title, why, offer: !company && row.needs && countryOf(row.name) === COUNTRIES.US ? offer : null };
 }
 
-/** One and two for each working day. Fewer wastes days that do not come back, and more leaves no time to check each one. */
-const [LEAST_A_WEEK, MOST_A_WEEK] = [5, 10];
+/** One for each working day, and at most the three I prepare each morning. No study gives a number. */
+const [LEAST_A_WEEK, MOST_A_WEEK] = [5, 15];
 /**
  * How many applications a week leave time for interviews before `offer`, the last day an offer can still help. Nobody knows how fast an employer is, so
  * the rule is plain and the words give it: the good jobs go out in the first half of the days. `aim`: what to do. `why`: how I count. `behind`: whether they sent fewer. Null with under two weeks left, when no number is honest.
@@ -245,7 +245,7 @@ export function permitPace(offer, { today, good, sent }) {
   const half = Math.floor(left / 2);
   const [until, needed] = [dayWords(plus(today, half)), Math.ceil((good + sent) / (half / 7))];
   const jobs = `the ${good === 1 ? 'good job' : `${good} good jobs`} on your list`;
-  const rest = `leaves half of the time until ${dayWords(offer)} for answers and interviews. This is my own way to count: I do not know how fast an employer answers.`;
+  const rest = `leaves half of the time until ${dayWords(offer)} for answers and interviews. This is my own way to count: I do not know how fast an employer answers. At companies that use one hiring system, about 3 in 100 people who applied by themselves got an interview, so ask somebody you know there first.`;
   if (good + sent < LEAST_A_WEEK) return { behind: true, aim: `Send ${jobs} in the next seven days.`, why: `That is few, so add a place or a kind of work under You, and I have more to look at. What you send by ${until} ${rest}` };
   const aim = Math.min(MOST_A_WEEK, Math.max(LEAST_A_WEEK, needed));
   return { behind: sent < aim, aim: `Aim for ${aim} applications a week until ${until}.`, why: `${sent ? `You sent ${sent} in the last seven days. ` : ''}${needed > MOST_A_WEEK ? `Take the best of ${jobs} first. This` : `That covers ${jobs}, and`} ${rest}` };

@@ -146,7 +146,7 @@ export function Claude() {
           {account.fable && (
             <label className="mt-6 flex cursor-pointer items-start gap-3">
               <input type="checkbox" className="mt-1" checked={account.fable.on} aria-disabled={switching !== null || undefined} onChange={(event) => { if (switching === null) void turnFable(event.target.checked); }} />
-              <span><span className="block font-medium">Use Fable for our first talk</span><span className="block text-pretty text-sm text-quiet">It uses more of your weekly limit than Opus, and your usage credits too if you turned those on.</span></span>
+              <span><span className="block font-medium">Use Fable for our first talk</span><span className="block text-pretty text-sm text-quiet">It is a stronger model, and it uses more of your weekly limit. It uses your usage credits too if you turned those on.</span></span>
             </label>
           )}
         </>

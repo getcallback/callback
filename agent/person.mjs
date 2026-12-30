@@ -61,7 +61,7 @@ export function paperFor(where, { location, page_format: chosen } = readProfile(
   return normalizePageFormat(chosen) ?? ((papers.size === 1 ? papers.has(true) : letter(location?.country ?? '')) ? 'letter' : 'a4');
 }
 
-/** Two pages are offered from here on. With fewer years the second page has nothing to add. */
+/** Two pages are offered from here on. The line is ours: we found no study that gives one (docs/WHY.md). */
 export const LONG_CAREER = 10;
 /** How many pages a CV for a job may take: one, or two when they chose that and have the years for it. */
 export const pagesOf = (profile = readProfile()) => (experienceOf(profile).years > LONG_CAREER && Number(profile.cv?.max_pages) >= 2 ? 2 : 1);
@@ -192,7 +192,7 @@ export function privatePay(root = getCallbackRoot()) {
   const could = (words, most) => moneyIn(words ?? '').slice(0, most).flatMap((one) => one.could);
   const open = could(goal);
   // The question they were asked, and who said it when, are no words of theirs. What a company raised is no pay. "I need 36 to move" is no wish.
-  const plain = (titles) => profileSections(titles, root).replace(/^.*?\b(?:They want, told|Said by them) on [\d-]+: /gm, '').replace(/\b(?:raised|raising|funded|funding of|revenue of|valued at) (?:\w+ ){0,2}[$₹€£]?\s?[\d.,]+\s?(?:million|billion|mn?|bn?|crores?|cr)\b/gi, '').replace(/\bbottom line\b|\bneed (?=\S+ to (?:move|leave|join|make this work)\b)/gi, 'minimum ');
+  const plain = (titles) => profileSections(titles, root).replace(/^.*?\b(?:They want, told|Said by them|Told) on [\d-]+: /gm, '').replace(/\b(?:raised|raising|funded|funding of|revenue of|valued at) (?:\w+ ){0,2}[$₹€£]?\s?[\d.,]+\s?(?:million|billion|mn?|bn?|crores?|cr)\b/gi, '').replace(/\bbottom line\b|\bneed (?=\S+ to (?:move|leave|join|make this work)\b)/gi, 'minimum ');
   // They can say what they would settle for wherever they say what they want. Why they leave can also name a sum they saved somebody, so there only the words for settling count. What it would take to move is no secret.
   const [reasons, places] = [plain([WHY_THEY_LEAVE]), plain(['Your Location Policy'])];
   const notes = [plain(['Your Comp Targets', ...PROFILE_SECTIONS.filter((title) => title !== WHY_THEY_LEAVE && title !== 'Your Location Policy')]), ...sentences(places).filter((one) => !MOVES.test(one))].join('\n');

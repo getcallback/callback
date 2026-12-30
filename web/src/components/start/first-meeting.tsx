@@ -12,8 +12,8 @@ import type { Copy } from "@/lib/you/types";
 import { FirstJob } from "./first-job";
 import { GiveCv, PROMISE, Reading } from "./give-cv";
 import { Introduction } from "./introduction";
-import { AskDoor, AtDoor, type Rounds } from "./door";
-import { behind, here, holdOpen, isDoor, isWay, place as pageOf, stepAt } from "./looking";
+import { AskDoor, AtDoor, Coming, type Rounds } from "./door";
+import { behind, here, holdOpen, isAhead, isDoor, isWay, place as pageOf, stepAt } from "./looking";
 import { Plan } from "./plan";
 import { Room } from "./room";
 import { asRead, Desk, Picture, Text } from "./sheet";
@@ -189,7 +189,7 @@ export function FirstMeeting({ initial, claude, copies, rounds }: { /** The kind
   const before = behind(view.questions, step).at(-1) ?? "introduction";
   const nth = view.pages ? pageOf(view.questions, step, view.pages.waiting) : "";
   return (
-    <Room paper={sheet}>
+    <Room paper={sheet} first={step !== "door" && view.door?.kind === "interview" && view.door.n && isAhead(view.door) && <Coming door={view.door} />}>
       {step === "reading" ? <Reading {...shared} onAnother={anew} />
         : step === "door" ? <AtDoor door={view.door!} busy={busy} act={act} onRest={() => go("introduction")} />
         : step === "introduction" ? <Introduction {...shared} nth={nth} onRight={() => { if (view.moment === "introduction") void on({ do: "agree" }); else go(here(view)); }} onAnother={() => anew("file")} />

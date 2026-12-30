@@ -178,11 +178,12 @@ export function ownProject(offer, projects) {
   return says && !/\byours\b|\byou (?:also )?keep\b/i.test(says) && name && !projects.some((one) => known.includes(one.toLowerCase())) ? { what: `Your own project, ${name}`, why: `${says} Ask for their yes to ${name} in writing before you sign.` } : null;
 }
 
-/** Leaving the job they have: the last day if they resign today, and how that meets the new start date. `mine`: their notice period in days. */
-export function leaving(start, mine, today = localToday(), country = null) {
-  if (!mine) return null;
-  const { last_day, resign_by, gap } = dates({ country, today, days: mine, start });
-  return { mine, last_day, resign_by, short_by: Math.max(0, -(gap ?? 0)) };
+/** Leaving the job they have: the last day if they resign today, and how that meets the new start date. `mine`: their notice period in days. `gone`: the day they resigned and their last day, once they have. */
+export function leaving(start, mine, today = localToday(), country = null, gone = null) {
+  if (!mine && !gone) return null;
+  const { last_day, resign_by, gap } = dates({ country, today, days: mine, start, resigned: gone?.resigned_on, agreed: gone?.last_day });
+  if (gone && last_day < today) return null;
+  return { mine, last_day, resign_by, short_by: Math.max(0, -(gap ?? 0)), ...(gone && { resigned: true }) };
 }
 
 /** An old offer has only its yearly figures. */
@@ -210,7 +211,7 @@ function termsOf(clauses = [], projects) {
 }
 
 /** Everything the page and the comparison show about the money, the dates and the ties. `offer`: as saved on the application. */
-export function offerFigures(offer, { mine = null, today = localToday(), country = null, projects = [] } = {}) {
+export function offerFigures(offer, { mine = null, gone = null, today = localToday(), country = null, projects = [] } = {}) {
   const parts = offer.package ?? fromPay(offer.pay);
   const { stock, currency } = parts;
   return {
@@ -218,7 +219,7 @@ export function offerFigures(offer, { mine = null, today = localToday(), country
     variable_terms: parts.variable, stock_terms: stock && { ...stock, value: stock.amount ? { amount: stock.amount, currency: currencyOf(stock, currency) } : null },
     // An old offer has the place only among its clauses.
     place: parts.place?.says ?? offer.clauses?.find(({ about }) => /\b(?:place|location|office|remote)\b/i.test(about))?.says ?? null,
-    leaving: leaving(parts.start_on, mine, today, country), terms: termsOf(offer.clauses, projects),
+    leaving: leaving(parts.start_on, mine, today, country, gone), terms: termsOf(offer.clauses, projects),
   };
 }
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { againstNow, apart, askAboutShares, askTime, dayOff, leftOut, noticeOf, notSalary, offerRows, sayNo, sayYes, weekAfter } from "../../src/lib/offers.mjs";
+import { againstNow, apart, askAboutShares, askTime, dayOff, leftOut, noticeOf, notSalary, notYet, offerRows, sayNo, sayYes, weekAfter, onLeaving } from "../../src/lib/offers.mjs";
 import { asMessage } from "../../src/lib/their-language.mjs";
 
 const figures = (over) => ({ currency: "INR", total: null, paid: 4e6, fixed: 4e6, variable: null, stock: null, whole: 4e6, sure: 4e6, unsure: 0, missing: 0, kept: [], month: null, variable_terms: null, once: [], stock_terms: null, start_on: null, answer_by: null, notice: null, probation: null, bond: null, place: null, leaving: null, terms: { compete: null, on_call: null, own_work: null }, ...over });
@@ -35,13 +35,17 @@ test("an offer with shares lists what it does not say, and nothing that has no s
 });
 
 test("the first day stands beside the others with whether they can make it", () => {
-  const entry = (leaving, over) => ({ n: "1", answer_by: null, score: null, offer: { not_written: 0, figures: figures({ start_on: "2027-04-01", leaving }) }, ...over });
+  const entry = (leaving, over) => ({ n: "1", answer_by: null, score: null, offer: { not_written: [], figures: figures({ start_on: "2027-04-01", leaving }) }, ...over });
   const day = (...entries) => offerRows(entries).find(({ name }) => name === "Your first day")?.cells.map(({ main, notes }) => [main, ...notes].join(". ").replace(/ \d{4}\b/g, "")); // a day far from today has its year
   assert.deepEqual(day(entry({ mine: 90, last_day: "2027-04-30", resign_by: null, short_by: 30 }), entry({ mine: 30, last_day: "2027-02-05", resign_by: "2027-03-01", short_by: 0 }), entry(null), entry(null, { keeps: true })), [
     "1 April. You cannot make it. If you resign today, your last day is 30 April, 29 days after it",
     "1 April. You can make it if you resign by 1 March", "1 April", "You work there already. What they offer starts on 1 April",
   ]);
-  assert.equal(day(entry(null, { offer: { not_written: 0, figures: figures({}) } })), undefined, "no offer names a day");
+  const gone = { mine: 30, resign_by: null, resigned: true };
+  assert.deepEqual(day(entry({ ...gone, last_day: "2027-02-05", short_by: 0 }), entry({ ...gone, last_day: "2027-04-30", short_by: 30 })), [
+    "1 April. You can make it. Your last day where you work now is 5 February", "1 April. You cannot make it. Your last day where you work now is 30 April, 29 days after it",
+  ], "who has resigned hears nothing of resigning");
+  assert.equal(day(entry(null, { offer: { not_written: [], figures: figures({}) } })), undefined, "no offer names a day");
 });
 
 test("a notice is counted as the offer counts it", () => {
@@ -57,6 +61,7 @@ test("a yes names the first day only when their notice is over by then", () => {
   const fine = { mine: 60, last_day: "2027-03-05", resign_by: "2027-01-29", short_by: 0 };
   assert.match(yes(fine), /I say yes to it as you wrote it, with 1 April(?: \d{4})? as my first day\./);
   for (const [why, no] of [["too early", yes({ ...fine, resign_by: null, short_by: 30 })], ["resigning before they answer", yes({ ...fine, resign_by: "2027-01-05" })], ["a notice I do not know", yes(null)]]) assert.doesNotMatch(no, /April|\[/, why);
+  assert.match(yes({ ...fine, resign_by: null, resigned: true }), /with 1 April/, "they have resigned, and are free by then");
   assert.doesNotMatch(yes(null, { keeps: true }), /April|sign|first day/);
 });
 
@@ -66,18 +71,27 @@ test("what the offer to stay changes is said beside what they have, and a pay th
   assert.deepEqual(said({ role: "Lead AI Engineer", pay: null }), ["They offer ₹40 lakh a year. You have not told me what you earn now, so hold it against your payslip."]);
 });
 
+test("with points still open the offer says what to do before a yes", () => {
+  assert.deepEqual([1, 7].map(notYet), ["Do not say yes yet: one thing is still open. Send the reply below first.", "Do not say yes yet: 7 things are still open. Send the reply below first."]);
+});
+
 test("offers beside each other compare like with like, and a row that says nothing is not drawn", () => {
-  const entry = (n, answer_by, over) => ({ n, answer_by, score: null, offer: { not_written: 0, figures: figures(over) } });
+  const entry = (n, answer_by, over) => ({ n, answer_by, score: null, offer: { not_written: [], figures: figures(over) } });
   const rows = offerRows([
     entry("1", "2026-12-26", { fixed: 5.2e6, paid: 4.85e6, sure: 5.2e6, unsure: 7.8e5, variable: 7.8e5, once: [joining], notice: { days: 60, quote: "" }, stock_terms: shares({ amount: 100_000, currency: "USD" }), place: "Pune, 4.5 days a week in the office. Hours are not given.", kept: [{ kind: "employer_pf", name: "PF", counted: "in fixed", yearly: 249_600, guess: false, quote: "" }, { kind: "gratuity", name: "Gratuity", counted: "in fixed", yearly: 100_048, guess: false, quote: "" }] }),
     entry("2", null, { bond: { says: "You pay back ₹2 lakh if you leave within a year.", quote: "" } }),
   ], new Date(2026, 11, 25));
   const row = (name) => rows.find((one) => one.name === name)?.cells.map(({ main, notes }) => [main, ...notes].join(". "));
   assert.deepEqual(row("Fixed pay, a year"), ["₹52 lakh. With their PF and gratuity inside it", "₹40 lakh. It does not say if PF is inside it"]);
-  assert.deepEqual(row("In a full year"), ["₹52 lakh. ₹7.8 lakh more is variable, and not certain. ₹10 lakh on top, paid once. Without the shares", "₹40 lakh"]);
+  assert.deepEqual(row("In a full year"), ["₹52 lakh. ₹3.5 lakh of it is not salary, but PF and gratuity. ₹7.8 lakh more is variable, and not certain. ₹10 lakh on top, paid once. Without the shares", "₹40 lakh"]);
   assert.deepEqual(row("Shares"), ["$100,000 over 4 years. The first part after 1 year", "None named"]);
   assert.deepEqual(row("Answer by"), ["Tomorrow, 26 December", "Not stated"]);
   assert.equal(row("On call"), undefined, "neither speaks of it");
+  const scored = offerRows([{ ...entry("1", null, {}), score: 4.4 }, entry("2", null, {})]).find(({ name }) => name === "How well it fits you");
+  assert.deepEqual(scored.cells.map(({ main }) => main), ["4.4 out of 5", "Not scored"]);
+  const promised = entry("1", null, {});
+  promised.offer.not_written = ["a second review in June", "a laptop of your choice"];
+  assert.deepEqual(offerRows([promised, entry("2", null, {})]).find(({ name }) => /^Promised/.test(name)).cells, [{ main: "A second review in June", notes: ["A laptop of your choice"] }, { main: "Nothing", notes: [] }], "each by its name, never only how many");
   const whole = offerRows([entry("1", null, { total: { amount: 44e5, quote: "" }, paid: null, fixed: null, sure: null, whole: null }), entry("2", null, {})]);
   assert.deepEqual(whole.find(({ name }) => name === "In a full year").cells[0], { main: "₹44 lakh", notes: ["They do not say how much of it is certain"] });
   const tied = offerRows([entry("1", null, { terms: { compete: "You may not work in payroll for 12 months.", on_call: null, own_work: null }, stock_terms: { ...shares(null), options: true, price: "at $4 each", leaving: "You lose what you have not bought after 90 days." } }), entry("2", null, {})]);
@@ -113,4 +127,12 @@ test("a yes, a no and more time open with a greeting and end with their name, in
   const opens = { de: "Guten Tag Noor Haddad,", fr: "Bonjour Noor Haddad,", es: "Buenos días, Noor Haddad:", pt: "Olá, Noor Haddad,", it: "Buongiorno Noor Haddad,", nl: "Beste Noor Haddad," };
   for (const [lang, hello] of Object.entries(opens)) assert.deepEqual(mail(lang, { to: "Noor Haddad", me: "Tara Quill" }), [hello, sayNo(false, lang), "Tara Quill"]);
   assert.deepEqual([mail("en", {}), mail("de", { to: null, me: "" })], [["Hello,", sayNo(false)], ["Guten Tag,", sayNo(false, "de")]], "a name I do not know is left out");
+});
+
+test("the words of an offer on leaving before the first day are those on notice, on ending it and on paying back, each once", () => {
+  const clause = (quote, about = "Other") => ({ about, says: "x", quote });
+  const clauses = [clause("Either side may end this contract with 60 days' notice."), clause("You work from our office on Tuesdays.", "Place"), clause("If you do not join after signing, you pay ₹50,000.", "Joining"), clause("See our privacy notice.")];
+  const said = { notice: { days: 60, quote: "60 days' notice" }, probation: { months: 6, says: "x", quote: "The first 6 months are a probation." }, bond: { says: "x", quote: "You stay for 12 months or pay back the training." } };
+  assert.deepEqual(onLeaving(clauses, figures(said)), ["Either side may end this contract with 60 days' notice.", "If you do not join after signing, you pay ₹50,000.", "You stay for 12 months or pay back the training."]);
+  assert.deepEqual(onLeaving([clauses[1]], figures({})), [], "nothing is said when the offer says nothing");
 });

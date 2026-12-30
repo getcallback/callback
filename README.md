@@ -108,7 +108,7 @@ Your CV, jobs, contacts and pay are kept in the Callback folder, which only your
 | To | What |
 |---|---|
 | Anthropic, through your own Claude Code | Your CV, your notes, what you tell Callback about yourself, your LinkedIn page and what another AI knows about you if you give them, your interviews and the jobs you turn down, what you want to be paid, the least you would take and what you earn now if you say so, job posts, the text of the form you fill in, the emails and offers you paste in or save in the folder you chose for them, what you say and the code you write when you practise an interview, the letters and messages it writes and what you change in them, how your applications went, your public work on GitHub, the text of the documents and links you give it, the notes, file names, package names and change messages of the repositories you tick or link to (never the code files), a finished test you ask it to check, with its code, and the person you want to write to, with the messages between you. Claude Code sends requests to Anthropic only. Whether Anthropic may train on it is your choice, at claude.ai/settings/data-privacy-controls. |
-| Claude's web search | The company and its website, the job title, level and place, what the job is about, the link to the post, the country you live in, and skills that jobs ask for and your CV does not show. When it looks for who to write to, also the person that the post names. Never your CV or your notes. |
+| Claude's web search | The company and its website, the job title, level and place, what the job is about, the link to the post, the country you live in, and skills that jobs ask for and your CV does not show. When it looks for who to write to, also the person that the post names, and who has just taken over a team there. Never your CV or your notes. |
 | The employer's own page, while its form is filled in with you | Your answers, your CV and your letter. The page, and anything it loads, can see them before you press Submit, and a page can send them by itself. |
 | Job boards such as Greenhouse, Lever and Ashby, companies' own sites, links you give it, and pages Claude's web search finds | Requests for their pages, in Callback's own name. Himalayas and 4 Day Week also get the country you live in, because they list jobs by country. |
 | `storage.stapply.ai`, GitHub and gov.uk | Requests for public lists: open jobs, about 90 of the 110 MB of each search, companies that hire, and employers that can sponsor a visa. |
@@ -215,6 +215,7 @@ Run it in the Callback folder once Callback is installed. It needs Node.js of yo
 |---|---|
 | Where things are, and how a job goes through them | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 | Which files are yours | [docs/DATA_CONTRACT.md](docs/DATA_CONTRACT.md) |
+| Why it does things this way, and what studies say | [docs/WHY.md](docs/WHY.md) |
 | What you can run yourself in a terminal | [docs/SCRIPTS.md](docs/SCRIPTS.md) |
 | How to change it, and what will not be accepted | [CONTRIBUTING.md](CONTRIBUTING.md) |
 

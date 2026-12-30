@@ -69,6 +69,7 @@ test('before they resign there is one letter, and it never says where they are g
   const now = person()();
   assert.equal(now.stage, 'resign');
   assert.deepEqual(now.letters.map(({ id }) => id), ['resign']);
+  assert.match(now.letters[0].note, /^The last day in it counts from today, so copy it on the day you send it\./, 'a letter that waits a week has another day in it');
   assert.match(now.letters[0].body, /relieving letter/);
   assert.match(now.letters[0].body, /5 March 2027/);
   assert.doesNotMatch(JSON.stringify(now.letters[0]), /Lumen/);

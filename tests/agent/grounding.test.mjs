@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { bannedPhrase, borrowedNumber, droppedCredit, employerLinks, endedOtherwise, foreignName, guessedPronoun, hidePay, inventedLink, inventedMotive, inventedNumber, inventedQuote, isTheirTrade, leakedPay, ledNobody, newNames, overclaims, plainPauses, problems, repeatedRun, sameCount, sentences, toCheck, unknownName } from '../../agent/grounding.mjs';
+import { bannedPhrase, borrowedNumber, droppedCredit, employerLinks, endedOtherwise, foreignName, guessedPronoun, hidePay, inventedLink, inventedMotive, inventedNumber, inventedQuote, isTheirTrade, leakedPay, ledNobody, newNames, opensAsDuty, overclaims, plainPauses, problems, repeatedRun, sameCount, sentences, toCheck, unknownName } from '../../agent/grounding.mjs';
 import { unknownSource } from '../../agent/pitch.mjs';
 import { aboveGoal, belowMinimum, privatePay, underMinimum } from '../../agent/person.mjs';
 
@@ -125,7 +125,11 @@ test('"my job ended" is never told as more than that', () => {
   const told = 'Asked "What makes you look now?" Said by them on 2026-12-30: "My job ended"';
   for (const said of ['I was laid off in October.', 'My role was cut.', 'After the layoffs I took a month.', 'I was let go.', 'My contract ended in May.', 'I resigned in May.', 'I decided to leave.', 'I was fired.', 'Mir wurde betriebsbedingt gekündigt.', 'The company let me go last May.', 'My contract with Acme came to an end.', 'My fixed-term contract has now ended.', 'My role at Acme was cut.', 'I handed in my notice.', 'My employment was terminated.', 'It was part of a workforce reduction.']) assert.match(endedOtherwise(said, told) ?? '', /says how a job of theirs ended/, said);
   for (const said of ['My job ended in October.', 'I built the retry queue, so no event fired twice.', 'I left Acme in May.', 'Our contract tests ended the outages.', 'My role covered two teams, and the build was cut from 9 minutes to 2.', 'I added redundancy.', 'My contract work ended up saving two days.', 'My role at Acme was to cut costs.', 'Let me go through my work.', 'My team at Acme cut costs.']) assert.equal(endedOtherwise(said, told), null, said);
+  for (const said of ['I lost my job in October.', 'My role ended in a restructuring.', 'My job at Acme ended because of a company-wide reorganisation.', 'Meine Stelle wurde gestrichen.', 'Meine Stelle fiel im Mai weg.']) assert.match(endedOtherwise(said, told) ?? '', /says how a job of theirs ended/, said);
+  for (const said of ['I led the restructuring of the billing code.', 'My role ended up in the platform team.', 'Meine Stelle war im Team für Zahlungen.']) assert.equal(endedOtherwise(said, told), null, said);
   assert.equal(endedOtherwise('I was laid off in October.', '"My team was cut"'), null, 'and what they said themselves can be said');
+  for (const [said, own] of [['My role was cut.', 'Meine Stelle wurde gestrichen'], ['I lost my job in May.', 'I was laid off'], ['I was laid off.', 'my role ended in a restructuring']]) assert.equal(endedOtherwise(said, own), null, own);
+  assert.match(endedOtherwise('I was fired in May.', 'I lost my job'), /fired/, 'a job that is lost does not say how');
 });
 
 test('eight words from another letter are named once, however long the copy is', () => {
@@ -303,4 +307,14 @@ test('private pay written out in German or French is found, and a count in lakh 
   for (const text of ['Ab siebzigtausend Euro komme ich gern.', 'Je demande au moins soixante-dix mille euros.']) assert.ok(leakedPay(text, [70_000]), text);
   for (const text of ['Served 42 lakh users', 'Moved 42 lakh daily active customers with no downtime', 'Grew it to 3.5 lakh users a month']) assert.deepEqual([leakedPay(text, [4_200_000]), hidePay(text, [4_200_000])], [null, text]);
   for (const text of ['I want 42 lakh plus stock', 'I get 42 lakh from clients', 'I earn 42 lakh and employees like me', '₹42 lakh customers']) assert.ok(leakedPay(text, [4_200_000]), text);
+});
+
+test('a line I write never opens with a duty, a line they typed may, and the way out is never a bigger claim', () => {
+  for (const duty of ['Responsible for the billing API', '- In charge of the rota', '**Worked on** the search page', 'Helped with the launch', 'was involved in hiring', '- **Tide map** -- Tasked with the import']) assert.match(opensAsDuty(['Built the cache', duty]), /opens with a duty .*Contributed to is right.*add none that they did not give/s, duty);
+  for (const fine of ['Built the page that the team responsible for refunds works on', 'Helped build the launch page', 'Contributed to the rota', 'Worked with 3 teams on the import']) assert.equal(opensAsDuty([fine]), null, fine);
+  assert.equal(opensAsDuty(['Responsible for the **billing API**'], ['- Responsible for the billing API']), null, 'typed by them');
+  // The two rules never send a line back and forth: what the credit asks for is something the duty lets through.
+  const shared = droppedCredit(['Migrated the billing monolith to services'], ['- Involved in migration of the billing monolith to services']);
+  assert.match(shared, /Do not open the line with that: Contributed to/);
+  assert.equal(droppedCredit(['Contributed to the migration of the billing monolith to services'], ['- Involved in migration of the billing monolith to services']), null);
 });

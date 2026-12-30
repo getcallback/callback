@@ -18,14 +18,14 @@ import { MAX_CV_SOURCE_CHARS, TOO_LONG } from "@/lib/cv/upload.mjs";
 import { isNear, longDay } from "@/lib/interviews/words.mjs";
 import { asChanged, isNewVersion, money, moneyName, partsOf } from "@/lib/money.mjs";
 import { mailLink } from "@/lib/mail-link.mjs";
-import { againstNow, askAboutShares, askTime, dayOff, leftOut, monthly, notSalary, sayNo, sayYes, sharesCount, weekAfter, onThePhone } from "@/lib/offers.mjs";
+import { againstNow, askAboutShares, askTime, dayOff, leftOut, monthly, notSalary, notYet, sayNo, sayYes, sharesCount, weekAfter, onThePhone } from "@/lib/offers.mjs";
 import { asMessage, languageOf, saysIn } from "@/lib/their-language.mjs";
 import { useCommand } from "@/lib/use-command";
 import { useDraft } from "@/lib/use-draft";
 import { whenBack } from "@/lib/when-back.mjs";
 import { Band, Busy, send, today } from "./band";
 import type { PayNotes } from "./application-screen";
-import { Send, SentToday, unsent, Write } from "./message";
+import { Send, SentToday, THEN, unsent, Write } from "./message";
 import { LookUp, type Part } from "./look-up";
 import { Money, SignsNote, tied, Ties } from "./offer-figures";
 import { openGiven } from "./paste-reply";
@@ -100,7 +100,8 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
   if (!offer || !application.offer || again) {
     return (
       <form onSubmit={sends(read)} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); void take(e.dataTransfer.files[0]); }}>
-        <Band title={offer ? "Their new version." : `${company} ${keeps ? "wants to keep you" : "made you an offer"}.`} why={`${offer || keeps ? "" : "Congratulations. "}Before you answer, paste the letter or drop the file. I tell you what it pays each month, what is missing and by when they want an answer.${offer ? "" : " If they only told you, thank them, agree to nothing yet, and ask for it in writing with the day they want your answer."}`}>
+        <Band title={offer ? "Their new version." : application.spoken ? "When it comes in writing, paste it here." : `${company} ${keeps ? "wants to keep you" : "made you an offer"}.`} why={application.spoken ? "I tell you what it pays each month, what is missing and by when they want an answer." : `${offer || keeps ? "" : "Congratulations. "}Before you answer, paste the letter or drop the file. I tell you what it pays each month, what is missing and by when they want an answer.`}>
+          {!offer && !application.spoken && <p>Did they only tell you? Thank them, agree to nothing yet, and <Link href={`/applications/call?n=${n}`} className="link">tell me what they said</Link>. I write the note that asks for it in writing.</p>}
           <Field label="The offer" hint={`${offer && partsOf(text).length > 1 ? "Their message names only what changes, so the offer before it stands under it. " : ""}It is saved on this computer. Only Claude gets the text, to read it.`}><Textarea mic={false} value={text} readOnly={opening} onChange={(e) => { setText(e.target.value); setProblem(null); }} className={cn("field-sizing-content max-h-64 min-h-24", over && "border-accent")} /></Field>
           <details open={noted !== ""}><summary className="text-sm font-medium">Did they promise you anything else?</summary><Field label="What they promised" hint="On a call or by email: pay, bonus, office days, start date." className="mt-2"><Textarea value={promised} onChange={(e) => setPromised(e.target.value)} className="field-sizing-content min-h-24" /></Field></details>
           {(problem ?? (work?.status === "failed" ? work.error : null)) && <Note kind="problem" title={problem ?? work?.error ?? ""} />}
@@ -129,17 +130,25 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
   /** With a test open they wait for that, and I for their word on the offer. */
   const waiting = answered && (offerWait(application) !== null || (application.test !== null && !application.offer.asked));
   const abroad = figures.stock_terms?.in_total && !figures.stock ? figures.stock_terms.value : null;
-  const settle: Point[] = [
+  /** What I read in it, which my reply asks for, and what the code finds, which the reply is never told of. */
+  const inReply: Point[] = [
     ...offer.promised.filter((item) => item.state !== "in the offer").map((item) => ({ what: item.promise, why: item.note, state: item.state === "missing" ? "Not written" : "Written differently" })),
     ...(offer.disagree ?? []).map(({ about, says, quote, against, other }) => ({ what: about, why: says, state: against === "post" ? "Not as in the post" : "Says two things", quotes: [["The offer", quote], [against === "post" ? "The post" : "And also", other]] as [string, string][] })),
+    ...(offer.settle ?? []),
+  ];
+  const besides: Point[] = [
     ...application.offer.points,
     ...(missing && total ? [{ what: `The parts do not add up to ${money(total.amount, currency)}`, why: missing > 0 ? `What they list comes to ${money(missing, currency)} less. ${abroad ? `The rest may be the shares, which they state in ${moneyName(abroad.currency)}. Ask how much of the total they are.` : "Ask what the rest is."}` : `What they list comes to ${money(-missing, currency)} more. Ask which figure is right.` }] : []),
-    ...(leaving?.short_by ? [{ what: "They want you before you can leave", why: `If you resign today, your last day is ${longDay(leaving.last_day)}. They want you on ${leaving.short_by === 1 ? "that same day" : `${longDay(figures.start_on!)}, ${leaving.short_by - 1} ${leaving.short_by === 2 ? "day" : "days"} before it`}. Ask ${company} to move the start or pay for the buyout, and ask your employer if they allow one.` }] : []),
+    ...(leaving?.short_by ? [{ what: "They want you before you can leave", why: `${leaving.resigned ? "Your last day where you work now is" : "If you resign today, your last day is"} ${longDay(leaving.last_day)}. They want you on ${leaving.short_by === 1 ? "that same day" : `${longDay(figures.start_on!)}, ${leaving.short_by - 1} ${leaving.short_by === 2 ? "day" : "days"} before it`}. Ask ${company} to move the start or pay for the buyout, and ask your employer if they allow one.` }] : []),
     ...(leaving?.resign_by && !leaving.short_by && answer && leaving.resign_by < answer ? [{ what: "The start is close to the day you answer", why: `You have to give ${leaving.mine} days of notice, so a start on ${longDay(figures.start_on!)} means that you resign by ${longDay(leaving.resign_by)}. Ask ${company} for a start that is at least ${leaving.mine} days after you sign.` }] : []),
     ...(!keeps && figures.start_on && dayOff(figures.start_on) ? [{ what: `The first day is ${dayOff(figures.start_on)}`, why: `Ask ${company} on which day they expect you, and whether your pay counts from ${longDay(figures.start_on)}.` }] : []),
-    ...(offer.settle ?? []), ...askAboutShares(figures.stock_terms),
+    ...askAboutShares(figures.stock_terms),
   ];
+  const settle = [...inReply, ...besides];
   const { changes } = application.offer;
+  const writable = !agreed && !(application.message && "purpose" in application.message && application.message.purpose === "withdraw") && Boolean(newer || writing || !waiting);
+  /** The reply on the page is the one I wrote with the offer. */
+  const asking = writable && !newer && !writing && !answered;
   const askedTime = Boolean(application.waits?.time);
   const until = day ?? time?.until ?? (answer ? weekAfter(answer) : "");
   /** They can ask for a later day while the one they have is still ahead, once. */
@@ -183,7 +192,7 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
     <div className="space-y-10">
       {unread && <Note kind="problem" title="I could not read the new version of their offer." action={<Button size="sm" variant="secondary" onClick={() => setAgain(true)}>Try again</Button>}>{unread}</Note>}
       {pasted && !unread && <Note title={unnamed(`${company} has changed the offer since.`)} action={<Button size="sm" variant="secondary" onClick={() => { setText(asChanged(pasted, offer.text)); setAgain(true); }}>Read the new version</Button>}>What follows is still about the version before.</Note>}
-      <Band title={turn.title} why={turn.why}>
+      <Band title={turn.title} why={turn.why || (asking && !soon && inReply.length > 0 ? notYet(settle.length) : "")}>
         <div>
           {month ? <><p className="text-2xl font-semibold tabular-nums">About {monthly(month)}</p><p className="text-quiet">a month in your bank.{total && ` They call it ${money(total.amount, currency)} a year.`}</p></>
             : sure ? <><p className="text-2xl font-semibold tabular-nums">{money(sure, currency)}</p><p className="text-quiet">a year that you can count on. {notSalary(figures)}{unsure > 0 && ` Another ${money(unsure, currency)} comes only if they pay all of the variable part.`} {leftOut(figures)}</p></>
@@ -206,7 +215,7 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
           : canWait && (
             <Ready {...message} text={mail(askTime(until, keeps, theirs))} what="how to ask for more time" main={main} onSent={() => log(MORE_TIME)}>
               {others && <p className="text-pretty text-quiet">{others} The note does not say so.</p>}
-              <Field label="Ask for until" className="max-w-field"><Input type="date" required min={today()} value={until} onChange={(e) => { if (e.target.value) setDay(e.target.value); }} /></Field>
+              <Field label="Ask for time until" className="max-w-field"><Input type="date" required min={today()} value={until} onChange={(e) => { if (e.target.value) setDay(e.target.value); }} /></Field>
             </Ready>
           ))}
         <SentToday application={application} />
@@ -219,9 +228,8 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
         </section>
       )}
       {against.length > 0 && <section><h2 className="text-lg font-semibold">What it changes for you</h2><Points items={against} /></section>}
-      {settle.length > 0 && <section id="settle" className="scroll-mt-6"><h2 className="text-lg font-semibold">Settle this before you sign</h2><Points items={settle} /></section>}
       {/* While they have to answer there is nothing to write, and "Messages" takes what they send. */}
-      {!agreed && (newer || writing || !waiting) && (
+      {writable && (
         <section>
           <h2 className="text-lg font-semibold">{application.test ? "Your reply about the offer" : "Your reply to them"}</h2>
           {soon && <p className="mt-1 text-sm font-medium">Ask for more time first. This one can wait for their answer.</p>}
@@ -234,6 +242,14 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
               <div className="mt-3"><Ready {...message} text={reply} what="your reply" main={main && !open} onSent={() => log("Your reply to the offer")} doubts={<Doubts claims={(offer.lever ?? offer).doubts} />} /></div>
               {reason && <GiveReason n={n} company={company} reason={reason} given={Boolean(offer.lever)} work={reasoning} />}
             </>}
+        </section>
+      )}
+      {settle.length > 0 && (
+        <section id="settle" className="scroll-mt-6">
+          <h2 className="text-lg font-semibold">Settle this before you sign</h2>
+          {asking && besides.length > 0
+            ? <>{inReply.length > 0 && <Points items={inReply} />}<p className="mt-4 font-medium">My reply leaves these out. Add a line about each to your email, or ask on the phone.</p><Points items={besides} /></>
+            : <Points items={settle} />}
         </section>
       )}
       <p className="text-sm text-quiet">I read this offer with Claude, and we can be wrong. Ask a lawyer about the legal parts before you sign.</p>
@@ -255,7 +271,7 @@ function Ready({ to, subject, text, what, main, saving, onSent, doubts, after, c
       {children && <div className="mb-4 space-y-3 text-sm">{children}</div>}
       <p className="whitespace-pre-line break-words">{text}</p>
       {doubts}
-      <p className="mt-4 text-sm text-quiet [overflow-wrap:anywhere]">{to ? `It goes to ${to}.` : "I do not have their address, so you put it in yourself."}</p>
+      <p className="mt-4 text-sm text-quiet [overflow-wrap:anywhere]">{to ? `It goes to ${to}.` : "I do not have their address, so you put it in yourself."} {THEN}</p>
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <a href={mail} aria-keyshortcuts={keys} className={buttonVariants({ variant: main ? "primary" : "secondary" })}>Open in my email</a>
         <Button variant="secondary" disabled={saving} onClick={async () => setProblem((await onSent()) || null)}>I sent it</Button>

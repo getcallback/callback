@@ -8,7 +8,7 @@ import path from 'node:path';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
 import { getCallbackRoot, getProfilePath } from '../engine/path-resolver.mjs';
-import { doubtsOnce, theirNo } from '../web/src/lib/applications.mjs';
+import { doubtsOnce, theirNo, unsaved } from '../web/src/lib/applications.mjs';
 import { answeredBefore } from '../web/src/lib/apply/match-answers.mjs';
 import { sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { tooLong } from '../web/src/lib/cv/upload.mjs';
@@ -24,9 +24,10 @@ import { knownSkillsText } from '../engine/upskill.mjs';
 import { FIRST, loadApplications, openOffers, writesFirst } from './applications.mjs';
 import { searchSettings } from './boards.mjs';
 import { leaveNote, shortName, waitingFriends } from './circle.mjs';
-import { avoidCompany, loadCompanies, loadNameBook, stopAvoiding } from './companies.mjs';
+import { allResearch, avoidCompany, companyNamed, loadCompanies, loadNameBook, stopAvoiding } from './companies.mjs';
 import { clock } from '../web/src/lib/applications.mjs';
 import { lastDay } from '../web/src/lib/interviews/words.mjs';
+import { NEW_LEADER, newThere, whenWords } from '../web/src/lib/new-there.mjs';
 import { addEmployers, moreEmployers } from './employers.mjs';
 import { datedJob, endedIn, goesOn, isDates, jobsOf, plain } from './cv-text.mjs';
 import { afterEdit, countGaps, hasFigure, thinLines, TOPICS, withDates } from './grow.mjs';
@@ -39,8 +40,10 @@ import { markThese, stillOld, writeMarked } from './more-on-cvs.mjs';
 import { reasonsFor, stageReached } from './outcome.mjs';
 import { install, lastLook, schedule, uninstall } from './morning.mjs';
 import { backToSent, firstName, oneOf, personKey, placesAsked, waitingAsks } from './network.mjs';
+import { loadPitch, WORTH_SENDING } from './pitch.mjs';
 import { approvedCv, history, houseRules, isBreak, noNotice, ownVoice, profileSections, readProfile, theirPay, voice, withMore } from './person.mjs';
-import { markScam, moveTest, setInterview } from './reply.mjs';
+import { parseFromHeader } from '../engine/reply-matcher.mjs';
+import { keptAs, markScam, moveTest, saveNo, setInterview, undoReply } from './reply.mjs';
 import { dropTest } from './test-task.mjs';
 import { WORTH_APPLYING } from './score.mjs';
 import { unsaid } from './unsaid.mjs';
@@ -50,6 +53,7 @@ import { setStatus } from './status.mjs';
 import { silentStretch } from './stuck.mjs';
 import { calledOff, daysFrom, dayWords, invitations, plus, workingDayAfter } from './timeline.mjs';
 import { says } from './untrue.mjs';
+import { wantedCompanies } from './wanted.mjs';
 import { lookingFor, missedTitle, newNames, newSkips, skippedOver } from './wishes.mjs';
 import { everythingTold, knownOf, theirWords } from './told.mjs';
 import { addWork, isWork, listWork } from './work.mjs';
@@ -93,6 +97,8 @@ const NOT_NOW = 60;
 const QUIET = 5;
 /** This many more companies at once: each one makes the morning longer. */
 const MORE = 40;
+/** Somebody who took over a team this many days ago or less is still new in it. */
+const LEADS_NEWLY = 60;
 /** Titles are counted over this many days. */
 const LATELY = 14;
 /** What my CVs keep to once they said yes to a new start for them. */
@@ -162,7 +168,7 @@ const setRules = (root, edit) => changeYou(root, (files) => changeNote(files, 'r
 
 const NOTICE = 'notice period'; // as sameQuestion() calls it
 /** Offers they signed while they still have a job to leave. */
-const leaving = (applications, root) => applications.filter((a) => /^hired$/i.test(a.status)).map(({ n, company }) => ({ n, ...settling(n, company, root) })).filter((s) => s.now);
+const leaving = (applications, root) => applications.filter((a) => /^hired$/i.test(a.status) && !a.signed_with).map(({ n, company }) => ({ n, ...settling(n, company, root) })).filter((s) => s.now);
 
 /** They resigned for a job that is off now. When they can start, and what the CV says, goes by whether they still leave. */
 const leavingAnyway = (applications, root) => applications.map((a) => ({ n: a.n, company: a.company, s: leavesAnyway(a, root) })).filter(({ s }) => s).slice(0, 1).flatMap(({ n, company, s: { now, last_day: last, resigned_on: resigned, agreed } }) => {
@@ -292,7 +298,7 @@ const LEVEL = 'Your Natural Level & Company-Stage Calibration';
 const LEAVE_OUT = 'Leave it out';
 /** All they wrote was a figure, and these notes are read by whoever writes to employers. */
 export const NO_PAY_HERE = 'What you earn or would take stays out of my notes. Say it without the figure, such as “for better pay”.';
-const WHY_TALK = 'Employers look for what changed because of you. Your CV does not say it everywhere, and only you know it.';
+const WHY_TALK = 'A line that says what changed is easier to believe. Your CV does not say it everywhere, and only you know it.';
 /** They said "not now" to the talk, and not long ago. */
 const refused = (state) => Object.values(state).some(({ q, answer }) => q?.kind === 'ten' && answer && daysFrom(localToday(new Date(answer.at)), localToday()) < NOT_NOW);
 /** The first meeting ended so few days ago that nothing which can wait is asked. */
@@ -501,6 +507,26 @@ const KINDS = {
     },
     back: (_, { rule }, root) => changeYou(root, ({ notes }) => ({ notes: dropLine(notes, rule) })),
   },
+  /** A no in the folder where they save emails, from an address that I do not know. Anybody can write the name of a company above an email. */
+  stranger: {
+    weight: 80,
+    from: ({ applications, root }) => applications.filter((a) => a.wrote && !a.scam).flatMap((a) => {
+      const reply = unsaved(seeKit(a.n, root)?.replies);
+      if (!reply?.unsure) return [];
+      const { name, email } = parseFromHeader(reply.from);
+      return [{
+        id: `stranger:${reply.at}`, now: true, by: null, company: a.company, href: `/applications/${a.n}#next`, link: 'Read it',
+        what: `${name ? `“${name.slice(0, 60)}”` : 'Somebody'} says no from an address I do not know${email ? `: ${email}` : ''}.`, why: `It is about ${a.title} at ${a.company}.`,
+        choices: [yes('It is a no'), no('Not from them')], otherwise: 'Your application stays as it is.', done: { yes: 'It is with the closed ones now.', no: 'It goes on as before, and I leave that email out.' }, to: { n: a.n, at: reply.at, status: a.status },
+      }];
+    }),
+    async keep({ n, at, status }, { value }, root) {
+      if (value === 'no') markScam(n, at, { posed: true }, root);
+      else if (!await saveNo(n, at, status, root)) throw new Error('That did not save. Try again.');
+      return { value };
+    },
+    back: ({ n, at }, { value }, root) => (value === 'no' ? keptAs(n, at, { scam: false, posed: undefined, kept: null }, root) : undoReply(n, at, root)),
+  },
   /** I prepared or studied it, and something speaks against it. Theirs to weigh. */
   doubt: {
     weight: 70,
@@ -678,7 +704,7 @@ const KINDS = {
   /** The days of moving from one job to the next that no paper of theirs says. */
   settle: {
     weight: 75,
-    from: ({ applications, root }) => [...lookingAgain(applications, root), ...leavingAnyway(applications, root), ...leaving(applications, root).flatMap(({ n, company, now, stage, start_on: start, notice_days: notice, resign_by: by, last_day: last, resigned_on: resigned, wait }) => {
+    from: ({ applications, root }) => [...lookingAgain(applications, root), ...(signedFor(applications, root) ? [] : leavingAnyway(applications, root)), ...leaving(applications, root).flatMap(({ n, company, now, stage, start_on: start, notice_days: notice, resign_by: by, last_day: last, resigned_on: resigned, wait }) => {
       const ask = (key, more) => [{ id: `settle:${n}-${key}`, now: true, by: null, company, href: `/applications/${n}`, to: { n, key, day: last }, ...more }];
       const date = (label) => ({ label, type: 'date' });
       // Both jobs are on the CV by now, and the old one has no end there yet.
@@ -717,13 +743,13 @@ const KINDS = {
       if (set) saveSettle(n, { [key]: was }, root);
     },
   },
-  /** An offer has a day on it. The other companies can only hurry if somebody tells them, and whether to is theirs to say. */
+  /** An offer has a day on it, until they say yes to it. The other companies can only hurry if somebody tells them, and whether to is theirs to say. */
   sooner: {
     weight: 72,
     from({ applications, root }) {
       const today = localToday();
       const waits = (a) => (a.due && FIRST.test(a.message.purpose)) || a.sent.some(({ date }) => date === today);
-      return openOffers(applications).filter((a) => !a.keeps).slice(0, 1).flatMap((offer) => {
+      return openOffers(applications).filter((a) => !a.keeps && !a.agreed).slice(0, 1).flatMap((offer) => {
         const open = applications.filter((a) => /^(applied|responded|assessment|interview)$/i.test(a.status) && a.company !== offer.company && !a.scam && !(a.off && seeKit(a.n, root)?.no_show) && !a.message?.stop && seeKit(a.n, root)?.sooner?.offer !== offer.n);
         const talking = open.filter((a) => !/^applied$/i.test(a.status));
         // One that waits for their reply or for a test that is late, or whose message is not read yet, is not the slow one.
@@ -761,10 +787,11 @@ const KINDS = {
     from({ applications, root }) {
       const signed = signedFor(applications, root);
       // Until they have saved what the new company wrote, nobody hears a no.
-      const open = signed && !signed.wrote ? applications.filter((a) => /^(responded|assessment|interview|offer)$/i.test(a.status) && !a.keeps && !seeKit(a.n, root)?.out_since) : [];
+      const open = signed && !signed.wrote ? applications.filter((a) => /^(responded|assessment|interview|offer)$/i.test(a.status) && !a.keeps && !(a.agreed && !a.signed_with) && !seeKit(a.n, root)?.out_since) : [];
+      const [first] = open.filter((a) => a.answer_by >= localToday()).sort((a, b) => a.answer_by.localeCompare(b.answer_by));
       return open.length ? [{
-        id: `others:${signed.n}`, now: true, by: null, company: signed.company, href: '/applications', what: `Shall I write to ${few(open.map((a) => a.company), 3)} that you ${signed.keeps ? 'are staying where you are' : 'took another job'}?`,
-        why: `They still expect you, and after a kind note you can write to them again one day. ${signed.keeps ? `Wait until what you agreed with ${signed.company} is in writing.` : 'If a signature, a background check or a visa is still open, wait for that first.'}`, choices: [yes('Yes, write it for me to send', { best: true }), no('No, I will tell them')],
+        id: `others:${signed.n}`, now: true, by: first?.answer_by ?? null, company: signed.company, href: '/applications', what: `Shall I write to ${few(open.map((a) => a.company), 3)} that you ${signed.keeps ? 'are staying where you are' : 'took another job'}?`,
+        why: `${first ? `${first.company} wants your answer by ${lastDay(first.answer_by)}. ` : ''}They still expect you, and after a kind note you can write to them again one day. ${signed.keeps ? `Wait until what you agreed with ${signed.company} is in writing.` : 'If a signature, a background check or a visa is still open, wait for that first.'}`, choices: [yes('Yes, write it for me to send', { best: true }), no('No, I will tell them')],
         otherwise: 'I write nothing, and they go on expecting you.', done: { yes: 'It is on Today once it is written. You send it.', no: 'I leave it to you.' }, to: { all: open.map(({ n, company }) => ({ n, company })) },
       }] : [];
     },
@@ -1012,12 +1039,37 @@ const KINDS = {
       const list = [lead, ...applications.filter((a) => a.after?.n === lead.n && !a.doubt && lead.score - a.score <= CLOSE)];
       return list.length < 2 || new Set(list.map((a) => a.title)).size < list.length ? [] : [{
         id: `which:${slug(lead.company)}`, by: closes(lead), company: lead.company, href: `/applications/${lead.n}`, what: `Which job at ${lead.company} should go first?`,
-        why: 'They fit you about equally, and two applications at once make you look unsure.', choices: list.map((a, i) => ({ value: a.n, say: a.title, best: i === 0 })),
-        otherwise: `I put ${lead.title} first.`, done: 'It goes first. The other is kept, in case they say no.', to: { all: list.map((a) => a.n) },
+        why: 'They fit you about equally, and some companies limit how many you may send.', choices: list.map((a, i) => ({ value: a.n, say: a.title, best: i === 0 })),
+        otherwise: `I put ${lead.title} first.`, done: 'It goes first. The other waits for a no, or two weeks.', to: { all: list.map((a) => a.n) },
       }];
     }),
     keep: ({ all }, { value }, root) => { for (const n of all) saveKit(n, { first: n === value || undefined }, root); },
     back: ({ all }, _, root) => { for (const n of all) saveKit(n, { first: undefined }, root); },
+  },
+  /** Somebody new leads a team at a company they want. Once for each company, with the one thing to do about it: the open job that fits, or else the job to propose. */
+  leader: {
+    weight: 35, // it stays news for weeks, so what only they can say goes first
+    from({ applications, jobs, root }) {
+      const news = [...allResearch(root).values()].flatMap((research) => newThere(research, LEADS_NEWLY).filter(({ kind, who }) => kind === 'leader' && who).slice(0, 1).map((one) => ({ ...one, company: research.company })));
+      if (!news.length || applications.some(({ stage }) => stage === 'offer')) return [];
+      const [wanted, isUnderWay] = [wantedCompanies(jobs, root), oneOf(applications.filter(({ stage }) => /^(?:ready|looked|applied|interview)$/.test(stage)).map(({ company }) => company))];
+      return news.flatMap(({ company: name, who, when }) => {
+        const company = companyNamed(wanted, name);
+        const pitch = company && loadPitch(company.name, root);
+        const here = jobs.filter(({ id }) => company?.jobs.includes(id));
+        const job = here.find(({ view, tracked }) => view === 'best' && !tracked);
+        const mayPropose = pitch ? pitch.conviction >= WORTH_SENDING : !here.some(({ view }) => /^(?:best|applied)$/.test(view)); // as their page offers it
+        if (!company || isUnderWay(company.name) || (!job && !mayPropose)) return [];
+        const page = `/companies?company=${encodeURIComponent(company.name)}`;
+        return [{
+          id: `leader:${slug(company.key)}`, by: null, company: company.name, href: page, ...(job && { link: 'See what I found' }), what: `${who.name} has been ${who.role} at ${company.name} since ${whenWords(when)}. ${job ? 'Shall we look at the job they have open?' : 'Shall we propose a job to them?'}`, why: NEW_LEADER,
+          choices: [yes(job ? 'See the job' : pitch ? 'Read the proposal' : 'Propose a job', { href: job ? `/jobs?job=${job.id}` : page, told: true, best: true }), no('Not now')],
+          otherwise: `It stays on the page about ${company.name}.`, done: 'I will not bring it up again.', to: {},
+        }];
+      });
+    },
+    keep: () => ({}),
+    back: () => {},
   },
   /** Too little fits, and one of their own limits is why. Only they can say whether it still holds. */
   limit: {
@@ -1100,7 +1152,7 @@ const KINDS = {
     weight: 45,
     from({ applications, root }) {
       const day = localToday();
-      if (openOffers(applications).length || applications.some((a) => a.interview_on === day || a.interview_on === plus(day, 1))) return [];
+      if (openOffers(applications).length || meetsSoon(applications, day)) return [];
       const changed = lastChanges(root);
       if (applications.some((a) => /^rejected$/i.test(a.status) && daysFrom(changed.get(a.row), day) < LET_IT_BE)) return [];
       // The next stretch starts the day I last asked. One they still have to answer is about the stretch before it.
@@ -1247,7 +1299,7 @@ function someoneFirst(silent, root) {
   const [keyOf, asked] = [loadNameBook(root), placesAsked(root)];
   const wrote = silent.filter(({ n, company }) => asked.has(keyOf(company)) || seeKit(n, root)?.people?.found?.some((person) => person.message?.sent)).length;
   return wrote * 4 > silent.length || writesFirst(root) ? null : {
-    what: 'Shall we write to someone there before you apply?', why: `I know of ${wrote ? `a note from you to a person for ${word(wrote)}` : 'no note from you to a person for any'} of them. A short one to the right person can help.`,
+    what: 'Shall we write to someone there before you apply?', why: `I know of ${wrote ? `a note from you to a person for ${word(wrote)}` : 'no note from you to a person for any'} of them. A short one to the right person may help.`,
     say: 'Write to someone first', done: 'When an application is ready and I have found someone there, I name them before you apply.', to: { change: 'person' },
   };
 }
@@ -1327,18 +1379,22 @@ function setClient(name, client, root) {
   return before;
 }
 
-/** Every question there is a reason to ask now, answered before or not. `quiet` is a day with nothing else for them. */
-export function openQuestions({ applications, jobs, quiet = false }, root = getCallbackRoot()) {
+/** They are interviewed on this day or the next one. One that is over keeps its day. */
+const meetsSoon = (applications, day) => applications.some((a) => !/^(?:hired|rejected|discarded|skip)$/i.test(a.status) && (a.interview_on === day || a.interview_on === plus(day, 1)));
+/** Every question there is a reason to ask now, answered before or not. `quiet` is a day with nothing else for them. `held`: I wait for Claude, so no talk can begin. */
+export function openQuestions({ applications, jobs, quiet = false, held = false }, root = getCallbackRoot(), day = localToday()) {
   const rests = signedFor(applications, root) !== null;
   const ready = rests ? [] : applications.filter((a) => a.stage === 'ready' && !a.after);
   const closes = (a) => jobs.find((job) => job.ids.includes(a.job_id))?.read?.closes_on ?? null;
+  // Those two days are for the interview, and Today says to rest. The next CV can wait.
+  const waits = (kind) => (BETTER.test(kind) && meetsSoon(applications, day)) || (kind === 'ten' && held);
   let bare;
   let all;
   /** What they told me, which is in every application. Three kinds of question look at it. */
   const told = () => (all ??= everythingTold(root));
   /** The lines of their CV without a result. Two kinds of question start from them. */
   const bareLines = () => (bare ??= thinLines(readText(path.join(root, 'cv.md')), told()));
-  return Object.entries(KINDS).filter(([kind]) => !rests || WHILE_RESTING.test(kind)).flatMap(([kind, { from, weight }]) => from({ applications, ready, jobs, closes, root, quiet, told, bareLines }).map((q) => ({ kind, weight, now: false, words: null, ...q })));
+  return Object.entries(KINDS).filter(([kind]) => (!rests || WHILE_RESTING.test(kind)) && !waits(kind)).flatMap(([kind, { from, weight }]) => from({ applications, ready, jobs, closes, root, quiet, told, bareLines }).map((q) => ({ kind, weight, now: false, words: null, ...q })));
 }
 
 const rested = (entry, day) => !entry.answer && !entry.gone && !entry.turn && daysFrom(entry.shown, day) >= restsAfter(entry.q?.id);
@@ -1370,7 +1426,7 @@ const plainQuestion = ({ to, weight, now, by, ...q }) => ({ ...q, ...(q.learned 
  * One whose reason has gone is marked, not forgotten: if the reason comes back, the question is not new to them.
  */
 export function questionsNow(input, root = getCallbackRoot(), day = localToday()) {
-  const open = openQuestions(input, root);
+  const open = openQuestions(input, root, day);
   return whileShowing(root, (state) => {
     for (const [id, entry] of Object.entries(state)) if (!entry.answer) entry.gone = !open.some((q) => q.id === id);
     const waiting = choose(open, state, day).map((q) => {
@@ -1390,15 +1446,21 @@ export function linesToAsk(application, root = getCallbackRoot(), day = localTod
   })) : [];
 }
 
+/** The first of these that they have not answered, as a page shows it, or null. */
+const firstOpen = (asked, root, day) => (asked.length ? whileShowing(root, (state) => {
+  const q = asked.find(({ id }) => !state[id]?.answer);
+  if (!q) return null;
+  state[q.id] = { now: true, shown: day, ...state[q.id], q };
+  return plainQuestion(q);
+}) : null);
+
 /** The question the study of one job has for them, for that job's own page. Null when there is none, or they have answered it. */
-export function studyQuestion(application, root = getCallbackRoot(), day = localToday()) {
-  const [q] = studyAsks(application, root);
-  return q ? whileShowing(root, (state) => {
-    if (state[q.id]?.answer) return null;
-    state[q.id] = { now: true, shown: day, ...state[q.id], q };
-    return plainQuestion(q);
-  }) : null;
-}
+export const studyQuestion = (application, root = getCallbackRoot(), day = localToday()) => firstOpen(studyAsks(application, root), root, day);
+
+/** The one question for the page of an application. A job that has ended goes first, for as long as this CV can still go out with the wrong date. */
+export const applicationQuestion = (application, root = getCallbackRoot(), day = localToday()) => firstOpen([
+  ...(NOT_SENT.test(application.stage) && !application.after ? KINDS.left.from({ root }).map((q) => ({ kind: 'left', weight: KINDS.left.weight, ...q })) : []), ...studyAsks(application, root),
+], root, day);
 
 /** The screen shows curly quotes, and a form's own option may have straight ones. */
 const straight = (text) => String(text).replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
@@ -1447,7 +1509,7 @@ export async function takeBack(id, root = getCallbackRoot()) {
 }
 
 /** Changed where it stands: on the job it is about, in its own place under You, or in Settings. */
-const ON_THE_JOB = /^(doubt|when|asked|friend|ended|which|settle|sooner|others|visa|permit|morning|ten)$/;
+const ON_THE_JOB = /^(doubt|stranger|when|asked|friend|ended|which|settle|sooner|others|visa|permit|morning|ten|leader)$/;
 /** Is what they said yes to still in force? They can also change a limit or a way of writing by hand. */
 const holds = ({ kind, to }, root) => (kind === 'habit' ? voice(root).includes(to.rule) : to.company ? readText(path.join(root, 'data', 'blacklist.md')).split('\n').some((line) => line.startsWith('|') && line.includes(to.company)) : readNotes(readText(getProfilePath(root)), readText(YOU_FILES.notes(root))).rules.includes(to.rule));
 

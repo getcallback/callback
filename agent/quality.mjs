@@ -3,7 +3,8 @@ import { OLD_AFTER_DAYS } from './trust.mjs';
 
 const VERY_OLD_DAYS = 180;
 const FRESH_DAYS = 7;
-const COMPANY_THEY_WANT = 4;
+/** From this rating in their notes on, it is a company they want. */
+export const COMPANY_THEY_WANT = 4;
 /** Put up in the last week. One without a date is not. */
 const isFresh = ({ ageDays }) => ageDays !== null && ageDays <= FRESH_DAYS;
 

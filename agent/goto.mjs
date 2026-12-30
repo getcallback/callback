@@ -89,6 +89,20 @@ export function isFrom({ from, subject }, { n, company }, { root, known }) {
     || Boolean(site) && (siteNames(company).some((own) => own.split('.')[0] === called.replace(/[^a-z\d]/g, '')) || ownPage(site, company, known).own);
 }
 
+/** The site a host is part of: kite.co.uk for mail.kite.co.uk. */
+const siteOf = (host) => host.slice(host.lastIndexOf(`${siteIn(`x@${host}`)}.`));
+/** Whether it is surely the company, and not only somebody with its name, for what changes an application before they have seen it: an address they took for the company's before, its own site, the site of the post, or the hiring system this application went through. */
+export function isSurely(letter, { n, company, url }, { root, known }) {
+  const { email } = parseFromHeader(letter.from);
+  if (!email || !isFrom(letter, { n, company }, { root, known })) return false;
+  if (seeKit(n, root)?.replies?.some((reply) => reply.kept && !reply.posed && !reply.scam && !reply.elsewhere && parseFromHeader(reply.from).email === email)) return true;
+  const [host, called] = [email.split('@')[1], siteIn(email)];
+  const posts = [url, url && boardOfPosting(url)].filter((one) => one && !isJobBoard(one)).map(hostOf);
+  // Greenhouse writes from greenhouse-mail.io and Workday from myworkday.com, so the names differ a little and the ending does not.
+  if (HIRING_MAIL.test(called)) return posts.some((post) => siteOf(post).startsWith(called.replace(/-?mail$/, '')) && siteOf(post).endsWith(siteOf(host).slice(called.length)));
+  return ownPage(`https://${host}`, company, known).own || posts.some((post) => siteOf(post) === siteOf(host));
+}
+
 export const speaksOf = (company) => `This speaks of ${company}, but it does not come from them as far as I can tell.`;
 
 const box = (to, label, text) => ({ to, label, text });

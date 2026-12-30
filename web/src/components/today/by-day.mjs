@@ -35,10 +35,10 @@ export function byDay(rows, today, first = false) {
 
 /** @param {number} n @param {string} one @param {string} many */
 const count = (n, one, many) => (n ? `${n.toLocaleString("en-IN")} ${n === 1 ? one : many}` : "");
-/** What waits there, so nobody has to open it to know. `others`: the names of what is neither an application nor a job. @param {{ send?: number, read?: number, others?: string[] }} what */
-export function waitsWords({ send = 0, read = 0, others = [] }) {
+/** What waits there, so nobody has to open it to know. `others`: the names of what is neither an application nor a job. `write`: how many of those are messages. @param {{ send?: number, read?: number, others?: string[], write?: number }} what */
+export function waitsWords({ send = 0, read = 0, others = [], write = 0 }) {
   const counted = [count(send, "application to send", "applications to send"), count(read, "job to read", "jobs to read")].filter(Boolean);
   const names = [...new Set(others)];
-  if (counted.length) return [...counted, count(others.length, "other thing", "other things")].filter(Boolean).join(", ");
+  if (counted.length) return [...counted, count(write, "message to send", "messages to send"), count(others.length - write, "other thing", "other things")].filter(Boolean).join(", ");
   return names.length > 3 ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} more` : names.join(", ").replace(/, (?=[^,]*$)/, " and ");
 }

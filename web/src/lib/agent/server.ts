@@ -7,7 +7,7 @@ import { waitsIn } from "@/lib/waits.mjs";
 import { isNew } from "@/components/job-list/job-row";
 import type { Exercise } from "@/lib/interviews/types";
 import type { FormChanged } from "@/lib/you/types";
-import type { AgentJob, Application, JobView, Kit, Looked, Question, Reasons, Told, Work } from "./types";
+import type { AgentJob, Application, DidFirst, JobView, Kit, Looked, Question, Reasons, Told, Work } from "./types";
 
 // The agent and the engine live beside the app, and are loaded at run time.
 // One at a time: two first loads that overlap and share a module with a top-level await can get it before it has run, and the page fails.
@@ -106,7 +106,7 @@ type TodayModule = {
   todayNow(input: { applications: Application[]; jobs: AgentJob[]; schedule: Schedule }, root: string, options: { visit: boolean }): {
     next: NextStep; waiting: NextStep[]; list: { job: AgentJob; href: string; todo: string | null }[]; /** `top`: the only good job is the one step on top. */ list_is: "new" | "best" | "ready" | "near" | "rest" | "top"; ready: number; questions: Question[]; /** The break they planned, while it lasts. */ pause: { until: string } | null;
     away: { title: string; lines: string[] } | null; /** What moved to “No answer” by itself since their last visit. */ aside: { numbers: string[]; title: string; why: string } | null; stuck: { title: string; why: string } | null; /** There is something of mine to read or send. */ written: boolean; /** What I could not read of theirs, and what to do about it. */ unread: { title: string; lines: string[]; button?: string }[]; signed: { n: string; company: string; keeps: boolean } | null; /** The last day of their permit, when they gave me one and it is near. */ permit: { on: string; title: string; why: string; /** How many applications a week leave time before it, and how I count them. */ pace: { aim: string; why: string; behind: boolean } | null } | null;
-    exercise: Exercise | null; /** The version of Callback that waits for them. */ newer: string | null; /** Their copy is old, or there is none. */ copy: { title: string; why: string } | null; /** Once a month on a quiet day, for somebody with a profile there. */ naukri: { says: string; source: string; open: string } | null;
+    exercise: Exercise | null; /** The version of Callback that waits for them. */ newer: string | null; /** Their copy is old, or there is none. */ copy: { title: string; why: string } | null; /** Once a month on a quiet day, for somebody with a profile there. */ naukri: { says: string; source: string; open: string } | null; /** One company talks to them, good jobs wait, and nothing went out for a week. */ pace: string | null;
   };
 };
 
@@ -156,6 +156,7 @@ type QuestionsModule = {
   answerQuestion(id: string, answer: { value: string; words?: string }, root: string): Promise<Question>;
   takeBack(id: string, root: string): Promise<boolean>;
   studyQuestion(application: Application, root: string): Question | null;
+  applicationQuestion(application: Application, root: string): Question | null;
   leaveOut(lines: string[], root: string): Promise<void>;
   formsFollow(before: string, root: string): FormChanged[];
   followByHand(root: string): void;
@@ -181,3 +182,6 @@ export const habits = () => agent<{ keepEdit(edit: { key: string; what: string; 
 export async function readLogos(): Promise<Record<string, string>> {
   return (await agent<{ loadLogos(root: string): Record<string, string> }>("logos")).loadLogos(callbackRoot());
 }
+
+/** What came of the small thing they did first, as it is kept: null takes it back. `what`: the thing I had proposed. */
+export const didOf = async (typed: unknown, what?: string): Promise<{ did?: DidFirst | null; error?: string }> => (typed === null ? { did: null } : (await agent<{ readDid(typed: unknown, what?: string): { did?: DidFirst; error?: string } }>("told")).readDid(typed, what));

@@ -311,13 +311,15 @@ export function answersFor(want) {
   };
 }
 
+/** Only for whoever has no job now. */
+export const BACK_AT_WORK = "I am coming back to work";
 /**
  * What makes people look, to tap, each with what whoever writes for them has to know about it. "" when nothing in it can hurt them.
  * @type {Readonly<Record<string, string>>}
  */
 export const WHY_NOW = Object.freeze({
   "I want to grow": "", "The pay": "Never give pay as the reason.", "The team or company": "Say nothing against a team or a company.",
-  "My job ended": "Say no more about how or why their job ended than they did, and only when an employer asks.", "I am moving": "", "Only looking": "No employer hears that they are only looking.",
+  "My job ended": "Say no more about how or why their job ended than they did, and only when an employer asks.", [BACK_AT_WORK]: "Say no more about why they were away than they did, and only when an employer asks.", "I am moving": "", "Only looking": "No employer hears that they are only looking.",
 });
 /** @param {Said[]} all */
 const careWith = (all) => Object.entries(WHY_NOW).filter(([tap, care]) => care && all.some(({ words }) => words.split(". ").includes(tap))).map(([, care]) => ` ${care}`).join("");

@@ -12,7 +12,7 @@ import { useDraft } from "@/lib/use-draft";
 import { useRouter } from "@/lib/use-router";
 import { Choice, Line } from "./ask";
 import type { Act } from "./first-meeting";
-import type { DoorKind } from "./looking";
+import { isAhead, type DoorKind } from "./looking";
 import { Foot, InView, Room } from "./room";
 import { Title } from "./title";
 import type { Door } from "./types";
@@ -78,12 +78,17 @@ export function AskDoor({ kind, door, rounds, busy, error, act, onNext, onBack }
   );
 }
 
+const practise = ({ n }: Door) => `/interviews?application=${n}`;
+/** While they tell me what they look for, the interview they came with stays one press away. No `Link`: Back from there has to read again where this meeting is. */
+export const Coming = ({ door }: { door: Door }) => (
+  <p className="mb-6 text-pretty text-sm text-quiet">Your interview with {door.company} is {onDay(door.on!)}{door.time && ` at ${atWords(door.time)}`}. <a href={practise(door)} className="link">Prepare for it</a></p>
+);
+
 /** They come back with an interview set up and the rest of the meeting still open. The interview goes first for as long as it is ahead. */
 export function AtDoor({ door, busy, act, onRest }: { door: Door; busy: boolean; act: Act; onRest: () => void }) {
   const router = useRouter();
-  const [now] = useState(today);
-  const ahead = door.on !== null && door.on >= now;
-  const href = `/interviews?application=${door.n}`;
+  const [ahead] = useState(() => isAhead(door));
+  const href = practise(door);
   const main = ahead && door.n ? "prepare" : "rest";
   const keys = useCommand(!busy && { id: "open", title: main === "prepare" ? "Prepare for it" : "Tell me what you look for", main: true, run: () => (main === "prepare" ? router.push(href) : onRest()) });
   return (

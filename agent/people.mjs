@@ -9,11 +9,13 @@ import { toWriters } from './before.mjs';
 import { askClaude } from './claude.mjs';
 import { companyKey, companyNamed, emptyCompany, loadCompanies } from './companies.mjs';
 import { mistakenFor } from './corrections.mjs';
-import { flat, guessedPronoun, inventedLink, problems, within } from './grounding.mjs';
+import { flat, guessedPronoun, inventedLink, nameIn, problems, within } from './grounding.mjs';
 import { loadPost, loadReads } from './job-reads.mjs';
 import { loadKit, saveKit } from './kits.mjs';
 import { writeMessage } from './message.mjs';
 import { currentEmployers, knownAt, oneOf, personKey } from './network.mjs';
+import { loadResearch, smallCompany, tellable } from './research.mjs';
+import { newThere, whenWords } from '../web/src/lib/new-there.mjs';
 import { list, shape } from './schema.mjs';
 import { whereToWrite } from '../web/src/lib/apply/where-to-write.mjs';
 
@@ -61,22 +63,31 @@ export function notProven({ name, quote, source, profile }, company, seen) {
 /** What the job is, without a word about the user: a summary of mine speaks to them. */
 const workOnly = (summary) => (/\byours?\b/i.test(summary) ? '' : summary.replace(/^You(?: would|'d| will) /, ''));
 
+/** Since which month they lead it, when the research names them as new there. In "Asha took over from Imran" the new one is Asha. */
+const tookOver = (name, leaders) => {
+  const parts = accents(personKey(name)).split(' ').map((part) => nameIn(part));
+  const one = leaders.find(({ fact }) => { const said = accents(fact).replace(/\b(?:from|after|replac\w+|succeed\w*|follow\w*) .*$/i, ''); return parts.every((part) => part.test(said)); });
+  return one && whenWords(one.when.slice(0, 7));
+};
+
 /** Up to three people, the one to write to first at the top. What cannot be proven after a second look is left out. */
-export async function findPeople({ company, title, url = '', place = '', summary = '', post = '' }, { root = getCallbackRoot(), ask = askClaude } = {}) {
+export async function findPeople({ company, title, url = '', place = '', summary = '', post = '', research = null }, { root = getCallbackRoot(), ask = askClaude } = {}) {
   if (!companyKey(company)) return []; // the post names no employer, so anybody at all would pass for somebody there
   const { site, other } = mistakenFor(company, root);
   const says = whereToWrite(post);
+  const leaders = newThere(research).filter(({ kind }) => kind === 'leader');
   let proven = [];
   await ask({
     task: 'research', schema: PEOPLE_SCHEMA, exact: ['name', 'title', 'quote'], system: readFileSync(PROMPT, 'utf8'),
-    prompt: `Employer: ${company}\nJob: ${title}${place ? `, ${place}` : ''}\n${workOnly(summary) && `What the job is: ${workOnly(summary)}\n`}${/^https?:/i.test(url) ? `Post: ${url}\n` : ''}${says ? `Whom the post says to write to:\n${within('post_says', says)}\n` : ''}${site ? `Their own site: ${site}\n` : ''}${other ? `Not this one, which has the same name: ${other}\n` : ''}Today: ${localToday()}`,
+    prompt: `Employer: ${company}\nJob: ${title}${place ? `, ${place}` : ''}\n${workOnly(summary) && `What the job is: ${workOnly(summary)}\n`}${/^https?:/i.test(url) ? `Post: ${url}\n` : ''}${says ? `Whom the post says to write to:\n${within('post_says', says)}\n` : ''}${leaders.length ? `Who is new there:\n${within('new_leaders', leaders.map(({ fact, when, source }) => `- ${fact} (${whenWords(when)}, ${source})`).join('\n'))}\n` : ''}${site ? `Their own site: ${site}\n` : ''}${other ? `Not this one, which has the same name: ${other}\n` : ''}Today: ${localToday()}`,
     check: ({ people }, attempt, seen) => {
       const wrong = people.map((person) => notProven(person, company, seen));
       proven = people.filter((_, i) => !wrong[i]).map(({ profile, ...person }) => ({ ...person, profile: profile?.match(PROFILE)?.[0] ?? null }));
       return attempt === 0 ? problems(...wrong, ...people.map(({ why, quote }) => guessedPronoun(why, quote))) : null; // better one person less than a stranger
     },
   });
-  return [...new Map(proven.map((person) => [personKey(person.name), person])).values()];
+  // The month is in the research, so it is said here and not by the writer.
+  return [...new Map(proven.map((person) => [personKey(person.name), person])).values()].map((person) => { const since = person.role === 'lead' && tookOver(person.name, leaders); return since ? { ...person, new_there: true, why: person.why.includes(since) ? person.why : `${person.why.trim()} They took over in ${since}.` } : person; });
 }
 
 const employer = (name, root) => companyNamed(loadCompanies([], root), name) ?? emptyCompany(name);
@@ -106,7 +117,7 @@ export async function lookAt(job, { root = getCallbackRoot(), ask } = {}) {
 /** The same for an application. Who they have written to already stays. */
 export async function lookForPeople(n, kit, { root = getCallbackRoot(), ask } = {}) {
   const { place = '', summary = '' } = loadReads(root).get(kit.job_id)?.read ?? {};
-  const found = await lookAt({ ...kit, place: kit.evaluation?.role?.place ?? place, summary, post: loadPost(kit.job_id, root) ?? '' }, { root, ask });
+  const found = await lookAt({ ...kit, place: kit.evaluation?.role?.place ?? place, summary, post: loadPost(kit.job_id, root) ?? '', research: loadResearch(kit.company, root) }, { root, ask });
   return saveKit(n, ({ people }) => {
     const wrote = (people?.found ?? []).filter((person) => person.message);
     const names = new Set(wrote.map((person) => personKey(person.name)));
@@ -114,8 +125,11 @@ export async function lookForPeople(n, kit, { root = getCallbackRoot(), ask } = 
   }, root).people.found;
 }
 
-/** The first message to one of them, or to somebody the user names. `note`: what they want in it. */
-export async function writeTo(n, kit, { name, title = '', note = '' }, { root = getCallbackRoot(), ask } = {}) {
+/** The newest things this company brought out, each with its day and its page, for a question about the work. A number in one has to stand in the words it came from. */
+const launches = (research) => newThere(research).filter(({ fact, quote, kind }) => kind === 'launch' && tellable({ fact, figures: [{ quote, whose: null }] })).slice(0, 2).map(({ fact, when, source }) => `- ${fact} (${whenWords(when)}, ${source})`).join('\n');
+
+/** The first message to one of them, or to somebody the user names. `note`: what they want in it. `paid_week`: they pressed "Offer a paid week". */
+export async function writeTo(n, kit, { name, title = '', note = '', paid_week: week = false }, { root = getCallbackRoot(), ask } = {}) {
   const found = kit.people?.found ?? [];
   const isThem = (person) => personKey(person.name) === personKey(name);
   const saved = employer(kit.company, root).people.find(isThem);
@@ -123,11 +137,13 @@ export async function writeTo(n, kit, { name, title = '', note = '' }, { root = 
   // Of somebody they named, `why` is what they told me themselves, now or the last time.
   const told = [...new Set([note.trim(), person.role ? '' : person.why])].filter(Boolean).join('\n');
   const about = [ROLE[person.role], (person.role && person.why) || saved?.notes, person.quote && `A page about them says: "${person.quote}"`].filter(Boolean).join(' ');
+  const research = loadResearch(kit.company, root); // the newest, and none when they said that it was about another company
+  const paidWeek = Boolean(week) && person.role !== 'peer' && smallCompany(research); // a colleague cannot say yes to one
   const { subject, note: invitation, body, doubts, at } = await writeMessage({
-    job: kit, post: loadPost(kit.job_id, root) ?? '', purpose: 'intro', channel: 'LinkedIn', person: { name: person.name, title: person.title, notes: about }, note: told,
+    job: kit, post: loadPost(kit.job_id, root) ?? '', purpose: 'intro', channel: 'LinkedIn', person: { name: person.name, title: person.title, notes: about }, note: told, lately: person.role === 'recruiter' ? '' : launches(research), paidWeek,
     others: found.filter((other) => other.message && !isThem(other)).map((other) => other.message.body).join('\n\n'), history: toWriters(kit.company, root, { n: String(Number(n)), ids: [kit.job_id] }), ...(ask && { ask }),
   });
-  const message = { subject, note: invitation, body, doubts, at, sent: null };
+  const message = { subject, note: invitation, body, doubts, at, sent: null, ...(paidWeek && { paid_week: true }), ...(kit.did_first && { did: kit.did_first.at }) };
   saveKit(n, ({ people }) => {
     const all = people?.found ?? [];
     return { people: { at: people?.at ?? null, found: all.some(isThem) ? all.map((other) => (isThem(other) ? { ...other, message } : other)) : [...all, { ...person, message }] } };

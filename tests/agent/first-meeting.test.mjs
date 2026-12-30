@@ -12,7 +12,7 @@ import { bestEmployers } from '../../agent/employers.mjs';
 import { ClaudeLimitError } from '../../agent/claude.mjs';
 import { standIn } from './stand-in.mjs';
 import { makeDemo } from '../../agent/demo.mjs';
-import { carry, firstOf, firstReady, hearing, look, keepPasses, quickPortals, saidSince, sayPost, unlike, viewLook, wantedFirst } from '../../agent/first-look.mjs';
+import { carry, firstOf, firstReady, hearing, look, keepPasses, quickPortals, reasonsAgainst, saidSince, sayPost, unlike, viewLook, wantedFirst } from '../../agent/first-look.mjs';
 import { jobId, loadReads, saveRead } from '../../agent/job-reads.mjs';
 import { changedBy } from '../../agent/read-jobs.mjs';
 import { loadJobs } from '../../agent/jobs.mjs';
@@ -23,6 +23,7 @@ import { passedBecause } from '../../agent/corrections.mjs';
 import { answerQuestion, openQuestions, takeBack, told } from '../../agent/questions.mjs';
 import { permitToAsk } from '../../agent/sponsor.mjs';
 import { viewTalk } from '../../agent/talk.mjs';
+import { wishes } from '../../agent/told.mjs';
 import { addWork, listWork, runQueue, workId } from '../../agent/work.mjs';
 import { detectColumns, NEW_TRACKER_CONTENT } from '../../engine/tracker-parse.mjs';
 
@@ -357,6 +358,9 @@ test('one page of taps for everybody: what they said already is not on it, and w
   const root = await meeting(t, { intro: { ...noQuestions, jobs: [{ what: 'job', dates: 'Jan 2022 - Present' }] } });
   const row = (id) => viewMeeting(root).questions.find((q) => q.id === `next:${id}`);
   assert.deepEqual(['level', 'size', 'matters', 'companies'].map((id) => [row(id).page.title, row(id).suggested, row(id).answered]), Array(4).fill(['Your next job', [], false]), 'nothing is chosen for them');
+  const [few, , many] = row('size').options.map(({ about }) => about);
+  assert.match(few, /work is yours.*often lower.*can close/, 'what a size costs stands beside what it brings');
+  assert.match(many, /often higher.*decided already.*smaller/);
   for (const [id, value] of [['work', 'ai'], ['where', 'remote']]) await saveAnswer({ id, picked: [value] }, root);
   await next(root, { level: ['A step up'], size: ['Up to 50 people', '50 to 1,000 people'], matters: ['Learning', 'The people', 'Pay'], companies: 'Zerodha. I would go there for 30.' });
   assert.equal(row('matters').words, 'Learning and the people', 'two at most');
@@ -366,6 +370,7 @@ test('one page of taps for everybody: what they said already is not on it, and w
   assert.match(part('Company Size They Want'), /"Up to 50 people, or 50 to 1,000 people"/);
   assert.match(part('What They Would Trade'), /"Learning and the people matter most\. For these I would take a little less of the others: pay, hours and family, the product or a safe job"/);
   assert.match(part('Companies They Want'), /Told on [\d-]+: "Zerodha\."/, 'and no pay, as everywhere');
+  assert.match(wishes(root), /^- Zerodha$/m, 'whoever writes a letter reads what they want, and not my question or the day');
 
   const said = await meeting(t, { intro: noQuestions });
   await saveAnswer({ id: 'work', picked: ['ai'], said: 'staff engineer, at a startup' }, said);
@@ -373,13 +378,23 @@ test('one page of taps for everybody: what they said already is not on it, and w
   const known = viewMeeting(said).questions.filter((q) => q.page?.id === 'next' && q.known).map(({ id, words }) => [id, words]);
   assert.deepEqual(known, [['next:level', 'From the job titles you gave me'], ['next:size', 'From what you told me']]);
   const student = await meeting(t, { intro: { ...noQuestions, years: 0, employer: null } });
-  assert.deepEqual(viewMeeting(student).questions.find((q) => q.id === 'next:level').options.map(({ name }) => name), ['A job', 'An internship that can become a job', 'Either is fine']);
+  assert.deepEqual(viewMeeting(student).questions.find((q) => q.id === 'next:level').options.map(({ name }) => name), ['A job', 'An internship that can become a job', 'Either']);
+});
+
+test('what they went past has one name on the last page, and what they answered with nothing is an answer', async (t) => {
+  const root = await meeting(t, { intro: { ...noQuestions, questions: [{ kind: 'drains', ask: 'Which one do you want less of?', name: '', why: '', options: ['Night shifts', 'Old reports'] }] } });
+  for (const [id, value] of [['work', 'ai'], ['where', 'remote']]) await saveAnswer({ id, picked: [value] }, root);
+  await saveAnswer({ id: 'never', picked: [], said: '' }, root);
+  for (const id of ['pay', 'start', 'next:level', 'own1']) await saveAnswer({ id, skipped: true }, root);
+  const { questions } = viewMeeting(root);
+  assert.deepEqual(['pay', 'start', 'next:level', 'own1', 'work', 'where', 'never'].map((id) => questions.find((q) => q.id === id)).map(({ open }) => open), [true, true, true, true, false, false, false]);
+  assert.deepEqual([...new Set(questions.filter(({ open }) => open).map(({ words }) => words))], ['Left open']);
 });
 
 test('why they look is one more row of taps, goes where that is kept, and Today does not ask it again', async (t) => {
   const root = await meeting(t, { intro: noQuestions });
   const row = () => viewMeeting(root).questions.find((q) => q.id === 'next:leaving');
-  assert.deepEqual([row().page.id, row().many, Boolean(row().box), row().suggested, row().optional], ['next', true, true, [], true]);
+  assert.deepEqual([row().page.id, row().many, Boolean(row().box), row().suggested, row().optional], ['next', true, true, [], undefined], 'with nothing tapped Next says so, and Skip is the way past');
   for (const [id, value] of [['work', 'ai'], ['where', 'remote']]) await saveAnswer({ id, picked: [value] }, root);
   await saveAnswer({ rows: [{ id: 'next:leaving', picked: ['The pay', 'My job ended'], said: 'I get 14 lakh now. I want to build models again.' }] }, root);
   await settle({ start: () => {} }, root);
@@ -405,7 +420,9 @@ test('somebody without a job is asked when they can start in one line of the pag
   const between = { ...noQuestions, employer: null, jobs: [{ what: 'job', dates: 'Jun 2021 - Nov 2024' }] };
   const root = await meeting(t, { intro: between });
   const row = () => viewMeeting(root).questions.find(({ id }) => id === 'start');
-  assert.deepEqual([row().page.id, row().options.map(({ name }) => name), Boolean(row().box), row().optional], ['next', ['Now', 'In 1 month', 'In 3 months'], true, true]);
+  assert.deepEqual([row().page.id, row().options.map(({ name }) => name), Boolean(row().box), row().optional], ['next', ['Now', 'In 1 month', 'In 3 months'], true, undefined]);
+  const comesBack = (one) => viewMeeting(one).questions.find(({ id }) => id === 'next:leaving').options.some(({ value }) => value === 'I am coming back to work');
+  assert.deepEqual([comesBack(root), comesBack(await meeting(t, { intro: noQuestions }))], [true, false], 'after years away none of the other reasons is true');
   assert.deepEqual([roomFor({ intro: between }), roomFor({ intro: { ...between, start: 'June 2027' } })], [2, 2], 'it takes no page');
   await saveAnswer({ rows: [{ id: 'next:level', picked: ['The same level'], said: '' }, { id: 'start', picked: ['0'], said: '' }] }, root);
   assert.deepEqual([factsOf(loadMeeting(root)).notice, row().words], [0, 'Now']);
@@ -547,6 +564,11 @@ test('of many jobs the ones least alike are shown, the better one first', () => 
   const jobs = [job('a', 'startup', 'AI Engineer'), job('b', 'startup', 'AI Engineer'), job('c', 'startup', 'AI Engineer'), job('d', 'big_company', 'AI Engineer'), job('e', 'startup', 'Staff AI Engineer', 'Pune')];
   assert.deepEqual(unlike(jobs, facts({})).map(({ id }) => id).slice(0, 3), ['a', 'e', 'd']);
   assert.deepEqual(unlike(jobs, facts({ size: ['x'], level: ['x'] })).map(({ id }) => id).slice(0, 3), ['a', 'e', 'b'], 'what they have told me is no reason to show one more');
+});
+
+test('one tap never shuts out every product company, because that is most of them', () => {
+  const reasons = (employer_type) => reasonsAgainst({ company: 'Alder', title: 'Backend Engineer', read: { employer_type, workplace: 'remote' } });
+  assert.deepEqual([reasons('product_company'), reasons('startup')], [['Not this kind of work', 'Not this company'], ['No startups', 'Not this kind of work', 'Not this company']]);
 });
 
 test('a free answer fills every field it speaks of, and what it answered in passing is not asked again', async (t) => {
@@ -795,6 +817,8 @@ test('more work they say yes to in a second question comes on top of what they t
 test('the search cannot start without a country, so that question cannot be skipped', async (t) => {
   const root = await meeting(t, { intro: { ...intro, country: null, city: null, cities: [] } });
   await assert.rejects(saveAnswer({ id: 'where', skipped: true }, root), /cannot start looking/);
+  const asks = (one) => /write which country you live in\. Then I start to look/.test(viewMeeting(one).questions.find(({ id }) => id === 'where').why);
+  assert.deepEqual([asks(root), asks(await meeting(t))], [true, false], 'so it asks for the country, and only when the CV does not say it');
 });
 
 test('everything goes to the files Callback reads, marked with who said it, and private pay stays private', async (t) => {

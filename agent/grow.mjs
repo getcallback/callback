@@ -21,7 +21,7 @@ import { askClaude } from './claude.mjs';
 import { whoHires } from './companies.mjs';
 import { jobsOf, LISTED, partsOf, plain, withLink } from './cv-text.mjs';
 import { wordsNeverGiven } from './figures.mjs';
-import { droppedCredit, flat, historyLines, inHistory, inventedLink, inventedNumber, inventedQuote, MONTH, newNames, newWording, plainDigits, plainPauses, problems, sentences, standsIn, tookCredit, unknownName, unlinked } from './grounding.mjs';
+import { droppedCredit, flat, historyLines, inHistory, inventedLink, inventedNumber, inventedQuote, MONTH, newNames, newWording, opensAsDuty, plainDigits, plainPauses, problems, sentences, standsIn, tookCredit, unknownName, unlinked } from './grounding.mjs';
 import { loadJobs, viewOf } from './jobs.mjs';
 import { allKits, readJson, readText, writeWhole } from './kits.mjs';
 import { get } from './logos.mjs';
@@ -33,6 +33,7 @@ import { ownPermit } from './sponsor.mjs';
 import { STORY, storyProblems, storyWords } from './story.mjs';
 import { howFar, whereItStops } from './stuck.mjs';
 import { everythingTold, knownOf, theirWords } from './told.mjs';
+import { nobodyHas } from './too-new.mjs';
 import { bareForm } from './untrue.mjs';
 
 const CODE_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -103,9 +104,19 @@ export function readGaps(root = getCallbackRoot(), most = WORTH_NAMING, jobs = l
 const AROUND = /^(?:no|not|never|has|have|had|is|are|any|the|a|an|and|with|in|on|of|to|for|using|used?|run|shown?|your|cv|experience|knowledge|skills?|work(?:ed|ing)?|hands)$/i;
 /** A line about what they have not done, or would like to do. */
 const NOT_DONE = /\b(?:not|never|want|would|hope|plan(?:ning)? to|(?:am|still|now|started) learning)\b|n['’]t\b|(?:^\W*|[.:]\W+)(?:no|learning)\b/i;
+const doneLines = (root) => [...historyLines(theirWords(knownOf(root))), ...[readProfile(root).narrative?.superpowers ?? []].flat().map(String)].filter((line) => !NOT_DONE.test(line));
+/** What a post asks for that nobody can have, as the page of the job says it. `missing`: with no line of theirs about the tool, its name is a gap like any other. */
+export function tooManyYears(post, missing, root = getCallbackRoot()) {
+  const lines = doneLines(root);
+  const found = nobodyHas(post).map((one) => ({ ...one, shown: lines.some((line) => one.named.test(line)) }));
+  return {
+    says: found.map(({ tool, years, since, shown }) => `They ask for ${years} years of ${tool}. It came out in ${since}, so nobody has that.${shown ? ' Say what you have built with it.' : ''}`),
+    missing: [...missing.filter((line) => !found.some(({ shown, tool }) => shown && line === tool)), ...found.filter(({ shown, named }) => !shown && !missing.some((line) => named.test(line))).map(({ tool }) => tool)],
+  };
+}
 /** What I missed when I read a post, without what one line of theirs shows by now. A word that their line does not have, as in "Kubernetes in production" or "5 years of Kubernetes", keeps it. */
 export function stillMissing(missing, root = getCallbackRoot()) {
-  const lines = [...historyLines(theirWords(knownOf(root))), ...[readProfile(root).narrative?.superpowers ?? []].flat().map(String)].filter((line) => !NOT_DONE.test(line)).map((line) => ({ line, has: extractSkills(line) }));
+  const lines = doneLines(root).map((line) => ({ line, has: extractSkills(line) }));
   return missing.filter((gap) => {
     const skills = [...extractSkills(gap)];
     const more = (gap.match(/[\p{L}\p{N}][\p{L}\p{N}.+#]*/gu) ?? []).filter((word) => !AROUND.test(word) && !extractSkills(word).size);
@@ -247,7 +258,7 @@ function blocks(cv) {
   return found;
 }
 
-/** Past the first few lines nobody reads closely, and more questions than this about one CV is an exam. */
+/** A first look at a CV is short, about half a minute in one test, and more questions than this about one CV is an exam. */
 const WORTH_ASKING = 3;
 const SHARE = /\d[\d.,]*\s*(?:%|percent\b|x\b|times\b)|\b(?:halved?|doubled|tripled|twice)\b/gi;
 const COUNTED = /(?<![\p{L}\d.-])(?!(?:19|20)\d\d\b|1\b(?![.,]\d))\d/u; // not the 3 in S3, a year, or "one of"
@@ -377,6 +388,7 @@ export function wrongEntries(entries, { cv, theirs, roles = rolesOf(cv) }) {
   const beside = (e) => [e.instead, ...e.facts.flatMap(({ quote }) => [quote, ...historyLines(theirs).filter((line) => flat(line).includes(flat(quote)))])].filter(Boolean).join('\n');
   const bigger = (e) => promoted(e.entry, beside(e)) ?? hardened(e.entry, beside(e)) ?? (LISTS.test(e.section) ? null : tookCredit(e.entry.split('\n').filter((line) => LISTED.test(line) || !e.entry.includes('\n')), theirs));
   return inventedQuote(entries.flatMap((e) => e.facts.map((f) => f.quote)), theirs)?.replace('the post', 'what they gave')
+    ?? opensAsDuty(entries.filter((e) => !e.instead && !LISTS.test(e.section)).flatMap((e) => e.entry.split('\n')), historyLines(theirs)) // one that takes the place of a line keeps all its words
     ?? inventedNumber(Object.fromEntries(entries.map((e) => [e.title, e.entry])), own) ?? wordsNeverGiven(entries.map((e) => e.entry), own)
     ?? inventedLink(entries.map((e) => e.entry).join('\n'), own)
     ?? entries.map(bigger).find(Boolean) ?? unknownName(entries.map((e) => e.entry.replace(/\s--\s/g, ': ')), `${own}\n${cv}\n${own.replaceAll('.', ' ')}`); // a link to github.com names GitHub
@@ -506,7 +518,7 @@ export async function proposeFromAnswers(answers, root = getCallbackRoot(), ask 
           || (role && !roles.includes(role) && `"${role}" is not one of the jobs on the CV. Copy one from the list exactly, or use null.`)
           || (entry.trim().includes('\n') && `"${entry}" is more than one line. Give one line for each entry.`)
           || (long > TWO_LINES && `"${entry}" has ${long} characters, and two printed lines hold ${TWO_LINES}. Say it shorter.`)
-          || notWork([entry]) || promoted(entry, own) || hardened(entry, `${said}\n${instead ?? ''}`) || (instead && dropped(entry, instead))
+          || notWork([entry]) || opensAsDuty([entry]) || promoted(entry, own) || hardened(entry, `${said}\n${instead ?? ''}`) || (instead && dropped(entry, instead))
           || (instead && droppedCredit([entry], [instead])) || tookCredit([entry], told, instead ?? answers[about - 1]?.line ?? '')
           || inventedQuote(facts.map(({ quote }) => quote), theirs)?.replace('the post', 'what they said')
           || inventedNumber({ 'the line': entry }, theirs) || wordsNeverGiven([entry], theirs) || inventedLink(entry, theirs) || unknownName([entry], theirs)

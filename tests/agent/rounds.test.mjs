@@ -115,9 +115,30 @@ test('what the company wrote comes before the usual rounds, and what it rules ou
 });
 
 test('reading code, coding with AI and a recorded interview are heard, and an AI job is not taken for one', () => {
-  const round = { 'Code comprehension round with Gemini': 'debug', 'Codebase navigation': 'debug', 'Merge request review': 'debug', 'AI-native interview': 'coding', 'AI-enabled coding interview': 'coding', 'One-way video interview on HireVue': 'recorded', 'Pre-recorded video questions': 'recorded', 'An AI interviewer will ask you a few questions': 'recorded', 'AI screening call': 'recruiter' };
+  const round = { 'Code comprehension round with Gemini': 'debug', 'Codebase navigation': 'debug', 'Merge request review': 'debug', 'AI-native interview': 'withai', 'AI-enabled coding interview': 'withai', 'Solve a small task with your own AI tools while we watch': 'withai', 'Pair with us using Cursor or Claude Code': 'withai', 'Live coding': 'coding', 'One-way video interview on HireVue': 'recorded', 'Pre-recorded video questions': 'recorded', 'An AI interviewer will ask you a few questions': 'recorded', 'AI screening call': 'recruiter' };
   assert.deepEqual(Object.fromEntries(Object.keys(round).map((line) => [line, ids(roundsIn(line, 'backend')).join()])), round);
-  for (const line of ['Interview with an AI engineer', 'AI interview questions at this company', 'This call will be recorded', 'There is one way to prepare']) assert.deepEqual(roundsIn(line, 'backend'), [], line);
+  for (const line of ['Interview with an AI engineer', 'AI interview questions at this company', 'This call will be recorded', 'There is one way to prepare', 'Using AI tools is not allowed.', 'Please do not use Cursor or Copilot', 'Don’t use Cursor or Copilot in this round', 'Use of Copilot is not permitted', 'Please refrain from using AI tools during the interview.', 'we ask candidates to avoid using AI tools in interviews', 'Applicants using AI tools during interviews will be rejected', 'Using Copilot, Cursor or other assistants during our interviews leads to a rejection.', 'We may use AI tools to support parts of the hiring process, such as reviewing applications.', 'We use AI tools to screen applications', 'Interview with the Cursor team']) assert.deepEqual(roundsIn(line, 'backend'), [], line);
+  assert.deepEqual([ids(roundsIn('Pair programming with Copilot switched off', 'backend')), ids(roundsIn('Hands-on SQL using a cursor and window functions', 'data'))], [['coding'], ['sql']]);
+  assert.deepEqual(ids(roundsIn('Round 1 is data structures without AI, round 2 is AI-assisted coding', 'backend')), ['dsa', 'withai'], 'a ban in one round is none in the other');
+});
+
+test('a round on work with AI tools is expected when somebody names it, or when the post asks for such work', () => {
+  const known = { track: 'backend', level: 'mid' };
+  const from = (more) => likelyRounds({ ...known, ...more }).find(({ id }) => id === 'withai') ?? null;
+  assert.equal(from({}), null);
+  const wants = '- Daily work with AI coding assistants, and Python';
+  assert.deepEqual(from({ post: `What you bring\n${wants}\n` }), { id: 'withai', from: 'post', said: wants.slice(2), link: null, held: null });
+  const study = ['A call with the hiring manager', 'One system design session'];
+  assert.deepEqual(likelyRounds({ ...known, post: wants, study }).map(({ id }) => id), ['manager', 'withai', 'design', 'pay'], 'the first call stays first');
+  assert.equal(from({ wrote: ['You share your screen and use your own AI tools.'] }).from, 'you');
+  assert.equal(from({ reports: [{ fact: 'The second round is AI-assisted coding on a screen share.', source: 'https://example.com/a' }] }).link, 'https://example.com/a');
+  assert.equal(from({ post: wants, told: '1. System design\n2. Hiring manager' }), null, 'what the company told them beats the post');
+  for (const post of ['We are an AI-native company.', 'You build AI tools for clinics.', 'Our customers use AI tools every day.', 'We compete with Cursor.', 'Lists with cursor-based pagination.', 'You work with AI engineers.', 'You must not use AI tools for our test.', 'We may use AI tools to support parts of the hiring process, such as reviewing applications.', 'Experience with database cursor handling', 'Applicants using AI tools during interviews will be rejected']) assert.equal(from({ post }), null, post);
+  for (const track of Object.keys(TRACKS)) {
+    const round = roundFor('withai', { track });
+    for (const part of [/hand over/, /check in the answer/, /stop using the tool/, /never be pasted in/, /what it costs/, /Press on the weak place/]) assert.match(round.ask, part, track);
+    assert.deepEqual([round.listens.length, round.code ?? false], [3, false], 'nothing is run, so there is no editor');
+  }
 });
 
 test('one line names one round, and machine coding depends on the work', () => {

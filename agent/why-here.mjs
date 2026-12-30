@@ -2,6 +2,7 @@
 import { extractSkills } from '../engine/skill-extract.mjs';
 import { cutText } from '../engine/lib/cut-text.mjs';
 import { unmarked } from '../engine/posting-guard.mjs';
+import { newThere, whenWords, worksOn } from '../web/src/lib/new-there.mjs';
 import { longDate } from '../web/src/lib/you/start.mjs';
 import { whoHires } from './companies.mjs';
 import { guessedPronoun, inventedNumber, nameIn, problems, sentences, sharedWords } from './grounding.mjs';
@@ -33,8 +34,8 @@ const short = (quote) => cutText(quote.replace(/\s+/g, ' ').trim(), QUOTE);
 const dayOf = (at) => (/^\d{4}-\d{2}-\d{2}/.test(at ?? '') ? longDate(at.slice(0, 10)) : null);
 
 const hasOf = (read) => (read?.must_have ?? []).join('; ');
-/** All that is known of one job, a line for each thing. The days are dates, because the sentence is read for days. `marks`: what I gave it, which no sentence repeats. */
-export function factsOf({ title, company, place, score, read, musts, known, trust, estimate, posted }, isNamed) {
+/** All that is known of one job, a line for each thing. The days are dates, because the sentence is read for days. `marks`: what I gave it, which no sentence repeats. `research`: what I read about the employer. */
+export function factsOf({ title, company, place, score, read, musts, known, trust, estimate, posted }, isNamed, research = null) {
   const { fit, contract, hours } = read;
   const lines = [
     `What they would do: ${read.summary}`,
@@ -47,6 +48,8 @@ export function factsOf({ title, company, place, score, read, musts, known, trus
     contract && `Contract: ${KINDS[contract.kind]}${contract.months ? `, ${contract.months} months` : ''} ("${short(contract.quote)}")`,
     read.ends && `It ends ${read.ends}`,
     hours && `Hours: ${HOURS[hours.kind]} ("${short(hours.quote)}")`,
+    read.close_to && `The work is on ${worksOn(read.close_to)} ("${short(read.close_to.quote)}")`,
+    ...newThere(research).map(({ fact, when }) => `New there, ${dayOf(when) ?? whenWords(when)}: ${short(fact)}`),
     `Posted: ${dayOf(posted) ?? 'no date'}`,
     dayOf(read.closes_on) && `The last day to apply: ${dayOf(read.closes_on)}`,
     known.length && `They know somebody there: ${known.slice(0, 3).join(', ')}`,
@@ -60,7 +63,7 @@ export function factsOf({ title, company, place, score, read, musts, known, trus
   };
 }
 
-const PLACE = /^\W*(?:the )?(?:first(?! (?:[\w-]+ ){0,2}(?:engineer|hire)\b)|second|third|fourth|fifth|sixth|last(?! day)|number \w+|no\. ?\d+)\b|\b(?:before|after|ahead of|above|below|than|unlike|of) (?:all |any |most )?(?:of )?(?:the |these |those )?(?:others?|rest)\b|\bthe only (?:job|place|company|post|role|(?:one )(?:where|that|with|which|here|in|of))\b|\b(?:this|the|my|your) (?:short)?list\b|\bany other (?:job|one|company|post|role)\b|\b(?:look|go|start) (?:here|at this(?: one| job)?|with this(?: one| job)?) (?:first|before)\b/i;
+const PLACE = /^\W*(?:the )?(?:first(?! (?:[\w-]+ ){0,2}(?:engineer|hire)\b)|second|third|fourth|fifth|sixth|last(?! day)|number \w+|no\. ?\d+)\b|\b(?:before|after|ahead of|above|below|than|unlike|of) (?:all |any |most )?(?:of )?(?:the |these |those )?(?:others?|rest)\b|\bthe only (?:job|place|company|post|role|(?:one )(?:where|that|with|which|here|in|of))\b|\b(?:this|the|my|your) (?:short)?list\b|\bany other (?:job|one|company|post|role)\b|\b(?:look|go|start) (?:here|at this(?: one| job)?|with this(?: one| job)?) (?:first|before)\b|\b(?:this|it)(?: (?:one|job|role|post))?(?: (?:should|would|still|also|just))* (?:comes?|go(?:es)?|is|be|stands?|ranks?|belongs?) (?:(?:the )?(?:first|second|third|fourth|fifth|last)\b(?!-| (?:of all|day|(?:[\w-]+ ){0,2}(?:engineer|hire))\b)|(?:at|near) the (?:top|bottom|end)\b|on top\b(?! of))|\b(?:best|better|top|strongest|closest) (?:\w+ )?(?:(?:job|one|role|post|opening)\b|(?:of|among) (?:the|these|those|all|them|your|my)\b)/i;
 const MARK = /\bscor(?:e|es|ed)\b|\b(?:mark|rating) of\b|\brated\b|\bout of (?:5|five)\b|\b(?:best|top|strongest|closest|better|perfect|ideal) (?:match|fit|choice|pick|option|bet|chance)\b|\bfits? you(?:r \w+)? (?:best|better)\b/i;
 const DAY = /\b(?:today|tomorrow|yesterday|tonight|(?:this|next|last) (?:week|month|morning|evening|weekend)|(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day)|(?:days?|weeks?|hours?) (?:ago|left|old)|(?:in|within) (?:the )?(?:next |last )?(?:an?|\w+) (?:days?|weeks?|hours?)|(?:just|recently|newly|freshly) (?:posted|opened|published|listed|put up))\b/gi;
 const PRIVATE = /\b(?:your (?:\w+ )?(?:manager|boss)|(?:leav(?:e|ing)|get(?:ting)? (?:away|out)|away) (?:from |of )?(?:your|where you)|laid off|fired|let go|quit|resign\w*|panic|anxi\w*|depress\w*|burn\w*[ -]?out|stress\w*|therapy|ill(?:ness)?|sick\w*|disab\w*|health|pregnan\w*|divorc\w*|child(?:ren)?|kids?|sons?|daughters?|family|husband|wife|parents?|mother|father|you (?:would|could|can) (?:take|accept|settle|live with)|pay\w* [^.;]*\bthan you\b|your (?:lowest|minimum|current|present) (?:pay|salary))\b/gi;

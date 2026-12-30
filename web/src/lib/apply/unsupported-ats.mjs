@@ -52,3 +52,9 @@ export async function unsupportedInAppAts(url, opts = {}) {
   if (!host) return null;
   return { vendor: "handoff", label: host, postingUrl: new URL(String(url).trim()).href };
 }
+
+/** Whether this is the address of a job board I know, and not only of any site. @param {string} url */
+export async function isJobBoard(url) {
+  const { atsVendorOf } = await loadRules();
+  return !(atsVendorOf(url) ?? ".").includes("."); // a site it does not know keeps its host for a name
+}

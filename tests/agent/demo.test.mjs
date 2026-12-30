@@ -40,6 +40,21 @@ test('the best jobs of the demo stand in the order I would look at them, each wi
   assert.deepEqual(best(), shown);
 });
 
+test('what is new at an employer of the demo, and what its study says of it, would pass the check on a real one', async () => {
+  const [{ checkResearch }, { checkEvaluation }, { allResearch }, { newThere, sizeOf }] = await Promise.all(['../../agent/research.mjs', '../../agent/evaluate.mjs', '../../agent/companies.mjs', '../../web/src/lib/new-there.mjs'].map((file) => import(file)));
+  const all = [...allResearch(root).values()];
+  const news = all.flatMap(({ new_there }) => new_there);
+  assert.deepEqual([news.length, all.flatMap((one) => newThere(one)).length], [3, 3], 'and none of it is old');
+  assert.equal(checkResearch({ new_there: news }, news.map(({ source, quote, when }) => `${source} ${when} ${quote}`).join('\n')), null);
+  assert.deepEqual([...new Set(all.map(sizeOf))].sort(), ['About 140 people', 'About 60 people']);
+  const studies = loadApplications(root).map(({ n, job_id }) => ({ post: loadPost(job_id, root), ...loadKit(n, root) }));
+  for (const { company, post, evaluation: { close_to, try_first, ...rest }, research } of studies) {
+    const about = { post, about: '', pages: Object.values(research).flat().map(({ source }) => source), last: true };
+    assert.equal(checkEvaluation({ ...rest, close_to, try_first, needs: [], fit_why: null, pay: null }, about), null, company);
+  }
+  assert.equal(studies.filter(({ evaluation }) => evaluation.try_first).length, 1);
+});
+
 test('the CV in the demo passes every check a real one goes through, and so do the lines found for it', async () => {
   const { buildCv, cvFiles, sameOpening, unproven } = await import('../../agent/cv.mjs');
   const { wrongEntries } = await import('../../agent/grow.mjs');

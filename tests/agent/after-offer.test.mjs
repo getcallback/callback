@@ -8,7 +8,7 @@ import test, { mock } from 'node:test';
 const root = mkdtempSync(path.join(os.tmpdir(), 'callback-after-offer-'));
 process.env.CALLBACK_ROOT = root;
 mock.timers.enable({ apis: ['Date'], now: new Date('2027-01-05T10:00') });
-const { saveSettle, settling } = await import('../../agent/settle.mjs');
+const { followSigning, saveSettle, settling, signedFor } = await import('../../agent/settle.mjs');
 const { loadKit, saveKit } = await import('../../agent/kits.mjs');
 const { loadApplications, openOffers } = await import('../../agent/applications.mjs');
 const { screenNow, todayNow, whileAway } = await import('../../agent/today.mjs');
@@ -135,7 +135,124 @@ test('two offers at once: what I sent, who waits, and the no to the second one',
   assert.equal(whyEnded({ messages: [{ purpose: 'withdraw', at: '2027-01-20T10:00:00Z' }] }, 'Discarded').reason, 'I took another job', 'and nobody asks why it ended');
 });
 
-test('the company they work for makes an offer too, and they stay: the others hear it, and nothing speaks of a first day or a notice', () => {
+test('an offer made on the phone: first the note that asks for it in writing, then it is their turn, and after the day they named I ask again', () => {
+  person();
+  on('2027-01-06');
+  tracker([1, 'Brindle', 'Offer']);
+  const call = { at: '2027-01-06T04:31:00Z', logged: 0, kept: '2027-01-06T04:32:00Z', kind: 'offer', call: true, answer: true, text: 'They want to hire me. The letter comes by Friday.' };
+  const note = { at: '2027-01-06T04:33:00Z', purpose: 'reply', channel: 'Email', subject: '', body: 'Could you send it in writing?', logged: 0 };
+  const says = (messages, sent) => {
+    saveKit('1', { company: 'Brindle', title: 'AI Engineer', hear_by: '2027-01-08', replies: [call], messages }, root);
+    const [[{ next, yours, draft }], { next: first, waiting }] = [list(sent), top(sent)];
+    return [next, yours, draft, first.title, first.why, first.button, waiting.length];
+  };
+  assert.deepEqual(says([]), ['Ask for it in writing', true, null, 'Ask Brindle for the offer in writing.', 'They are waiting for you. You talked today.', 'Write it', 0]);
+  assert.deepEqual(says([note]), ['Ask for it in writing', true, note.at, 'Your note to Brindle is ready.', 'They are waiting for you. You talked today.', 'Read your message and send it', 0]);
+  const sent = { 1: [['2027-01-06', 'Your note after the call']] };
+  const wait = says([note], sent);
+  assert.deepEqual(wait, ['Wait for their answer', false, null, 'You are waiting for Brindle.', 'They said they would write by Fri 8 Jan. When it comes in writing, paste it in.', 'Paste the offer', 0]);
+  on('2027-01-11');
+  assert.deepEqual(says([note], sent).slice(0, 4), ['Ask for news', true, null, 'Ask Brindle for news.']);
+  saveKit('1', { replies: [{ ...call, at: '2027-01-11T04:31:00Z', call: undefined, text: 'Your offer is attached.' }, call] }, root);
+  assert.deepEqual([list(sent)[0].next, top(sent).next.title], ['Paste the offer', 'Brindle made you an offer.'], 'now it is there in writing');
+});
+
+test('once they have resigned, no other offer speaks of the day to resign by', () => {
+  person({ days: 30 });
+  on('2027-01-06');
+  tracker([1, 'Brindle', 'Hired'], [2, 'Paperlantern', 'Offer']);
+  offer('1', 'Brindle', { start_on: '2027-03-01' });
+  offer('2', 'Paperlantern', { start_on: '2027-03-01', answer_by: '2027-01-12' });
+  const leaving = () => list().find(({ company }) => company === 'Paperlantern').offer.figures.leaving;
+  assert.deepEqual([Boolean(leaving().resign_by), leaving().resigned], [true, undefined]);
+  saveSettle('1', { resigned_on: '2027-01-05' }, root);
+  assert.deepEqual(leaving(), { mine: 30, last_day: '2027-02-04', resign_by: null, short_by: 0, resigned: true });
+  saveSettle('1', { last_day: '2027-03-10' }, root);
+  assert.deepEqual([leaving().last_day, leaving().short_by], ['2027-03-10', 10], 'the day they agreed on counts');
+  on('2027-03-11');
+  assert.equal(leaving().resigned, undefined, 'they work at Brindle by now, and its notice is another one');
+});
+
+test('an email that says yes without a figure is like the call: I ask for the letter, and nobody is told to paste what has not come', () => {
+  person();
+  on('2027-01-06');
+  tracker([1, 'Brindle', 'Offer']);
+  const says = (text, sent) => {
+    saveKit('1', { company: 'Brindle', title: 'AI Engineer', hear_by: null, replies: [{ at: '2027-01-06T04:31:00Z', logged: 0, kept: '2027-01-06T04:32:00Z', kind: 'offer', answer: true, text }], messages: [] }, root);
+    const [[{ next }], { next: first }] = [list(sent), top(sent)];
+    return [next, first.title, first.button];
+  };
+  const [yes, paste] = ['We want to hire you! The letter follows next week.', ['Paste the offer', 'Brindle made you an offer.', 'Paste the offer']];
+  assert.deepEqual(says(yes), ['Ask for it in writing', 'Ask Brindle for the offer in writing.', 'Write it']);
+  assert.deepEqual(says(yes, { 1: [['2027-01-06', 'Your reply']] }), ['Wait for their answer', 'You are waiting for Brindle.', 'Paste the offer']);
+  for (const text of ['We want to hire you. The letter is attached.', 'Wir freuen uns auf Sie. Den Vertrag finden Sie anbei.', 'We offer you the job at ₹48 lakh a year.', undefined]) assert.deepEqual(says(text), paste, text);
+});
+
+test('an offer that they take back: no last day is left of it, and no other company hears of it', () => {
+  person();
+  on('2027-01-07');
+  tracker([1, 'Brindle', 'Offer'], [2, 'Paperlantern', 'Interview']);
+  offer('1', 'Brindle', { answer_by: '2027-01-08' });
+  saveKit('2', { company: 'Paperlantern', title: 'AI Engineer', sooner: { offer: '1', on: '2027-01-06' } }, root);
+  const says = () => { const [{ answer_by }, { in_hand }] = [...list()].sort((a, b) => a.n - b.n); return [top().next.title, answer_by, in_hand?.company ?? null, openOffers(list()).length]; };
+  assert.deepEqual(says(), ['Brindle wants your answer tomorrow.', '2027-01-08', 'Brindle', 1]);
+  const no = { at: '2027-01-07T04:31:00Z', logged: 0, kept: null, kind: 'rejection', text: 'We have to take the offer back.' };
+  saveKit('1', { replies: [no] }, root);
+  assert.deepEqual(says(), ['Brindle wrote to you.', null, null, 0]);
+  assert.doesNotMatch(JSON.stringify(top()), /8 January|want your answer/);
+  saveKit('1', { replies: [{ ...no, scam: ['It asks for money.'] }] }, root);
+  assert.equal(list().find(({ n }) => n === '1').answer_by, '2027-01-08', 'a scam in their name takes nothing back');
+});
+
+test('once they said yes to an offer, nobody else is asked to answer faster', () => {
+  person();
+  on('2027-01-06');
+  tracker([1, 'Brindle', 'Offer'], [2, 'Paperlantern', 'Interview'], [3, 'Fernbank', 'Interview']);
+  offer('1', 'Brindle', { answer_by: '2027-01-20' });
+  saveKit('2', { company: 'Paperlantern', title: 'AI Engineer', sooner: { offer: '1', on: '2027-01-06' } }, root);
+  saveKit('3', { company: 'Fernbank', title: 'AI Engineer' }, root);
+  const hurried = (sent) => { const all = list(sent); return [openQuestions({ applications: all, jobs: [] }, root).some(({ kind }) => kind === 'sooner'), all.find(({ n }) => n === '2').message?.purpose === 'sooner']; };
+  assert.deepEqual([hurried(), hurried({ 1: [['2027-01-06', 'Your yes to the offer']] })], [[true, true], [false, false]]);
+});
+
+test('they sign, and then sign for a better one: the newest counts everywhere, and the first company hears that they will not start', async () => {
+  person();
+  on('2027-01-06');
+  offer('1', 'Brindle', { start_on: '2027-04-01' });
+  offer('2', 'Paperlantern', { start_on: '2027-04-12' });
+  tracker([1, 'Brindle', 'Hired'], [2, 'Paperlantern', 'Offer']);
+  const better = (sent) => { const all = list(sent); return [all.find(({ n }) => n === '2').message?.purpose, openQuestions({ applications: all, jobs: [] }, root).some(({ kind }) => kind === 'others')]; };
+  put('data/status-log.tsv', '1\t2027-01-05\tOffer\tHired\tset-status\t\n');
+  const yes = (day) => better({ 2: [[day, 'Your yes to the offer']] });
+  assert.deepEqual([better(), yes('2027-01-05'), yes('2027-01-06')], [['withdraw', true], ['withdraw', true], [undefined, false]], 'after they signed they said yes to the better one, so nobody tells it no');
+  tracker([1, 'Brindle', 'Hired'], [2, 'Paperlantern', 'Hired']);
+  saveSettle('1', { resigned_on: '2027-01-05' }, root);
+  for (const n of ['1', '2']) saveKit(n, { promised: [{ what: 'Send my references', by: null, on: '2027-01-05', done: null }] }, root);
+  for (const id of ['papers', 'handover', 'check', 'promise-1']) saveSettle('1', { done: { id, on: true } }, root);
+  // The day is the same, and the first one was closed and opened again since.
+  put('data/status-log.tsv', ['1\t2027-01-06\tOffer\tHired', '2\t2027-01-06\tOffer\tHired', '1\t2027-01-06\tHired\tDiscarded', '1\t2027-01-06\t-\t-'].map((line) => `${line}\tset-status\t\n`).join(''));
+  await followSigning(root, { row: '2', start: () => {} });
+  const [brindle, paperlantern] = [...list()].sort((a, b) => a.n - b.n);
+  assert.deepEqual([signedFor(list(), root).company, brindle.signed_with, paperlantern.signed_with], ['Paperlantern', 'Paperlantern', null]);
+  assert.deepEqual(grouped(list()).map(({ title, items }) => [title, items.map(({ company, next }) => [company, next])]), [['Signed', [['Paperlantern', 'Signed']]], ['Waiting for you', [['Brindle', 'Tell them you will not start']]]]);
+  const { next, waiting } = top();
+  assert.match(next.title, /^Your last day at Kitebird Labs is /, 'they said already that they resigned');
+  assert.deepEqual(settling('2', 'Paperlantern', root).done, ['papers', 'handover', 'check'], 'what is theirs, or of the job they leave, is ready for the second company too, and what the first one waits for is not');
+  assert.deepEqual(waiting.map(({ title, button }) => [title, button]), [['Tell Brindle that you will not start there.', 'Tell them you will not start']]);
+  assert.match(waiting[0].why, /read what your contract with Brindle says about leaving before the first day/);
+  tracker([1, 'Brindle', 'Discarded'], [2, 'Paperlantern', 'Hired']);
+  assert.deepEqual(openQuestions({ applications: list(), jobs: [] }, root).filter(({ what }) => /still leaving/.test(what)), [], 'and nobody asks if they still leave');
+
+  // A year on they are still there, and sign for a third one.
+  on('2028-01-10');
+  offer('3', 'Oakline', { start_on: '2028-06-01' });
+  tracker([1, 'Brindle', 'Discarded'], [2, 'Paperlantern', 'Discarded'], [3, 'Oakline', 'Hired']);
+  await followSigning(root, { row: '3', start: () => {} });
+  const { stage, resigned_on } = settling('3', 'Oakline', root);
+  assert.deepEqual([stage, resigned_on], ['resign', null], 'a resignation whose last day is over is not this one');
+});
+
+test('the company they work for makes an offer too, and they stay: the others hear it, and nothing speaks of a first day or a notice', async () => {
   person({ days: 60 });
   on('2027-01-06');
   const ends = (kitebird, brindle) => tracker([1, 'Brindle', brindle], [2, 'Kitebird Labs', kitebird], [3, 'Paperlantern', 'Interview']);
@@ -159,12 +276,14 @@ test('the company they work for makes an offer too, and they stay: the others he
 
   ends('Hired', 'Offer');
   const screen = todayNow({ applications: list(), jobs: [], schedule: null }, root);
-  const [talk, no] = [screen.next, ...screen.waiting];
-  assert.deepEqual([talk.company, no.title, screen.signed], ['Paperlantern', 'Brindle still waits for your answer.', { n: '2', company: 'Kitebird Labs', keeps: true }]);
+  const talk = screen.next;
+  assert.deepEqual([talk.company, screen.waiting, screen.signed], ['Paperlantern', [], { n: '2', company: 'Kitebird Labs', keeps: true }], 'the question writes the no to Brindle with one press, so it is no step as well');
   assert.match(talk.why, /^You are staying at Kitebird Labs\. If you do not go, tell them soon/);
-  assert.match(no.why, /You are staying at Kitebird Labs\. Once what you agreed there is in writing, tell them no\.$/);
   assert.deepEqual(screen.questions.map(({ what }) => what), ['Shall I write to Brindle and Paperlantern that you are staying where you are?']);
-  const all = JSON.stringify([screen, list().map(({ message, next }) => [message, next]), settling('2', 'Kitebird Labs', root)]);
+  await answerQuestion('others:2', { value: 'no' }, root);
+  const { waiting: [no] } = todayNow({ applications: list(), jobs: [], schedule: null }, root);
+  assert.deepEqual([no.title, no.why], ['Brindle still waits for your answer.', 'You are staying at Kitebird Labs. Once what you agreed there is in writing, tell them no.'], 'who writes it alone is told by when');
+  const all = JSON.stringify([screen, no, list().map(({ message, next }) => [message, next]), settling('2', 'Kitebird Labs', root)]);
   assert.doesNotMatch(all, /You signed|another job|first day|90 days|last day|resign|notice|42/i);
   assert.equal(whyEnded({ messages: [{ purpose: 'withdraw', stays: true, at: '2027-01-06T10:00:00Z' }] }, 'Discarded').reason, 'I stayed in my job');
 
@@ -225,6 +344,19 @@ test('the signing falls through: nobody is told to say goodbye any more, and a c
   assert.equal(says('Hired')[0], 'Reply to them', 'the same when they look again');
   saveSettle('1', { looking: false }, root);
   assert.deepEqual(says('Hired'), goodbye, 'and it is there again once they sign');
+});
+
+test('a step leaves Today only for the question they see: one that waits behind another hides no answer day', async () => {
+  person({ days: 30 });
+  on('2027-01-06');
+  tracker([1, 'Brindle', 'Hired'], [2, 'Paperlantern', 'Offer']);
+  offer('1', 'Brindle', { start_on: '2027-03-01' });
+  offer('2', 'Paperlantern', { answer_by: '2027-01-12' });
+  saveSettle('1', { resigned_on: '2027-01-05' }, root);
+  const now = () => { const { next, waiting, questions } = todayNow({ applications: list(), jobs: [], schedule: null }, root); return [questions.map(({ kind }) => kind), [next, ...waiting].filter(({ company }) => company === 'Paperlantern').length]; };
+  assert.deepEqual(now(), [['settle', 'others'], 1]);
+  await answerQuestion(todayNow({ applications: list(), jobs: [], schedule: null }, root).questions[0].id, { value: 'yes' }, root);
+  assert.deepEqual(now(), [['others'], 0]);
 });
 
 test('laid off: the new job keeps its place while another offer waits for a no', () => {

@@ -26,6 +26,9 @@ export function whyNot({ place, only, pay, not }, { home, remote, least }) {
   return null;
 }
 
+/** The jobs by what matters most, the highest first. Where that says nothing of two of them, they stay in the order of the work. @param {HTMLElement[]} jobs @param {string} most */
+export const inOrder = (jobs, most) => [...jobs].sort((a, b) => (b.dataset[most] ?? 0) - (a.dataset[most] ?? 0));
+
 /** Names that a line of a CV can claim. The app knows thousands of them. */
 const TOOLS = ['Airflow', 'Azure', 'BigQuery', 'C++', 'Cassandra', 'Databricks', 'Django', 'DynamoDB', 'Flink', 'Flask', 'GCP', 'GraphQL', 'Hadoop', 'Java', 'JavaScript', 'Kafka', 'Kotlin', 'Kubernetes', 'MongoDB', 'MySQL', 'Next.js', 'Node.js', 'RabbitMQ', 'React', 'Ruby', 'Rust', 'Scala', 'Snowflake', 'Spark', 'Swift', 'TensorFlow', 'Terraform', 'TypeScript', 'Vue'];
 /** Somebody who led the work has not led people: a word such as "with" in between ends it. */

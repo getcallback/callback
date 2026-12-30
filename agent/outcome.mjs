@@ -42,6 +42,7 @@ export const statusesBefore = (row, root = getCallbackRoot()) => parseStatusLogS
 
 /** How far it got, as far as I can tell. A call counts once it has been: not while it is ahead, and not when their no came before it. `before`: what its status was, which they may have set without telling me a day. */
 export function stageReached(kit, sessions = [], before = []) {
+  if (kit?.offer || before.some((status) => /^offer$/i.test(status))) return STAGES[4]; // whoever makes an offer has no round left
   const [no, task] = [theirNo(kit), kit?.replies?.find((reply) => reply.kept && reply.test)];
   const real = sessions.filter((session) => session.kind === 'real' && Number(session.job?.n) === Number(kit?.n));
   const held = Boolean(kit?.interview_on) && !isBooked(kit) && !(no && beforeTalk(kit, no.at));

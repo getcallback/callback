@@ -12,7 +12,7 @@ Give up to three people, with the one to write to first at the top. That is the 
 
 ## How to work
 
-- When `<post_says>` names somebody, look for that person first.
+- When `<post_says>` names somebody, look for that person first. Then for whoever `<new_leaders>` names, when this job is in their team or they lead all of engineering in a small company.
 - Then look for who leads the work: the job post, the company's team page, handbook and engineering blog, its people's talks, papers and code. Then look for a recruiter there. A search for a job title and the company's name often shows public profiles with the name, the title and the place. About 4 to 6 searches cover it. Stop when you have a lead and a recruiter you are sure of.
 - They work there now. Leave out anyone a result says has left. When the newest page that names them is more than two years old, look for a newer one, and leave them out when there is none.
 - Make sure each page is about this company and not another with a similar name.

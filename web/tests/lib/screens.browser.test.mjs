@@ -1,10 +1,14 @@
 // Every screen, on the made-up engineer's data, in light, dark and at phone size.
 // Run it with `npm run build`, then `npm run test:browser screens`.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { loadApplications } from "../../../agent/applications.mjs";
 import { change, freshTurn, startPractice } from "../../../agent/interview.mjs";
+import { addTest } from "../../../agent/test-task.mjs";
+import { localToday } from "../../../engine/lib/local-today.mjs";
 import { liveServerSkip } from "../helpers/live-server.mjs";
 
 const url = process.env.SCREENS_TEST_URL;
@@ -706,7 +710,7 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     const [why, fits, against] = [await top(/^You know Noor Ashby and Omar Finch there/), await top("Why it fits"), await top("Why it may not fit")];
     assert.ok(why < fits && against < 400, "all three are in sight at once");
     assert.equal(await job.getByText(/^You know /).count(), 1, "whom they know is said once");
-    await job.getByText("Both things it demands are proven.").waitFor();
+    await job.getByText("Everything it demands is proven.").waitFor();
     await job.getByText("Why 4.8", { exact: true }).focus();
     await page.keyboard.press("Enter");
     assert.deepEqual(await job.locator("details[open] dt").allInnerTexts(), ["The work", "Your skills", "The level", "The place", "The company"]);
@@ -853,6 +857,10 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     assert.equal(await compare.getAttribute("aria-pressed"), "true");
     await compare.click();
     assert.equal(await page.getByRole("table").count(), 0, "a second press closes it");
+    // The page changes in the same moment, when the browser still calls what is hidden the one with the keyboard.
+    await compare.focus();
+    await page.evaluate(() => { const on = document.activeElement; on.style.display = "none"; on.parentElement.append(document.createElement("i")); });
+    await page.waitForFunction(() => document.activeElement.matches("h1, h2"), null, { timeout: 5_000 });
     await page.close();
   });
 
@@ -1042,7 +1050,7 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
       await page.goto(new URL("/start", url).href, { waitUntil: "networkidle" });
       const job = page.locator("h1");
       const first = await job.innerText();
-      await page.getByRole("button", { name: "Not this kind of job" }).click();
+      await page.getByRole("button", { name: "Not for me", exact: true }).click();
       await page.getByText("I could not load the job.").waitFor();
       fails = false;
       await page.getByRole("button", { name: "Try again" }).click();
@@ -1053,7 +1061,7 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
       await job.filter({ hasText: first }).waitFor();
       await page.waitForTimeout(500);
       assert.deepEqual(saves, ['{"passed":true}', '{"passed":false}']);
-      await page.getByRole("button", { name: "Not this kind of job" }).click();
+      await page.getByRole("button", { name: "Not for me", exact: true }).click();
       await job.filter({ hasNotText: first }).waitFor();
       await page.waitForTimeout(500);
       assert.deepEqual(heard, ["Quillstack is back in Jobs.", "Quillstack is in Not for me."]);
@@ -1076,6 +1084,34 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
       await page.getByText("Did you do that alone?").waitFor();
       await page.waitForTimeout(300);
       assert.deepEqual([await page.getByText("2 of 2").count(), await page.getByRole("button", { pressed: true }).count(), JSON.parse(fs.readFileSync(file, "utf8")).fixes], [1, 0, []]);
+    } finally {
+      if (before === null) fs.rmSync(file); else fs.writeFileSync(file, before);
+      await page.close();
+    }
+  });
+
+  await t.test("the last page of the first meeting asks for the phone alone, folds what was left open, and Next never passes a page without a tap", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const [file, at] = [path.join(root, "data", "first-meeting.json"), new Date().toISOString()];
+    const before = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
+    const said = (picked, skipped = false) => ({ picked, said: "", skipped, at, on: at.slice(0, 10) });
+    const intro = { text: "x", proof: "x", unsure: [], tracks: ["ai"], own: null, country: "India", city: "Pune", cities: ["Pune"], years: 5, employer: "Quillstack", jobs: [], pay: [3_000_000, 4_000_000], questions: [{ kind: "drains", name: "", ask: "Which of these do you want less of?", why: "", options: ["Night calls", "Old reports"] }] };
+    const answers = { work: said(["ai"]), where: said(["remote"]), pay: said([], true), never: said([]), start: said([], true), own1: said([], true) };
+    fs.writeFileSync(file, JSON.stringify({ at, source: "x", words: 40, cv: { markdown: "# Ira Sample\n\n**Email:** ira@example.com", check: [] }, intro, agreed: at, fixes: [], answers, details: {}, working: {}, problems: {}, done: null }));
+    const page7 = page.getByRole("heading", { name: "Your next job" });
+    try {
+      await page.goto(new URL("/start", url).href, { waitUntil: "networkidle" });
+      await page7.waitFor();
+      assert.equal(await page.evaluate(() => document.activeElement.tagName), "BODY", "no line stands beside the title of a page that just loaded");
+      await page.getByRole("button", { name: "Next", exact: true }).click();
+      await page.getByText("Pick at least one, or skip it.").waitFor();
+      await page.getByRole("button", { name: "Skip", exact: true }).click();
+      await page.getByRole("heading", { name: "Last: is all of this right?" }).waitFor();
+      assert.deepEqual([await page.getByLabel("Phone (optional)").isVisible(), await page.getByLabel("Name", { exact: true }).isVisible(), await page.getByText("Left open", { exact: true }).first().isVisible()], [true, false, false]);
+      await page.getByText("questions you left open").click();
+      await page.locator('[data-row="next:level"]').click();
+      await page.getByRole("button", { name: "A step up", exact: true }).click();
+      await page.waitForFunction(() => document.activeElement.dataset.row === "next:level" && document.activeElement.innerText.includes("A step up"));
     } finally {
       if (before === null) fs.rmSync(file); else fs.writeFileSync(file, before);
       await page.close();
@@ -1677,5 +1713,78 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await phone.locator("article h2", { hasText: title }).waitFor();
     await saved;
     await phone.close();
+  });
+
+  // The last ones: they move applications on, and nothing takes that back.
+  const kitOf = (company) => fs.readdirSync(path.join(root, "data", "applications")).filter((file) => /^\d+\.json$/.test(file)).map((file) => path.join(root, "data", "applications", file)).find((file) => JSON.parse(fs.readFileSync(file, "utf8")).company === company);
+  const putIn = (company, more) => fs.writeFileSync(kitOf(company), JSON.stringify({ ...JSON.parse(fs.readFileSync(kitOf(company), "utf8")), ...more }));
+  const applicationOf = (company) => loadApplications(root).find((entry) => entry.company === company);
+  const setStatus = (row, status) => execFileSync(process.execPath, [path.resolve("../engine/set-status.mjs"), String(row), status, "--force"], { cwd: root, env: { ...process.env, CALLBACK_ROOT: root } });
+  const ago = (hours) => new Date(Date.now() - hours * 3_600_000).toISOString();
+  const REPLY = { logged: 0, answer: true, asks: [], facts: [], meaning: "", quote: "", interview: null, test: null, hear_by: null, clash: null, status: null };
+
+  await t.test("a link to a part of the page, and the key for it, open that part again after they folded it", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(new URL(`/applications/${applicationOf("Quillstack").n}`, url).href, { waitUntil: "networkidle" });
+    const part = page.locator("details", { has: page.locator("#follow-up") }), isOpen = (open) => page.waitForFunction((want) => document.querySelector("#follow-up").closest("details").open === want, open, { timeout: 5_000 });
+    const ask = page.getByRole("link", { name: "Ask Noor first", exact: true });
+    for (const press of [() => page.keyboard.press("ControlOrMeta+Enter"), () => page.keyboard.press("ControlOrMeta+Enter"), () => ask.click()]) {
+      await press();
+      await isOpen(true);
+      await part.locator("summary").first().click();
+      await isOpen(false);
+    }
+    await page.close();
+  });
+
+  await t.test("a note that asks for another hour stays in sight, also when they had said yes to the first one", async () => {
+    const [mine, theirs] = ["Saltmarsh", "Kestrel Maps"].map(applicationOf);
+    for (const { row } of [mine, theirs]) setStatus(row, "Interview");
+    const on = localToday(new Date(Date.now() + 3 * 86_400_000));
+    const call = (at) => ({ on, at, starts: new Date(`${on}T${at}`).toISOString(), minutes: null, link: null, round: null, round_name: null, with: [], notes: [], says: [] });
+    putIn("Kestrel Maps", { interview_on: on, interview: call("11:00"), messages: [], replies: [] });
+    putIn("Saltmarsh", { interview_on: on, interview: call("11:30"), replies: [{ ...REPLY, at: ago(48), kept: ago(48), text: "Can we talk at 11:30?", kind: "interview", interview: call("11:30") }], messages: [{ purpose: "reply", moves: true, subject: "Our call", body: "I am taken at 11:30. Could we do Thursday at 10:00?", doubts: [], at: ago(0), logged: 1 }] });
+    fs.writeFileSync(path.join(root, "data", "follow-ups.md"), `# Follow-ups\n\n| num | appNum | date | company | role | channel | contact | notes |\n|---|---|---|---|---|---|---|---|\n| 99 | ${mine.row} | ${localToday(new Date(Date.now() - 86_400_000))} | Saltmarsh | AI Engineer | Email |  | Your reply |\n`);
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(new URL(`/applications/${mine.n}`, url).href, { waitUntil: "networkidle" });
+    assert.equal(await page.getByRole("textbox").filter({ hasText: "I am taken at 11:30" }).count(), 1);
+    await page.close();
+  });
+
+  await t.test("an offer in writing does not promise a reply that I do not write yet", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const names = [];
+    for (const text of ["We offer you ₹42,00,000 a year. The letter is attached.", "We would love to have you. The offer letter follows next week."]) {
+      putIn("Orrery Science", { replies: [{ ...REPLY, at: ago(1), kept: null, text, kind: "offer", status: "Offer" }] });
+      await page.goto(new URL(`/applications/${applicationOf("Orrery Science").n}`, url).href, { waitUntil: "networkidle" });
+      names.push(await page.getByRole("button", { name: /^Save it/ }).textContent());
+    }
+    assert.deepEqual(names, ["Save it", "Save it and see my reply"]);
+    await page.close();
+  });
+
+  await t.test("a test that comes after an offer they only talked about leaves the note that asks for the letter in its place, and has the one green button", async () => {
+    const { n, row } = applicationOf("Quillstack");
+    setStatus(row, "Offer");
+    const replies = [
+      { ...REPLY, at: ago(2), kept: ago(2), text: "Before we send the paper, please do this small task.", kind: "test", test: { what: "A small task", on: null } },
+      { ...REPLY, at: ago(30), kept: ago(30), text: "They want me. The letter comes next week.", call: true, kind: "offer", status: "Offer" },
+    ];
+    putIn("Quillstack", { offer: undefined, messages: [], replies });
+    await addTest(n, { what: "A small task", hand_in: null, on: null, at: null, starts: null }, root);
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const green = () => page.locator("main .bg-action:visible").allTextContents();
+    await page.goto(new URL(`/applications/${n}`, url).href, { waitUntil: "networkidle" });
+    const seen = async (words) => [(await green()).length, await page.getByRole("textbox").filter({ hasText: words }).count(), await page.getByRole("heading", { name: "Ask Quillstack for the offer in writing." }).count(), await page.getByRole("button", { name: "Write it for me" }).count()];
+    assert.deepEqual(await seen("Friday"), [1, 0, 1, 1]);
+    const [test, offer] = [{ body: "Thank you, I will send it by Friday." }, { body: "Could you send me the offer in writing?", answers: replies[1].at }].map((more) => ({ purpose: "reply", subject: "Your message", doubts: [], at: ago(0), logged: 0, ...more }));
+    putIn("Quillstack", { messages: [test] });
+    await page.reload({ waitUntil: "networkidle" });
+    assert.deepEqual(await seen("Friday"), [1, 1, 1, 1], "my reply about the test stands beside the test, and nowhere else");
+    putIn("Quillstack", { messages: [offer] });
+    await page.reload({ waitUntil: "networkidle" });
+    assert.deepEqual(await seen("in writing?"), [1, 1, 1, 0]);
+    await page.getByRole("heading", { name: "Your reply about the test" }).waitFor({ state: "detached", timeout: 2_000 });
+    await page.close();
   });
 });

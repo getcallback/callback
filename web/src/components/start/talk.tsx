@@ -32,13 +32,9 @@ export function Talk({ view, act, busy, error, at, nth, onBack }: { view: Meetin
   const notes = error ? <InView className="mt-6"><Note kind="problem" title={error} /></InView>
     : !failed ? aside && <p className="mt-6 text-pretty text-sm text-quiet">{aside}</p> : <Note kind={failed.limit ? "plain" : "problem"} title={`I could not read your answer about “${failed.name}”. ${failed.problem}`} className="mt-6" action={!failed.final && <Button size="sm" variant="secondary" disabled={busy} onClick={() => act({ do: "retry" })}>{failed.limit ? "Try now" : "Try again"}</Button>} />;
   const skipped = { picked: [], said: "", skipped: true };
-  const beside = (
-    <>
-      {/* With something ticked for them, or where nothing is an answer, Next already is the way past. */}
-      {!q.needed && !q.suggested.length && !q.optional && <Button variant="ghost" disabled={busy} onClick={() => (page ? act({ do: "answer", rows: rows.map(({ id }) => ({ id, ...skipped })) }) : answer(skipped))}>Skip</Button>}
-      {looking && <p className="min-w-0 flex-1 basis-64 text-pretty pl-3 text-sm text-quiet @max-sentence:pl-0">{looking}</p>}
-    </>
-  );
+  // With something ticked for them, or where nothing is an answer, Next already is the way past.
+  const skips = !q.needed && !q.suggested.length && !q.optional;
+  const beside = looking && <p className="min-w-0 flex-1 basis-64 text-pretty pl-3 text-sm text-quiet @max-sentence:pl-0">{looking}</p>;
   // Another question in the place of this one begins anew. What they wrote is kept beside it, and comes along.
   return (
     <div key={page ? page.id : `${q.id} ${q.ask}`} className="flex flex-1 animate-settle flex-col">
@@ -46,8 +42,8 @@ export function Talk({ view, act, busy, error, at, nth, onBack }: { view: Meetin
       <Title>{page ? page.title : q.ask}</Title>
       {why && <p className="mt-3 text-pretty text-quiet">{why}</p>}
       <div className="mt-6 flex flex-1 flex-col">
-        {page ? <Rows step={page.id} rows={rows} busy={busy} notes={notes} onAnswer={(all) => act({ do: "answer", rows: all })}>{beside}</Rows>
-          : <Ask q={q} lowest={lowest} busy={busy} button="Next" alone onAnswer={answer} notes={notes}>{beside}</Ask>}
+        {page ? <Rows step={page.id} rows={rows} busy={busy} notes={notes} onAnswer={(all) => act({ do: "answer", rows: all })}>{skips && <Button variant="ghost" disabled={busy} onClick={() => act({ do: "answer", rows: rows.map(({ id }) => ({ id, ...skipped })) })}>Skip</Button>}{beside}</Rows>
+          : <Ask q={q} lowest={lowest} busy={busy} button="Next" alone onAnswer={answer} onSkip={skips ? () => answer(skipped) : undefined} notes={notes}>{beside}</Ask>}
       </div>
     </div>
   );

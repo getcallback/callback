@@ -15,6 +15,7 @@ import { ownerKey, saveOwners } from './boards.mjs';
 import { companyFile } from './companies.mjs';
 import { jobId, savePost, saveRead } from './job-reads.mjs';
 import { saveKit, whereFound } from './kits.mjs';
+import { whenWords } from '../web/src/lib/new-there.mjs';
 import { fitScore } from './score.mjs';
 
 /** Jobs on sites that I may not read. The site is one from agent/sources.yml, or the page leaves the job out. The rest of the link is made up. */
@@ -124,11 +125,11 @@ const JOBS = [
   ['Lumen Labs', 'Senior AI Engineer, Claims', null, 'remote', null, 4, '₹55 to 70 lakh fixed', 2, [5, 5, 5, 5, 4.5], 'Build the assistant that settles simple insurance claims without a person.', 'You already built this kind of assistant, on 2.4 million claims.', 'They want one quarter in three spent on call.', ['Kafka or streaming data'], { read: { hours: { kind: 'on_call', quote: 'You are on call for one quarter in three' } } }],
   ['Quillstack', 'AI Engineer, Search', 'Bengaluru', 'hybrid', 2, 4, null, 5, [5, 4.5, 5, 4.5, 5], 'Own search and ranking for a writing tool with a small team.', 'Your reranker work is exactly what the first project needs.', 'Pay is not stated. Ask before the first call.', ['A/B tests on live traffic']],
   ['Hollis Voice', 'Applied AI Engineer', null, 'remote', null, 3, '$70,000 to 95,000', 1, [4.5, 4, 5, 5, 4], 'Turn phone calls into notes a clinic can trust.', 'Your evaluation work is what a clinic will ask about first.', 'It is all speech, which you have not worked on.', ['Voice or speech work', 'Kubernetes in production']],
-  ['Oakline Health', 'Machine Learning Engineer', 'Bengaluru', 'hybrid', 3, 5, '₹48 to 60 lakh', 3, [4.5, 4.5, 5, 4.5, 4], 'Read lab reports from 200 hospitals into one format.', 'It is your invoice work again, where a mistake matters more.', 'Three days a week in the office.', ['Kubernetes']],
+  ['Oakline Health', 'Machine Learning Engineer', 'Bengaluru', 'hybrid', 3, 5, '₹48 to 60 lakh', 3, [4.5, 4.5, 5, 4.5, 4], 'Read lab reports from 200 hospitals into one format.', 'It is your invoice work again, where a mistake matters more.', 'Three days a week in the office.', ['Kubernetes'], { asks: 'Daily use of AI coding tools' }],
   ['Orrery Science', 'Research Engineer, Evaluation', null, 'remote', null, 4, null, 8, [5, 4, 4.5, 5, 4.5], 'Design the tests that decide whether a science model ships.', 'You wrote a 1,800 question evaluation set from nothing.', 'They would like published papers. You have one, from a workshop.', ['Published research', 'Reinforcement learning']],
   ['Redthread Legal', 'Senior Machine Learning Engineer', 'Bengaluru', 'hybrid', 2, 5, null, 11, [4.5, 4.5, 4.5, 4.5, 4], 'Find the clause that matters in a contract of 300 pages.', 'Answers that quote their source is the whole product here.', 'A small company with 14 months of money.', ['Spark or another large-scale data tool']],
   ['Saltmarsh', 'AI Engineer, Fraud', 'Bengaluru', 'hybrid', 3, 4, '₹50 lakh', 4, [4, 4, 4.5, 4.5, 4], 'Catch account takeovers for a small bank.', 'Clear pay, a clear team and a problem that stays interesting.', 'Fraud data is mostly tables, not documents.', ['Kafka or streaming data', 'A/B testing of models']],
-  ['Pinwheel Data', 'LLM Engineer', null, 'remote', null, 3, null, 6, [4.5, 4, 4.5, 4, 3.5], 'Let people ask a warehouse questions in plain English.', 'A small team that ships every week, like yours.', '"Remote" with no country given. Ask if India is fine.', ['Snowflake or Databricks', 'Spark on large data']],
+  ['Pinwheel Data', 'LLM Engineer', null, 'remote', null, 3, null, 6, [4.5, 4, 4.5, 4, 3.5], 'Let people ask a warehouse questions in plain English.', 'A small team that ships every week, like yours.', '"Remote" with no country given. Ask if India is fine.', ['Snowflake or Databricks', 'Spark on large data'], { asks: '5+ years of LangChain' }],
   ['Mosslight', 'Founding AI Engineer', 'Bengaluru', 'office', 5, 4, '₹40 to 55 lakh and equity', 9, [4.5, 4, 4, 3, 4], 'First AI hire at a company that plans gardens.', 'You would choose everything, from the model to the tests.', 'Five days a week in the office.', ['Frontend work in React and TypeScript']],
   ['Kestrel Maps', 'Machine Learning Engineer, Places', null, 'remote', null, 4, null, 14, [4, 4, 4.5, 5, 3.5], 'Decide which of two shop addresses is the real one.', 'Your clean-up work on invoices carries over.', 'The team is mostly in Lisbon, so mornings are quiet and evenings are not.', ['Spark at scale']],
   ['Paperlantern', 'AI Engineer, Agents', null, 'remote', null, 3, '₹45 to 58 lakh', 7, [4.5, 4, 5, 5, 3.5], 'Build agents that file paperwork for small shops.', 'You know what breaks when a model fills in a form.', 'No evaluation work exists yet, so you would start it.', ['Kubernetes', 'TypeScript']],
@@ -181,7 +182,7 @@ const SHORTLIST = [
 ];
 /** What the study found on each part, for the two that are studied and still on her list. */
 const FIT_WHY = {
-  Quillstack: { work: 'You would own search and ranking, which is the work you do now.', skills: 'I found no A/B tests on live traffic in your history. The rest of what they ask for is there.', level: 'It asks for 4 years, and you have 5.', place: 'It is two days a week in an office in Bengaluru, where you live.', company: 'It has about 60 people, and the team writes about its mistakes.' },
+  Quillstack: { work: 'You would own search and ranking, which is the work you do now.', skills: 'I found no A/B tests on live traffic in your history. The rest of what they ask for is there.', level: 'It asks for 4 years, and you have 5.', place: 'It is two days a week in an office in Bengaluru, where you live.', company: 'It has about 140 people, and the team writes about its mistakes.' },
   'Orrery Science': { work: 'You would design the tests that decide whether a model ships.', skills: 'They would like published papers. You have one, from a workshop.', level: 'It asks for 4 years, and you have 5.', place: 'It is remote, from anywhere in India.', company: 'It has about 60 people, and testing models is all it does.' },
 };
 
@@ -202,7 +203,7 @@ const slugOf = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 export function jobFrom([company, title, city, workplace, office, years, pay, ago, [work, skills, level, place, employer], summary, reason, worry, missing, odd = {}], i) {
   const url = `https://jobs.example.com/${slugOf(company)}/${1000 + i}`;
   const placeName = odd.abroad ? `${city}, ${odd.abroad}` : city ?? 'Remote, India';
-  const post = `${title}\n${company}, ${placeName}\n\n${summary}\n\nWhat you will do\n- ${summary}\n- Decide how we measure whether it works, and keep measuring\n- Work with the people who use it every week\n\nWhat we are looking for\n- ${years}+ years of building software\n- Python, and a service you kept running\n- Experience with language models or search\n${missing.filter((gap) => !/years/.test(gap)).map((gap) => `- Nice to have: ${gap}`).join('\n')}\n\n${[odd.read?.contract, odd.read?.hours].filter(Boolean).map(({ quote }) => `${quote}.\n`).join('')}${pay ? `Pay: ${pay}\n` : ''}${odd.asksForMoney ?? ''}${odd.offPlatformContact ?? ''}`;
+  const post = `${title}\n${company}, ${placeName}\n\n${summary}\n\nWhat you will do\n- ${summary}\n- Decide how we measure whether it works, and keep measuring\n- Work with the people who use it every week\n\nWhat we are looking for\n- ${years}+ years of building software\n- Python, and a service you kept running\n- Experience with language models or search\n${odd.asks ? `- ${odd.asks}\n` : ''}${missing.filter((gap) => !/years/.test(gap)).map((gap) => `- Nice to have: ${gap}`).join('\n')}\n\n${[odd.read?.contract, odd.read?.hours].filter(Boolean).map(({ quote }) => `${quote}.\n`).join('')}${pay ? `Pay: ${pay}\n` : ''}${odd.asksForMoney ?? ''}${odd.offPlatformContact ?? ''}`;
   const read = {
     company, title, summary, employer_type: 'startup', open_to_them: odd.abroad ? 'no' : /^Remote with no/.test(worry) || /no country/.test(worry) ? 'unclear' : 'yes', workplace, office_days: office, city, min_years: years, pay, pay_below_floor: /lower than you want/.test(worry), closes_on: null,
     must_have: [...(years > FORM.years ? [] : [`${years}+ years`]), 'Python', 'Language models or search'], missing, ask_first: [pay ? 'How is the team set up?' : 'What is the pay range?', office === null ? 'Which hours do you share with the team?' : 'Are the office days fixed?'],
@@ -212,12 +213,24 @@ export function jobFrom([company, title, city, workplace, office, years, pay, ag
   return { id: jobId(url), url, company, title, place: placeName, posted: daysAgo(ago), at: new Date(Date.now() - (i % 3) * 36_000_000).toISOString(), state: odd.closed ? 'closed' : 'read', read, score: fitScore(read), post, theirs: odd.employerPage ?? true, ...(odd.closed && { trust: { verdict: 'closed', reasons: [odd.closed] } }) };
 }
 
+/** What changed lately at some of them, as research finds it. */
+const NEWS = {
+  Quillstack: () => [
+    { fact: 'They opened their search to other apps with an API.', source: 'https://docs.quillstack.example.com/search', quote: 'Today we open our search to other apps with an API', when: daysAgo(12), kind: 'launch', who: null },
+    { fact: 'Imran Vale took over the search team.', source: 'https://quillstack.example.com/blog/imran-vale', quote: 'Imran Vale joins Quillstack as Head of Search, and leads our search team', when: daysAgo(26), kind: 'leader', who: { name: 'Imran Vale', role: 'Head of Search' } },
+  ],
+  'Orrery Science': () => [{ fact: 'They raised money for the next two years.', source: 'https://orrery-science.example.com/news', quote: 'The new money lasts two years', when: daysAgo(70).slice(0, 7), kind: 'money', who: null }],
+};
+/** One evening's work on what one of them published. */
+const TRY_FIRST = { Quillstack: { what: 'Send their search API ten questions about your own notes, and write down which good answers come too low. It shows you what the first project is about.', where: 'https://docs.quillstack.example.com/search' } };
+
 export function evaluationOf(job) {
   const { read } = job;
   return {
     fit_why: FIT_WHY[job.company] ?? Object.fromEntries(Object.keys(read.fit).map((part) => [part, read.top_worry])), fit: read.fit, dealbreakers: [], pay_below_floor: false, decision: job.score >= 4 ? 'Apply' : 'Consider', score: job.score,
     verdict: `${read.top_reason} ${read.top_worry}`, archetype: 'AI Engineer',
     role: { domain: read.summary, function: 'Builds and runs the service', seniority: 'Senior, on their own ladder', team: 'Five to eight people', place: job.place }, where: { quote: job.place, countries: ['India'], permission: null, permission_quote: null }, work_auth: 'not_needed', checked: { on: daysAgo(1), open_on: daysAgo(1), own_page: true },
+    close_to: { what: job.company === 'Saltmarsh' ? 'runs' : 'sells', quote: read.summary }, try_first: TRY_FIRST[job.company] ?? null,
     needs: [
       { need: `${read.min_years}+ years of building software`, quote: `${read.min_years}+ years of building software`, importance: 'must', match: read.min_years > FORM.years ? 'partial' : 'strong', proof: '5 years, at Kitebird Labs and Fernway Systems' },
       { need: 'Python and a service in production', quote: 'Python, and a service you kept running', importance: 'must', match: 'strong', proof: 'The claims assistant, used by 310 adjusters every week' },
@@ -238,7 +251,7 @@ export function evaluationOf(job) {
 }
 
 const researchOf = (job) => ({
-  what_they_do: [{ fact: `${job.company} is a made-up company for this demo.`, source: 'https://example.com' }], stage: [{ fact: 'About 60 people.', source: 'https://example.com/about', figures: [{ quote: 'We are about 60 people.', whose: null }] }], india: [{ fact: 'Hires in India.', source: 'https://example.com/careers' }],
+  what_they_do: [{ fact: `${job.company} is a made-up company for this demo.`, source: 'https://example.com' }], stage: [job.company === 'Quillstack' ? 140 : 60].map((people) => ({ fact: `About ${people} people.`, source: 'https://example.com/about', figures: [{ quote: `We are about ${people} people.`, whose: null }] })), new_there: NEWS[job.company]?.() ?? [], india: [{ fact: 'Hires in India.', source: 'https://example.com/careers' }],
   ai_work: [{ fact: job.read.summary, source: 'https://example.com/blog' }], pay: [], interviews: [{ fact: 'Four rounds over two weeks.', source: 'https://example.com/careers' }], good_signs: [{ fact: 'The team writes about its mistakes.', source: 'https://example.com/blog' }], warnings: [], role_seen_elsewhere: [],
 });
 
@@ -342,19 +355,19 @@ const planFor = ({ company, title }, number) => ({
 const COMPANIES = [
   ['Lumen Labs', 'Settles small insurance claims without a person', 'Remote across India', 'Series A, about 60 people', 5, 'Your last two years, at a company that only does this'],
   ['Quillstack', 'A writing tool for people who write for a living', 'Office in Bengaluru', 'Series B, about 140 people', 5, 'Search is the product, and you are a search person'],
-  ['Orrery Science', 'Tests science models before labs trust them', 'Remote in India', 'Seed, 18 people', 4, 'They care about evaluation more than anyone else on this list'],
+  ['Orrery Science', 'Tests science models before labs trust them', 'Remote in India', 'Seed, about 60 people', 4, 'They care about evaluation more than anyone else on this list'],
   ['Marrow Works', 'Plans hospital rotas', 'Office in Bengaluru', 'Series A, about 40 people', 4, 'No open job today. They hire in spring'],
   ['Corvid Search', 'The search box inside other people\'s apps', 'Office in Bengaluru', 'Public, about 900 people', 4, 'Hard to get into without an introduction'],
 ];
 /** Who to write to there, the first with the words for it. */
 const found = (company, people) => ({ at: `${daysAgo(1)}T09:40:00.000Z`, found: people.map(([name, title, role, why, note, body]) => ({
-  name, title, role, why, quote: `${name}, ${title} at ${company}`, source: `https://${slugOf(company)}.example.com/team`, profile: null,
+  name, title, role, why, quote: `${name}, ${title} at ${company}`, source: `https://${slugOf(company)}.example.com/team`, profile: null, ...(NEWS[company]?.().some(({ who }) => who?.name === name) && { new_there: true }),
   ...(body && { message: { subject: null, note, body, doubts: [], at: `${daysAgo(1)}T09:41:00.000Z`, sent: null } }),
 })) });
 const TO_WRITE = {
-  Quillstack: () => found('Quillstack', [['Imran Vale', 'Head of Search', 'lead', 'Imran leads the search team, and this job is in it.',
+  Quillstack: () => found('Quillstack', [['Imran Vale', 'Head of Search', 'lead', `Imran leads the search team, and this job is in it. They took over in ${whenWords(daysAgo(26).slice(0, 7))}.`,
     'Hello Imran, I build search that insurance adjusters use every week. I am applying for AI Engineer, Search, and would like to connect.',
-    'Thank you for connecting, Imran. The work of mine closest to your team is a reranker trained on 9,000 pairs that adjusters had judged. With it, a hybrid index and a rule to quote the source, wrong answers fell from 14% to 3%.\n\nWould a short call make sense? I would like to hear what makes ranking hard when people search their own writing.']]),
+    'Thank you for connecting, Imran. Quillstack opened its search to other apps with an API. The work of mine closest to that is a reranker trained on 9,000 pairs that adjusters had judged. With it, a hybrid index and a rule to quote the source, wrong answers fell from 14% to 3%.\n\nHow do you tell whether a ranking is good when another app sends the searches, and you never see which note people open?']]),
   Saltmarsh: () => found('Saltmarsh', [['Rhea Castellan', 'Engineering Manager, Fraud', 'lead', 'Rhea leads the fraud team, as their own team page says.',
     'Hello Rhea, I build AI systems that are tested before they ship. I applied for AI Engineer, Fraud, and would like to connect.',
     'Thank you for connecting, Rhea. I write the test before I touch the model. My last one has 1,800 real questions, and no release goes out without it.\n\nWould a short call make sense? I would like to know how your team checks a model against takeovers it has not seen yet.'],

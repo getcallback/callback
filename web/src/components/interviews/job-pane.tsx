@@ -10,7 +10,7 @@ import { Note } from "@/components/ui/note";
 import { Source } from "@/components/ui/source";
 import { askAgent, useWorkItem } from "@/components/job-list/use-work";
 import { read } from "@/lib/ahead";
-import { answeredWords, dayWords, dueRound, isUntold, midSentence, restWords, startsIn, talkNow } from "@/lib/interviews/words.mjs";
+import { answeredWords, dayWords, dueRound, isUntold, midSentence, readyWords, restWords, startsIn, talkNow } from "@/lib/interviews/words.mjs";
 import { noMarkdownImages } from "@/lib/markdown-options.mjs";
 import { statusName } from "@/lib/statuses.mjs";
 import { useCommand } from "@/lib/use-command";
@@ -81,6 +81,7 @@ export function JobPane({ n, round, jobs, past, tracks, problem, onStart, onDebr
   const done = past.find((entry) => entry.kind === "practice" && entry.ended === today());
   const practised = Boolean(done);
   const rest = ahead ? restWords(target!.day, practised) : null;
+  const ready = ahead ? readyWords(target!.booked, target!.day) : null;
   const calm = Boolean(rest) && (practised || talk === "today");
   // Enough for today, so nothing else is named to do.
   const enough = calm && talk !== "today";
@@ -159,11 +160,12 @@ export function JobPane({ n, round, jobs, past, tracks, problem, onStart, onDebr
           <blockquote className="mt-3 space-y-1 border-l-2 border-line pl-4 text-lg leading-relaxed">{target.they_wrote.map((line) => <p key={line} className="break-words">&ldquo;{line}&rdquo;</p>)}</blockquote>
         </section>
       )}
-      {asking || talk === "during" ? null : calm ? <p className="text-lg leading-relaxed"><strong>{rest}</strong>{done && <> <Link href={`/interviews/${done.id}`} className="link">Open the exercise</Link></>}</p> : <div className="space-y-2">
+      {asking || talk === "during" ? null : calm ? <div className="space-y-2"><p className="text-lg leading-relaxed"><strong>{rest}</strong>{done && <> <Link href={`/interviews/${done.id}`} className="link">Open the exercise</Link></>}</p>{ready && <p>{ready}</p>}</div> : <div className="space-y-2">
         <p className="text-lg leading-relaxed"><strong>Next: {next.name}.</strong> {next.id === planned ? "Your plan has it for today." : next.id === rounds.start.id ? rounds.start.why : ""} {rest}</p>
         {answers > 0 ? <p>{answeredWords(answers, next.questions)} {STOP}</p>
           : <p>It takes about {next.minutes} minutes: {next.code ? "you write code and say what you are thinking" : `about ${next.questions} questions, one at a time, spoken or typed`}. {STOP}</p>}
         {Boolean(next.panel?.length) && <p>Who will be there, as they wrote it: {new Intl.ListFormat("en-GB").format(next.panel!)}. I ask what people with these jobs ask.</p>}
+        {ready && <p>{ready}</p>}
         {!carryOn && <Pace />}
       </div>}
       {inMain && planPart}
@@ -172,7 +174,7 @@ export function JobPane({ n, round, jobs, past, tracks, problem, onStart, onDebr
           title={studying ? `${study?.step ?? "Starting"}.` : unnamed(`I have not looked into how ${target.company} interviews yet.`)}
           action={!studying && target.job_id ? <Button size="sm" variant="secondary" onClick={async () => setFailed(await askAgent("evaluate", target.job_id!, `${target.company}: study the job`))}>Study the job</Button> : undefined}
         >
-          {studying ? "It continues if you leave." : "I can search for their real rounds and questions. You can also practise now: I will use the post and your CV."}
+          {studying ? "It continues if you leave." : target.job_id ? "I can search for their real rounds and questions. You can also practise now: I will use the post and your CV." : "I have no job post for this one. You can practise now: I will use your CV and the job title."}
         </Note>
       )}
       {(ahead || talk === "during") && <ReadBefore plan={plan?.plan ?? null} target={target} pay={found.pay} asks={found.asks} />}

@@ -10,13 +10,13 @@ const { makeDemo } = await import('../../agent/demo.mjs');
 const { applicationsNow, loadApplications } = await import('../../agent/applications.mjs');
 const { loadJobs, viewOf } = await import('../../agent/jobs.mjs');
 const { schedule } = await import('../../agent/morning.mjs');
-const { loadKit, saveKit } = await import('../../agent/kits.mjs');
+const { loadKit, saveKit, writeWhole } = await import('../../agent/kits.mjs');
 const { localToday } = await import('../../engine/lib/local-today.mjs');
 const { loadYaml } = await import('../../engine/lib/yaml-document.mjs');
 const { buildTitleFilter } = await import('../../engine/title-keywords.mjs');
 const { idOf, keepAsk } = await import('../../agent/network.mjs');
 const { history, houseRules, profileSections, readProfile } = await import('../../agent/person.mjs');
-const { answerQuestion, choose, dayNamed, followByHand, formsFollow, keepMeeting, linesToAsk, openQuestions, putRight, questionsNow, studyQuestion, takeBack, told, toldOnForm } = await import('../../agent/questions.mjs');
+const { answerQuestion, applicationQuestion, choose, dayNamed, followByHand, formsFollow, keepMeeting, linesToAsk, openQuestions, putRight, questionsNow, studyQuestion, takeBack, told, toldOnForm } = await import('../../agent/questions.mjs');
 const { unsaid } = await import('../../agent/unsaid.mjs');
 const { bringBack, setStatus } = await import('../../agent/status.mjs');
 const { leavesAnyway, saveSettle } = await import('../../agent/settle.mjs');
@@ -231,7 +231,7 @@ test('every kind of question can be answered and taken back, and changes the rea
     await takeBack(q.id, root);
     assert.deepEqual([(await status()).stage, (await status()).doubt], ['ready', true]);
     await answerQuestion(q.id, { value: 'send' }, root);
-    assert.deepEqual([(await status()).doubt, (await status()).next], [false, 'Check it and apply']);
+    assert.deepEqual([(await status()).doubt, (await status()).next], [false, 'Ask Noor first'], 'they know somebody there');
     const tracker = path.join(root, 'data', 'applications.md');
     renameSync(tracker, `${tracker}.away`);
     await assert.rejects(answerQuestion(q.id, { value: 'skip' }, root));
@@ -380,10 +380,12 @@ test('every kind of question can be answered and taken back, and changes the rea
     say('I was laid off last month');
     const { id, what } = await show('left:');
     assert.equal(what, `Your CV says that you still work at ${company}. What was your last month there?`);
+    const onPage = async (more = {}) => applicationQuestion({ ...(await now()).applications.find((a) => a.n === written), ...more }, root)?.id ?? null;
+    assert.deepEqual([await onPage(), await onPage({ stage: 'sent' })], [id, null], 'the page of an application asks it too, for as long as the CV has not gone out');
     for (const words of ['2026', 'Oct or Nov 2026', 'March 2199', 'May 1999']) await assert.rejects(answerQuestion(id, { value: '', words }, root), /Write the month and the year/, words);
     for (const value of ['still', 'left']) {
       await answerQuestion(id, { value }, root);
-      assert.deepEqual([file('cv.md'), file(files[2]), questionsNow(await now(), root).waiting.some((q) => q.id === id)], [before[1], before[2], false], 'no month is made up, and I do not ask again');
+      assert.deepEqual([file('cv.md'), file(files[2]), questionsNow(await now(), root).waiting.some((q) => q.id === id), await onPage()], [before[1], before[2], false, null], 'no month is made up, and I do not ask again');
     }
     const older = countOutdated(root);
     await answerQuestion(id, { value: '', words: 'november 2026' }, root);
@@ -810,6 +812,36 @@ test('every question says why, what I do without an answer, and ends in a button
   }
 });
 
+test('a new leader at a company they want is said once, with the open job there or else the job to propose, and a no holds', async (t) => {
+  const folder = mkdtempSync(path.join(tmpdir(), 'questions-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const put = (name, text) => writeWhole(path.join(folder, name), typeof text === 'string' ? text : JSON.stringify(text));
+  const day = (days) => new Date(Date.now() + days * 86_400_000).toLocaleDateString('en-CA');
+  const lead = (company, name, days, more) => put(`data/research/${company.toLowerCase()}.json`, { company, at: `${day(-1)}T09:00:00Z`, new_there: [{ fact: 'They have an office in Pune now.', when: day(-2), kind: 'growth', who: null }, { fact: `${name} leads data.`, when: day(days), kind: 'leader', who: { name, role: 'Head of Data' }, ...more }] });
+  put('data/companies.json', [{ name: 'Fernbank', fit: 5 }, { name: 'Mosslight', fit: 4 }, { name: 'Halden', fit: 3 }, { name: 'Orrery', fit: 5 }]);
+  lead('Fernbank', 'Tessa Orme', -20);
+  lead('Mosslight', 'Ravi Lund', -59);
+  lead('Halden', 'Noor Vale', -20); // no company they want
+  lead('Orrery', 'Ines Falk', -61); // no longer new
+  const job = { id: 'a1', ids: ['a1'], company: 'Fernbank', title: 'Data Engineer', view: 'best', tracked: null, score: 4.4, read: null, known: [], trust: { verdict: 'verified' } };
+  const asks = (now = {}) => openQuestions({ applications: [], jobs: [job], ...now }, folder).filter(({ kind }) => kind === 'leader').map(({ company, what, choices: [first] }) => { assert.ok(first.told, 'going there is the answer'); return [company, what, first.say, first.href]; });
+  const said = (iso) => new Date(`${iso}T00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
+  const [fernbank, mosslight] = [['Fernbank', `Tessa Orme has been Head of Data at Fernbank since ${said(day(-20))}. Shall we look at the job they have open?`, 'See the job', '/jobs?job=a1'], ['Mosslight', `Ravi Lund has been Head of Data at Mosslight since ${said(day(-59))}. Shall we propose a job to them?`, 'Propose a job', '/companies?company=Mosslight']];
+  assert.deepEqual(asks(), [fernbank, mosslight]);
+  assert.deepEqual(asks({ applications: [{ n: '1', company: 'Fernbank', stage: 'applied' }] }), [mosslight], 'they are in touch there already');
+  assert.deepEqual(asks({ applications: [{ n: '1', company: 'Sol', stage: 'offer' }] }), [], 'an offer comes first');
+  put('data/pitches/mosslight.json', { conviction: 4.5 });
+  assert.equal(asks()[1][2], 'Read the proposal');
+  put('data/pitches/mosslight.json', { conviction: 2 });
+  assert.deepEqual(asks(), [fernbank], 'a proposal that I would not send is no next step');
+  const waits = (days) => questionsNow({ applications: [], jobs: [job] }, folder, day(days)).waiting.filter(({ kind }) => kind === 'leader').map(({ company }) => company);
+  let on = 0;
+  while (!waits(on).length) assert.ok((on += 1) < 20);
+  await answerQuestion('leader:fernbank', { value: 'no' }, folder);
+  assert.deepEqual([waits(on), waits(on + 8)], [[], []]);
+  assert.deepEqual(told(folder).answers.filter(({ kind }) => kind === 'leader'), [], 'and it is no fact about them');
+});
+
 test('after five quiet days I ask once whether to look wider, with what I counted, and an answer can be taken back', async (t) => {
   const folder = mkdtempSync(path.join(tmpdir(), 'wider-'));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
@@ -929,7 +961,10 @@ test('after twenty applications without a call I propose one change, from their 
   assert.equal(page(0).id, 'silence:1');
   assert.equal(first(), null);
   await answerQuestion('silence:1', { value: 'yes' }, folder);
-  assert.deepEqual(first(), { name: 'Noor Demo', written: false }, 'the one that is ready names who to write to first');
+  assert.deepEqual(first(), { name: 'Noor Demo', say: 'Write to Noor first', written: false }, 'the one that is ready names who to write to first');
+  put('data/companies.json', [{ name: 'Demo 21', client: true }]);
+  assert.equal(first(), null, 'at a client of their employer a note can reach their manager');
+  put('data/companies.json', []);
   keepAsk(idOf('Imran Demo', 'Demo 21', folder), { name: 'Imran Demo', company: 'Demo 21', sent: day(9) }, folder);
   assert.equal(first(), null, 'and nobody once someone there has had a note');
   put('data/referrals.json', {});
@@ -995,6 +1030,10 @@ test('the talk about their work is offered while it would change something, and 
   assert.equal(offered(), undefined);
   no(61);
   assert.ok(offered());
+  const asked = (more, input = {}) => openQuestions({ applications: more, jobs: [], ...input }, folder).some(({ kind }) => kind === 'ten');
+  assert.deepEqual([0, 1, 2].map((days) => asked([{ interview_on: day(days) }])), [false, false, true], 'not on the day of an interview or the day before, when Today says to rest');
+  assert.equal(asked([{ interview_on: day(1), status: 'Rejected' }]), true, 'one that is off holds nothing back');
+  assert.equal(asked([], { held: true }), false, 'nor while I wait for Claude, because it could not begin');
 });
 
 test('a star is asked for on one day only, from the day after their first application, and either answer ends it', async () => {

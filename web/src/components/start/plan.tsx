@@ -19,9 +19,9 @@ import { Posts } from "./posts";
 import { Foot, InView, Place } from "./room";
 import { Noted } from "./talk";
 import { Title } from "./title";
-import type { Meeting } from "./types";
+import type { Meeting, Question } from "./types";
 
-const WHO_SEES: Record<string, string> = { pay: "I write this when an application asks", lowest: "I never write this in an application" };
+const WHO_SEES: Record<string, string> = { pay: "I write this when an application asks.", lowest: "I never write this in an application." };
 
 /** Everything I will act on, on one page. Any line opens where it stands. Back goes to the last question. */
 export function Plan({ view, act, busy, error, nth, onNext, onJob, onBack }: { view: Meeting; act: Act; busy: boolean; error: string | null; /** "9 of 9". */ nth: string; /** To a question that came up here. */ onNext: () => void; /** To give me the job they want once more. */ onJob: () => void; onBack: () => void }) {
@@ -32,7 +32,9 @@ export function Plan({ view, act, busy, error, nth, onNext, onJob, onBack }: { v
   const [going, setGoing] = useState(false);
   const about = useRef<HTMLDetailsElement>(null);
   /** What I could not find comes first, where nobody can miss it. It stays there while they fill it in, and is only wrong once they go on without it. */
-  const [incomplete] = useState(missing.length ? (view.told ? "A few details you have not given me" : "A few details I could not find on your CV") : !facts.contact.phone && (view.told ? "You gave me no phone number" : "Your CV gives no phone number"));
+  const [incomplete] = useState(missing.length ? (view.told ? "A few details you have not given me" : "A few details I could not find on your CV") : "");
+  /** The phone number alone is one box, and not all of their details. */
+  const [noPhone] = useState(!missing.length && !facts.contact.phone);
   /** The jobs without dates. A field stays when it is filled in, for a second thought. */
   const [undated] = useState(() => jobs.flatMap(({ dates }, i) => (dates ? [] : [i])));
   const [tried, setTried] = useState(false);
@@ -90,16 +92,17 @@ export function Plan({ view, act, busy, error, nth, onNext, onJob, onBack }: { v
     return { data: (next && "unsaid" in next && next.unsaid?.lines?.find((line) => line.id === id)) || null, error: next ? null : "" };
   };
   // They stand under all the lines, and the button is in view long before them.
-  const looking = !waits && look.posts.length && look.posts.every(({ want }) => want === null) ? "At the end of this page are a few real jobs I found. Would you take any of them?" : progress(look);
+  const looking = !waits && look.posts.length && look.posts.every(({ want }) => want === null) ? "At the end of this page are a few real jobs I found, for a quick yes or no." : progress(look);
   const button = more ? "Next" : "Yes, get my first application ready";
   const keys = useCommand(open === null && !writing && !going && !pending && !behind && { id: "open", title: button, main: true, run: () => go() });
+  const phone = (hint?: string) => field("phone", "Phone (optional)", facts.contact.phone, (value) => ({ contact: { phone: value } }), { type: "tel", autoComplete: "tel", hint });
   const who = (
     <details ref={about} open={Boolean(incomplete) || undefined} className={cn("border-line [&_:is(summary,input)]:scroll-mb-40", incomplete ? "mt-6 border-b" : "border-y")}>
-      <summary className="py-3 text-sm font-medium hover:text-link">{incomplete || `Your name, ${[facts.contact.phone ? "email, phone" : "email", (facts.years || facts.doctorate) && yearsWords({ years: facts.years ?? 0, doctorate: facts.doctorate })].filter(Boolean).join(" and ")}, as employers will see them`}</summary>
+      <summary className="py-3 text-sm font-medium hover:text-link">{incomplete || `Your name, ${[facts.contact.phone && !noPhone ? "email, phone" : "email", (facts.years || facts.doctorate) && yearsWords({ years: facts.years ?? 0, doctorate: facts.doctorate })].filter(Boolean).join(" and ")}, as employers will see them`}</summary>
       <div className="grid gap-x-4 gap-y-4 pb-6 pt-1 @sentence:grid-cols-2">
         {field("name", "Name", facts.contact.full_name, (value) => ({ contact: { full_name: value } }), { autoComplete: "name" })}
         {field("email", "Email", facts.contact.email, (value) => ({ contact: { email: value } }), { type: "email", autoComplete: "email" })}
-        {field("phone", "Phone (optional)", facts.contact.phone, (value) => ({ contact: { phone: value } }), { type: "tel", autoComplete: "tel" })}
+        {!noPhone && phone()}
         {field("country", "Country you live in", facts.country, (value) => ({ country: value }), { autoComplete: "country-name" })}
         {field("years", "Years of experience", facts.years === null ? "" : String(facts.years), (value) => ({ years: value === "" ? null : Number(value) }), { inputMode: "decimal", hint: `Paid work in software, data or research${facts.doctorate ? ", with the years of your doctorate" : ""}. Other jobs stay on your CV` })}
         {undated.map((i) => jobs[i] && <div key={i} className="contents">{field(`dates-${i}`, `When were you at ${jobs[i].company}?`, jobs[i].dates, (dates) => ({ do: "dates", company: jobs[i].company, role: jobs[i].role, was: jobs[i].dates, dates }), { hint: `As ${jobs[i].role}. The years are enough, such as “2020 - 2022”` })}</div>)}
@@ -107,6 +110,26 @@ export function Plan({ view, act, busy, error, nth, onNext, onJob, onBack }: { v
         {facts.current && field("current", "What you earn now, or earned last", facts.current, (value) => ({ current: value }), { hint: "Private. I never write it in an application" })}
       </div>
     </details>
+  );
+  // What I read elsewhere comes last: each wish they ticked there has a line of its own.
+  const lines = questions.filter((q) => q.answered && !q.follows).toSorted((a, b) => Number(a.page?.id === "leads") - Number(b.page?.id === "leads"));
+  /** What they went past holds nothing to check, so it stands folded under the rest. */
+  const leftOpen = lines.filter((q) => q.open);
+  const line = (q: Question) => (
+    <li key={q.id}>
+      {open === q.id ? (
+        <div className="py-4" onKeyDown={(event) => { if (event.key === "Escape") close(); }}>
+          <h2 className="mb-3 font-semibold">{q.ask}</h2>
+          <Ask q={q} busy={busy} button="Save" onAnswer={async (given) => { const next = await act({ do: "answer", id: q.id, asked: q.ask, ...given }); if (next) close(); return next; }}><Button variant="ghost" className="order-last" onClick={close}>Cancel</Button></Ask>
+        </div>
+      ) : (
+        <button type="button" data-row={q.id} onClick={() => setOpen(q.id)} className="row -mx-3 grid w-[calc(100%+1.5rem)] grid-cols-ends items-baseline gap-x-6 py-3 text-left @sentence:grid-cols-[10rem_minmax(0,1fr)_auto]">
+          <span className="text-sm text-quiet @max-sentence:col-span-2">{q.name}</span>
+          <span className="min-w-0"><span className="block text-pretty break-words"><Noted q={q} /></span>{WHO_SEES[q.id] && /\d/.test(q.words) && <span className="block text-xs text-quiet">{WHO_SEES[q.id]}</span>}{q.known && q.id.startsWith("permit:") && <span className="block text-xs text-quiet">From {view.told ? "what you told me" : "your CV"} and where you live.</span>}</span>
+          <span className="text-sm text-quiet">Change</span>
+        </button>
+      )}
+    </li>
   );
   return (
     <>
@@ -122,27 +145,13 @@ export function Plan({ view, act, busy, error, nth, onNext, onJob, onBack }: { v
       {view.more?.problem && <p className="mt-3 text-pretty text-quiet">{view.more.problem}</p>}
       {byHand && <CvAsRead view={view} act={act} busy={busy} clash={clash} onClash={setClash} onOpen={setEditing} />}
       {incomplete && who}
+      {noPhone && <div className="mt-6 max-w-field">{phone(view.told ? "You gave me none." : "Your CV gives none.")}</div>}
       {/* Not while a correction goes in: it would write over what they press here. */}
       {view.unsaid && !behind && <section className="mt-6 rounded-2xl bg-soft px-5 py-4 [&_:is(button,textarea)]:scroll-mb-40"><Lines question={view.unsaid} heading="h2" keep={keepLine} onWriting={onWriting} /></section>}
       {/* The button stays at the bottom, so what has the focus stops above it. */}
       <ul role="list" ref={list} className={cn("divide-y divide-line [&_:is(button,input,textarea)]:scroll-mb-40", !incomplete && "mt-6")}>
-        {/* What I read elsewhere comes last: each wish they ticked there has a line of its own. */}
-        {questions.filter((q) => q.answered && !q.follows).toSorted((a, b) => Number(a.page?.id === "leads") - Number(b.page?.id === "leads")).map((q) => (
-          <li key={q.id}>
-            {open === q.id ? (
-              <div className="py-4" onKeyDown={(event) => { if (event.key === "Escape") close(); }}>
-                <h2 className="mb-3 font-semibold">{q.ask}</h2>
-                <Ask q={q} busy={busy} button="Save" onAnswer={async (given) => { const next = await act({ do: "answer", id: q.id, asked: q.ask, ...given }); if (next) close(); return next; }}><Button variant="ghost" className="order-last" onClick={close}>Cancel</Button></Ask>
-              </div>
-            ) : (
-              <button type="button" data-row={q.id} onClick={() => setOpen(q.id)} className="row -mx-3 grid w-[calc(100%+1.5rem)] grid-cols-ends items-baseline gap-x-6 py-3 text-left @sentence:grid-cols-[10rem_minmax(0,1fr)_auto]">
-                <span className="text-sm text-quiet @max-sentence:col-span-2">{q.name}</span>
-                <span className="min-w-0"><span className="block text-pretty break-words"><Noted q={q} /></span>{WHO_SEES[q.id] && /\d/.test(q.words) && <span className="block text-xs text-quiet">{WHO_SEES[q.id]}</span>}{q.known && q.id.startsWith("permit:") && <span className="block text-xs text-quiet">From {view.told ? "what you told me" : "your CV"} and where you live.</span>}</span>
-                <span className="text-sm text-quiet">Change</span>
-              </button>
-            )}
-          </li>
-        ))}
+        {lines.filter((q) => !leftOpen.includes(q)).map(line)}
+        {leftOpen.length > 0 && <li><details><summary className="py-3 text-sm font-medium hover:text-link">{some(leftOpen.length, "question", "questions")} you left open</summary><ul role="list" className="divide-y divide-line">{leftOpen.map(line)}</ul></details></li>}
       </ul>
       {!incomplete && who}
       {/* They stay when one more question comes up, because they may be on one of them. Never off while something saves: leaving the box saves it, and a press here can be what leaves it. */}

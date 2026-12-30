@@ -11,13 +11,15 @@ import type { Application, Interview, Reply } from "@/lib/agent/types";
 import { passedWords, unnamed } from "@/lib/applications.mjs";
 import { leftOpen } from "@/lib/calls.mjs";
 import { longDay } from "@/lib/interviews/words.mjs";
+import { onlyPromises } from "@/lib/money.mjs";
 import { statusName } from "@/lib/statuses.mjs";
 import { draftKey, useDraft } from "@/lib/use-draft";
 import { useRouter } from "@/lib/use-router";
 import { atWords, Band, callWords, onDay, send, today } from "./band";
 
-function headline({ kind, scam, interview, test, start_on: start, answer_by: by, call, declined, elsewhere }: Reply, company: string, keeps: boolean, passed: boolean) {
+function headline({ kind, scam, unsure, interview, test, start_on: start, answer_by: by, call, declined, elsewhere }: Reply, company: string, keeps: boolean, passed: boolean) {
   if (scam) return call ? `The call from ${company} sounds like a job scam.` : `A message from ${company} reads like a job scam.`;
+  if (unsure) return `Somebody says no in the name of ${company}.`;
   if (declined) return `You told ${company} no.`;
   if (elsewhere) return `That call was not about ${company}.`;
   const meet = interview?.off ? "took your interview off" : (interview || kind === "interview") && `${passed ? "wanted" : "wants"} to meet you${interview?.on ? ` ${onDay(interview.on)}${interview.at ? ` at ${atWords(interview.at, interview.there)}` : ""}` : ""}`;
@@ -57,7 +59,7 @@ function NotTheirs({ n, company, reply, variant, saving, onDone, onProblem }: { 
     if (!wrong) onDone();
   };
   const real = async () => onProblem(await askAgent("reply", n, readName(company, reply.call), { text: reply.text, call: reply.call, instead: reply.at, real: true, wrong: "This is real, not a scam." }));
-  return <><Button variant={variant} disabled={saving} onClick={apart}>{unnamed(`It is not from ${company}`)}</Button><Button variant="ghost" disabled={saving} onClick={real}>It is real, you read it wrong</Button></>;
+  return <><Button variant={variant} disabled={saving} onClick={apart}>{reply.unsure && !reply.scam ? "Not from them" : unnamed(`It is not from ${company}`)}</Button>{reply.scam && <Button variant="ghost" disabled={saving} onClick={real}>It is real, you read it wrong</Button>}</>;
 }
 
 /** After a message that reads like a scam: everything waits until they let it go, or say that I am wrong. */
@@ -163,7 +165,7 @@ export function ReplyCard({ n, company, keeps, reply, passed, clash, times, stat
     </Band>
   );
   return (
-    <Band title={headline(reply, company, keeps, passed !== null)} why={passed ? passedWords(passed, undefined, true) : reply.meaning}>
+    <Band title={headline(reply, company, keeps, passed !== null)} why={passed ? passedWords(passed, undefined, true) : reply.unsure ? `It came from ${reply.from}, and I do not know that address.` : reply.meaning}>
       {reply.interview && <Meeting interview={reply.interview} />}
       {times && times.length > 0 && <Times times={times} disabled={saving} onPick={(picked) => keep({ picked })} />}
       {reply.asks.length > 0 && <div className="max-w-reading"><h3 className="text-sm font-semibold">They ask you to</h3><ul className="mt-1 list-disc space-y-1 pl-5 text-sm marker:text-quiet">{reply.asks.map((ask) => <li key={ask}>{ask}</li>)}</ul></div>}
@@ -186,13 +188,13 @@ export function ReplyCard({ n, company, keeps, reply, passed, clash, times, stat
           {reply.elsewhere && <Button variant="primary" disabled={saving} onClick={takeAlong}>{`Take my notes to ${reply.elsewhere}`}</Button>}
           {times ? <Button variant={times.length ? "secondary" : "primary"} disabled={saving} onClick={() => keep({ none: true })}>{saving ? "Saving" : times.length ? "None of these work" : "Ask for other times"}</Button>
             : start ? <><Button variant="primary" disabled={saving} onClick={() => keep({ start: true })}>{saving ? "Saving" : "Save this first day"}</Button><Button variant="ghost" disabled={saving} onClick={() => keep()}>{first ? `Leave it at ${longDay(first)}` : "Leave the day open"}</Button></>
-            : <Button variant={reply.elsewhere ? "ghost" : "primary"} disabled={saving} onClick={() => keep()}>{saving ? "Saving" : calendar ? "Save it and add it to my calendar" : "Save it"}</Button>}
+            : <Button variant={reply.elsewhere ? "ghost" : "primary"} disabled={saving} onClick={() => keep()}>{saving ? "Saving" : calendar ? "Save it and add it to my calendar" : reply.unsure ? "It is a no" : reply.answer && !reply.call && (reply.kind !== "offer" || onlyPromises(reply.text)) ? "Save it and see my reply" : "Save it"}</Button>}
           {passed?.what === "talk" && !changing && <Button variant="secondary" disabled={saving} onClick={() => keep({ none: true })}>Ask for a new day</Button>}
           {set && !times && !changing && <Button variant="ghost" onClick={() => setChanging(true)}>{set.on ? reply.interview && reply.test ? "Change the day you meet" : "Change the day" : "Set the day"}</Button>}
-          {reply.scam ? <NotTheirs n={n} company={company} reply={reply} variant="ghost" saving={saving} onDone={onDone} onProblem={setProblem} />
+          {reply.scam || reply.unsure ? <NotTheirs n={n} company={company} reply={reply} variant="ghost" saving={saving} onDone={onDone} onProblem={setProblem} />
             : <Button variant="ghost" disabled={saving} onClick={() => setFixing(true)}>Tell me what is wrong</Button>}
         </div>
-        <p className="mt-3 text-sm text-quiet">{times?.length ? "The time you pick goes into your reply. " : times ? "" : reply.answer ? (reply.call ? "Next comes a short note to them that confirms it. " : "Next comes your reply to them. ") : moves ? `This then says “${moves}”. ` : ""}{reply.call ? "From your notes:" : "They wrote"} &ldquo;{start ? start.quote : reply.quote}&rdquo;</p>
+        <p className="mt-3 text-sm text-quiet">{times?.length ? "The time you pick goes into your reply. " : times ? "" : reply.answer ? (reply.kind === "offer" && (reply.call || onlyPromises(reply.text)) ? "Next comes a short note to them that asks for it in writing. " : reply.call ? "Next comes a short note to them that confirms it. " : calendar ? "Next comes your reply to them. " : "") : moves ? `This then says “${moves}”. ` : ""}{reply.call ? "From your notes:" : "They wrote"} &ldquo;{start ? start.quote : reply.quote}&rdquo;</p>
       </div>
     </Band>
   );

@@ -1,7 +1,9 @@
 import { siteName } from "@/components/companies/company-row";
+import { NewThere } from "@/components/companies/new-there";
 import Link from "next/link";
 import { Prose } from "@/components/ui/prose";
 import { papersLine } from "@/lib/their-language.mjs";
+import { worksOn } from "@/lib/new-there.mjs";
 import { ended } from "@/lib/typeset.mjs";
 import { placeName } from "@/lib/you/start.mjs";
 import type { Application, Evaluation, Kit, Person } from "@/lib/agent/types";
@@ -53,8 +55,10 @@ export function JobPart({ application, kit, people, post, study, pay }: { applic
     <div className="@container max-w-reading space-y-10">
       <div>
         <p className="text-lg leading-relaxed">{evaluation.verdict}</p>
+        {evaluation.close_to && <p className="mt-3 text-pretty text-sm text-quiet">You would work on {worksOn(evaluation.close_to)}. The post says: {ended(`“${evaluation.close_to.quote}”`)}</p>}
         {application.rescored && <p className="mt-3 text-pretty text-sm text-quiet">{application.rescored.why && `${ended(application.rescored.why)} `}{application.rescored.words}</p>}
       </div>
+      <NewThere research={kit?.research} write={/^(ready|looked|applied)$/.test(application.stage)} hiring />
       <div>
         <h3 className="font-semibold">What they ask for, and your proof</h3>
         <ul role="list" className="rows">

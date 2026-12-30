@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { brokeOff, isAt, isLook, nameOf, newsIn, resultOf, stoppedFor, worthSaying } from "../../src/lib/work-result.mjs";
+import { brokeOff, firstsWords, isAt, isLook, nameOf, newsIn, resultOf, stoppedFor, waitsToLook, worthSaying } from "../../src/lib/work-result.mjs";
 
 const now = Date.parse("2026-12-24T12:00Z");
 const done = (kind, over = {}) => ({ id: `${kind}--x`, kind, subject: "7", label: "Lumen Labs: work", status: "done", endedAt: "2026-12-24T10:00:00Z", ...over });
@@ -32,6 +32,7 @@ test("a note to a friend opens on You and is no news, because Today has a step f
 
 test("I am looking for jobs while a look waits or runs, and not once it is done", () => {
   assert.deepEqual([["morning", "running"], ["first", "queued"], ["find", "done"], ["prepare", "running"]].map(([kind, status]) => isLook({ kind, status })), [true, true, false, false]);
+  assert.deepEqual([["find", "waiting"], ["morning", "waiting"], ["find", "running"], ["prepare", "waiting"]].map(([kind, status]) => waitsToLook({ kind, status })), [true, true, false, false], "the first look is a find, and it waits for Claude too");
 });
 
 test("they have opened it once they are on its page", () => {
@@ -54,4 +55,11 @@ test("a job whose preparation stopped stands on Today once", () => {
   const broke = [{ kind: "research", label: "Orrery" }, { kind: "prepare", label: "Orrery: application" }];
   assert.equal(stoppedFor({ kind: "looked", company: "Orrery" }, broke), broke[1]);
   assert.equal(stoppedFor({ kind: "interview", company: "Orrery" }, broke), undefined, "an interview there is about another job");
+});
+
+test("before the first application is there, its page counts right and never says I am at it while I wait for Claude", () => {
+  const [kite, sol] = ["Kite", "Sol"].map((company) => ({ company, status: "running" }));
+  assert.deepEqual(firstsWords([kite]), { title: "I am getting your first application ready.", why: "Kite. It is here once its CV and letter are done." });
+  assert.deepEqual(firstsWords([kite, { ...sol, status: "waiting", error: "x" }]), { title: "I am getting your first applications ready.", why: "Kite, Sol. Each one is here once its CV and letter are done." });
+  assert.deepEqual(firstsWords([{ ...kite, status: "waiting", error: "Your Claude plan is used up until 6 pm." }]), { title: "Your first application waits for Claude.", why: "Your Claude plan is used up until 6 pm. I continue by myself when it is back." });
 });

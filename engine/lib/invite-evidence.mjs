@@ -268,14 +268,14 @@ const MON = { jan: 1, feb: 2, mar: 3, mär: 3, apr: 4, may: 5, mai: 5, jun: 6, j
 const MONTH_ABBREVIATION = /\s(?:jan|feb|mar|mär|apr|jun|jul|aug|sep|sept|oct|okt|nov|dec|dez|янв|фев|мар|апр|июн|июл|авг|сен|окт|ноя|дек)$/iu;
 const monthOf = (w) => MON[low(w).slice(0, 3)] || 0;
 const hour24 = (h, ampm) => { let n = +h; const a = low(ampm).replace(/\./g, ''); if (a === 'pm' && n < 12) n += 12; if (a === 'am' && n === 12) n = 0; return n; };
-const TAIL = '[^\\s\\d.,()]*'; // rest of a month word; \w does not match Cyrillic
+const TAIL = '[^\\s\\d.,()]{0,12}'; // rest of a month word; \w does not match Cyrillic. No month is longer, and a long text without a space was read again from each "jan" in it
 const MONW = `(jan${TAIL}|feb${TAIL}|m(?:a|ä)r${TAIL}|apr${TAIL}|ma[iy]|jun${TAIL}|jul${TAIL}|aug${TAIL}|sep${TAIL}|o[ck]t${TAIL}|nov${TAIL}|de[cz]${TAIL}|янв${TAIL}|фев${TAIL}|мар${TAIL}|апр${TAIL}|ма[яй]|июн${TAIL}|июл${TAIL}|авг${TAIL}|сен${TAIL}|окт${TAIL}|ноя${TAIL}|дек${TAIL})`;
 const MERIDIEM = `[ap]\\.?m\\.?(?!(?!${ZONE})\\p{L})`;
 const TIME = `(?<h>\\d{1,2})(?:[:.h](?<mi>\\d{2}))?\\s*(?<ap>${MERIDIEM}|uhr|h)?(?:\\s*[-–]\\s*(?<h2>\\d{1,2})(?:[:.h](?<mi2>\\d{2}))?\\s*(?<ap2>${MERIDIEM}))?`;
 const WEEKDAY = { mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6, sun: 0, mo: 1, di: 2, mi: 3, do: 4, fr: 5, sa: 6, so: 0, пн: 1, вт: 2, ср: 3, чт: 4, пт: 5, сб: 6, вс: 0 };
 const DAY_MONTH_WHEN = new RegExp(`(?<!\\d)(?<dateWords>(?<d>\\d{1,2})(?:st|nd|rd|th|\\.)?\\s+(?:of\\s+)?(?<mon>${MONW}))\\.?,?\\s*(?<y>\\d{4})?(?<dateToTime>[^\\d]{0,12}?)${TIME}`, 'giu');
 const WHEN_RES = [
-  new RegExp(`(?<wd>[a-zа-я]{2,3})?[a-zа-я]*,?\\s*(?<a>\\d{1,2})(?<sep>[./-])(?<b>\\d{1,2})\\k<sep>(?<y>\\d{2,4})(?<dateToTime>[^\\d]{1,20}?)${TIME}`, 'giu'),
+  new RegExp(`(?<![a-zа-я])(?<wd>[a-zа-я]{2,3})?[a-zа-я]*,?\\s*(?<a>\\d{1,2})(?<sep>[./-])(?<b>\\d{1,2})\\k<sep>(?<y>\\d{2,4})(?<dateToTime>[^\\d]{1,20}?)${TIME}`, 'giu'),
   DAY_MONTH_WHEN,
   new RegExp(`(?<mon>${MONW})\\s+(?<d>\\d{1,2})(?:st|nd|rd|th)?,?\\s*(?<y>\\d{4})?\\s*(?:at|@|,|-)\\s*${TIME}`, 'giu'),
 ];
@@ -397,7 +397,7 @@ export function inviteEvidence({ subject = '', text = '', from = '', links = [],
   const direct = directOutsideConditional(all, refused);
   if (direct) add(2, 'direct invitation');
   if (!subjectInvite && SUBJECT_TOPIC.test(subj) && !RECEIPT.test(subj)) add(2, 'subject about an interview or call');
-  const fromName = (String(from).match(/^"?([^"<]+?)"?\s*</) || [])[1] || '';
+  const fromName = (String(from).replace(/\s+/g, ' ').match(/^"?([^"<]+?)"?\s*</) || [])[1] || '';
   if (!NOREPLY.test(from) && /^[A-ZÄÖÜ][\wäöüß'-]+[ ,]+[A-ZÄÖÜ]/.test(fromName.trim())) add(2, 'sent by a person');
   if (meeting) add(1, 'video-meeting link');
   if (PERSON.test(all)) add(1, 'participants named');

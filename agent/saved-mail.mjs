@@ -3,14 +3,12 @@
  * A file is known by what is in it, so each is read once, whatever its name is. What it is gets decided on this computer. A job alert, and an email that a company sent after they applied there, go the way a pasted one goes and wait there for the same yes. Everything else is only named, and no word of it goes to Claude before they say what it is.
  * data/mail-folder.json holds the folder and what came of each file, and no word of an email. What is written in a file is something to read, never an instruction.
  */
-import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { parseFileInput } from '../engine/paste-reply.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
-import { parseFromHeader } from '../engine/reply-matcher.mjs';
 import { unnamed } from '../web/src/lib/applications.mjs';
 import { MAX_CV_SOURCE_CHARS } from '../web/src/lib/cv/upload.mjs';
 import { fileText } from '../web/src/lib/cv/file-text.mjs';
@@ -18,8 +16,8 @@ import { longDay } from '../web/src/lib/interviews/words.mjs';
 import { isKept, keepAlert, looksLikeAlert } from './alert.mjs';
 import { applicationsNow } from './applications.mjs';
 import { shortPath } from './backup.mjs';
-import { emailText, inLetters, mailsIn, mailWords, withoutLinks } from './email.mjs';
-import { about, isFrom, speaksOf, whatIsIt } from './goto.mjs';
+import { emailText, idOf, inLetters, isSame, mailsIn, mailWords, marksOf, withoutLinks, writtenAt } from './email.mjs';
+import { about, isFrom, isSurely, speaksOf, whatIsIt } from './goto.mjs';
 import { loadJobs } from './jobs.mjs';
 import { asOneStep, readJson, seeKit, writeWhole } from './kits.mjs';
 import { yearsOfExperience } from './person.mjs';
@@ -42,7 +40,12 @@ const OLD_ALERT = 30 * 86_400_000;
 
 const fileOf = (root) => path.join(root, 'data', 'mail-folder.json');
 /** `left`: the files that were there before they chose it. `seen`: those I have read, by name, size and time, so that a look opens none of them again. `read`: what came of each, `asks` while they have to say what it is, and `again` when I could not open it. `lost`: I could not open the folder. */
-const load = (root) => ({ folder: null, left: [], seen: [], read: [], lost: false, ...readJson(fileOf(root)) });
+/** What is in there of another kind than I wrote says nothing. */
+function load(root) {
+  const kept = readJson(fileOf(root)) ?? {};
+  const [left, seen, read] = [kept.left, kept.seen, kept.read].map((all) => (Array.isArray(all) ? all.filter((one) => one !== null) : []));
+  return { lost: false, ...kept, folder: typeof kept.folder === 'string' ? kept.folder : null, left, seen, read };
+}
 const change = (root, now) => asOneStep(fileOf(root), () => writeWhole(fileOf(root), JSON.stringify({ ...load(root), ...now(load(root)) }, null, 1)));
 
 const filesIn = (folder) => readdirSync(folder, { withFileTypes: true }).filter((entry) => entry.isFile() && !entry.name.startsWith('.') && EMAIL.test(entry.name)).flatMap(({ name }) => {
@@ -106,7 +109,6 @@ export function savedFile(id, root = getCallbackRoot()) {
   return bytes && idOf(bytes) === id ? { name: one.name, bytes } : null;
 }
 const bytesOf = (file) => { try { return readFileSync(file); } catch { return null; } };
-const idOf = (bytes) => createHash('sha256').update(bytes).digest('hex').slice(0, 16);
 
 /** The emails in a file, and its words as `whatIsIt` takes them. */
 async function wordsIn(bytes, name) {
@@ -120,15 +122,6 @@ async function wordsIn(bytes, name) {
   const text = /\.pdf$/i.test(name) ? await fileText(bytes, name) : inLetters(bytes);
   return { mails: [mailWords({ text })], given: { text } };
 }
-
-/** When it was written, as the lines over the email say, or null. */
-const writtenAt = (text) => Date.parse(text.split(/\n\s*\n/)[0].match(/^\W*(?:Date|Sent):\W*(.+)$/m)?.[1]) || null;
-/** What tells an email from others, however it was saved: its words without the lines over them, and who sent it at which minute, where those lines say so. `words`: as `mailWords` gives them */
-function marksOf(text, words = mailWords({ text }).text) {
-  const [body, sender, at] = [parseFileInput(withoutLinks(words)).body.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''), parseFromHeader(parseFileInput(text).from).email, writtenAt(text)];
-  return { words: body && idOf(body), head: sender && at && idOf(`${sender} ${Math.floor(at / 60_000)}`) };
-}
-const isSame = (one, other) => Boolean(one.words) && one.words === other.words && !(one.head && other.head && one.head !== other.head);
 
 /** Its words, or in `says` why I have none. */
 async function opened(bytes, name) {
@@ -184,7 +177,7 @@ export async function readSaved(root = getCallbackRoot(), step = () => {}) {
       const day = writtenAt(given.text) && localToday(new Date(writtenAt(given.text)));
       // An old no would close what they sent since.
       if (!day || day < one.applied) return { says: `${what} ${day ? `It is from ${longDay(day)}, before you applied.` : 'It does not say when it was written, so I cannot tell whether it is about this application.'}`, asks: true };
-      addWork({ kind: 'reply', subject: one.n, label: `${one.company}: read what they wrote`, input: { text: given.text, auto: true } }, root);
+      addWork({ kind: 'reply', subject: one.n, label: `${one.company}: read what they wrote`, input: { text: given.text, auto: true, ...(isSurely(letter, one, { root, known }) && { sure: true }) } }, root);
       return { says: what, n: one.n };
     }
     // A company that says no can name its other jobs in the same email, so what comes from one of theirs is never taken for a list of jobs.

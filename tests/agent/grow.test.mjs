@@ -109,6 +109,10 @@ test('a project ends in a CV line whose results are blank, and no blank reaches 
   const given = 'A queue tried on [number] orders';
   const ask = async ({ check }) => check({ entries: [{ section: 'Projects', role: null, title: 'Lark', entry: `- ${given}`, facts: [{ fact: 'x', quote: 'A queue' }] }], questions: [] });
   assert.match(await proposeEntries({ given, from: 'what they typed' }, root, ask), /\[number\] is a blank they did not fill in/);
+  // A line for the CV opens with what they did. The same line on a CV they paste is theirs.
+  const adds = (typed) => proposeEntries({ given: typed, from: 'what they typed' }, root, async ({ check }) => check({ entries: [{ section: 'Projects', role: null, title: 'Lark', entry: '- Responsible for the order queue', facts: [{ fact: 'x', quote: 'the order queue' }] }], questions: [] }));
+  assert.match(await adds('At Lark I was responsible for the order queue'), /opens with a duty/);
+  assert.equal(await adds('Lark\n\n- Responsible for the order queue'), null);
 });
 
 test('they say they have done one skill, so its name is theirs, and nothing else that the post says', async () => {
@@ -285,7 +289,7 @@ test('faults in some lines are all named at once, and in the end cost only those
   const root = mkdtempSync(path.join(tmpdir(), 'callback-lines-'));
   writeFileSync(path.join(root, 'cv.md'), CV);
   const line = (entry) => ({ about: 1, instead: null, section: 'Work Experience', role: null, title: 'x', entry, facts: [{ fact: 'x', quote: 'I helped with the claims screen' }] });
-  const made = () => ({ entries: [line('- Helped with the claims screen'), line('- Led the claims screen'), line('- Helped with the claims screen, 77% faster')], stories: [] });
+  const made = () => ({ entries: [line('- Contributed to the claims screen'), line('- Led the claims screen'), line('- Contributed to the claims screen, 77% faster'), line('- Helped with the claims screen')], stories: [] });
   let named;
   const { entries } = await proposeFromAnswers([{ question: 'What did you do?', work: 'Northwind', line: null, answer: 'I helped with the claims screen.' }], root, async ({ check }) => {
     named = check(made(), 0);
@@ -293,8 +297,8 @@ test('faults in some lines are all named at once, and in the end cost only those
     assert.equal(check(last, 2), null);
     return last;
   });
-  assert.match(named, /led it.* Also: .*77/s);
-  assert.deepEqual(entries.map(({ entry }) => entry), ['- Helped with the claims screen']);
+  assert.match(named, /led it.* Also: .*77.* Also: "- Helped with the claims screen" opens with a duty/s);
+  assert.deepEqual(entries.map(({ entry }) => entry), ['- Contributed to the claims screen']);
   await proposeFromAnswers([{ question: 'x', answer: 'x' }], root, async ({ check }) => { assert.match(check({ entries: [line('- Led the claims screen')] }, 2), /led it/, 'nothing is left to keep'); return { entries: [] }; });
 });
 

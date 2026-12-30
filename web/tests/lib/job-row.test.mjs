@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { trustVerdict } from "../../../agent/trust.mjs";
-import { arrange, compareRows, figureOf, firstOf, permitSaid, startOf, toRow, trustOf } from "../../src/components/job-list/job-row.ts";
+import { arrange, byMoreThanScore, compareRows, countOf, figureOf, firstOf, isOnlyYears, lengthIn, permitSaid, startOf, toRow, trustOf } from "../../src/components/job-list/job-row.ts";
+import { mayMean } from "../../src/lib/new-there.mjs";
 
 test("the main button of a job says what its application says", () => {
   const job = { id: "a", ids: ["a"], company: "Acme", title: "AI Engineer", view: "best", score: 4.8, words: "", known: [], quality: { note: null, aside: false }, trust: { verdict: "verified" }, read: null, foundAt: "2026-01-01", tracked: { report: "7" } };
@@ -77,9 +78,42 @@ test("a row says what the post says of the contract and the hours, only where th
 test("jobs beside each other show only what is known, and leave out what no post says", () => {
   const job = (read, more = {}) => ({ place: "Pune", estimate: null, score: 4.2, words: "Strong match", view: "best", read: { pay: null, min_years: null, top_reason: "You built search.", top_worry: "It is a small team.", contract: null, hours: null, closes_on: null, ...read }, ...more });
   const said = Object.fromEntries(compareRows([job({ pay: "₹40 lakh", min_years: 1, ends: "after 26 weeks" }), job({}, { estimate: "₹30 lakh", place: "Remote" })]).map(({ name, cells }) => [name, cells.map(({ main, notes }) => [main, ...notes].join(" | "))]));
-  assert.deepEqual(said, { Score: ["4.2 | Strong match", "4.2 | Strong match"], Pay: ["₹40 lakh", "Not stated | My estimate: ₹30 lakh"], Place: ["Pune", "Remote"], Level: ["1 year or more", "Not stated"], "What fits": ["You built search.", "You built search."], "What may not": ["It is a small team.", "It is a small team."], Contract: ["Ends after 26 weeks", "Not stated"] });
+  assert.deepEqual(said, { Score: ["4.2 | Strong match", "4.2 | Strong match"], Pay: ["₹40 lakh", "Not stated | My estimate: ₹30 lakh"], Place: ["Pune", "Remote"], Experience: ["1+ years", "Not stated"], "Why it fits": ["You built search.", "You built search."], "Why it may not fit": ["It is a small team.", "It is a small team."], Contract: ["Ends after 26 weeks", "Not stated"] });
   const [score] = compareRows([...["closed", "fake", "passed", "applied"].map((view) => job({}, { view })), job({}, { score: null, words: "" })]);
   assert.deepEqual(score.cells.map(({ main, notes }) => [main, ...notes].join(" | ")), ["Closed", "Likely fake", "4.2 | You said no to it", "4.2 | You applied to it", "Not read yet"], "what became of one since counts for more than how well it fits");
+});
+
+test("jobs beside each other show what the work is for, who took over there and how many people it has, where I know it", () => {
+  const job = (close_to, more = {}) => ({ place: "Pune", estimate: null, score: 4.2, words: "Strong match", view: "best", read: { pay: null, top_reason: "You built search.", top_worry: "It is small.", closes_on: null, close_to }, ...more });
+  const news = [{ fact: "They shipped offline maps.", when: "2026-12", kind: "launch" }, { fact: "Tessa Orme is their new Head of Data.", when: "2026-11", kind: "leader" }];
+  const [known, other, none] = [job({ what: "sells", quote: "our maps" }, { new_there: news, size: "About 60 people" }), job({ what: "runs", quote: "our reports" }, { new_there: news.slice(0, 1), size: "About 900 people" }), job(null, { new_there: [], size: null })];
+  const said = Object.fromEntries(compareRows([known, other, none]).map(({ name, cells }) => [name, cells.map(({ main, notes }) => [main, ...notes].join(" | "))]));
+  assert.deepEqual([said["You would work on"], said["New there"], said.Size], [["What the company sells", "What the company needs for itself", "I do not know it"], ["Tessa Orme is their new Head of Data. | November 2026", "They shipped offline maps. | December 2026", "Nothing that I know of"], ["About 60 people", "About 900 people", "I do not know it"]]);
+  assert.ok(!compareRows([known, none]).some(({ name }) => /work on|New there|Size/.test(name)), "what I know of one of them alone compares nothing");
+});
+
+test("years are said once, beside their own, and a line about years of something stays", () => {
+  for (const line of ["8 years of experience", "8+ years", "At least 8 years of professional experience", "They ask for 8 years, and you have 5"]) assert.equal(isOnlyYears(line, 8), true, line);
+  for (const [line, asks] of [["8 years of Kafka", 8], ["8 years in a senior role", 8], ["10+ years of experience", 8], ["8 years of experience", null], ["Work with 8 people", 8]]) assert.equal(isOnlyYears(line, asks), false, line);
+});
+
+test("the list says that it is no order of scores only when a higher score stands lower", () => {
+  const says = (...scores) => byMoreThanScore(scores.map((score) => ({ score })));
+  assert.deepEqual([says(5, 4.8, 4), says(4.8, 4, 4.2), says(4.2, 4.2), says(4.5)], [false, true, false, false]);
+});
+
+test("a heading counts the rows under it, without the one that stands on the first page", () => {
+  const rows = [{ view: "weak", asks: true }, { view: "weak" }, { view: "weak" }, { view: "closed" }];
+  assert.deepEqual(["weak", "closed", "fake"].map((view) => lengthIn(countOf(rows), view, [rows[0]])), [2, 1, 0]);
+});
+
+test("what is new there may mean one thing, said once, and never that they may be hiring where a job is open", () => {
+  const today = new Date(2026, 4, 20);
+  const [leader, raised, profit] = [{ kind: "leader", fact: "Tessa Orme leads data.", quote: "", when: "2026-05-02" }, { kind: "money", fact: "They closed a Series A.", quote: "", when: "2026-03" }, { kind: "money", fact: "They made their first profit.", quote: "", when: "2026-04" }];
+  assert.equal(mayMean([raised, leader], false, today), "New leaders sometimes change their team, so a note may reach them at a good time.");
+  assert.equal(mayMean([profit, raised], false, today), "They raised money in March, so they may be hiring.");
+  assert.equal(mayMean([{ ...raised, when: "2025-12-31" }], false, today), "They raised money in December 2025, so they may be hiring.");
+  assert.deepEqual([mayMean([raised], true, today), mayMean([profit], false, today), mayMean([], false, today)], [null, null, null]);
 });
 
 test("a job they keep for later leaves the first ones for a list of its own, and stands over them once its post is about to close", () => {

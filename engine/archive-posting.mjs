@@ -201,7 +201,7 @@ export function parsePageTitle(title) {
   if (!title) return { company: null, role: null };
 
   // The name of the job board at the end is not the company.
-  const cleaned = title
+  const cleaned = title.replace(/\s+/g, ' ')
     .replace(/\s*[|–—-]\s*(greenhouse|lever|ashby|workday|linkedin|indeed|wellfound|angellist)\s*$/i, '')
     .trim();
 

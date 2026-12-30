@@ -83,7 +83,7 @@ function Group({ title, intro, jobs, row = (job) => <Row key={job.key} job={job}
   if (!jobs.length) return null;
   return (
     <section>
-      <h3 className="font-semibold">{title} <span className="font-normal text-quiet">({jobs.length})</span></h3>
+      <h3 className="font-semibold">{title} <span className="font-normal text-quiet">{jobs.length}</span></h3>
       {intro && <p className="mt-1 text-sm text-quiet">{intro}</p>}
       <ul role="list" className="rows mt-1">{jobs.map(row)}</ul>
     </section>
@@ -98,7 +98,7 @@ function Row({ job }: { job: AlertJob }) {
   return (
     <li className="flex items-baseline justify-between gap-x-6 text-sm wrap-anywhere">
       <div className="min-w-0 flex-1">
-        {now ? <Link href={now.view === "applied" && now.application ? `/applications/${now.application}` : `/jobs?job=${now.id}`} className="link-alone font-medium">{title}</Link> : <p className="font-medium">{title}</p>}
+        {now ? <Link href={now.view === "applied" && now.application ? `/applications/${now.application}` : `/jobs?job=${now.id}`} className="link-alone -my-1 font-medium finger:-my-3">{title}</Link> : <p className="font-medium">{title}</p>}
         <About job={job} />
       </div>
       {says ? <span className="text-quiet">{says}</span> : now && <Fit score={now.score} words={now.words} />}
@@ -109,16 +109,15 @@ function Row({ job }: { job: AlertJob }) {
 /** One they have to open themselves, with the link of their email and the way to paste its post. */
 function ToOpen({ job }: { job: AlertJob }) {
   const { title, why, link, site, careers } = job;
-  const out = "inline-flex items-center gap-1 link finger:min-h-11";
   return (
     <li className="text-sm wrap-anywhere">
       <p className="font-medium">{title}</p>
       <About job={job} />
       {why && <p className="mt-1">{why}</p>}
-      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
-        {link && <a href={link} target="_blank" rel="noreferrer" aria-label={`${site ? `Open it on ${site}` : "Open its link"}: ${nameOf(job)}`} className={out}>{site ? `Open it on ${site}` : "Open its link"} <ArrowUpRight aria-hidden className="size-4" /></a>}
-        {careers && <a href={careers} target="_blank" rel="noreferrer" aria-label={`Their careers page: ${job.company}`} className={out}>Their careers page <ArrowUpRight aria-hidden className="size-4" /></a>}
-        <a href={link ? "#add-job=post" : "#add-job"} onClick={() => { toPaste.link = link ?? ""; }} aria-label={`Paste the post: ${nameOf(job)}`} className={buttonVariants({ size: "sm", variant: "secondary" })}>Paste the post</a>
+      <div className="mt-1 flex flex-wrap items-center gap-x-6 max-strip:gap-x-3 max-strip:text-xs">
+        {link && <a href={link} target="_blank" rel="noreferrer" aria-label={`${site ? `Open on ${site}` : "Open its link"}: ${nameOf(job)}`} className="link-alone gap-1">{site ? `Open on ${site}` : "Open its link"} <ArrowUpRight aria-hidden className="size-4 max-strip:hidden" /></a>}
+        {careers && <a href={careers} target="_blank" rel="noreferrer" aria-label={`Their careers page: ${job.company}`} className="link-alone gap-1">Their careers page <ArrowUpRight aria-hidden className="size-4 max-strip:hidden" /></a>}
+        <a href={link ? "#add-job=post" : "#add-job"} onClick={() => { toPaste.link = link ?? ""; }} aria-label={`Paste the post: ${nameOf(job)}`} className="link-alone">Paste the post</a>
       </div>
     </li>
   );
@@ -137,7 +136,7 @@ function Left({ id, from, job }: { id: string; from: string[]; job: AlertJob }) 
       <p className="font-medium">{job.title}</p>
       <About job={job} />
       {job.why && <p className="mt-1">{ended(capital(job.why))}</p>}
-      {problem && <p role="alert" className="mt-1 text-problem">{problem}</p>}
+      {problem && <p role="alert" className="mt-1 font-medium text-problem">{problem}</p>}
       <Button size="sm" variant="secondary" className="mt-2" aria-label={`Look for it: ${nameOf(job)}`} onClick={look}>Look for it</Button>
     </li>
   );

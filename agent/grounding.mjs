@@ -215,14 +215,16 @@ export function inventedMotive(text, theirs = '', own = '') {
 
 /** Each way a job can end, in the words an employer would remember. */
 const ENDINGS = [
-  /\b(?:I|we)(?: was| were| got| have been| had been|['’]ve been) (?:\w+ )?let go\b|(?<=\w )let (?:me|us) go(?=\W*$|[.,;!]| (?:last|this|when|because|in (?:\d{4}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*))\b)|\blaid (?:me |us )?off\b|\blay-?offs?\b|\bmade redundant\b|\bmy (?:last )?(?:job|role|position|team|department)(?: (?:at|with|in) [^.,;]{1,40}?)? (?:was|were|got|has been|had been) (?:(?!to\b)\w+ )?(?:cut|eliminated|closed|axed|dissolved|removed)\b|\b(?:reduction in force|workforce reduction)\b|\bbetriebsbedingt/i,
+  /\b(?:I|we)(?: was| were| got| have been| had been|['’]ve been) (?:\w+ )?let go\b|(?<=\w )let (?:me|us) go(?=\W*$|[.,;!]| (?:last|this|when|because|in (?:\d{4}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*))\b)|\blaid (?:me |us )?off\b|\blay-?offs?\b|\bmade redundant\b|\bmy (?:last )?(?:job|role|position|team|department)(?: (?:at|with|in) [^.,;]{1,40}?)? (?:was|were|got|has been|had been) (?:(?!to\b)\w+ )?(?:cut|eliminated|closed|axed|dissolved|removed)\b|\b(?:reduction in force|workforce reduction)\b|\bmy (?:last )?(?:job|role|position)(?: (?:at|with) [^.,;]{1,40}?)? (?:ended|was lost|went) (?:in|with|during|after|through|to|because of|due to) (?:an? |the )?(?:[\w-]+ ){0,2}(?:restructur|reorgani[sz]|downsiz)\w*|\bbetriebsbedingt|\bmeine stelle\b[^.]*\b(?:gestrichen|weggefallen|entfallen|abgebaut|entfiel|fiel\b[^.]*\bweg)\b/i,
   /\bmy (?:[\w-]+ )?contract(?: (?:at|with|for) [^.,;]{1,40}?)? (?:has |had )?(?:just |now )?(?:ended(?! up)|ran out|expired|is over|came to an end|was not (?:renewed|extended))\b|\bmein (?:\w+ )?vertrag\b[^.]*\b(?:endete|ausgelaufen|lief\b[^.]*\baus)\b/i,
   /\bI (?:have |had )?(?:just )?(?:quit|resigned|handed in (?:my|the) (?:notice|resignation)|(?:decided|chose) to (?:leave|quit|resign))\b|\bich habe\b[^.]*\bgekündigt\b/i,
   /\bI (?:was|got|have been|had been) (?:\w+ )?(?:fired|sacked|dismissed|terminated)\b|\bmy employment (?:was|got|has been|had been) terminated\b|\b(?:mir|ich) wurde\b[^.]*\b(?:entlassen|gekündigt)/i,
 ];
+/** This says that it was not their wish, and not how it came. */
+const LOST = /\bI (?:have |had )?(?:just |recently )?lost my (?:last )?(?:job|role|position)\b/i;
 /** "My job ended" is all that somebody has to say. How it ended is never worked out for them. @param {string} known all they told */
 export function endedOtherwise(text, known) {
-  const found = ENDINGS.map((way) => (way.test(known) ? null : text.match(way)?.[0])).find(Boolean);
+  const found = ENDINGS.map((way) => (way.test(known) ? null : text.match(way)?.[0])).find(Boolean) ?? ([LOST, ...ENDINGS].some((way) => way.test(known)) ? null : text.match(LOST)?.[0]);
   return found ? `"${found}" says how a job of theirs ended, and they did not tell you that. Say no more about it than they did, or leave it out.` : null;
 }
 
@@ -271,8 +273,18 @@ function takenCredit(lines, history, around) {
   return null;
 }
 const giveItBack = (taken) => taken && `"${taken.line}" leaves out "${taken.credit}", which its line in their history says. Put it back: "${taken.from.replace(/^[-*]\s+/, '')}"`;
+/** How a line of a CV opens when it says what somebody was there for, and not what they did. */
+const DUTY = /^\W*(?:was )?(?:responsible for|in charge of|worked on|helped with|involved in|tasked with)\b/i;
+/** Why such a line of mine goes back, or null. A line that stands so in `theirs` was typed by them, and stays. Only the line itself is in quotes, because on the last try whatever is quoted leaves the page. @param {string[]} lines @param {string[]} theirs */
+export function opensAsDuty(lines, theirs = []) {
+  const line = lines.find((one) => DUTY.test(one.replace(/^\W*\*\*[^*]+\*\*\s*--?\s*/, '')) && !theirs.some((own) => flat(unlinked(own)).replace(/^- /, '') === flat(unlinked(one)).replace(/^- /, '')));
+  return line ? `"${line.trim()}" opens with a duty and does not say what they did. Open it with the verb of their own part, such as Built, Ran, Fixed or Wrote, then say what it is and for whom. When others did it too, or their own words say no more, Contributed to is right. A line without a number is fine: add none that they did not give.` : null;
+}
 /** A line that takes sole credit for shared work, or shows contest work as a result of the job. @param {string[]} history its lines @param {string | null} around the words beside it, which may give the credit */
-export const droppedCredit = (lines, history, around = null) => giveItBack(takenCredit(lines, history, around));
+export function droppedCredit(lines, history, around = null) {
+  const taken = takenCredit(lines, history, around);
+  return taken && `${giveItBack(taken)}${DUTY.test(taken.from) ? ' Do not open the line with that: Contributed to says the same.' : ''}`;
+}
 
 const LEADS = '(?:led|leads?|leading|managed|manages?|managing|headed|heads?|ran|runs?|running|supervised|directed)';
 const LED = '(?:teams?|engineers?|developers?|testers?|designers?|scientists?|analysts?|people|reports|staff|interns?|juniors?|squads?|department|organi[sz]ation)';
@@ -594,7 +606,7 @@ export const within = (mark, text) => `<${mark}>\n${unmarked(mark, text)}\n</${m
 
 /** Nothing in it that a person can read. */
 export const isBlank = (text) => !/\p{L}/u.test(text ?? '');
-/** A text that nobody reads to its end. @param {number} most */
+/** A text longer than it was asked to be. @param {number} most */
 export const tooWordy = (text, most, what = 'message') => { const { length } = String(text).trim().split(/\s+/); return length > most && `the ${what} is ${length} words. Cut it to ${most - 20} or fewer.`; };
 /** Every problem at once, so one retry can fix them all. */
 export const problems = (...found) => [...new Set(found.filter(Boolean))].join(' Also: ') || null;

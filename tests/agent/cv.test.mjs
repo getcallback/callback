@@ -3,7 +3,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSyn
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { awardsForRoom, buildCv, changesWork, countedThere, cvPayload, cvSchema, draftFiles, factFixes, headlineProblem, isMade, joined, largerType, longHeadline, lookOf, mixed, notProven, overTwoLines, publishCv, roomFor, roomForMore, saidTwice, sameNeeds, sameOpening, toldAfter, unheldTitles, withLinks, unproven, unprovenVerbs, whyNoCv, withAwards, withoutLines, withoutLong, withTold, workLeft, writeCv, yearsOfTools } from '../../agent/cv.mjs';
+import { awardsForRoom, buildCv, changesWork, countedThere, cvPayload, cvSchema, draftFiles, factFixes, headlineProblem, isMade, joined, largerType, longHeadline, lookOf, mixed, notProven, overTwoLines, publishCv, roomFor, roomForMore, saidInAnswer, saidTwice, sameNeeds, sameOpening, toldAfter, unheldTitles, withLinks, unproven, unprovenVerbs, whyNoCv, withAwards, withoutLines, withoutLong, withTold, workLeft, writeCv, yearsOfTools } from '../../agent/cv.mjs';
 import { unknownName } from '../../agent/grounding.mjs';
 import { firstCv, sectionOrder, withDates } from '../../agent/grow.mjs';
 import { approvedCv, pagesFor, pagesOf } from '../../agent/person.mjs';
@@ -306,6 +306,12 @@ test('"brought down by 60%" is their "cut by 60%", and never the other way', () 
   assert.deepEqual([left('Brought the **baking time down by 60%** with a second oven', 0), left('Brought the baking time up by 60% with a second oven', 0), left('Brought in a second oven', 0), left('Brought the baking time down by 60% with a slower oven', 1)], [[], ['brought'], ['brought'], ['brought']]);
 });
 
+test('an answer to "You designed the tables. Why that way?" is about what they designed', () => {
+  const told = '- Asked "You designed the tables for the ferries. Why did you build them that way?" Said by them on 2026-12-31: "One table for the ferry and one for its stops."\n- Asked "How many ferries?" Said by them on 2026-12-31: "About 40 ferries in 3 ports."';
+  const said = (sourceLine, ...added) => saidInAnswer({ sourceLine, added }, told);
+  assert.deepEqual([said('Why did you build them that way?" Said by them on 2026-12-31: "One table for the ferry and one for its stops', 'designed'), said('One table for the ferry and one for its stops', 'designed', 'led'), said('About 40 ferries in 3 ports', 'designed'), said(undefined, 'designed'), said('One table for the ferry')], [true, false, false, false, false]);
+});
+
 test('two true lines in one are theirs to check, and a stronger verb is not', () => {
   const own = '- Cut the endpoint to 140 ms by removing a lock and batching writes\n- Solved 350+ problems on LeetCode\n- Helped with the launch';
   assert.equal(joined({ kind: 'drift', value: 'own the ledger; removed a lock and batched writes', added: ['removed', 'batched'] }, own), true);
@@ -342,6 +348,13 @@ test('a result in another currency, a share, and work on "our" system open a lin
   assert.deepEqual(left('Cut failover time from 47 minutes to 6 minutes', own[2], 'cut'), ['cut']);
   assert.deepEqual(left('Cut failover time from 47 minutes to 6 minutes in the yearly exercise done with the SRE team', own[2], 'cut', 'done'), []);
   assert.deepEqual(left('Cut failover time from 47 minutes to 6 minutes in the yearly exercise done with the vendor', own[2], 'done'), ['done']);
+  // My own rule asks for "Contributed to" where they say "Worked on", so it cannot be refused. Whom they worked under has to stay, and no bigger verb comes in.
+  const part = (line, source) => unprovenVerbs({ line, sourceLine: source, added: [line.split(' ')[0].toLowerCase()] }, [`- ${source}`]);
+  assert.deepEqual(part('Contributed to REST APIs in Node.js under the guidance of a senior developer', 'Worked on REST APIs in Node.js under guidance of senior developer'), []);
+  assert.deepEqual(part('Contributed to the billing mediation system for 2 mobile operators', 'Worked on the billing mediation system in Java for 2 mobile operators'), []);
+  assert.deepEqual(part('Contributed to REST APIs in Node.js', 'Worked on REST APIs in Node.js under guidance of senior developer'), ['contributed']);
+  assert.deepEqual(part('Built the billing mediation system for 2 mobile operators', 'Worked on the billing mediation system in Java for 2 mobile operators'), ['built']);
+  assert.deepEqual(part('Contributed to the billing mediation system', 'Sold the billing mediation system'), ['contributed']);
   assert.deepEqual(unprovenVerbs({ line: 'Took part in the Oracle to PostgreSQL migration', sourceLine: 'Oracle to PostgreSQL migration of the rating database, participated', added: ['took'] }, ['- Oracle to PostgreSQL migration of the rating database, participated']), []);
 });
 
@@ -597,6 +610,10 @@ test('after the last try a line I cannot prove comes off the page, and without a
   const plead = await said(draft(plea));
   assert.match(plead.heard[0], new RegExp(`"${plea}" is about their own permit`));
   assert.deepEqual([plead.page.includes(plea), plead.page.includes('downtime'), plead.left], [false, true, []]);
+  // A line that opens with a duty goes back with the reason, and only that line leaves the page when nothing better came. One they typed so stays.
+  const duty = await said(draft('Responsible for the visa sponsorship portal for 300 employers'));
+  assert.match(duty.heard[0], /"Responsible for the visa sponsorship portal for 300 employers" opens with a duty/);
+  assert.deepEqual([duty.page.includes('sponsorship portal'), duty.page.includes('downtime')], [false, true]);
   assert.doesNotMatch((await said(draft('Built the visa sponsorship portal for 300 employers'))).heard[0] ?? '', /own permit/);
   assert.doesNotMatch((await said(draft(plea), { wish: 'Say on it that I need visa sponsorship' })).heard[0] ?? '', /own permit/);
   const answered = 'I will move to Lisbon as soon as I have the job and the visa, about 3 months';

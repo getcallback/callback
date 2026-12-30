@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url";
 import type { Browser, BrowserContext, Page, Frame, Locator, Request, Response, Route } from "playwright-core";
 import { extractForm, type ApplyField, type ExtractedForm } from "./extract";
 import { parseGreenhouse, fetchGreenhouseSchema } from "./greenhouse";
-import { statusBlock, dismissConsent, applyControls, isSignIn, tryApplyTrigger, blockedAfterAction, waitForBlankPopup, dropNewTabs, giveNewTabsBack, classifyEmpty, captchaWarning, multiStepInfo, readAnswers, verifyFill, type ApplyIssue } from "./diagnose";
+import { awake, spoke, statusBlock, dismissConsent, applyControls, isSignIn, tryApplyTrigger, blockedAfterAction, waitForBlankPopup, dropNewTabs, giveNewTabsBack, classifyEmpty, captchaWarning, multiStepInfo, readAnswers, verifyFill, type ApplyIssue } from "./diagnose";
 import { interpretForm } from "./agent-interpret";
 import { asksOfWork, whatFor } from "./apply-link.mjs";
 import { asksWho } from "./match-answers.mjs";
@@ -18,7 +18,7 @@ import { isLetterLabel, isResumeLabel } from "./resume-label.mjs";
 import { cvUploadFile } from "./upload-name.mjs";
 import { assertSafeApplyUrl, installApplyEgressGuard, isUnsafeApplyUrlError, isBlockedNavigation, UnsafeApplyUrlError } from "./url-guard.mjs";
 import { rootFile } from "../core/code-root.mjs";
-import { unsupportedInAppAts } from "./unsupported-ats.mjs";
+import { isJobBoard, unsupportedInAppAts } from "./unsupported-ats.mjs";
 import { readHandoffHosts } from "./handoff-hosts.mjs";
 import { markSessionHandedOff, shouldPruneSession } from "./session-retention.mjs";
 
@@ -45,7 +45,7 @@ async function withEgressFilter(options: ApplyLaunch): Promise<EgressLaunch> {
 async function richestControlFrame(page: Page): Promise<Frame> {
   let best = page.mainFrame();
   let bestN = -1;
-  for (const fr of page.frames()) {
+  for (const fr of await awake(page)) {
     const n = await fr.evaluate(() => document.querySelectorAll('input, textarea, select, [role="combobox"], [contenteditable="true"]').length).catch(() => 0);
     if (n > bestN) {
       bestN = n;
@@ -89,7 +89,7 @@ function formHasPassword(form: ExtractedForm): boolean {
 // A sign-in dialog that opens after the extraction is missing from fieldsMeta, so look at the live page before the fill.
 // Many sites keep one hidden in their header on every page, and that one asks nothing.
 async function pageHasPassword(page: Page): Promise<boolean> {
-  for (const frame of page.frames()) {
+  for (const frame of await awake(page)) {
     const count = await frame.locator('input[type="password"]:visible').count().catch(() => 0);
     if (count > 0) return true;
   }
@@ -144,17 +144,38 @@ export function looksLikeApplicationForm(form: ExtractedForm): boolean {
   return true;
 }
 
+/** Whose page this is, without the part in front: "www.example.com" and "forms.example.com" are of one company. A frame that the page writes itself is its own. */
+function siteOf(url: string): string {
+  const parts = URL.canParse(url) ? new URL(url).hostname.split(".") : [];
+  // Everybody can have a name under "co.uk" and "com.au", so there the part before it counts too.
+  return parts.slice(/^(?:com?|net|org|ac|edu|gov|gob)$/.test(parts.at(-2) ?? "") && parts.at(-1)!.length === 2 ? -3 : -2).join(".");
+}
+const isOwn = (url: string, page: string) => !siteOf(url) || siteOf(url) === siteOf(page);
+/** The site a form is on, when it is neither the one of the post nor a job board I know: they decide whether it gets their details. */
+export const otherSite = async (form: string, post: string) => (isOwn(form, post) || (await isJobBoard(form)) ? null : new URL(form).hostname.replace(/^www\./, ""));
+
+/** How sure it is that this is the form for the job. One of the page itself or of a job board comes before one of a site I do not know, such as an advertisement.
+ *  Boxes on the page that do not say what they are for can be a message to the company, so a form for the job in a frame comes before those. */
+async function sureness(form: ExtractedForm, page: string): Promise<number> {
+  if (!surelyApplicationForm(form)) return 0;
+  const own = isOwn(form.url, page), job = isFor(form) === "job";
+  if ((own && job) || (await isJobBoard(form.url))) return 3;
+  return job ? 2 : own ? 1 : 0;
+}
+
 /** Career sites often embed the form in an <iframe>, and the main frame then has 0 fields. Extract from EVERY frame and
- *  keep the richest one. */
+ *  keep the surest one, and the richest of those. */
 async function pickFormFrame(page: Page, known?: ApplyField[]): Promise<{ frame: Frame; form: ExtractedForm }> {
-  let best: { frame: Frame; form: ExtractedForm } = {
+  let best: { frame: Frame; form: ExtractedForm; sure: number } = {
+    sure: 0,
     frame: page.mainFrame(),
     form: { title: "", url: page.url(), fields: [] },
   };
-  for (const fr of page.frames()) {
+  for (const fr of await awake(page)) {
     try {
       const form = await extractForm(fr, known);
-      if (form.fields.length > best.form.fields.length) best = { frame: fr, form };
+      const sure = await sureness({ ...form, url: fr.url() }, page.url());
+      if (sure === best.sure ? form.fields.length > best.form.fields.length : sure > best.sure) best = { frame: fr, form, sure };
     } catch {
       /* detached frame, or closed to us: skip it */
     }
@@ -200,7 +221,8 @@ async function enrichFromAts(url: string, fields: ApplyField[]): Promise<void> {
 }
 
 // handoffHosts: apply.handoff_hosts as read when the session opened, so the drive refuses those hosts with the same list.
-type Session = { id: string; url: string; title: string; fields: ApplyField[]; context: BrowserContext; page: Page; frame: Frame; createdAt: number; handedOff?: boolean; written?: Map<string, string>; handoffHosts?: string[]; wall?: (route: Route) => Promise<void>; held?: number };
+// readAt: where the form was when I read it. Its frame can have moved to another site since.
+type Session = { readAt?: string; id: string; url: string; title: string; fields: ApplyField[]; context: BrowserContext; page: Page; frame: Frame; createdAt: number; handedOff?: boolean; written?: Map<string, string>; handoffHosts?: string[]; wall?: (route: Route) => Promise<void>; held?: number };
 
 declare global {
   // eslint-disable-next-line no-var
@@ -271,6 +293,18 @@ export const leaveDialogs = (context: BrowserContext, page: Page) => context.on(
   if (!theirs) void (dialog.type() === "beforeunload" ? dialog.accept() : dialog.dismiss()).catch(() => {});
 });
 
+/** A page, or an advertisement in it, whose own script never ends answers nothing, and many of my steps would wait for it for ever. So it is closed when it said
+ *  nothing for so many looks, and each step hears of that. A window that is theirs stays: they can close it themselves. */
+export function closeWhenSilent(context: BrowserContext, page: Page, every = 5_000, looks = 12): void {
+  let owed = 0;
+  const look = setInterval(() => {
+    if (page.isClosed() || [...SESSIONS.values()].some((s) => s.page === page && s.handedOff)) return clearInterval(look);
+    if (owed++) return void (owed > looks && context.close().catch(() => {}));
+    void Promise.all(spoke(page).map((frame) => frame.evaluate("1").catch(() => {}))).then(() => { owed = 0; });
+  }, every);
+  look.unref();
+}
+
 export async function openSession(url: string, onPageOpen?: () => void): Promise<OpenedApplySession | UnsupportedApplySession> {
   // Read apply.handoff_hosts once, before any window opens: a broken profile throws here with nothing to clean up,
   // and every later check in this session uses the same list.
@@ -292,6 +326,7 @@ export async function openSession(url: string, onPageOpen?: () => void): Promise
   }));
   const page = await context.newPage();
   leaveDialogs(context, page);
+  closeWhenSilent(context, page);
   const abort = async (code: string): Promise<never> => {
     await context.close().catch(() => {});
     if (SESSIONS.size === 0) scheduleIdleClose();
@@ -398,7 +433,7 @@ export async function openSession(url: string, onPageOpen?: () => void): Promise
     if (why.code === "no-form") {
       const id = `apply-${crypto.randomUUID()}`;
       const title = form.title || (await page.title().catch(() => "")) || "Application";
-      SESSIONS.set(id, { id, url, title, fields: [], context, page, frame, createdAt: Date.now(), handoffHosts });
+      SESSIONS.set(id, { id, url, title, fields: [], context, page, frame, readAt: frame.url(), createdAt: Date.now(), handoffHosts });
       return { id, title, fields: [], issues: [], needsDrive: true };
     }
     return abort(why.code);
@@ -412,7 +447,7 @@ export async function openSession(url: string, onPageOpen?: () => void): Promise
   if (form.fields.some((f) => !(f.label || "").trim())) issues.push({ level: "warn", code: "unlabeled-fields" });
 
   const id = `apply-${crypto.randomUUID()}`;
-  SESSIONS.set(id, { id, url, title: form.title, fields: form.fields, context, page, frame, createdAt: Date.now(), handoffHosts });
+  SESSIONS.set(id, { id, url, title: form.title, fields: form.fields, context, page, frame, readAt: frame.url(), createdAt: Date.now(), handoffHosts });
   return { id, title: form.title, fields: form.fields, issues };
 }
 
@@ -471,8 +506,7 @@ export async function finalizeDrivenSession(id: string, ask: Ask): Promise<{ tit
     }
   }
   if (!looksLikeApplicationForm(form)) return null;
-  s.frame = frame;
-  s.fields = form.fields;
+  Object.assign(s, { frame, readAt: frame.url(), fields: form.fields });
   if (form.title) s.title = form.title;
   const issues: ApplyIssue[] = [];
   if (aiInterpreted) issues.push({ level: "info", code: "ai-interpreted" });
@@ -534,7 +568,7 @@ export async function blockSending(id: string): Promise<void> {
 export async function allowSending(id: string): Promise<void> {
   const s = SESSIONS.get(id);
   if (!s || (s.handedOff && !s.wall)) return; // theirs already. It can be asking them "Send it now?", and says nothing to me until they answer
-  await Promise.all([giveNewTabsBack(s.page), ...s.page.frames().map((frame) => releaseSubmitBlock(frame))]);
+  await Promise.all([giveNewTabsBack(s.page), ...(await awake(s.page)).map((frame) => releaseSubmitBlock(frame))]);
   if (s.wall) await s.context.unroute("**/*", s.wall).catch(() => {});
   s.wall = undefined;
 }
@@ -555,7 +589,7 @@ export async function readOpenPage(id: string): Promise<OpenPage | { code: "noth
   if (formHasPassword(form)) return { code: "sign-in" };
   if (!form.fields.length) return { code: "nothing" };
   // What I typed on the page before says nothing about the fields of this one.
-  Object.assign(s, { frame, fields: form.fields, written: undefined });
+  Object.assign(s, { frame, readAt: frame.url(), fields: form.fields, written: undefined });
   const issues = await Promise.all([captchaWarning(s.page), multiStepInfo(s.page)]);
   return { fields: form.fields, there: await readAnswers(frame), url: frame.url(), notes: [...issues.flatMap((issue) => issue?.code ?? []), ...(form.fields.some((f) => !(f.label || "").trim()) ? ["unlabeled-fields"] : [])] };
 }
@@ -608,7 +642,8 @@ async function findAgain(s: Session, fields: ApplyField[]): Promise<void> {
   const there = await s.frame.locator("[data-co-field]").evaluateAll((all) => all.map((el) => el.getAttribute("data-co-field"))).catch((): (string | null)[] => []);
   if (fields.every(({ id }) => there.includes(id))) return;
   const { frame } = await pickFormFrame(s.page, fields);
-  if (await unsupportedInAppAts(frame.url(), { handoffHosts: s.handoffHosts })) return;
+  // They have seen these answers for the site I read, and for no other.
+  if (!isOwn(frame.url(), s.readAt!) || await unsupportedInAppAts(frame.url(), { handoffHosts: s.handoffHosts })) return;
   s.frame = frame;
   if (s.wall) await blockSending(s.id);
 }
@@ -653,14 +688,14 @@ async function whenRead(page: Page, attach: () => Promise<void>, read: () => Pro
 
 /** How much of what the page wanted to send off was stopped by now. The form itself, stopped on its way to a new page, is not counted: a file stays in it. */
 async function heldBack(s: Session): Promise<number> {
-  const framed = await Promise.all(s.page.frames().map((frame) => frame.evaluate(() => (window as unknown as { __coSubmitBlock?: { framed: number } }).__coSubmitBlock?.framed ?? 0).catch(() => 0)));
+  const framed = await Promise.all((await awake(s.page)).map((frame) => frame.evaluate(() => (window as unknown as { __coSubmitBlock?: { framed: number } }).__coSubmitBlock?.framed ?? 0).catch(() => 0)));
   return framed.reduce((all, one) => all + one, s.held ?? 0);
 }
 
 /** Leave the last field, and keep the block on for a moment after that: a page hears of a change only when its field is left, and can
  *  check it first and submit then. Left as it was, the first click of the person anywhere on the page would set that off. */
 async function settle(page: Page): Promise<void> {
-  await Promise.all(page.frames().map((frame) => frame.evaluate(() => {
+  await Promise.all((await awake(page)).map((frame) => frame.evaluate(() => {
     let at = document.activeElement as HTMLElement | null;
     while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement as HTMLElement;
     at?.blur?.();
@@ -713,13 +748,16 @@ export async function fillSession(
     }
   })();
 
+  // They have seen their answers for the site I read. On any other, whatever it asks, nothing is typed.
+  s.readAt ??= s.frame.url();
+  const gone = () => !isOwn(s.frame.url(), s.readAt!);
   await findAgain(s, fieldsMeta);
   // 1) Attach the CV and the letter, each to its own file fields. setInputFiles works even when the job board hides the
   //    real <input type=file> behind a dropzone. Other file fields (portfolio) are left to the person.
   const attached: Record<string, string> = {};
   const uploads = fieldsMeta.flatMap((meta) => {
     const mine = meta.type !== "file" ? null : isResumeLabel(meta.label) ? cvPath && { path: cvPath, name: cvUploadName } : isLetterLabel(meta.label) ? letter : null;
-    return mine ? [{ id: meta.id, ...mine }] : [];
+    return mine && !gone() ? [{ id: meta.id, ...mine }] : [];
   });
   /** What the site wrote by itself from the CV, which is nobody's answer. In a window that is theirs already it can be theirs, so there it stays. */
   let siteWrote: Record<string, string> = {};
@@ -754,10 +792,15 @@ export async function fillSession(
     const value = (raw ?? "").toString();
     if (!meta || value === "") continue;
     if (meta.type === "file") continue; // handled above
+    if (gone()) {
+      steps.push({ fieldId: fid, ok: false });
+      continue;
+    }
     // NEVER agree for the person, by a tick, a choice or a press. The planner flags these too, this is the guarantee.
     // Among boxes to tick, the ones that agree are left out one by one below, and the others stay possible.
-    const asked = meta.type === "checkbox" ? { ...meta, options: meta.options?.filter((option) => !asksConsent(option)) } : meta;
-    if (/^(?:checkbox|radio|select)$/.test(meta.type) && asksToAgree(asked)) {
+    // A page can write other words at a box since I read it, so it is read once more.
+    const agrees = (one: ApplyField) => asksToAgree(one.type === "checkbox" ? { ...one, options: one.options?.filter((option) => !asksConsent(option)) } : one);
+    if (/^(?:checkbox|radio|select)$/.test(meta.type) && (agrees(meta) || (await extractForm(s.frame, fieldsMeta).catch(() => null))?.fields.some((now) => now.id === fid && agrees(now)))) {
       steps.push({ fieldId: fid, ok: false });
       continue;
     }
@@ -924,7 +967,7 @@ export async function fillSession(
   // What I held back while the file went in can have been the file, so nobody is told that it is there.
   const files = stopped ? Object.keys(attached) : [];
   if (files.length) issues.push({ level: "warn", code: "fill-unverified", ids: files, labels: files.map((id) => byId.get(id)!.label) });
-  return { steps, navigated: endPath !== startPath, issues, more };
+  return { steps, navigated: endPath !== startPath || gone(), issues, more };
 }
 
 /** Hand the filled form to the person, who reviews and submits it. The window was kept off the screen during the first fill,

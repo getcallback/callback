@@ -25,7 +25,7 @@ const DESIGNATORS = new Set('inc incorporated llc llp lp ltd limited plc corp co
 /** Words a company often leaves out of its board's address. */
 const SOFT = new Set('technologies technology tech labs lab solutions software systems system services international global ai io hq studio digital digitech consulting partners analytics foundation innovation'.split(' '));
 /** What a board's address adds to the name. */
-const ADDED = /(?:careers?|jobs?|external|careersite|corporate|corp|group|hq|inc|tech|ai|india|global|\d{1,4})+$/;
+const ADDED = /(?:careers?|jobs?|external|careersite|corporate|corp|group|hq|inc|tech|ai|india|global|\d)+$/;
 
 const squash = (text) => asciiFold(String(text)).toLowerCase().replace(/[^a-z0-9]/g, '');
 export const bareHost = (url) => hostOf(url).replace(/^www\./, '');

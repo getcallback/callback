@@ -33,8 +33,8 @@ function Title({ children }: { children: string }) {
 }
 
 /** A finished practice round or a real interview: the debrief first, then every question. `day`: when they meet this company, if it is still ahead. */
-export function SessionReading({ session, day = null, roundName, act, error, gone, inList = false, onDeleted }: {
-  session: Practice | Real; day?: string | null; roundName: string | null; act: (body: Record<string, unknown>) => Promise<boolean>; error: string | null; /** It was deleted somewhere else. */ gone: boolean; inList?: boolean; onDeleted?: () => void;
+export function SessionReading({ session, day = null, roundName, thank = false, act, error, gone, inList = false, onDeleted }: {
+  session: Practice | Real; day?: string | null; roundName: string | null; /** Their thank-you for this interview is still to be sent. */ thank?: boolean; act: (body: Record<string, unknown>) => Promise<boolean>; error: string | null; /** It was deleted somewhere else. */ gone: boolean; inList?: boolean; onDeleted?: () => void;
 }) {
   const router = useRouter();
   const [problem, setProblem] = useState<string | null>(null);
@@ -51,7 +51,8 @@ export function SessionReading({ session, day = null, roundName, act, error, gon
   const again = async () => setProblem(await startPractice(router, { ...(practice ? { round: session.round, story: session.story ?? undefined, short: session.short, spot: session.spot } : { after: session.id }), n: job?.n ?? null, track: session.track }));
 
   const next = (session.round || job?.n) && (practice ? "Practise again" : "Practise for the next round");
-  const onward = over && !rest && (practice && session.short ? { href: "/", title: "Back to Today" } : { href: job?.n ? placeOf(session) : "/interviews", title: "Go to the next round" });
+  // A thank-you counts within a day, and practice can wait.
+  const onward = thank && job?.n ? { href: `/applications/${job.n}#next`, title: "Write your thank-you" } : over && !rest && (practice && session.short ? { href: "/", title: "Back to Today" } : { href: job?.n ? placeOf(session) : "/interviews", title: "Go to the next round" });
   const keys = useCommand(onward ? { id: "go-on", title: onward.title, main: true, run: () => router.push(onward.href) } : next && !rest && { id: "practise", title: next, main: true, run: again });
 
   const title = practice ? `${roundName}: how you did` : unnamed(`Your interview at ${job?.company ?? "?"}`);
@@ -67,7 +68,7 @@ export function SessionReading({ session, day = null, roundName, act, error, gon
       </>}
     >
       {onward && <Link href={onward.href} aria-keyshortcuts={keys} className={buttonVariants({ variant: "primary" })}>{onward.title}</Link>}
-      {next && <Button variant={over || rest ? "secondary" : "primary"} aria-keyshortcuts={over || rest ? undefined : keys} onClick={again}>{next}</Button>}
+      {next && <Button variant={onward || over || rest ? "secondary" : "primary"} aria-keyshortcuts={onward || over || rest ? undefined : keys} onClick={again}>{next}</Button>}
     </Head>
   );
   const body = (
@@ -86,7 +87,7 @@ export function SessionReading({ session, day = null, roundName, act, error, gon
       {problems.debrief && !working.debrief && <Stopped problem={problems.debrief} what="I could not finish writing how you did." safe={practice ? "Your answers are saved." : "What you told me is saved."} onRetry={() => act({ do: "debrief" })} />}
       {session.debrief && !working.debrief && (session.kind === "practice"
         ? <PracticeDebriefBody debrief={session.debrief} before={typeof session.last_time === "string" ? session.last_time : null} back={session.back} />
-        : <RealDebriefBody debrief={session.debrief} job={job} />)}
+        : <RealDebriefBody debrief={session.debrief} job={thank ? null : job} />)}
       {session.debrief?.new_story && !working.debrief && <KeepStory session={session.id} story={session.debrief.new_story} from={practice ? `Practice: ${roundName}` : unnamed(`Interview at ${job?.company ?? "?"}`)} kept={session.kept} />}
       {session.kind === "practice" ? (
         <section>

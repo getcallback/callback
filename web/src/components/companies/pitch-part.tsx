@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { send } from "@/components/applications/band";
+import { SmallFirst } from "@/components/applications/small-first";
 import { Copy, Doubts } from "@/components/applications/words";
 import { askAgent, useWorkItem } from "@/components/job-list/use-work";
 import { SwitchAccount } from "@/components/settings/claude";
@@ -16,12 +18,13 @@ const WORTH_SENDING = 4;
 /** An older one can say who in whole sentences, which is no heading. */
 const LONGEST_WHO = 60;
 
-export function PitchPart({ company, pitch }: { company: string; pitch: Pitch | null }) {
+export function PitchPart({ company, pitch, onChange }: { company: string; pitch: Pitch | null; onChange: () => void }) {
   const work = useWorkItem("pitch", company);
   const [problem, setProblem] = useState<string | null>(null);
   const busy = work?.status === "queued" || work?.status === "running";
   const status = work?.status;
   const write = async () => setProblem(await askAgent("pitch", company, `${company}: propose a job`));
+  const did = async (did_first: object | null) => { const wrong = await send("/api/companies", "PATCH", { company, did_first }); if (!wrong) onChange(); return wrong; };
   return (
     <section>
       <h3 className="text-lg font-semibold">Propose a job they have not posted</h3>
@@ -46,13 +49,7 @@ export function PitchPart({ company, pitch }: { company: string; pitch: Pitch | 
             <p className="mt-1 whitespace-pre-wrap">{pitch.message}</p>
             <Doubts claims={pitch.doubts} />
           </div>
-          {pitch.try_first && (
-            <div className="border-t border-line pt-4 text-sm">
-              <h4 className="font-semibold">If you want to try something first</h4>
-              <p className="mt-1">{pitch.try_first.what} <Source href={pitch.try_first.where} /></p>
-              <p className="mt-1 text-quiet">The note is ready without it. If you do try it, add what you found in a sentence of your own.</p>
-            </div>
-          )}
+          <SmallFirst heading="h4" name={company} first={pitch.try_first} did={pitch.did_first} save={did} />
           {pitch.conviction >= WORTH_SENDING && <p className="text-sm text-quiet">What could go wrong: {pitch.risk}</p>}
           <p className="text-sm text-quiet">Written {onDay(pitch.at)}. I never send it. You do.</p>
         </div>

@@ -3,13 +3,14 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { checkedBoards, whoseBoard } from '../../agent/boards.mjs';
+import { checkedBoards, siteNames, whoseBoard } from '../../agent/boards.mjs';
 import { jobId, saveRead } from '../../agent/job-reads.mjs';
 import { loadJobs, viewOf } from '../../agent/jobs.mjs';
 import { saveKit } from '../../agent/kits.mjs';
 import { askTheirSite, findOwners } from '../../agent/owners.mjs';
 import { factsIn } from '../../agent/read-jobs.mjs';
 import { postSigns } from '../../agent/signs.mjs';
+import { cpuMs } from '../helpers/cpu-ms.mjs';
 import { ageOf, correctJob, judge, loadKnown, ownPage, signsOf, trustVerdict } from '../../agent/trust.mjs';
 import { ASKS_MONEY, BAD, HONEST, NO_FEE, NOT_YET } from './posts.mjs';
 
@@ -188,4 +189,11 @@ test('a posting date that is still to come does not make a job new', () => {
 
 test('a job marked as closed without a reason is a closed job, and stops no page', () => {
   assert.equal(judge({ url: 'https://acme.com/jobs/1', state: 'closed' }, { company: 'Acme', page: { own: true }, now: NOW }).verdict, 'closed');
+});
+
+test('a board address with a long number in it is read at once', () => {
+  assert.equal(siteNames('Fernbank', 'fernbank2024')[0], siteNames('Fernbank', 'fernbank')[0]);
+  const began = cpuMs();
+  siteNames('Fernbank', `fernbank${'1'.repeat(28)}x`);
+  assert.ok(cpuMs() - began < 150);
 });

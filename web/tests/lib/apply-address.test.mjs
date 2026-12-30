@@ -51,6 +51,7 @@ test("what they did not tell stays empty and is named, and never goes to the wri
   assert.deepEqual(asked.slice(0, 3).map(({ note }) => note), ["street", "postcode", "state"].map((name) => `I do not know your ${name}. Tell me once under You, and I fill it in.`));
   assert.match(match(PUNE.location && lives({ ...PUNE.location, postcode: undefined }, "Pune, India"), "Address")[0].note, /your postcode/, "half an address is no address");
   assert.deepEqual(unwritten(asked).map(({ label }) => label), ["Why do you want to work here?"]);
+  assert.equal(unwritten(match(nothing, ...Array.from({ length: 3000 }, (_, i) => `Why do you like number ${i}?`))).length, 80, "a page that asks thousands does not use up their Claude plan");
 });
 
 test("a second address, or the one of a referee, is not filled with theirs", () => {

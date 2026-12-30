@@ -148,6 +148,27 @@ test('the website in a browser', { skip }, async (t) => {
     assert.equal(await phone.locator('.posts li:visible').count(), 24);
   });
 
+  await t.test('what matters most puts another job first, with the keys alone too, and nothing jumps', async () => {
+    for (const options of [DESK, { ...PHONE, viewport: { width: 430, height: 844 } }, { ...DESK, reducedMotion: 'reduce' }]) { // at 430 px the sentences of one job have two rows or three
+      const page = await visit(options);
+      const ranks = page.locator('.ranks');
+      const seen = () => ranks.evaluate((part) => [...part.children].map((job) => [job.querySelector('h3').textContent, ...[...job.querySelectorAll('.says p')].filter((line) => line.checkVisibility({ visibilityProperty: true })).map((line) => line.textContent)]));
+      const height = () => ranks.evaluate((part) => part.offsetHeight);
+      const before = [await seen(), await height()];
+      if (options === DESK) assert.equal(await ranks.innerText(), await (await visit({ ...DESK, javaScriptEnabled: false })).locator('.ranks').innerText(), 'the script finds them as they are');
+      await page.locator('[name="most"]:checked').focus();
+      for (const first of ['Hollis Voice', 'Quillstack', 'Mosslight', 'Lumen Labs']) {
+        await page.keyboard.press('ArrowRight');
+        const now = await seen();
+        assert.ok(now[0][0].includes(first) && now.every(({ length }) => length === 2), `${first}: ${now}`);
+        assert.equal(await page.locator('#said').textContent(), `First now: ${now[0][0]}`);
+        assert.equal(await height(), before[1], first);
+      }
+      assert.deepEqual(await seen(), before[0]);
+      await page.context().close();
+    }
+  });
+
   await t.test('a number, a tool and a team that are not in the history are marked and asked about, and their yes is enough', async () => {
     const page = await visit(DESK);
     const [field, verdict, yes] = ['#line', '#verdict', '#vouch'].map((id) => page.locator(id));

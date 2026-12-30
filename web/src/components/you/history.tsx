@@ -54,7 +54,7 @@ export function History({ parts, shut, waits }: { parts: { name: string; items: 
 /** `beside`: what tells it from the ones that look the same. */
 function Thing({ part, item, beside: { nth, others, twin }, shut, onSaved }: { part: string; item: Item; beside: ReturnType<typeof apart>; shut: boolean; onSaved: (saved: Saved) => void }) {
   const router = useRouter();
-  // Two jobs at one company have the same title, and each keeps its own words.
+  // Two jobs at one company have the same title, and each keeps its own words. The dot in `sub` is in the name of what they typed and did not save yet, so only the page says it with a comma.
   const { text, from, write, drop, open, setOpen } = useRewrite(`fields-${part}-${item.title}-${item.sub}${twin ? `-${twin}` : ""}`, item.text);
   const fields = text === from ? fieldsOf(from, part) : JSON.parse(text) as Shown[];
   const [state, setState] = useState<{ saving: boolean; problem?: string; now?: string }>({ saving: false });
@@ -81,7 +81,7 @@ function Thing({ part, item, beside: { nth, others, twin }, shut, onSaved }: { p
       <li className="group flex items-baseline justify-between gap-6">
         <div className="min-w-0">
           <p className="line-clamp-2 font-medium wrap-anywhere">{item.title}</p>
-          {item.sub && <p className="line-clamp-2 text-sm text-quiet wrap-anywhere">{item.sub}</p>}
+          {item.sub && <p className="line-clamp-2 text-sm text-quiet wrap-anywhere">{item.sub.replaceAll(" · ", ", ")}</p>}
         </div>
         {!shut && <Change ref={edit} aria-label={`Edit: ${item.title}`} onClick={() => setOpen(true)}>Edit</Change>}
       </li>

@@ -289,7 +289,7 @@ export function ApplyScreen({ application, says }: { application: Application; /
     const typed = inForm.filter((q) => q.value).length;
     const more = state.notes.includes("multi-step");
     const fill = fillPress(state);
-    const { heading, text } = state.closed ? { heading: "The form’s window is closed", text: "If you pressed Submit, tell me. If you did not, I can open the form again." }
+    const { heading, text } = state.closed && !state.shown ? { heading: "The form closed before you saw it", text: "I sent nothing. I can open it and fill it in again." } : state.closed ? { heading: "The form’s window is closed", text: "If you pressed Submit, tell me. If you did not, I can open the form again." }
       : !state.shown ? filledWords(state, typed, todo.length)
       : state.next && (!later?.code || later.code === "nothing") ? { heading: "The next page is open", text: "I can fill in this one too. I never press Next or Submit." }
       : later ? laterWords(later, more, typed, todo.length + differs.length)
@@ -313,9 +313,9 @@ export function ApplyScreen({ application, says }: { application: Application; /
             : <Fold title="Everything to copy" open={more}><p className="mb-4 text-sm text-quiet">{COPYING}</p><CopyList groups={state.copy} /></Fold>)}
           <Foot>
             {fill?.first && fillIn}
-            {state.closed ? <Button disabled={busy} onClick={() => void submitted()}>I sent it</Button> : show("Show me the form", () => run({ do: "show" }))}
+            {state.closed ? (state.shown ? <Button disabled={busy} onClick={() => void submitted()}>I sent it</Button> : main("Open it again", () => run({ do: "open" }))) : show("Show me the form", () => run({ do: "show" }))}
             {!fill?.first && fillIn}
-            {state.closed ? other("Open it again", () => run({ do: "open" })) : state.shown && other("I sent it", () => submitted())}
+            {state.closed ? state.shown && other("Open it again", () => run({ do: "open" })) : state.shown && other("I sent it", () => submitted())}
           </Foot>
         </Body>
       </>
@@ -356,7 +356,7 @@ export function ApplyScreen({ application, says }: { application: Application; /
         <Foot>
           {problem && <Note kind="problem" title={problem} className="mb-2 w-full" />}
           {main("Fill it in", () => run({ do: "fill" }))}
-          <p className="text-sm text-quiet">I stop before Submit. You press it.</p>
+          <p className="text-sm text-quiet [overflow-wrap:anywhere]">{state.elsewhere && `The form is on ${state.elsewhere}, which is not the site of the post. `}I stop before Submit. You press it.</p>
         </Foot>
       </Body>
     </>

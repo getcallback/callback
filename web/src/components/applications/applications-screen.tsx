@@ -9,7 +9,7 @@ import { Filter, Search } from "@/components/ui/field";
 import { Fit } from "@/components/ui/fit";
 import { Head } from "@/components/ui/head";
 import { KeepPlace } from "@/components/ui/keep-place";
-import { Empty } from "@/components/ui/note";
+import { Empty, Said } from "@/components/ui/note";
 import { ListHead, PickList } from "@/components/ui/pick-list";
 import { Tile } from "@/components/ui/tile";
 import type { Application, Weighed } from "@/lib/agent/types";
@@ -18,6 +18,7 @@ import { readOffers } from "@/lib/offers.mjs";
 import { fits } from "@/lib/room";
 import { searchFor } from "@/lib/search.mjs";
 import { useRouter } from "@/lib/use-router";
+import { firstsWords } from "@/lib/work-result.mjs";
 import { today } from "./band";
 import { PANE, PaneShape } from "./pane-shape";
 import { PasteReply } from "./paste-reply";
@@ -61,7 +62,7 @@ function Entry({ entry, work }: { entry: Application; work?: string }) {
 }
 
 /** The list of applications beside the one that is open. `weighed`: which offer I would take. */
-export function ApplicationsScreen({ applications, weighed, office, preparing, children }: { applications: Application[]; weighed: Weighed["said"]; office: SentList | null; /** What I am getting ready, or stopped halfway. */ preparing: { job: string; status: string; company: string }[]; children: React.ReactNode }) {
+export function ApplicationsScreen({ applications, weighed, office, preparing, children }: { applications: Application[]; weighed: Weighed["said"]; office: SentList | null; /** What I am getting ready, or stopped halfway. */ preparing: { job: string; status: string; company: string; /** Why it waits, when it does. */ error?: string | null }[]; children: React.ReactNode }) {
   const router = useRouter();
   const path = usePathname();
   const asked = useSearchParams().has("wrote");
@@ -93,7 +94,8 @@ export function ApplicationsScreen({ applications, weighed, office, preparing, c
     ...parts.map(({ id, title, items }) => { const found = items.filter(({ company, title }) => fit(`${unnamed(company)} ${title}`)); return { id, name: title, count: found.length, rows: found.map(({ n }) => rows.get(n)!) }; }),
   ];
   const workOf = (entry: Application) => preparing.find(({ job }) => job === entry.job_id)?.status;
-  const making = preparing.filter(({ status }) => status !== "failed").map(({ company }) => company);
+  const making = preparing.filter(({ status }) => status !== "failed");
+  const firsts = making.length > 0 && firstsWords(making);
 
   // Beside the list there is always one open. The address says which, so what they do there is about that one.
   useEffect(() => {
@@ -174,8 +176,8 @@ export function ApplicationsScreen({ applications, weighed, office, preparing, c
         </ListHead>
       </>}
       empty={!applications.length ? (
-        <Empty title={making.length ? "I am getting your first applications ready." : "No applications yet."} action={<Link href={making.length ? "/activity" : "/jobs"} className={buttonVariants()}>{making.length ? "See how far I am" : "See your best jobs"}</Link>}>
-          {making.length ? `${making.join(", ")}. Each one is here once its CV and letter are done.` : "Choose a job, and I write the CV, the letter and the answers."}
+        <Empty title={firsts ? firsts.title : "No applications yet."} action={<Link href={firsts ? "/activity" : "/jobs"} className={buttonVariants()}>{firsts ? "See how far I am" : "See your jobs"}</Link>}>
+          {firsts ? <Said>{firsts.why}</Said> : "Choose a job, and I write the CV, the letter and the answers."}
         </Empty>
       ) : query.trim() ? <>
         <p className="font-semibold">No application with these words.</p>

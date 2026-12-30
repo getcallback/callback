@@ -10,7 +10,7 @@
 export function attrsOf(tag) {
   /** @type {Record<string, string>} */
   const attrs = {};
-  const re = /([a-zA-Z_:][-\w:.]*)\s*=\s*(["'])((?:(?!\2)[\s\S])*)\2/g;
+  const re = /(?<![-\w:.])([a-zA-Z_:][-\w:.]*)\s*=\s*(["'])((?:(?!\2)[\s\S])*)\2/g;
   let m;
   while ((m = re.exec(tag))) attrs[m[1].toLowerCase()] = m[3];
   return attrs;

@@ -27,7 +27,7 @@ import { fullWords } from './full-words.mjs';
 import { fuller, otherWays, printed, swapLine, worthMore } from './cv-lines.mjs';
 import { ownSummary, sectionOrder, withDates, yearsOn } from './grow.mjs';
 import { candidateOwnWords, voiceIssues, voiceTellMessage } from '../engine/cv-voice.mjs';
-import { CARRIES, CO_WORK, droppedCredit, flat, foreignName, historyLines, historyParts, inHistory, inOnePart, inventedLink, isTheirTool, isTheirTrade, leakedPay, ledNobody, namesOnly, newNames, newWording, problems, sameCount, saysMore, sentences, sharedWords, standsIn, unknownName, unlinked, yearsGiven, yearsIn } from './grounding.mjs';
+import { CARRIES, CO_WORK, droppedCredit, flat, foreignName, historyLines, historyParts, inHistory, inOnePart, inventedLink, isTheirTool, isTheirTrade, leakedPay, ledNobody, namesOnly, newNames, newWording, opensAsDuty, problems, sameCount, saysMore, sentences, sharedWords, standsIn, unknownName, unlinked, yearsGiven, yearsIn } from './grounding.mjs';
 import { pagePicture } from './page-picture.mjs';
 import { openPrinter, printPdf } from './printer.mjs';
 import { approvedCv, hidePrivatePay, houseRules, isBreak, isIntern, mayHaveLeft, neverSay, pagesOf, paperFor, privatePay, profileSections, readProfile } from './person.mjs';
@@ -123,7 +123,7 @@ export function longHeadline(headline, approved) {
   // "Programmer Analyst" is one title when they have held it, and "building developer tools" names none.
   const front = titlesHeld(approved).sort((a, b) => b.length - a.length).reduce((text, title) => text.replaceAll(title.toLowerCase(), 'engineer'), headline.split(ITS_WORK)[0].toLowerCase());
   const titles = front.match(new RegExp(`\\b(?:${WORK})s?\\b`, 'g')) ?? [];
-  return words > HEADLINE_WORDS ? `the headline "${headline}" has ${words} words, and nobody reads more than ${HEADLINE_WORDS} there. Keep one title and what they build or run that this job needs most.`
+  return words > HEADLINE_WORDS ? `the headline "${headline}" has ${words} words, and ${HEADLINE_WORDS} is the most it may have. Keep one title and what they build or run that this job needs most.`
     : titles.length > 1 ? `the headline "${headline}" gives them two titles. Keep the one that is nearer to this job: the titles of their jobs stand right below.` : null;
 }
 
@@ -486,7 +486,9 @@ export function unprovenVerbs({ line = '', sourceLine = '', added = [] }, own) {
   // "Worked on the booking system: I rewrote the search page" says who rewrote the page.
   const byThem = [...from?.matchAll(/\bi (?:did|made|built|coded|created|(?:re)?(?:wrote|designed)|developed|implemented)\b([^.;:]*)/gu) ?? []].some(([, what]) => sharedWords(line, what) > 0);
   const shared = [...withoutUsers(from ?? '').matchAll(new RegExp(NOT_ALONE, 'giu'))].map(([word]) => word).filter((word) => !(word === 'our' && sameVerb) && !(word === 'worked on' && byThem));
-  const taken = shared.length && !shared.every((word) => plain(line).includes(word));
+  // "Contributed to the billing system" claims no more than "Worked on the billing system". Whom they did it with has to stay.
+  const partOf = /^contributed to\b/.test(plain(line)) && /^[-*\s]*(?:i )?(?:was )?(?:worked (?:on|with)|helped|assisted|supported|involved|participated)\b/.test(from ?? '');
+  const taken = shared.length && !shared.every((word) => plain(line).includes(word) || (partOf && /^(?:involved|participated|helped|assisted|supported|worked (?:on|with))$/.test(word)));
   if (!from || (!next && !tookPart && taken) || saysMore(line, from)) return added;
   // "62% to 90% exact match" may be a range. Another line of theirs about the same work, their approved CV included, can say that it went from one to the other.
   const way = direction(plain(line), from) ?? own.filter((other) => !NOT_ALONE.test(withoutUsers(plain(other))) && sharedWords(line, other, added) >= 2).map((other) => direction(plain(line), plain(other))).find(Boolean);
@@ -500,7 +502,7 @@ export function unprovenVerbs({ line = '', sourceLine = '', added = [] }, own) {
   const proven = (verb) => (/^(?:doubl|tripl|quadrupl|halv)/.test(verb) && !wrongFigures([line], own.join('\n'), own).wrong) || (/^(?:done|held)$/.test(verb) && withWhom && from.includes(withWhom)) || (MOVES[verb] === 0 && (way || (moved && from.includes(moved)) || (new RegExp(`\\b${verb} [^.;]*\\bdown (?:by|to)\\b`).test(plain(line)) && CUT.test(from)))) || (way && MOVES[verb] === way) || (MOVES[verb] && Object.keys(MOVES).some((other) => MOVES[other] === MOVES[verb] && new RegExp(`\\b${other}\\b`).test(from))) || named(verb) || from.includes(`-${verb}`) || (MADE.test(verb) && [from, plain(sourceLine)].some((said) => MADE.test(said) || (whatWas('wrote|coded', said) ?? '-') === whatWas(verb, plain(line))))
     || (MADE.test(from) && tookItsPlace(verb, plain(line), from)) || (ENDED.test(verb) && THEN_IT_ENDED.test(from)) || (TRIED.test(verb) && AB_TEST.test(from) && AB_TEST.test(plain(line)))
     || [...from.matchAll(/\bi (\p{L}+)\b([^.;]*)/gu)].some(([, did, what]) => did === verb && sharedWords(line, what) > 0);
-  return added.filter((verb) => !(tookPart && /^t(?:ook|ake)$/.test(verb)) && !(verb === 'helped' && next ? inHistory([next], from) || [next, `${next}d`, `${next}ed`].some(proven) : proven(verb)));
+  return added.filter((verb) => !(tookPart && /^t(?:ook|ake)$/.test(verb)) && !(partOf && verb === 'contributed') && !(verb === 'helped' && next ? inHistory([next], from) || [next, `${next}d`, `${next}ed`].some(proven) : proven(verb)));
 }
 
 const WITH_SOMEBODY = /\bwith (?:[\p{L}\d-]+ ){0,3}(?:friends?|colleagues?|classmates?|students?|people|others?|engineers?|developers?)\b/u;
@@ -531,6 +533,10 @@ export const joined = ({ kind, value, line, added }, own) => {
   const lines = historyLines(own);
   return added.every((word) => lines.some((other) => sharedWords(line, other, added) >= 2 && (inHistory([word], other) || !unprovenVerbs({ line, sourceLine: other, added: [word] }, lines).length)));
 };
+
+/** "You designed the tables. Why that way?": their answer is about what they designed, and has no word for it. It is asked again only when no other line of theirs holds that verb, which `joined` looks at. @param {string} told with my questions in it */
+export const saidInAnswer = ({ sourceLine, added = [] }, told) => Boolean(sourceLine) && added.length > 0
+  && told.split('\n').some((line) => flat(line).includes(flat(sourceLine)) && added.every((verb) => new RegExp(`\\byou ${verb}\\b`).test(flat(line.match(/\bAsked "([^"]*)"/)?.[1] ?? ''))));
 
 /** What the engine has against a page, without what a line of their history proves in other words. */
 export function notProven(found, payload, own, approved = null) {
@@ -604,7 +610,7 @@ export async function buildCv(payload, { json, html, pdf }, most = pagesOf(), vo
       const against = { ...facts, unsupportedFacts: facts.unsupportedFacts.filter((fact) => !open.includes(fact)) };
       return failed(factFixes(against), against);
     }
-    unsure = mixed(open.filter(({ kind }) => kind === 'drift').map(({ line, value }) => line ?? value), payload, known, approved)
+    unsure = mixed(open.filter((fact) => fact.kind === 'drift' && !saidInAnswer(fact, knownOf())).map(({ line, value }) => line ?? value), payload, known, approved)
       .map((line) => line.replace(/ +(?=[,;:)]|\.(?:\s|$))/g, '')); // a word in bold leaves a space behind
     const page = readFileSync(html, 'utf8');
     const voice = voiceTellMessage(voiceIssues(page, `${readFileSync(path.join(getCallbackRoot(), 'cv.md'), 'utf8')}\n${candidateOwnWords(getCallbackRoot())}`), 'the CV');
@@ -816,6 +822,7 @@ export async function writeCv({ number, job, post, evaluation, step = () => {}, 
   let built = null, toldOfRoom = Boolean(now), stop = null;
   // What they asked for is theirs to decide. On a page I change myself, only what fell off it may come back.
   const [spare, spareAwards] = [(byThem ? null : (now ?? approved).projects) ?? [], (byThem ? null : (now ?? approved).awards) ?? []];
+  const typed = [...historyLines(facts), ...workLines({ projects: [], ...approved })];
   const theirOwn = new Set([now?.summary, ...(now?.experience ?? []).flatMap((job) => job.bullets), ...(now?.projects ?? []).flatMap(projectLines)]);
   const room = Math.floor(roomFor(approved, pages) * (smallerType(was)?.more ?? 1));
   const { line: permit } = permitWords(evaluation.where, readProfile().location);
@@ -827,7 +834,7 @@ export async function writeCv({ number, job, post, evaluation, step = () => {}, 
     const secret = leakedPay(JSON.stringify(payload), privatePay());
     const { wrong: claims, fresh } = unproven(payload, approved, facts, post);
     const plea = byThem && wantsPermit(asked) ? null : [data.headline, data.summary, ...data.experience.flatMap((job) => job.bullets), ...data.projects.flatMap(projectLines)].find((line) => !theirOwn.has(line) && ownPermit(line));
-    const refused = problems(loose, secret, claims, yearsOfTools(data.headline, approved, facts), data.headline !== now?.candidate?.title && longHeadline(data.headline, approved), deniedClaim(payload, fresh), lostJobs(payload, approved), plea && `"${plea}" is about their own permit. When an employer hears of that is theirs to decide, so leave it out, and out of \`left_out\`. A line about work they did opens with the verb of that work.`);
+    const refused = problems(loose, secret, claims, yearsOfTools(data.headline, approved, facts), data.headline !== now?.candidate?.title && longHeadline(data.headline, approved), opensAsDuty(workLines(data).filter((line) => !theirOwn.has(line)), typed), deniedClaim(payload, fresh), lostJobs(payload, approved), plea && `"${plea}" is about their own permit. When an employer hears of that is theirs to decide, so leave it out, and out of \`left_out\`. A line about work they did opens with the verb of that work.`);
     // Both, whatever the first one says: a fault that is only named on the next try costs a try.
     const result = await buildCv(payload, draft, pages, '', was);
     // The next draft is written over these, so whoever goes back to this one puts them back.

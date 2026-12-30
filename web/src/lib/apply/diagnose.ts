@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import type { Page, Frame, Locator } from "playwright-core";
 import type { ApplyField } from "./extract";
 import type { ApplyIssue } from "./issue";
@@ -65,9 +66,26 @@ export async function dismissConsent(page: Page): Promise<void> {
   }
 }
 
+/** The frames that said something once, and what I still wait to hear from the others. */
+const SPOKE = new WeakSet<Frame>(), ASKED = new WeakMap<Frame, Promise<boolean>>();
+/** The page itself, and each frame that spoke before: one that is silent now is busy with a script of its own. */
+export const spoke = (page: Page) => page.frames().filter((frame) => frame === page.mainFrame() || SPOKE.has(frame));
+
+/** The frames I can ask something. A video far down the page is not loaded until somebody scrolls to it, and a counter can wait for a server that is gone:
+ *  neither answers, so each of them gets two seconds, once. It counts as soon as it speaks. */
+export async function awake(page: Page): Promise<Frame[]> {
+  await Promise.all(page.frames().filter((frame) => !spoke(page).includes(frame)).map((frame) => {
+    const before = ASKED.get(frame);
+    const says = before ?? frame.evaluate("1").then(() => Boolean(SPOKE.add(frame)), () => false).finally(() => ASKED.delete(frame));
+    ASKED.set(frame, says);
+    return Promise.race([says, sleep(before ? 0 : 2_000)]);
+  }));
+  return spoke(page);
+}
+
 /** Keep every click in OUR page: many "Apply" links are <a target="_blank">, and a new tab is not followed. What it takes away, giveNewTabsBack brings back. */
 export async function dropNewTabs(page: Page): Promise<void> {
-  for (const fr of page.frames()) {
+  for (const fr of await awake(page)) {
     await fr
       .evaluate(() => {
         document.querySelectorAll('a[target="_blank"], a[target="_new"], form[target]').forEach((el) => {
@@ -92,7 +110,7 @@ export async function dropNewTabs(page: Page): Promise<void> {
 
 /** The page is theirs now. Its privacy notice opens beside the filled form again, and not in place of it. */
 export async function giveNewTabsBack(page: Page): Promise<void> {
-  await Promise.all(page.frames().map((frame) => frame.evaluate(() => {
+  await Promise.all((await awake(page)).map((frame) => frame.evaluate(() => {
     for (const el of document.querySelectorAll("[data-co-target]")) {
       el.setAttribute("target", el.getAttribute("data-co-target")!);
       el.removeAttribute("data-co-target");
@@ -222,7 +240,7 @@ export async function tryApplyTrigger(page: Page, handoffHosts?: string[]): Prom
     const there = await follow(pickApplicationHref(sure.map(({ href }) => href), page.url()));
     if (there) return there;
     // 2) A visible Apply control, also inside a frame: some boards put the whole posting in one. dropNewTabs() keeps it in this tab.
-    for (const frame of page.frames()) {
+    for (const frame of await awake(page)) {
       const controls = applyControls(frame);
       const names = await controls.evaluateAll((all) => all.map((el) => (el as HTMLElement).innerText?.trim() || el.getAttribute("aria-label") || "")).catch(() => [] as string[]);
       const at = pickApplyControl(names);

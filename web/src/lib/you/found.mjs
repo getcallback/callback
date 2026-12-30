@@ -13,7 +13,7 @@ export const AT_ONCE = 40;
 /** Fewer changes than this are seldom worth a line. */
 const ENOUGH = 5;
 
-const facts = (/** @type {(string | false | null)[]} */ ...all) => all.filter(Boolean).join(" · ");
+const facts = (/** @type {(string | false | null)[]} */ ...all) => all.filter(Boolean).join(", ");
 const changes = (/** @type {number} */ n) => `${n.toLocaleString("en-US")} ${n === 1 ? "change" : "changes"} by you`;
 
 /**

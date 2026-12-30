@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { GIVE_THEM } from "../../../agent/network.mjs";
 import { plus } from "../../../agent/timeline.mjs";
-import { addressFor, arranged, beforeApplying, clock, clockAt, doubtsOnce, grouped, hintUnder, leftUnsaid, namedIn, offerTurn, passedWords, pasteAt, pasteName, referenceNote, rowOf, senderIn, showRest, stillNew, toWhom, unnamed } from "../../src/lib/applications.mjs";
+import { cpuMs } from "../../../tests/helpers/cpu-ms.mjs";
+import { addressFor, addressIn, arranged, beforeApplying, callWords, clock, clockAt, doubtsOnce, grouped, hintUnder, leftUnsaid, namedIn, offerTurn, passedWords, pasteAt, pasteName, referenceNote, rowOf, senderIn, showRest, stillNew, toMove, toWhom, unnamed } from "../../src/lib/applications.mjs";
 
 const entry = (over = {}) => ({ n: "1", job_id: "a1b2c3d4e5f6", company: "Lumen Labs", title: "AI Engineer", status: "Evaluated", stage: "ready", next: "Check it and apply", yours: true, score: 4.5, unanswered: 0, doubt: false, late: false, found: null, question: null, after: null, asked: null, wrote: false, owes: false, test: null, message: null, due: null, clash: null, closing: null, answer_by: null, interview_on: null, interview_at: null, ...over });
 const kit = { cv: {}, letter: "Hello", answers: [{}, {}, {}] };
@@ -118,6 +119,7 @@ test("a row names the step only when it is theirs, and one fact beside it", () =
   const looked = (work) => rowOf(entry({ stage: "looked", next: "Get my application ready", yours: false }), today, work);
   assert.deepEqual([looked("running"), looked("failed")], [{ act: null, fact: "I am getting it ready", careful: null }, { act: "Try again", fact: "I stopped halfway", careful: null }], "what I am at shows on its row");
   assert.equal(row({ stage: "interview", status: "Interview", next: "Practise for the interview", interview_on: "2026-03-04", interview_at: "15:30", clash: { company: "Orbit" } })[2], "Overlaps with Orbit");
+  assert.deepEqual(row({ stage: "interview", status: "Interview", next: "Practise for the interview", interview_on: "2026-03-04", interview_at: "15:30", clash: { company: "Orbit", asked: true, sent: "You asked for another time" } }).slice(1), [`${callWords("2026-03-04", "15:30")}. You asked for another time`, null], "as Today says, and no warning any more");
   assert.match(row({ stage: "interview", status: "Interview", next: "Practise for the interview", interview_on: "2026-03-04", interview_at: "11:30", interview_there: "14:30 in Lisbon" })[1], / at 11:30 am your time \(14:30 in Lisbon\)$/, "whose time it is, once the company wrote another one");
   const both = { stage: "interview", status: "Interview", yours: true, interview_on: "2026-03-03", interview_at: null, message: null, clash: null };
   const facts = [["Practise for the interview", true], ["Do their test", false]].map(([next, later]) => row({ ...both, next, test: { due: "on Monday", hours_left: 90, later } })[1]);
@@ -133,6 +135,12 @@ test("the box for what a company wrote is open when nothing else can happen, and
   assert.deepEqual([at({ ...note("reply", "2026-03-02"), owes: true }), at({ ...note("follow_up", "2026-03-06"), owes: true }), at(note("reply", "2026-03-02"))], ["folded", "folded", "top"], "they wrote, and I have not seen it");
   assert.deepEqual([at({ test: { due: null } }), at({ test: { due: null } }, { test: { what: "x" } })], ["top", "folded"]);
   assert.equal(at({ ...note("follow_up", "2026-03-06"), person: { name: "Noor Haddad", title: null, written: true } }), "folded", "a note to somebody there is still theirs to send");
+});
+
+test("two interviews at one hour: the page can write to one of them, until one was asked", () => {
+  const kit = { replies: [{ kept: true, text: "See you on Thursday at 11.", interview: { on: "2026-03-05" } }, { kept: true, text: "Thank you.", interview: null }] };
+  const at = (over, had = kit) => toMove(entry({ status: "Interview", interview_on: "2026-03-05", owes: false, clash: { n: "2", company: "Quill", asked: false, say: "" }, ...over }), had);
+  assert.deepEqual([at({}), at({ clash: null }), at({ clash: { asked: true } }), at({ owes: true }), at({}, null)], ["See you on Thursday at 11.", null, null, null, null]);
 });
 
 test("the page speaks of a note to somebody there for as many days as the agent does", () => {
@@ -213,7 +221,7 @@ test("an answer that is blank here may be blank on their form too, so I do not s
 
 test("beside a test or a talk, every note says whether its button is the green one", () => {
   const notes = readFileSync(new URL("../../src/components/applications/next-part.tsx", import.meta.url), "utf8").match(/<(?:Send|Write) .*?\/>/g);
-  assert.equal(notes.length, 4);
+  assert.equal(notes.length, 6);
   for (const note of notes) assert.match(note, / main=\{/, note);
 });
 
@@ -230,4 +238,11 @@ test("a message that was not saved in time says what to do now", () => {
   assert.equal(says("talk", true), "That day has passed. If you talked, save it. If not, ask them for a new day.");
   assert.match(says("times", true), /^The last time they offered was on Wed 6 Jan\. Ask them for new ones\.$/);
   assert.match(says("test"), /^Their test was due on Wed 6 Jan\. If you sent it, save this\./);
+});
+
+test("a sender is read at once, however long and odd it is", () => {
+  assert.deepEqual([addressIn("Noor Haddad <Noor.Haddad@kite.example>"), addressIn('"noor@kite.example" <noor@kite.example>'), addressIn("Kite <no-reply@kite.example>"), addressIn("Noor Haddad")], ["noor.haddad@kite.example", "noor@kite.example", null, null]);
+  const began = cpuMs();
+  for (const row of ["@", "a@", "a."]) addressIn(row.repeat(800));
+  assert.ok(cpuMs() - began < 150);
 });
