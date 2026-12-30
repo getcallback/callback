@@ -22,7 +22,7 @@ function load<T>(name: string): Promise<T> {
 export const engine = <T>(name: string): Promise<T> => load<T>(`engine/${name}`);
 export const agent = <T>(name: string): Promise<T> => load<T>(`agent/${name}`);
 
-type LoadedJob = Omit<AgentJob, "view" | "home">;
+type LoadedJob = Omit<AgentJob, "view" | "home" | "later">;
 type JobsModule = { loadJobs(root: string, person: { years: number | null }): LoadedJob[]; viewOf(job: LoadedJob): JobView };
 type PersonModule = { yearsOfExperience(root: string): number | null; wherePerson(root: string): { country: string; cities: string[] } };
 type WorkModule = {
@@ -47,16 +47,17 @@ type WorkModule = {
 let cache: { from: LoadedJob[]; jobs: AgentJob[] } | null = null;
 const seen = new WeakMap<LoadedJob, AgentJob>();
 const asShown = (job: LoadedJob, viewOf: JobsModule["viewOf"]) => {
-  if (!seen.has(job)) seen.set(job, { ...typeset(job), view: viewOf(job), home: viewOf({ ...job, passed: false }) });
+  if (!seen.has(job)) seen.set(job, { ...typeset(job), view: viewOf(job), home: viewOf({ ...job, passed: false }), later: null });
   return seen.get(job)!;
 };
 
 export async function readJobs(): Promise<AgentJob[]> {
   const root = callbackRoot();
-  const [{ loadJobs, viewOf }, { yearsOfExperience }] = await Promise.all([agent<JobsModule>("jobs"), agent<PersonModule>("person")]);
+  const [{ loadJobs, viewOf }, { yearsOfExperience }, { laterOn }] = await Promise.all([agent<JobsModule>("jobs"), agent<PersonModule>("person"), agent<{ laterOn(root: string): (job: AgentJob) => AgentJob["later"] }>("later")]);
   const from = loadJobs(root, { years: yearsOfExperience(root) });
   if (cache?.from !== from) cache = { from, jobs: from.map((job) => asShown(job, viewOf)) };
-  return cache.jobs;
+  const laterFor = laterOn(root);
+  return cache.jobs.map((job) => { const later = laterFor(job); return later ? { ...job, later } : job; });
 }
 
 /** The country and cities they told me, which every place filter is built from. */
@@ -115,10 +116,21 @@ export async function readMessages() {
   return applications.filter((a) => due.has(a) || (a.stage !== "closed" && a.sent.some(({ date }) => date === today))).map((application) => ({ application, kit: loadKit(application.n, callbackRoot()) })).map(({ application, kit }) => ({ application, kit, message: due.has(application) && application.drafted ? kit?.messages?.find((message) => message.at === application.draft) ?? null : null }));
 }
 
-const freshIn = (jobs: AgentJob[]) => jobs.filter((job) => job.view === "best" && isNew(job)).length;
+/** What they keep for later waits on Jobs, so Today is silent about it until its post is about to close. With no other good job left, it is still better than nothing to do. */
+async function readForToday() {
+  const [jobs, applications] = await Promise.all([readJobs(), readApplications()]);
+  if (!jobs.some((job) => job.view === "best" && job.later !== "aside")) return { jobs, applications };
+  const aside = new Set(jobs.flatMap((job) => (job.later === "aside" ? job.ids : [])));
+  return {
+    jobs: jobs.map((job) => (job.later === "aside" && job.view !== "applied" ? { ...job, view: "later" as const } : job)),
+    applications: applications.filter(({ stage, job_id }) => !(/^(ready|looked)$/.test(stage) && aside.has(job_id ?? ""))),
+  };
+}
+
+const freshIn = (jobs: AgentJob[]) => jobs.filter((job) => job.view === "best" && job.later !== "aside" && isNew(job)).length;
 
 export async function readToday() {
-  const [jobs, applications, { todayNow }, { schedule }] = await Promise.all([readJobs(), readApplications(), agent<TodayModule>("today"), agent<{ schedule(root: string): Schedule }>("morning")]);
+  const [{ jobs, applications }, { todayNow }, { schedule }] = await Promise.all([readForToday(), agent<TodayModule>("today"), agent<{ schedule(root: string): Schedule }>("morning")]);
   const count = (views: JobView[]) => jobs.filter((job) => views.includes(job.view)).length;
   return typeset({
     ...todayNow({ applications, jobs, schedule: schedule(callbackRoot()) }, callbackRoot(), { visit: true }), open: count(["best"]), closest: count(["stretch", "weak"]),
@@ -128,7 +140,7 @@ export async function readToday() {
 
 /** What waits in each place, for the window on a Mac, and whether I look every morning: alerts need their yes from then on. */
 export async function readWaits() {
-  const [jobs, applications, { screenNow }, { schedule }] = await Promise.all([readJobs(), readApplications(), agent<TodayModule>("today"), agent<{ schedule(root: string): Schedule }>("morning")]);
+  const [{ jobs, applications }, { screenNow }, { schedule }] = await Promise.all([readForToday(), agent<TodayModule>("today"), agent<{ schedule(root: string): Schedule }>("morning")]);
   const { next, waiting } = screenNow({ applications, jobs }, callbackRoot());
   return { waits: waitsIn([next, ...waiting], freshIn(jobs)), mornings: schedule(callbackRoot()).installed };
 }

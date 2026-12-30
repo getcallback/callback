@@ -1,4 +1,5 @@
 import type { AgentJob, Application, JobView } from "@/lib/agent/types";
+import { moneyAt, readPay } from "../../lib/money.mjs";
 import { ended } from "../../lib/typeset.mjs";
 
 /** What the list needs from a job. The rest is fetched when the job is opened. */
@@ -13,6 +14,8 @@ export type JobRow = Pick<AgentJob, "id" | "company" | "title" | "place" | "ageD
   sponsor: string | null;
   /** Its application says something else comes first: the words of that step. `skip`: my study said to leave it. */
   held: string | null; skip: boolean;
+  /** They keep it for later and its post is about to close, so it is on the first page again. */
+  back: boolean;
 };
 
 const NEW_FOR_MS = 24 * 60 * 60 * 1000;
@@ -26,24 +29,30 @@ export const trustOf = ({ verdict, reasons }: AgentJob["trust"]) => (verdict ===
 
 /** @param applications the ones I studied or wrote and that have not gone out, by report number */
 export function toRow(job: AgentJob, applications: ReadonlyMap<string, Application>, now = Date.now()): JobRow {
-  const { id, ids, company, title, place, ageDays, closing, score, words, view, home, avoided, ruled, url, seats, known } = job;
+  const { id, ids, company, title, place, ageDays, closing, score, words, avoided, ruled, url, seats, known } = job;
+  // A job they keep for later is on a list of its own, whatever it is otherwise, and back there when they take back a no.
+  const kept = job.later && job.view !== "applied";
+  const [view, home] = kept ? (job.view === "passed" ? ["passed", "later"] as const : ["later", job.view] as const) : [job.view, job.home];
   const mine = applications.get(job.tracked?.report ?? "");
   return {
-    id, ids, company, title, place, ageDays, closing: view === "applied" || view === "closed" || view === "passed" ? null : closing, score, words, view, home, avoided, ruled, url, seats, known: /^(closed|fake|passed)$/.test(view) ? [] : known, note: job.quality.note, aside: job.quality.aside, ready: mine?.stage === "ready", sponsor: offersVisa(job), held: mine && (mine.doubt || mine.after) ? mine.next : null, skip: Boolean(mine?.skip), pay: job.read && payWords(job), trust: trustOf(job.trust), application: job.tracked?.report ?? null,
-    remote: job.read?.workplace === "remote", isNew: isNew(job, now),
+    id, ids, company, title, place, ageDays, closing: /^(applied|closed|passed)$/.test(job.view) ? null : closing, score, words, view, home, avoided, ruled, url, seats, known: /^(closed|fake|passed)$/.test(job.view) ? [] : known, note: job.quality.note, aside: job.quality.aside, ready: mine?.stage === "ready", sponsor: offersVisa(job), held: mine && (mine.doubt || mine.after) ? mine.next : null, skip: Boolean(mine?.skip), pay: job.read && payWords(job), trust: trustOf(job.trust), application: job.tracked?.report ?? null,
+    remote: job.read?.workplace === "remote", isNew: isNew(job, now), back: view === "later" && job.later === "back",
   };
 }
 
-/** The four lists of the Jobs screen. What they applied to is among the applications. */
-export type List = "best" | "stretch" | "passed" | "rest";
+/** What the job itself is, also while they keep it for later. */
+export const viewIn = ({ view, home }: Pick<JobRow, "view" | "home">) => (view === "later" ? home : view);
+
+/** The lists of the Jobs screen. What they applied to is among the applications. */
+export type List = "best" | "later" | "stretch" | "passed" | "rest";
 /** What is in the last one, each under its own heading. */
 export const REST: [JobView, string][] = [["weak", "Weaker matches"], ["fake", "Likely fake"], ["closed", "Closed"], ["unread", "Could not read"]];
 /** All of them, for a search through everything. */
-export const EVERY: [JobView, string][] = [["best", "Good matches"], ["stretch", "Harder to get"], ["passed", "Not for me"], ...REST];
+export const EVERY: [JobView, string][] = [["best", "Good matches"], ["later", "Kept for later"], ["stretch", "Harder to get"], ["passed", "Not for me"], ...REST];
 /** The list a job is on, or null for one they applied to. */
-export const listOf = (view: JobView): List | null => (view === "applied" ? null : view === "best" || view === "stretch" || view === "passed" ? view : "rest");
+export const listOf = (view: JobView): List | null => (view === "applied" ? null : /^(best|later|stretch|passed)$/.test(view) ? view as List : "rest");
 /** The list an address asks for, by its own name or by the name of a part of the last one. */
-export const listIn = (view: string | null): List | null => (view === "rest" || view === "best" || view === "stretch" || view === "passed" ? view : REST.some(([id]) => id === view) ? "rest" : null);
+export const listIn = (view: string | null): List | null => (/^(rest|best|later|stretch|passed)$/.test(view ?? "") ? view as List : REST.some(([id]) => id === view) ? "rest" : null);
 
 /** With no good job, the screen opens on the closest there is. */
 export const openOn = (rows: Pick<JobRow, "view">[]) => (["best", "stretch", "weak"] as const).find((view) => rows.some((row) => row.view === view)) ?? "best";
@@ -72,7 +81,8 @@ export function arrange(rows: JobRow[], lead = openOn(rows)) {
   const others = best.filter((row) => !first.includes(row));
   const short = others.length <= FEW;
   const on = (list: List) => rows.filter((row) => row.view !== lead && listOf(row.view) === list);
-  return { few: first, under: short ? others : [], lists: { first: short ? [...first, ...others] : first, more: short ? [] : others, new: best.filter((row) => row.isNew), stretch: on("stretch"), passed: on("passed"), rest: on("rest") } satisfies Record<Show, JobRow[]> };
+  const [back, aside] = [true, false].map((soon) => rows.filter((row) => row.view === "later" && row.back === soon));
+  return { back, few: first, under: short ? others : [], lists: { first: [...back, ...first, ...(short ? others : [])], more: short ? [] : others, later: [...back, ...aside.filter((row) => row.home !== "closed"), ...aside.filter((row) => row.home === "closed")], new: best.filter((row) => row.isNew), stretch: on("stretch"), passed: on("passed"), rest: on("rest") } satisfies Record<Show, JobRow[]> };
 }
 
 /** The rows of the last list under their headings. Only the weaker matches show a score, so they stay in its order. The others start with the newest. */
@@ -94,7 +104,7 @@ export function countOf(rows: Pick<JobRow, "view">[]): Jobs["counts"] {
 
 /** What the first page of thousands of jobs has to bring: the start of every view, in its own order, and the job the address asks for. */
 export function startOf(rows: JobRow[], asked = ""): Jobs {
-  const views = [...(["best", "stretch", "passed", "applied"] as const).map((view) => rows.filter((row) => row.view === view)), ...restOf(rows).map((part) => part.rows)];
+  const views = [...(["best", "later", "stretch", "passed", "applied"] as const).map((view) => rows.filter((row) => row.view === view)), ...restOf(rows).map((part) => part.rows)];
   const start = views.flatMap((view) => view.filter((row, at) => at < FIRST || row.ids.includes(asked)));
   return { rows: start, counts: countOf(rows), whole: start.length === rows.length };
 }
@@ -106,6 +116,14 @@ export const permitSaid = (permit?: string | null) => (permit ? `The post says: 
 
 /** What a job pays, and never my estimate as if the post had said it. */
 export const payWords = ({ read, estimate }: Pick<AgentJob, "read" | "estimate">) => read?.pay ?? (estimate ? `Not stated. My estimate: ${estimate}` : "Not stated");
+
+/** What a row says of the pay: the figure alone, or null when the post states none that I am sure of. The job itself says the rest, and my estimate is no fact to choose by. */
+export function figureOf({ pay, view, place }: Pick<JobRow, "pay" | "view" | "place">) {
+  const read = !pay || pay.startsWith("Not stated") || /^(fake|closed)$/.test(view) ? null : readPay(pay, { home: moneyAt(place) });
+  if (!read?.low) return null;
+  const upTo = /\bup to\s{2}/i.test(read.rest); // the figure stood between those two spaces
+  return `${upTo ? "up to " : ""}${read.words}${read.open ? " or more" : ""}`;
+}
 
 export function postedWords(ageDays: number | null): string {
   if (ageDays === null) return "No date given";

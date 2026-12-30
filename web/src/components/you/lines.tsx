@@ -16,8 +16,8 @@ type Draft = Entry & { on: boolean; /** What they changed in a thing of several 
 /** What is on their CV now, and what is only in their history, because the page has no place for it. */
 export type Added = { added: string[]; kept: string[]; /** How many CVs that are not sent yet it would help. Null where the page offers to write them again itself. */ cvs: number | null };
 
-/** The exact lines I would write, each to change or leave out. Only their press puts one on the CV. `onNone` comes to null or false when that did not work. `talk`: they come from the talk about their work. `found`: I found them myself, and a new one goes into their history alone. */
-export function Lines({ entries, talk = false, found = false, onAdded, onNone, children }: { entries: Entry[]; talk?: boolean; found?: boolean; onAdded: (added: Added) => void; onNone: () => unknown; children?: React.ReactNode }) {
+/** The exact lines I would write, each to change or leave out. Only their press puts one on the CV. `onNone` comes to null or false when that did not work. `talk`: they come from the talk about their work. `found`: I found them myself, and a new one goes into their history alone. `quiet`: the page has its one green button already. */
+export function Lines({ entries, talk = false, found = false, quiet = false, onAdded, onNone, children }: { entries: Entry[]; talk?: boolean; found?: boolean; quiet?: boolean; onAdded: (added: Added) => void; onNone: () => unknown; children?: React.ReactNode }) {
   // Under the line as I proposed it, so that it finds its place again after a reload and beside other lines.
   const [kept, keep] = useDraft(`lines-${talk ? "talk" : found ? "found" : "told"}`, undefined, "{}");
   const changes = JSON.parse(kept) as Record<string, Partial<Draft>>;
@@ -52,7 +52,7 @@ export function Lines({ entries, talk = false, found = false, onAdded, onNone, c
       {children}
       {problem && <Note kind="problem" title={problem} className="mt-4" />}
       <div className="mt-6 flex flex-wrap gap-2">
-        <Button onClick={add} disabled={!picked.length || adding}>{adding ? "Adding" : !found ? "Put on my CV" : picked.length === 1 ? "Add this line" : `Add these ${picked.length} lines`}</Button>
+        <Button variant={quiet ? "secondary" : "primary"} onClick={add} disabled={!picked.length || adding}>{adding ? "Adding" : !found ? "Put on my CV" : picked.length === 1 ? "Add this line" : `Add these ${picked.length} lines`}</Button>
         <Button variant="ghost" disabled={adding} onClick={none}>{entries.length === 1 ? "Leave it out" : "Leave them all out"}</Button>
       </div>
     </>

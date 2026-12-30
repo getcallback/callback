@@ -2,12 +2,12 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ApplicationScreen } from "@/components/applications/application-screen";
 import { readEmployer } from "@/app/api/companies/load";
-import { agent, kits, questions, readApplications } from "@/lib/agent/server";
+import { agent, kits, questions, readApplications, readJobs } from "@/lib/agent/server";
 import { callbackRoot } from "@/lib/callback";
 import { referenceNote, unnamed } from "@/lib/applications.mjs";
 import { forReading } from "@/lib/old-study.mjs";
 import { typeset } from "@/lib/typeset.mjs";
-import type { Application, Fact, Kit, MoreTime, OfferFigures, PayTalk, Reason, JobDates, Settling } from "@/lib/agent/types";
+import type { AgentJob, Application, Fact, Kit, MoreTime, OfferFigures, PayTalk, Reason, JobDates, Settling } from "@/lib/agent/types";
 import { inRoot, readLocation, readOwn, readUser, sponsor } from "@/lib/you/server";
 
 type OutcomeModule = { STAGES: string[]; reasonsFor(status: string, offered: boolean): string[]; whyEnded(kit: Kit | null, status: string): Kit["outcome"]; stageReached(kit: Kit | null, sessions: unknown[], before: string[]): string; statusesBefore(row: string, root: string): string[]; theirReason(kit: Kit | null): { reason: string } | null; afterNo(stage: string, applications: Application[]): string; leftToDo(before: string[]): string };
@@ -32,6 +32,11 @@ export default async function ApplicationPage({ params, searchParams }: Props) {
   const offered = application.stage === "offer";
   (await questions()).followByHand(callbackRoot());
   const kit = loadKit(n, callbackRoot());
+  // I choose jobs by myself too. One that they did not ask for is still a choice.
+  const { askedFor } = await agent<{ askedFor(ids: string[], root: string): boolean }>("prepare-best");
+  const { likelyReasons } = await agent<{ likelyReasons(job: AgentJob): string[] }>("habits");
+  const job = (await readJobs()).find(({ ids }) => ids.includes(application.job_id ?? ""));
+  const mine = /^(ready|looked)$/.test(application.stage) && Boolean(application.job_id) && !askedFor(job?.ids ?? [application.job_id!], callbackRoot());
   const reasons = reasonsFor(application.status, Boolean(kit?.offer));
   // A study from before a study had parts is one long text in a file.
   const report = !kit?.evaluation && !kit?.job_id && application.report_link.match(/\]\((?:\.\.\/)*(reports\/[A-Za-z0-9._-]+\.md)\)/)?.[1];
@@ -49,5 +54,5 @@ export default async function ApplicationPage({ params, searchParams }: Props) {
   // By what they say about their permit now, not on the day of the study.
   const evaluation = kit?.evaluation && { ...typeset(kit.evaluation), work_auth: kit.evaluation.work_auth && workAuth(kit.evaluation.where, readLocation()) };
   const shown = kit && { ...kit, outcome: whyEnded(kit, application.status), evaluation, cv: kit.cv && typeset({ ...kit.cv, permit_note: permit.note, permit_line: permit.line }), offer: kit.offer && { ...typeset(kit.offer), reply: kit.offer.reply, lever: withReason(kit.offer, reason) ?? undefined } };
-  return <ApplicationScreen application={application} kit={shown} past={pastPlaces(callbackRoot())} connected={whereTheyKnowSomeone([], callbackRoot()) !== null} people={people} client={client} ask={ask} post={kit?.job_id ? loadPost(kit.job_id, callbackRoot()) : old?.post ?? null} study={old?.study ?? null} known={known} upNext={upNext} pay={offered ? readUser() : null} named={namedPay(kit, application.row)} backing={offered ? backing(kit) : []} time={offered ? moreTime(application, applications) : null} reason={reason} beside={applications.some((entry) => entry.n !== n && entry.stage === "offer" && entry.offer)} practice={halfDone(sessions, applications).get(n) ?? null} planned={sessions.some((s) => s.kind === "plan" && s.job?.n === n && s.date === application.interview_on && Boolean(s.plan))} short={offered && application.offer ? shortfall(application.offer.figures, kit?.evaluation?.pay.stated) : null} ending={reasons.length ? { reasons, stages: STAGES, stage, theirs: theirReason(kit)?.reason ?? null, after: afterNo(stage, applications), left: leftToDo(before) } : null} sources={kit ? leansOn(kit) : []} talk={payTalk(kit, callbackRoot())} settling={application.status === "Hired" ? settling(n, application.company, callbackRoot()) : leavesAnyway(application, callbackRoot())} dates={offered && !application.keeps ? datesToCheck(n, application.company, callbackRoot()) : null} took={application.status === "Hired" ? itTook(applications, callbackRoot()) : null} references={referenceNote(application, kit, me)} me={me} justApplied={applied === "seen" ? "seen" : applied === "1"} />;
+  return <ApplicationScreen mine={mine} fits={mine && job?.read ? typeset({ good: job.read.top_reason, worry: job.read.top_worry }) : null} whyNot={job ? likelyReasons(job) : []} application={application} kit={shown} past={pastPlaces(callbackRoot())} connected={whereTheyKnowSomeone([], callbackRoot()) !== null} people={people} client={client} ask={ask} post={kit?.job_id ? loadPost(kit.job_id, callbackRoot()) : old?.post ?? null} study={old?.study ?? null} known={known} upNext={upNext} pay={offered ? readUser() : null} named={namedPay(kit, application.row)} backing={offered ? backing(kit) : []} time={offered ? moreTime(application, applications) : null} reason={reason} beside={applications.some((entry) => entry.n !== n && entry.stage === "offer" && entry.offer)} practice={halfDone(sessions, applications).get(n) ?? null} planned={sessions.some((s) => s.kind === "plan" && s.job?.n === n && s.date === application.interview_on && Boolean(s.plan))} short={offered && application.offer ? shortfall(application.offer.figures, kit?.evaluation?.pay.stated) : null} ending={reasons.length ? { reasons, stages: STAGES, stage, theirs: theirReason(kit)?.reason ?? null, after: afterNo(stage, applications), left: leftToDo(before) } : null} sources={kit ? leansOn(kit) : []} talk={payTalk(kit, callbackRoot())} settling={application.status === "Hired" ? settling(n, application.company, callbackRoot()) : leavesAnyway(application, callbackRoot())} dates={offered && !application.keeps ? datesToCheck(n, application.company, callbackRoot()) : null} took={application.status === "Hired" ? itTook(applications, callbackRoot()) : null} references={referenceNote(application, kit, me)} me={me} justApplied={applied === "seen" ? "seen" : applied === "1"} />;
 }

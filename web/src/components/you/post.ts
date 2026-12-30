@@ -14,3 +14,14 @@ export async function send<T>(url: string, body?: unknown, method = "POST", fail
     if (method !== "GET") forget();
   }
 }
+
+/** What is being saved, by what it is about. */
+const turns = new Map<string, Promise<unknown>>();
+/** What that is once it is saved. `now`: what it is when nothing is being saved. */
+export const settled = <T>(about: string, now: T) => (turns.get(about) as Promise<T> | undefined) ?? Promise.resolve(now);
+/** One save after the other, so that the last thing they press is the one I keep. `save` gets what the one before it left, and `last`: whether they pressed nothing since. */
+export function inTurn<T>(about: string, now: T, save: (was: T, last: () => boolean) => Promise<T>): Promise<T> {
+  const turn: Promise<T> = settled(about, now).then((was) => save(was, () => turns.get(about) === turn)).finally(() => { if (turns.get(about) === turn) turns.delete(about); });
+  turns.set(about, turn);
+  return turn;
+}

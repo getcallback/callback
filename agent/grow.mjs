@@ -28,6 +28,7 @@ import { get } from './logos.mjs';
 import { experienceOf, history, isBreak, isIntern, paperFor, profileSections, readProfile, yearsOfExperience, yearsWorked } from './person.mjs';
 import { trackOf } from './rounds.mjs';
 import { list, shape } from './schema.mjs';
+import { allLanguages } from './spoken.mjs';
 import { ownPermit } from './sponsor.mjs';
 import { STORY, storyProblems, storyWords } from './story.mjs';
 import { howFar, whereItStops } from './stuck.mjs';
@@ -381,19 +382,42 @@ export function wrongEntries(entries, { cv, theirs, roles = rolesOf(cv) }) {
     ?? entries.map(bigger).find(Boolean) ?? unknownName(entries.map((e) => e.entry.replace(/\s--\s/g, ': ')), `${own}\n${cv}\n${own.replaceAll('.', ' ')}`); // a link to github.com names GitHub
 }
 
+/** How a post opens a line about a skill: "5+ years of experience with", "Strong". */
+const OPENS = /^.*\b(?:years?|yrs?|experience|knowledge|expertise|understanding|background|familiar(?:ity)?|proficien(?:t|cy)|comfortable|work(?:ed|ing)?|using)\b(?:\s+(?:of|on|with|in))?\s*|^(?:strong|solid|proven|deep(?! learning)|expert|advanced|excellent|good|extensive|hands-on)\s+/i;
+/** What stands after its name: "in production", "at scale". */
+const AFTER = /\s+(?:in|at|on|for|with|to|using|across|under|from)\b.*$/i;
+const A_NAME = 4;
+/** "Spark/Flink" and "Kafka + Flink" are two things. "CI/CD" and "C++" are one. */
+const SEVERAL = /[,;&]|\b(?:and|or|plus)\b|(?<!\b(?:CI|A|TCP))\/|\/(?!(?:CD|B|IP)\b)|\s\+\s|(?<=[a-z)])\+(?=[a-z])/i;
+/** How good they are at it, what they passed, or what they were. They may have done the thing and still not be that. */
+const A_CLAIM = /(?<!^)\bexpert\b|\b(?:certif\w*|licen[cs]\w*|accredited|chartered|clearance|degree|diploma|bachelor\w*|master['’]?s|ph\.?\s?d|doctorate|mba|[bm]\.?\s?tech|c(?:ka[ds]?|ks|pa|fa|issp|isa|ism|eh)|pmp|oscp|fluen\w*|bilingual|native speaker|senior|junior|principal|staff|director|chief|(?:head|team) of)\b|-level\b|\b(?:engineer|developer|architect|administrator|manager|scientist|analyst|lead)\b(?:\s*\([^)]*\))?$/i;
+/** The one skill that a line of a post names: "6+ years of Kafka in production" is Kafka. null when it names several, a level, a certificate or a language, or is a sentence: then only they can say what they did. */
+export function skillNamed(line) {
+  if (SEVERAL.test(line) || A_CLAIM.test(line.trim()) || allLanguages().some(({ named }) => named.test(line))) return null;
+  const known = extractSkills(line);
+  if (known.size > 1) return null;
+  let words = line.replace(/\s+(?:experience|knowledge|expertise|skills?)\W*$/i, '').split(/\s+/);
+  while (known.size && extractSkills(words.slice(1).join(' ')).size) words = words.slice(1);
+  const name = words.join(' ').replace(known.size ? '' : OPENS, '').replace(AFTER, '').replace(/[.:]+$/, '').trim();
+  return !name || hasFigure(name) || name.split(/\s+/).length > A_NAME || IN_CHARGE.some(([, re]) => re.test(name)) ? null : name;
+}
+
 /**
  * What a new project, paper, talk or document would add to the CV. Proposes only: the caller asks the user before writing. `wanted`: what open jobs ask for and the CV does not show, when I look for what is missing.
+ * `did`: what a post asks for and they say they have done. They pressed that beside it, so the name of its one skill is theirs too, and nothing else in it is.
  * `source`: the part of `given` that a line may take its facts from, when not all of it is theirs. `pages`: what an employer sees first of the projects the CV names.
  */
-export async function proposeEntries({ given, from, wanted = null, source = given, pages = [] }, root = getCallbackRoot(), ask = askClaude) {
+export async function proposeEntries({ given: typed, from, did = null, wanted = null, source, pages = [] }, root = getCallbackRoot(), ask = askClaude) {
   const cv = readFileSync(path.join(root, 'cv.md'), 'utf8');
   const sections = [...cv.matchAll(/^## (.+)$/gm)].map((m) => m[1].trim());
   const roles = rolesOf(cv);
   const told = everythingTold(root);
-  const theirs = `${source}\n${theirWords(everythingTold(root, { practice: false }))}`;
+  const skill = did && skillNamed(did);
+  const given = skill ? `I have done ${skill}. ${typed}` : typed;
+  const theirs = `${source ?? given}\n${theirWords(everythingTold(root, { practice: false }))}`;
   return ask({
     task: 'message', schema: wanted ? MISSING_SCHEMA : ENTRY_SCHEMA, system: promptText(wanted ? 'missing.md' : 'add.md'),
-    prompt: `Sections on the CV: ${sections.join('; ')}\nJobs on the CV:\n${roles.map((r) => `- ${r}`).join('\n') || '- none'}\n${wanted ? `Jobs ask for: ${wanted.join(', ') || 'nothing in particular'}\n` : ''}\n<cv>\n${cv}\n</cv>\n\n<given from="${from}">\n${given}\n</given>\n\n<told>\n${told}\n</told>${wanted ? `\n\n<pages>\n${pages.map(({ name, top }) => `# ${name}\n${top || 'There is nothing on it.'}`).join('\n\n')}\n</pages>` : ''}`,
+    prompt: `Sections on the CV: ${sections.join('; ')}\nJobs on the CV:\n${roles.map((r) => `- ${r}`).join('\n') || '- none'}\n${wanted ? `Jobs ask for: ${wanted.join(', ') || 'nothing in particular'}\n` : ''}\n<cv>\n${cv}\n</cv>\n\n<given from="${from}">\n${did ? `I asked: What have you done of this, which a job asks for? ${did}\nThey answered: ${given}` : given}\n</given>\n\n<told>\n${told}\n</told>${wanted ? `\n\n<pages>\n${pages.map(({ name, top }) => `# ${name}\n${top || 'There is nothing on it.'}`).join('\n\n')}\n</pages>` : ''}`,
     check: ({ entries, page, stories = [] }) => wrongEntries(entries, { cv, theirs, roles })
       ?? storyProblems(stories, theirs)
       ?? (!page ? null : !pages.some(({ name }) => name === page.name) ? `"${page.name}" is not one of the projects between the <pages> tags. Copy its name exactly, or use null.`

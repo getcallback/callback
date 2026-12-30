@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { countGaps, covered, findCourses, findMissing, firstCv, githubWork, hardened, importCv, leftOff, nearYears, onPage, placeEntry, planProblem, proposeEntries, proposeFromAnswers, readGaps, stillMissing, thinLines, whatWorked, dropped } from '../../agent/grow.mjs';
+import { countGaps, covered, findCourses, findMissing, firstCv, githubWork, hardened, importCv, leftOff, nearYears, onPage, placeEntry, planProblem, proposeEntries, proposeFromAnswers, readGaps, skillNamed, stillMissing, thinLines, whatWorked, dropped } from '../../agent/grow.mjs';
 import { withLinks } from '../../web/src/lib/pdf-text.mjs';
 
 const CV = `# CV -- Asha Example
@@ -109,6 +109,22 @@ test('a project ends in a CV line whose results are blank, and no blank reaches 
   const given = 'A queue tried on [number] orders';
   const ask = async ({ check }) => check({ entries: [{ section: 'Projects', role: null, title: 'Lark', entry: `- ${given}`, facts: [{ fact: 'x', quote: 'A queue' }] }], questions: [] });
   assert.match(await proposeEntries({ given, from: 'what they typed' }, root, ask), /\[number\] is a blank they did not fill in/);
+});
+
+test('they say they have done one skill, so its name is theirs, and nothing else that the post says', async () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'callback-did-'));
+  writeFileSync(path.join(root, 'cv.md'), CV);
+  const given = 'Yes, for two years at Northwind';
+  const line = (entry) => ({ entries: [{ section: 'Projects', role: null, title: 'Order queue', entry, instead: null, facts: [{ fact: 'You did it for two years', quote: 'for two years at Northwind' }] }], questions: [] });
+  const propose = (did, entry) => proposeEntries({ given, from: 'what they typed', did }, root, async ({ prompt, check }) => { assert.ok(prompt.includes(`which a job asks for? ${did}\nThey answered: ${skillNamed(did) ? 'I have done Kafka. ' : ''}Yes, for two years`)); return check(line(entry)); });
+  assert.equal(await propose('6+ years of Kafka in production', '- Ran Kafka for two years at Northwind'), null);
+  assert.match(await propose('6+ years of Kafka in production', '- Ran Kafka for 6 years at Northwind'), /6/);
+  assert.match(await propose('Kafka or Kubernetes', '- Ran Kafka for two years at Northwind'), /Kafka/, 'they did not say which');
+  assert.deepEqual(['Experience with Rust', 'Strong SQL skills', 'Spring Boot', 'A/B tests on live traffic', 'S3', 'Fine-tuning of language models'].map(skillNamed), ['Rust', 'SQL', 'Spring Boot', 'A/B tests', 'S3', 'Fine-tuning of language models']);
+  assert.deepEqual(['8 years of experience', 'Leading other engineers', 'Has run a team that many people know', 'Go, Rust or Zig', '5G networks'].map(skillNamed), [null, null, null, null, null]);
+  assert.deepEqual(['CI/CD', 'C++', 'C#', 'Node.js', 'TCP/IP', 'React Native', '6+ years of Kafka in production', 'Expert in Kafka'].map(skillNamed), ['CI/CD', 'C++', 'C#', 'Node.js', 'TCP/IP', 'React Native', 'Kafka', 'Kafka']);
+  // The tool beside it, how good they are, what they passed and what they were are theirs to say.
+  for (const line of ['Spark/Flink', 'Kafka + Flink', 'Kafka plus Flink', 'C++/Rust', 'Fluent German', 'Business-level Japanese', 'German', 'Staff-level', 'Head of data', 'Team of engineers', 'Principal engineer', 'Kafka expert', 'Snowflake certified', 'Certified Kubernetes Administrator (CKA)', 'CKA', 'PhD', 'MBA', 'CPA license', 'Security clearance']) assert.equal(skillNamed(line), null, line);
 });
 
 test('knows which job titles the search already finds', () => {

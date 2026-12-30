@@ -186,7 +186,7 @@ export function ActivityScreen({ loaded, past, full, runs, morning, loadedAt }: 
                     const result = resultOf(item);
                     return (
                       <Row key={keyOf(item)} title={nameOf(item)} actions={result && <Link href={result[0]} className={link}>{result[1]}<span className="sr-only">: {nameOf(item)}</span></Link>}>
-                        {item.result?.stopped === "ask" ? "I studied it and stopped, because there is something to ask them first. The application says what. " : item.result?.stopped ? "I studied it and stopped, because I would not send this one. The application says why. " : ""}
+                        {item.result?.stopped === "ask" ? "I studied it and stopped, because there is something to ask them first. The application says what. " : item.result?.stopped === "passed" ? "I stopped, because it is in Not for me. " : item.result?.stopped ? "I studied it and stopped, because I would not send this one. The application says why. " : ""}
                         {item.endedAt && <>Done at {clockAt(item.endedAt)}{item.startedAt && `, after ${howLong(Date.parse(item.endedAt) - Date.parse(item.startedAt))}`}.</>}
                       </Row>
                     );

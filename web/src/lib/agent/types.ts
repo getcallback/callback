@@ -13,7 +13,7 @@ type Rescored = { why: string | null; words: string } | null;
 
 type Tracked = { n: string; report: string | null; status: string; score: number | null; date: string; url: string };
 
-export type JobView = "best" | "stretch" | "weak" | "unread" | "closed" | "fake" | "passed" | "applied";
+export type JobView = "best" | "stretch" | "weak" | "unread" | "closed" | "fake" | "passed" | "applied" | /** Only on the Jobs screen and Today, in place of the view of a job they keep for later. */ "later";
 
 export type AgentJob = {
   /** `ids` also holds the other listings of the same opening. */
@@ -44,6 +44,8 @@ export type AgentJob = {
   rescored: Rescored;
   /** The list it goes back to when the user wants it after all. */
   home: JobView;
+  /** They keep it for later. "back": its post is about to close. */
+  later: "aside" | "back" | null;
 };
 
 /** The last look for new jobs. `left`: posts it found and did not read. A whole morning also counts the ones it read, and the good ones. */

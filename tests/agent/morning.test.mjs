@@ -12,7 +12,8 @@ import { saveKit } from '../../agent/kits.mjs';
 import { alertArgs, alertText, draftMessages, findMissingPeople, install, isDue, isUntold, lastLook, launchdPlist, lookOutside, morning, online, renew, rootIn, runsNow, schedule, systemdUnits, throughQueue, uninstall, wentQuiet } from '../../agent/morning.mjs';
 import { jobId, savePost } from '../../agent/job-reads.mjs';
 import { NO_LINE } from '../../agent/online.mjs';
-import { isStarted, onePerCompanyFirst, prepareBest } from '../../agent/prepare-best.mjs';
+import { keepForLater } from '../../agent/later.mjs';
+import { askedFor, isStarted, onePerCompanyFirst, prepareBest } from '../../agent/prepare-best.mjs';
 import { dueForRecheck } from '../../agent/recheck.mjs';
 import { partOf, readsAfter } from '../../agent/sources.mjs';
 import { setPause } from '../../agent/today.mjs';
@@ -422,7 +423,25 @@ test('among good jobs the ones of the last week are written for first', (t) => {
     savePost(jobId(url), 'Build a search box.', root);
     appendFileSync(path.join(root, 'data', 'job-reads.jsonl'), `${JSON.stringify({ id: jobId(url), url, posted: new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10), company: `Harbour ${score * 10}`, title: 'AI Engineer', at: new Date().toISOString(), state: 'read', score, trust: { verdict: 'verified', reasons: [] }, read: { company: `Harbour ${score * 10}`, title: 'AI Engineer', workplace: 'remote' } })}\n`);
   }
-  assert.deepEqual(prepareBest({ root, start: () => {} }).map(({ score }) => score), [4.3, 4.1, 4.9]);
+  const picked = prepareBest({ root, start: () => {} });
+  const [first] = picked;
+  assert.deepEqual(picked.map(({ score }) => score), [4.3, 4.1, 4.9]);
+  assert.equal(askedFor(first.ids, root), false, 'I chose it, so they can still say no to it');
+  addWork({ kind: 'prepare', subject: first.id, label: first.company }, root);
+  assert.equal(askedFor(['another-link', first.id], root), true);
+});
+
+test('I do not write for a job they keep for later', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'morning-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const url = 'https://careers.harbour.com/jobs/1';
+  savePost(jobId(url), 'Build a search box.', root);
+  appendFileSync(path.join(root, 'data', 'job-reads.jsonl'), `${JSON.stringify({ id: jobId(url), url, posted: localToday(), company: 'Harbour', title: 'AI Engineer', at: new Date().toISOString(), state: 'read', score: 4.6, trust: { verdict: 'verified', reasons: [] }, read: { company: 'Harbour', title: 'AI Engineer', employer_named: true, dealbreakers: [], fit: { work: 5, skills: 5, level: 5, place: 5, company: 5 } } })}\n`);
+  const pick = () => prepareBest({ root, start: () => {} }).length;
+  keepForLater([jobId(url)], true, root);
+  assert.equal(pick(), 0);
+  keepForLater([jobId(url)], false, root);
+  assert.equal(pick(), 1);
 });
 
 test('a job that failed for good makes room for the next one, until its post changes or they ask for it', async (t) => {

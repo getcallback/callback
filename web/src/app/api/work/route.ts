@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { goFor } from "@/app/start/meeting";
 import { callbackRoot } from "@/lib/callback";
 import { MAX_CV_SOURCE_CHARS, tooLong } from "@/lib/cv/upload.mjs";
 import { work } from "@/lib/agent/server";
@@ -25,6 +26,7 @@ export async function POST(req: Request) {
   if (long) return NextResponse.json({ error: long }, { status: 400 });
   const root = callbackRoot();
   try {
+    if (body.kind === "prepare") await goFor(body.subject);
     const item = addWork({ kind: body.kind, subject: body.subject, label: typeof body.label === "string" ? body.label.slice(0, 200) : undefined, input: body.input }, root);
     startWorker(root);
     return NextResponse.json({ work: item }, { status: 202 });

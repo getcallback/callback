@@ -127,7 +127,7 @@ test("every page at every size", { skip: liveServerSkip("SIZES_TEST_URL", "SIZES
   await t.test("what somebody reads stays in view when a pane goes and comes back", async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 860 } });
     await goTo(page, job);
-    const heading = page.locator("article h3").last();
+    const heading = await page.locator("article h3:visible").last().elementHandle(); // "The next job" below it is there only with one pane
     await heading.evaluate((el) => el.scrollIntoView({ block: "start" }));
     await page.mouse.wheel(0, -120);
     await page.waitForTimeout(250);

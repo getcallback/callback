@@ -7,20 +7,20 @@ import { Trust } from "@/components/ui/fit";
 import { Filter, Search } from "@/components/ui/field";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ListHead, ListLine, ListLines, PickList, PickRow } from "@/components/ui/pick-list";
-import { send } from "@/components/you/post";
+import { inTurn, send } from "@/components/you/post";
 import { readAhead } from "@/lib/ahead";
-import { askWhileSeen } from "@/lib/once.mjs";
+import { askWhileSeen, oneAtATime } from "@/lib/once.mjs";
 import { searchable, searchFor } from "@/lib/search.mjs";
 import { useAddress } from "@/lib/use-address";
 import { useCommand } from "@/lib/use-command";
 import { useTitle } from "@/lib/use-title";
 import type { Correction, JobView, Looked } from "@/lib/agent/types";
 import { youKnow } from "@/lib/you/known-words.mjs";
-import { MOVES, PutRight, takeBack, tell, type Wrong } from "@/components/corrections/wrong";
+import { MOVES, PutRight, reasonNow, takeBack, tell, type Wrong } from "@/components/corrections/wrong";
 import { Empty, Note } from "@/components/ui/note";
 import { Looking } from "@/components/today/looking";
 import { detailOf, JobDetail } from "./job-detail";
-import { arrange, countOf, EVERY, listIn, listOf, openOn, REST, restOf, type JobRow, type Jobs, type Show } from "./job-row";
+import { arrange, countOf, EVERY, figureOf, listIn, listOf, openOn, REST, restOf, type JobRow, type Jobs, type Show, viewIn } from "./job-row";
 import { LeftOut } from "./left-out";
 import { LOOK, LookLine } from "./look-line";
 import { markOpened, useOpened } from "./use-opened";
@@ -30,6 +30,7 @@ import { askAgent, useAdding, useLooking, usePreparing } from "./use-work";
 const LISTS: { id: Exclude<Show, "first">; label: string; about: string }[] = [
   { id: "new", label: "New jobs", about: "Good matches I found in the last day." },
   { id: "more", label: "More good matches", about: "4.0 or more, and open when I last looked." },
+  { id: "later", label: "Kept for later", about: "Jobs to decide on later. One that closes soon is back on top." },
   { id: "stretch", label: "Harder to get", about: "Good jobs that ask for more years than you have." },
   { id: "passed", label: "Not for me", about: "Jobs you said no to, and jobs that break your limits." },
   { id: "rest", label: "The rest", about: "Weak matches, likely fakes, closed jobs and pages I could not read." },
@@ -82,7 +83,7 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed, a
   const query = address.get("q") ?? "";
   const search = useDeferredValue(query);
   const fitting = useMemo(() => { const fits = searchFor(search); return rows.filter((row) => matches(row, place, city, fits)); }, [rows, place, city, search]);
-  const { few, under, lists } = useMemo(() => arrange(fitting, lead), [fitting, lead]);
+  const { back: soon, few, under, lists } = useMemo(() => arrange(fitting, lead), [fitting, lead]);
   const asList = address.get("view");
   // "best" and the closest there is are the first page, whatever it is called in an old link.
   const inAddress: Show = address.get("place") === "new" ? "new" : asList === "more" ? "more" : asList === lead || asList === "best" ? "first" : (listIn(asList) as Show | null) ?? "first";
@@ -113,15 +114,19 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed, a
   useEffect(() => { if (part && part !== shown[0]?.view) document.getElementById(`part-${part}`)?.scrollIntoView(); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- only on arrival
   /** The rest of the list did not come. */
   const [short, setShort] = useState(false);
-  /** How often they moved a job themselves. */
+  /** How often they moved a job themselves, and how many of those are still being saved. */
   const moves = useRef(0);
+  const unsettled = useRef(0);
+  /** The list came while one was, so I read it once more when all of them are. */
+  const due = useRef(false);
   // Not router.refresh(): under another address Next builds this screen anew, and what they are typing would be lost.
   const reload = useCallback(async () => {
     const before = moves.current;
     const res = await fetch("/api/jobs", { cache: "no-store" }).catch(() => null);
     const now = res?.ok ? ((await res.json().catch(() => null)) as { rows: JobRow[]; looked: Looked | null } | null) : null;
     if (!now) return setShort(true);
-    if (before !== moves.current) return void reload(); // read before the job they just moved
+    if (unsettled.current) return void (due.current = true);
+    if (before !== moves.current) return void reload(); // read before the job they just moved was saved
     startTransition(() => { setRows(now.rows); setWhole(true); setLooked(now.looked); });
   }, []);
   // The first page brings only the start of thousands of jobs.
@@ -139,7 +144,7 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed, a
   const preparing = usePreparing();
   const wasPreparing = useRef(preparing.length);
   useEffect(() => {
-    if (preparing.length < wasPreparing.current) { setHeld(chosenId); void reload(); } // one is ready now, and its row says so
+    if (preparing.length !== wasPreparing.current) { setHeld(chosenId); void reload(); } // one is ready now, and its row says so. One I begin with is no longer kept for later.
     wasPreparing.current = preparing.length;
   }, [preparing.length, chosenId, reload]);
   const [noLook, setNoLook] = useState<string | null>(null);
@@ -148,16 +153,23 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed, a
   /** The list on show, kept in the address when what is open on it changes. */
   const addressOf = (show: Show) => ({ view: show === "first" || show === "new" ? null : show, place: show === "new" ? "new" : place === "any" ? null : place });
   const here = addressOf(view);
-  const pick = (id: string | null) => change({ ...here, job: id });
+  const pick = (id: string | null) => {
+    if (id && last?.why) setLast({ ...last, why: undefined }); // they went on, so I ask no longer
+    setUnsaved(null);
+    change({ ...here, job: id });
+  };
   const hrefTo = (show: Show) => {
     const to = new URLSearchParams(Object.entries(addressOf(show)).filter((entry): entry is [string, string] => entry[1] !== null)).toString();
     return `/jobs${to && `?${to}`}`;
   };
-  /** The last job they passed on or put right, for as long as it can be taken back. */
-  const [last, setLast] = useState<{ row: JobRow; kind: Wrong; entry: Correction | null; /** No job came after it. */ end: boolean; /** Why it could not be taken back. */ wrong?: string } | null>(null);
+  /** The last job they passed on, kept for later or put right, for as long as it can be taken back. */
+  const [last, setLast] = useState<{ row: JobRow; kind: Wrong | "later"; /** They took it off that list. */ off?: boolean; entry: Correction | null; /** No job came after it. */ end: boolean; /** What their reason may be, until they open another job themselves. */ why?: string[]; /** Why it could not be taken back. */ wrong?: string } | null>(null);
   const [back, setBack] = useState<JobRow | null>(null);
-  /** The job they passed on or brought back, when that did not save. */
-  const [unsaved, setUnsaved] = useState<{ id: string; why: string } | null>(null);
+  /** The job they passed on, kept or brought back, when that did not save. */
+  const [unsaved, setUnsaved] = useState<{ id: string; company: string; why: string } | null>(null);
+  /** The job in the address now, also for a save that ends later. */
+  const at = useRef(asked);
+  useEffect(() => { at.current = asked; }, [asked]);
 
   /** The row under this one, or the one that takes its place when it goes. */
   const after = (row: JobRow, goes = true): JobRow | undefined => {
@@ -165,23 +177,28 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed, a
     return shown[at + 1] ?? (goes && view === "first" && !searches && at >= 0 ? arrange(fitting.filter((entry) => entry !== row), lead).lists.first[at] : undefined);
   };
 
-  /** Pass on a job, or take it back. */
-  const pass = async (row: JobRow, done: boolean) => {
+  /** Pass on a job or keep it for later, or take either back. `undo`: the row is as it was before, and they want to see it again. */
+  const put = async (row: JobRow, to: "passed" | "later", done: boolean, { why, undo = false }: { why?: string[]; undo?: boolean } = {}) => {
     setUnsaved(null);
-    const move = (to: JobView) => { moves.current += 1; setRows((all) => all.map((entry) => (entry.id === row.id ? { ...entry, view: to } : entry))); };
+    const move = (view: JobView, back = false) => { moves.current += 1; setRows((all) => all.map((entry) => (entry.id === row.id ? { ...entry, view, back } : entry))); };
     const under = after(row);
-    move(done ? "passed" : row.home);
-    setLast(done ? { row, kind: "no", entry: null, end: !under } : null);
-    setBack(done ? null : row);
-    change(done ? { ...here, job: picked && under ? under.id : null } : { job: row.id });
-    const { error } = await send(`/api/jobs/${row.id}`, { passed: done }, "PUT");
+    move(undo ? row.view : done ? to : row.home, undo && row.back);
+    const goes = !undo && (done || (to === "later" && row.home === "closed")); // one that has closed is nothing to come back to
+    setLast(goes ? { row, kind: to === "later" ? "later" : "no", off: !done, entry: null, end: !under, why } : null);
+    setBack(goes ? null : row);
+    const job = !goes ? row.id : picked && under ? under.id : null;
+    change(goes ? { ...here, job } : { job });
+    unsettled.current += 1;
+    const error = await inTurn<string | null>(`job ${row.id}`, null, async () => (await send(`/api/jobs/${row.id}`, { [to]: done }, "PUT")).error);
+    unsettled.current -= 1;
     moves.current += 1;
+    if (due.current && !unsettled.current) { due.current = false; void reload(); }
     if (!error) return;
-    move(row.view);
-    setLast(null);
-    setBack(null);
-    change({ job: row.id });
-    setUnsaved({ id: row.id, why: error });
+    move(row.view, row.back);
+    setLast((now) => (now?.row.id === row.id ? null : now));
+    setBack((now) => (now?.id === row.id ? null : now));
+    if (at.current === job) change({ job: row.id }); // unless they have opened another one since
+    setUnsaved({ id: row.id, company: row.company, why: error });
   };
 
   const router = useRouter();
@@ -205,24 +222,26 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed, a
     void reload();
     return null;
   };
-  const undo = async () => {
-    const { row, kind, entry, end } = last!;
+  const [once] = useState(() => oneAtATime(async () => {}));
+  const undo = () => once(async () => {
+    const { row, kind, off } = last!;
+    const entry = await reasonNow(row.id, last!.entry);
     const wrong = entry && (await takeBack(entry.id));
-    if (wrong) return setLast({ row, kind, entry, end, wrong });
-    if (kind === "no") return void pass(row, false);
+    if (wrong) return setLast({ ...last!, entry, wrong });
+    if (kind === "no" || kind === "later") return void put(row, kind === "no" ? "passed" : "later", Boolean(off), { undo: true });
     setLast(null);
     change({ job: row.id });
     void reload();
-  };
-  useCommand(last && { id: "undo", title: last.kind === "no" ? "Undo Not for me" : "Undo", key: "mod+z", run: undo });
+  });
+  useCommand(last && { id: "undo", title: last.kind === "no" ? "Undo Not for me" : last.kind === "later" && !last.off ? "Undo Keep for later" : "Undo", key: "mod+z", run: undo });
   useCommand(canLook && !busy && { id: "look", title: "Look for new jobs", run: look });
-  const off = last && (last.kind === "no" || MOVES.includes(last.kind));
-  const moved = last && (last.wrong ?? (!off ? "Saved." : `${last.kind === "no" ? `${last.row.company} is in Not for me.` : `Saved. ${last.row.company} is off this list.`}${last.end ? " That was the last one." : ""}`));
-  const note = last && <PutRight key={`${last.row.id}${last.kind}`} about={{ job: last.row.id }} kind={last.kind} entry={last.entry} title={moved!} onLine={(entry) => { setLast({ ...last, entry }); void reload(); }} onUndo={undo} />;
+  const off = last && (last.kind === "no" || last.kind === "later" || MOVES.includes(last.kind));
+  const moved = last && (last.wrong ?? (!off ? "Saved." : `${last.kind === "no" ? `${last.row.company} is in Not for me.` : last.kind === "later" ? last.off ? `${last.row.company} is off this list.` : `${last.row.company} is in Kept for later.${last.row.closing ? ` Its post ${last.row.closing.replace("C", "c")}.` : ""}` : `Saved. ${last.row.company} is off this list.`}${last.end ? " That was the last one." : ""}`));
+  const note = last && (last.kind === "later" ? <div data-said className="flex items-center gap-2 text-sm"><p className="min-w-0 flex-1 text-pretty">{moved}</p><Button size="sm" variant="secondary" onClick={undo}>Undo</Button></div> : <PutRight key={`${last.row.id}${last.kind}`} about={{ job: last.row.id }} kind={last.kind} entry={last.entry} title={moved!} why={last.why} onLine={(entry) => { setLast((now) => now && (now.row.id === last.row.id ? { ...now, entry } : now)); void reload(); }} onUndo={undo} />);
 
   // What they put right about a job that stays on show belongs with it. The rest is about the job before this one, and never stands in the page of this one.
   const stays = last && last.row.id === chosen?.id && !off;
-  const said = stays ? null : note;
+  const said = unsaved && unsaved.id !== chosen?.id ? <Note kind="problem" title={`${unsaved.company}: ${unsaved.why}`} /> : stays ? null : note;
 
   const next = chosen && after(chosen, false);
   const list = LISTS.find(({ id }) => id === view);
@@ -250,12 +269,26 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed, a
       more: !open && entry.rows.length > AT_FIRST && <Button variant="ghost" size="sm" className="mt-1" onClick={() => showAll(entry.id, entry.rows[AT_FIRST].id)}>Show all {figure(count)}</Button>,
     };
   }) : view === "first" ? [
-    { id: "first", name: lead === "best" ? `Look at ${few.length === 1 ? "this one" : "these"} first` : "No good match yet. These come closest.", rows: few },
+    { id: "soon", name: soon.length === 1 ? "You kept this one, and it closes soon" : "You kept these, and they close soon", rows: soon },
+    { id: "first", name: lead === "best" ? `Look at ${few.length === 1 ? "this one" : "these"} first` : rows.some((row) => row.view === "later" && row.home === "best") ? "These come closest after those you kept" : "No good match yet. These come closest.", rows: few },
     { id: "more", name: LISTS[1].label, count: under.length, rows: under },
   ] : [{ id: view, rows: shown }];
   /** The window counts the new ones beside "Jobs", so this page says which they are, unless they are all there is on it. */
-  const lines = LISTS.map((entry) => ({ ...entry, count: lengthOf(entry.id) })).filter(({ id, count }) => count > 0 && (id !== "new" || lists.new.length !== lists.first.length || lists.first.some((row) => !row.isNew)));
+  const lines = LISTS.map((entry) => ({ ...entry, count: lengthOf(entry.id) })).filter(({ id, count }) => count > 0 && (id !== "new" || lists.new.length !== few.length + under.length));
   const lookLine = signed ? <Looking {...signed} /> : <LookLine looking={looking} looked={looked} problem={noLook} onLook={canLook && !busy ? look : null} />;
+  const drawRow = (row: JobRow) => {
+    const is = viewIn(row);
+    const named = is === "fake" || is === "closed" || is === "unread"; // its heading says what is to say
+    const pay = figureOf({ ...row, view: is });
+    return (
+      <PickRow opened={opened.has(row.id) && row.id !== picked?.id} tile={row.company} title={row.title} under={<>{row.company}, {row.place}{pay && <>, <span className="inline-block">{pay}</span></>}</>} score={named ? null : row.score}
+        side={named ? row.view === "later" && REST.find(([id]) => id === is)![1] : flagOf(row, row.ids.some((id) => preparing.includes(id)) ? "Getting ready" : mixed && row.ready ? "Ready" : null)} />
+    );
+  };
+  /** On a phone the list is not beside the job, so its end leads on: to the job after it, or from the last one to the list. */
+  const onward = next
+    ? <section aria-labelledby="onward"><h3 id="onward" className="text-sm font-semibold">The next job</h3><a href={`/jobs?job=${next.id}`} onClick={(event) => { if (event.metaKey || event.ctrlKey || event.shiftKey) return; event.preventDefault(); pick(next.id); }} className="row -mx-3 mt-1 flex gap-3 px-3 py-2">{drawRow(next)}</a></section>
+    : <p className="text-sm text-quiet">This is the last one here. <button type="button" onClick={() => pick(null)} className="link -my-3 py-3">Back to {label}</button></p>;
   return (
     <PickList
       alone={!rows.length && !gone}
@@ -302,17 +335,11 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed, a
       </>}
       said={said}
       stateOf={(row) => `${opened.has(row.id) && row.id !== picked?.id} ${mixed} ${row.ids.some((id) => preparing.includes(id))}`}
-      renderRow={(row) => {
-        const named = row.view === "fake" || row.view === "closed" || row.view === "unread"; // its heading says what is to say
-        return (
-          <PickRow opened={opened.has(row.id) && row.id !== picked?.id} tile={row.company} title={row.title} under={`${row.company}, ${row.place}`} score={named ? null : row.score}
-            side={!named && flagOf(row, row.ids.some((id) => preparing.includes(id)) ? "Getting ready" : mixed && row.ready ? "Ready" : null)} />
-        );
-      }}
+      renderRow={drawRow}
     >
       {/* On a phone the title of the list is not there while a job is open. */}
       {(picked || gone) && <h1 className="sr-only @two/page:hidden">Jobs</h1>}
-      {chosen && <JobDetail key={chosen.id} row={chosen} country={country} onPass={pass} onApplied={applied} unsaved={unsaved?.id === chosen.id ? unsaved.why : null} onNext={next ? () => pick(next.id) : null} back={back?.id === chosen.id && chosen.view !== "passed" ? label : null} onSay={say} before={said} saved={stays ? note : null} said={last?.entry?.at} />}
+      {chosen && <JobDetail key={chosen.id} row={chosen} country={country} onPass={(row, done, why) => put(row, "passed", done, { why })} onKeep={(row, done) => put(row, "later", done)} onApplied={applied} unsaved={unsaved?.id === chosen.id ? unsaved.why : null} onNext={next ? () => pick(next.id) : null} onward={onward} back={back?.id === chosen.id && chosen.view !== "passed" ? label : null} onSay={say} before={said} saved={stays ? note : null} said={last?.entry?.at} />}
       {gone && <div className="page-edge page-top"><Note title="This job is no longer on your list." action={<a href="#add-job" className={buttonVariants({ variant: "secondary", size: "sm" })}>Add it again</a>}>Pick another one from the list. If its post is still up, you can add it again.</Note></div>}
     </PickList>
   );

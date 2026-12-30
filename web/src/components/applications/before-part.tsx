@@ -13,9 +13,9 @@ import { whenBack } from "@/lib/when-back.mjs";
 import { youKnow } from "@/lib/you/known-words.mjs";
 import { Copy } from "./words";
 
-/** Before it is sent: where it stands and the one thing to do. `known`: who they know there and have not written to. */
-export function BeforePart({ application, kit, ready, known, client, step, weighing, asks, away, failed, final, problem, saving, onPrepare, onSkip }: {
-  application: Application; kit: Kit | null; ready: boolean; known: string[]; client: boolean | "maybe"; step: string | null; weighing: boolean; asks: boolean; away: string | null; failed: string | null; final: boolean; problem: string | null; saving: boolean; onPrepare: () => void; onSkip: () => void;
+/** Before it is sent: where it stands and the one thing to do. `known`: who they know there and have not written to. `mine`: I chose this job, so they can say no to it wherever it stands. */
+export function BeforePart({ application, kit, ready, mine, known, client, step, weighing, asks, away, failed, final, problem, saving, onPrepare, onSkip }: {
+  application: Application; kit: Kit | null; ready: boolean; mine: boolean; known: string[]; client: boolean | "maybe"; step: string | null; weighing: boolean; asks: boolean; away: string | null; failed: string | null; final: boolean; problem: string | null; saving: boolean; onPrepare: () => void; onSkip: () => void;
 }) {
   const { n, url, after, asked, unanswered } = application;
   const { title, why, act, ask } = beforeApplying({ application, kit, ready, step, weighing, asks, away, failed, final });
@@ -25,7 +25,9 @@ export function BeforePart({ application, kit, ready, known, client, step, weigh
   const write = (title: string) => ({ id: "prepare", title, run: onPrepare });
   const command = { form: open("Open their form", `/applications/${n}/apply`), first: open("Open that one", `/applications/${after?.n}`), prepare: write("Get my application ready"), choose: write("Get my application ready"), again: write("Try again"), cv: write("Write a new CV") }[act as string];
   const keys = useCommand(command && { ...command, main: true });
-  const leave = useCommand(/^(choose|doubt|skip|stuck)$/.test(act) && !saving && { id: "pass", title: "Not for me", key: "mod+backspace", main: act === "skip", run: onSkip });
+  const offered = /^(choose|doubt|skip|stuck)$/.test(act);
+  const quietly = mine && !offered && !application.signed_with;
+  const leave = useCommand((offered || quietly) && !saving && { id: "pass", title: "Not for me", key: "mod+backspace", main: act === "skip", run: onSkip });
   const toWrite = kit?.people?.found.find((person) => person.message && !person.message.sent);
   const form = <Link href={`/applications/${n}/apply`} aria-keyshortcuts={act === "form" ? keys : undefined} className={buttonVariants({ variant: act === "form" ? "primary" : "secondary" })}>Open their form</Link>;
   const prepare = <Button variant={/^(prepare|choose)$/.test(act) ? "primary" : "secondary"} aria-keyshortcuts={/^(prepare|choose)$/.test(act) ? keys : undefined} onClick={onPrepare}>Get my application ready</Button>;
@@ -67,6 +69,7 @@ export function BeforePart({ application, kit, ready, known, client, step, weigh
         {ask && <span className="px-3"><Copy text={ask} label="Copy the question" /></span>}
         {away && !ready && <SwitchAccount />}
         {act === "post" && !ready && !working && prepare}
+        {quietly && <Button variant="ghost" disabled={saving} aria-keyshortcuts={leave} onClick={onSkip}>Not for me</Button>}
       </div>
       {problem && <Note kind="problem" title={problem} className="mt-4" />}
     </div>

@@ -1,13 +1,18 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { real } from "@/components/applications/job-part";
+import { PutRight, reasonNow, takeBack } from "@/components/corrections/wrong";
 import { askAgent, useLooking } from "@/components/job-list/use-work";
 import { SwitchAccount } from "@/components/settings/claude";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Facts } from "@/components/ui/facts";
 import { Note } from "@/components/ui/note";
 import { Tile } from "@/components/ui/tile";
+import { send } from "@/components/you/post";
+import type { Correction } from "@/lib/agent/types";
 import { unnamed } from "@/lib/applications.mjs";
+import { say } from "@/lib/keep-focus";
+import { oneAtATime } from "@/lib/once.mjs";
 import { useCommand } from "@/lib/use-command";
 import { draftKey } from "@/lib/use-draft";
 import { doing, kept, some } from "./looking";
@@ -15,6 +20,7 @@ import { Quick } from "./quick";
 import { asRead, Desk, Picture, Text } from "./sheet";
 import { Steps } from "./steps";
 import { Title } from "./title";
+import type { Act } from "./first-meeting";
 import type { First, Look, Meeting } from "./types";
 
 const ORDER = ["search", "choose", "read", "research", "found", "again", "prepare", "ready"];
@@ -38,12 +44,34 @@ function stepsOf(look: Look) {
 }
 
 /** The end of the first meeting: one real job, ready to apply to, or how far I am with it. Their CV still lies at the right, and the one for that job takes its place when it is written. */
-export function FirstJob({ view: { first, nothing, look, cv, told } }: { view: Meeting }) {
+export function FirstJob({ view: { first, nothing, look, cv, told }, act, failed }: { view: Meeting; act: Act; /** Why the job that should be here did not come. */ failed: string | null }) {
   const paper = first?.cv;
+  /** The one they just said no to. */
+  const [no, setNo] = useState<{ first: First; entry: Correction | null; /** Why it could not be taken back. */ wrong?: string } | null>(null);
+  /** Say no, and the next best one comes, or take it back. Gives back an error sentence, or null. */
+  const pass = async (job: First, done: boolean) => {
+    const { error } = await send(`/api/jobs/${job.id}`, { passed: done }, "PUT");
+    if (error) return error;
+    const came = await act({});
+    setNo(done ? { first: job, entry: null } : null);
+    if (came || !done) say(done ? `${job.company} is in Not for me.` : `${job.company} is back in Jobs.`); // the job that comes takes the focus, so the note above it is not read
+    return null;
+  };
+  const [once] = useState(() => oneAtATime(async () => {}));
+  const undo = () => once(async () => {
+    const entry = await reasonNow(no!.first.id, no!.entry);
+    const wrong = (entry && (await takeBack(entry.id))) ?? (await pass(no!.first, false));
+    if (wrong) setNo({ ...no!, entry, wrong });
+  });
+  useCommand(no && { id: "undo", title: "Undo", key: "mod+z", run: undo });
   return (
     <div className="page-edge page-top pb-24">
       <div className="max-w-reading @beside/page:grid @beside/page:max-w-page @beside/page:grid-cols-aside @beside/page:gap-12">
-        <div className="min-w-0">{first ? <Job first={first} look={look} /> : nothing ? <Nothing look={look} /> : <Working look={look} />}</div>
+        <div className="min-w-0">
+          {no && <div className="mb-10"><PutRight key={no.first.id} about={{ job: no.first.id }} kind="no" entry={no.entry} title={no.wrong ?? `${no.first.company} is in Not for me.`} why={no.first.whyNot} onLine={(entry) => setNo((now) => now && { ...now, entry })} onUndo={undo} /></div>}
+          {failed && <Note kind="problem" title={failed} className="mb-10" action={<Button size="sm" onClick={() => void act({})}>Try again</Button>} />}
+          {first ? <Job key={first.id} first={first} look={look} act={act} onNo={() => pass(first, true)} /> : nothing ? <Nothing look={look} /> : <Working look={look} />}
+        </div>
         {paper ? <Desk key="new" under={unnamed(`Your CV for ${first.company}`)} className="moment @max-beside/page:mt-10"><Picture src={paper} label={`Your CV for ${first.title} at ${first.company}`} /></Desk>
           : cv && <Desk under={told ? "Your first CV" : "The CV I work from"} className="@max-beside/page:hidden"><Text>{asRead(cv.markdown)}</Text></Desk>}
       </div>
@@ -82,10 +110,10 @@ function Working({ look }: { look: Look }) {
   );
 }
 
-function Job({ first, look }: { first: First; look: Look }) {
+function Job({ first, look, act, onNo }: { first: First; look: Look; act: Act; onNo: () => Promise<string | null> }) {
   const { read, good: looked } = look;
   const looking = useLooking();
-  const { id, ready, unfinished, n, company, title, place, pay, permit, why, worry, url, study, cv, letter, weak, doing, stopped, others } = first;
+  const { id, next, ready, unfinished, n, company, title, place, pay, permit, why, worry, url, study, cv, letter, weak, doing, stopped, others } = first;
   const good = ready || unfinished;
   /** The job came while they were writing an answer about their work. */
   const [writing, setWriting] = useState(false);
@@ -105,11 +133,19 @@ function Job({ first, look }: { first: First; look: Look }) {
   }
   const label = done ? weak ? "See what is missing" : "Check it and apply" : n ? "Open the application" : "Open the job";
   const main = good && !doing && !halted;
+  /** Nobody has asked me for this one yet. */
+  const asks = main && !n;
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const press = async (step: () => Promise<string | null>) => { setSaving(true); setProblem(await step()); setSaving(false); };
+  const getReady = async () => { const wrong = await askAgent("prepare", id, `${company}: application`); if (!wrong) await act({}); return wrong; };
+  const start = useCommand(asks && !saving && { id: "prepare", title: "Get my application ready", main: true, run: () => press(getReady) });
+  const keys = useCommand(good && !saving && { id: "pass", title: "Not this kind of job", key: "mod+backspace", run: () => press(onNo) });
   const elsewhere = others.count > 0 ? <Link href={`/jobs?view=${others.view}`} className={buttonVariants({ variant: good ? "ghost" : "primary" })}>See {others.view === "best" ? some(others.count, "other good job", "other good jobs") : `${others.count} more that ${others.count === 1 ? "comes" : "come"} close`}</Link> : !good && <Link href="/you#want" className={buttonVariants()}>Change what I look for</Link>;
   if (!good) return (
     <>
-      <Title>Nothing fits you well yet</Title>
-      <p className="mt-3 text-pretty text-quiet">{read === 1 ? "I read 1 post, and it does not fit you well enough." : looked ? `I studied the best of the ${read} posts I read, and none fits you well enough.` : `I read ${read} posts and I would not send you to any of them.`} {looking && "I am looking further now, and what I find shows up in Jobs. "}{read !== 1 && "This one came closest."}</p>
+      <Title>{next ? "No other good job yet" : "Nothing fits you well yet"}</Title>
+      <p className="mt-3 text-pretty text-quiet">{next ? `I read ${some(read, "post", "posts")}, and none of the others fits you well enough.` : read === 1 ? "I read 1 post, and it does not fit you well enough." : looked ? `I studied the best of the ${read} posts I read, and none fits you well enough.` : `I read ${read} posts and I would not send you to any of them.`} {looking && "I am looking further now, and what I find shows up in Jobs. "}{read !== 1 && "This one came closest."}</p>
       <div className="mt-6 flex items-start gap-4">
         <Tile name={company} className="size-11 rounded-xl text-lg" />
         <div className="min-w-0"><h2 className="text-pretty text-lg font-semibold"><Link href={here} className="link">{title}</Link></h2><p className="text-quiet">{company}</p></div>
@@ -122,7 +158,7 @@ function Job({ first, look }: { first: First; look: Look }) {
   );
   return (
     <div className="moment">
-      <p className="text-pretty text-quiet">{done && !doing && !halted && (weak ? "Your first application is written, and it needs a little more from you. " : "Your first application is ready. ")}I read {some(read, "post", "posts")}, and I would start with this one.</p>
+      <p className="text-pretty text-quiet">{done && !doing && !halted && (weak ? "Your first application is written, and it needs a little more from you. " : "Your first application is ready. ")}I read {some(read, "post", "posts")}, and {next ? "this one comes next" : "I would start with this one"}.</p>
       <div className="mt-6 flex items-start gap-4">
         <Tile name={company} className="mt-1 size-11 rounded-xl text-lg @reading:size-14 @reading:rounded-2xl @reading:text-2xl" />
         <div className="min-w-0">
@@ -134,7 +170,13 @@ function Job({ first, look }: { first: First; look: Look }) {
       {worry && <section className="mt-4"><h2 className="text-sm font-semibold text-careful">Why it may not fit</h2><p className="mt-1 text-pretty">{worry}</p></section>}
       <Facts className="mt-6 @sentence:grid-cols-names" facts={facts} />
       {halted && <Stopped stopped={halted} again={["prepare", id, `${company}: application`]}>{halted.limit ? "What I have so far is saved. Leave the computer on, and it will be on Today." : kept("What I have so far", halted)}</Stopped>}
-      <div className="mt-6 flex flex-wrap gap-2"><Open href={done && weak ? `${here}#cv` : here} main={main}>{label}</Open>{elsewhere}</div>
+      {problem && <Note kind="problem" title={problem} className="mt-6" />}
+      <div className="mt-6 flex flex-wrap gap-2">
+        {asks && <Button aria-keyshortcuts={start} disabled={saving} onClick={() => press(getReady)}>Get my application ready</Button>}
+        <Open href={done && weak ? `${here}#cv` : here} main={main && !asks}>{label}</Open>
+        <Button variant="ghost" aria-keyshortcuts={keys} disabled={saving} onClick={() => press(onNo)}>Not this kind of job</Button>
+        {elsewhere}
+      </div>
       {ready && <p className="mt-4 text-pretty text-sm text-quiet">{study?.checked && `${real(study, url)} `}Nothing goes to {company} until you send it.</p>}
       {answering}
       <Papers first={first} />
