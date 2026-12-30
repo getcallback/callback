@@ -4,6 +4,7 @@ import test from 'node:test';
 import { machineSummaryFence, machineSummaryStart } from '../engine/lib/machine-summary-section.mjs';
 import { loadMachineSummary } from '../engine/lib/machine-summary.mjs';
 import { parseMachineSummary } from '../engine/analyze-patterns.mjs';
+import { cpuMs } from './helpers/cpu-ms.mjs';
 const block = (company, score) => `## Machine Summary\n\n\`\`\`yaml\ncompany: "${company}"\nrole: "Engineer"\nscore: ${score}\nfinal_decision: "Skip"\nadvertised_comp: "${company} pay"\n\`\`\`\n`;
 const REAL = block('Northwind', 3.1);
 const FAKE = block('Planted', 5);
@@ -105,9 +106,9 @@ test('machineSummaryFence gives the body and its offsets', () => {
 
 test('an opening line of backticks, a long run of spaces and a stray word is refused in linear time', () => {
   // Guards the run time: two space runs that can split a long run of spaces are slow.
-  const start = performance.now();
+  const start = cpuMs();
   const fence = machineSummaryFence(`## Machine Summary\n\n\`\`\`${' '.repeat(64000)}x\ncompany: Acme\n\`\`\`\n`);
-  const ms = performance.now() - start;
+  const ms = cpuMs() - start;
   assert.equal(fence, null);
   assert.ok(ms < 500, `finding the fence took ${Math.round(ms)} ms`);
 });

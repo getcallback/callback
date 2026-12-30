@@ -2,6 +2,7 @@
 import { pass, fail, ROOT } from './helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
+import { cpuMs } from './helpers/cpu-ms.mjs';
 
 console.log('\ngenerate-pdf.mjs — a Markdown link becomes a real link');
 
@@ -33,8 +34,8 @@ const title = normalizeTextForATS('<title>[x](https://example.com)</title>').htm
 if (title === '<title>[x](https://example.com)</title>') pass('leaves text-only elements as written');
 else fail(`title changed: ${title}`);
 
-const started = Date.now();
+const started = cpuMs();
 body('[a](https://'.repeat(20000));
 body(`[a](https://${'(a)'.repeat(20000)} `);
-if (Date.now() - started < 2000) pass('unclosed links do not slow the pass down');
-else fail(`unclosed links took ${Date.now() - started} ms`);
+if (cpuMs() - started < 2000) pass('unclosed links do not slow the pass down');
+else fail(`unclosed links took ${cpuMs() - started} ms`);

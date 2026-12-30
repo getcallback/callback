@@ -1,6 +1,7 @@
 import { pass, fail, ROOT } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
+import { cpuMs } from '../helpers/cpu-ms.mjs';
 
 console.log('\nProvider — Jobvite');
 
@@ -146,17 +147,17 @@ try {
   }
 
   {
-    const t0 = Date.now();
+    const t0 = cpuMs();
     parseJobviteXml('<result><job><title>' + ' '.repeat(60000) + '</job></result>', 'X');
-    eq('parseJobviteXml handles an unterminated tag without backtracking', Date.now() - t0 < 1000, true);
+    eq('parseJobviteXml handles an unterminated tag without backtracking', cpuMs() - t0 < 1000, true);
   }
 
   // A lazy regex is quadratic on many <job> starts with no end. It takes seconds here, the cursor scan about 1 ms.
   {
-    const t0 = Date.now();
+    const t0 = cpuMs();
     const unclosed = parseJobviteXml('<result>' + '<job><title>x</title>'.repeat(40000) + '</result>', 'X');
     eq('parseJobviteXml handles many unterminated <job> tags in linear time',
-      Date.now() - t0 < 1000, true);
+      cpuMs() - t0 < 1000, true);
     eq('parseJobviteXml yields nothing from unterminated <job> blocks', unclosed.length, 0);
   }
 

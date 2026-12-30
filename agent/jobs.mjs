@@ -146,8 +146,8 @@ const tickedIn = (root) => path.join(root, 'data', 'pipeline.md');
 /** Every other file and folder the list is made from. A file in one of the folders is always put in place whole, which changes the time of the folder. */
 const MADE_FROM = ['data/job-reads.jsonl', 'data/job-posts', 'data/status-log.tsv', 'data/applications', 'data/research', 'data/blacklist.md', 'data/corrections.json', 'data/companies.json', 'data/might-be-hiring.jsonl', 'data/board-owners.json', 'data/Connections.csv', 'data/contacts.tsv', 'data/circle.json', 'cv.md', 'data/cv-approved.json', 'portals.yml', 'modes/_profile.md'];
 const markOf = (file) => {
-  const stat = statSync(file, { throwIfNoEntry: false });
-  return `${file} ${stat && `${stat.mtimeMs} ${stat.size} ${stat.ino}`}`;
+  const stat = statSync(file, { throwIfNoEntry: false, bigint: true }); // a file number on Windows is too long for a plain number, and two neighbours would look the same
+  return `${file} ${stat && `${stat.mtimeNs} ${stat.size} ${stat.ino}`}`;
 };
 const stampOf = (root) => [...MADE_FROM.map((file) => path.join(root, file)), resolveTrackerPath(root), getProfilePath(root)].map(markOf).join('\n');
 

@@ -344,9 +344,7 @@ test('a last day within the week is said in words, and any other is left out', (
 });
 
 test('sites that refuse software are left for the person to open', async () => {
-  const began = Date.now();
-  assert.deepEqual(await fetchPost('https://in.linkedin.com/jobs/view/1'), { refused: true });
-  assert.ok(Date.now() - began < 100, 'nothing was started to read it');
+  assert.deepEqual(await fetchPost('https://in.linkedin.com/jobs/view/1', '', () => assert.fail('nothing is started to read it')), { refused: true });
 });
 
 test('a link that leads to the careers home page is tried at its other address before the job counts as closed', async () => {

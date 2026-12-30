@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fromLdJson, stripMarkup } from '../engine/lib/jd-parse.mjs';
+import { cpuMs } from './helpers/cpu-ms.mjs';
 
 const flat = (markup) => stripMarkup(markup).replace(/\s+/g, ' ').trim();
 
@@ -30,9 +31,9 @@ test('the unclosed payload is the caller\'s choice, and the default drops it', (
 test('a closer with no ">" is not rescanned for every opener', () => {
   // Rescanning to the unclosed closer from every opener is quadratic.
   const input = '<script>'.repeat(20000) + '</script ';
-  const started = performance.now();
+  const started = cpuMs();
   const out = stripMarkup(input, { unclosedPayloadIsText: true });
-  const ms = performance.now() - started;
+  const ms = cpuMs() - started;
   assert.ok(ms < 1000, `took ${Math.round(ms)} ms`);
   assert.equal(out, '</script ', 'the openers are markup; the malformed closer is text');
 });

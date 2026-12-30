@@ -3,6 +3,7 @@
 import { detectReposts, parseScanHistory, companyKey, titleIdentityKey } from '../engine/detect-reposts.mjs';
 import { pass, fail } from './helpers.mjs';
 import { parseDate } from '../engine/lib/parse-date.mjs';
+import { cpuMs } from './helpers/cpu-ms.mjs';
 
 console.log('\ndetect-reposts.mjs — repost detection');
 
@@ -955,9 +956,9 @@ for (let i = 0; i < 4000; i++) {
 for (let i = 0; i < 25; i++) {
   bigDistinct.push(eqRow(`https://big.com/r${i}`, dayStr((i % 200) + 10), `Backend Engineer, Zephyr${i}`, 'BigCo'));
 }
-const bigStart = Date.now();
+const bigStart = cpuMs();
 const bigClusters = detectReposts(bigDistinct, 90);
-const bigElapsed = Date.now() - bigStart;
+const bigElapsed = cpuMs() - bigStart;
 eq('4025 rows at one company: exactly the 25 planted reposts found', bigClusters.length, 25);
 ok(`4025 rows at one company completes under 10s (quadratic guard, took ${bigElapsed}ms)`, bigElapsed < 10000);
 

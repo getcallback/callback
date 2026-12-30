@@ -6,6 +6,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { fullWords, writeOut } from '../../agent/full-words.mjs';
 import { inFull } from '../../agent/grounding.mjs';
+import { cpuMs } from '../helpers/cpu-ms.mjs';
 
 test('a contraction is written out when it can only mean one thing, and a possessive never is', () => {
   for (const [short, full] of [
@@ -31,10 +32,10 @@ test('what they copied stays: a quote, a choice on a form, a name', () => {
 
 test('a text with thousands of loose quotes is read at once, and its words are still written out', () => {
   const loose = "'a ".repeat(60_000);
-  const from = performance.now();
+  const from = cpuMs();
   assert.equal(fullWords(`${loose}\nI'm here, 'we're "in"' and it's fine`), `${loose}\nI am here, 'we're "in"' and it is fine`);
   assert.equal(fullWords("we'd agree ".repeat(20_000)), 'we would agree '.repeat(20_000));
-  assert.ok(performance.now() - from < 3_000, `it took ${Math.round(performance.now() - from)} ms`);
+  assert.ok(cpuMs() - from < 3_000, `it took ${Math.round(cpuMs() - from)} ms`);
 });
 
 // Any mark an apostrophe is written with: straight, curly, escaped in a string, or as HTML.

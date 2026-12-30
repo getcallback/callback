@@ -18,6 +18,7 @@ import { writePitch } from '../../agent/pitch.mjs';
 import { aboutThem, theirWords } from '../../agent/told.mjs';
 import { inDigits } from '../../web/src/lib/money.mjs';
 import { TRUTHS } from './truths.mjs';
+import { cpuMs } from '../helpers/cpu-ms.mjs';
 
 const root = mkdtempSync(path.join(tmpdir(), 'cb-true-'));
 process.env.CALLBACK_ROOT = root;
@@ -276,9 +277,9 @@ test('the words of others prove nothing about them: a question on a form, a lett
 test('a long text without a full stop does not hold the queue', () => {
   const about = as('staff');
   for (const words of ['my security clearance ', 'my own long certificate list with my ']) {
-    const began = performance.now();
+    const began = cpuMs();
     untrue(words.repeat(60_000 / words.length), about);
-    assert.ok(performance.now() - began < 5000, words);
+    assert.ok(cpuMs() - began < 5000, words);
   }
 });
 

@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildLocationFilter } from '../engine/scan.mjs';
 import { homeCountryCodes, namesPlaceOutsideHome, withoutForeignRegionCode } from '../engine/providers/_country.mjs';
+import { cpuMs } from './helpers/cpu-ms.mjs';
 
 const FOREIGN = ['Perth, WA, Australia', 'MILANO, MI, ITA', 'Milano, MI, Italy', 'Chennai, TN, India', 'Midleton Co, CO, IRL', 'Perth, WA 6000, Australia', 'Sydney, NSW, Australia, Perth, WA, Australia', 'Remote (Milano, MI, Italy)', 'Perth, WA, Australia - Sydney, NSW, Australia', 'Milano, MI, Italy – Perth, WA, Australia'];
 const US = ['Austin, TX, USA', 'Austin, TX, United States', 'Detroit, MI', 'Atlanta, GA, Georgia', 'Perth, WA, Australia; Seattle, WA', 'Milano, MI, Italy / Detroit, MI, USA'];
@@ -48,9 +49,9 @@ test('a country list and a city of two countries read as before', () => {
 });
 
 test('a long run of spaces does not slow the region check down', () => {
-  const start = performance.now();
+  const start = cpuMs();
   for (const tail of ['!,', 'x', '/']) withoutForeignRegionCode(`, wa, ${' '.repeat(20000)}${tail}`);
-  assert.ok(performance.now() - start < 2000);
+  assert.ok(cpuMs() - start < 2000);
   assert.equal(withoutForeignRegionCode('Perth, WA, Australia - Remote'), 'Perth, Australia - Remote');
   assert.equal(withoutForeignRegionCode('Perth, WA, Australia / Austin, TX'), 'Perth, Australia / Austin, TX');
   const germany = buildLocationFilter({ allow: ['Germany', 'Remote'] });

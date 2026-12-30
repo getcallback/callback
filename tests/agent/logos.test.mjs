@@ -5,6 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { jobId } from '../../agent/job-reads.mjs';
 import { findLogo, findLogos, get, iconsOn, loadLogos, logoKey, pictureKind, siteNamed, siteOnBoard } from '../../agent/logos.mjs';
+import { cpuMs } from '../helpers/cpu-ms.mjs';
 
 const png = (width, height) => {
   const bytes = Buffer.alloc(200);
@@ -99,15 +100,15 @@ test('a hiring system is never the company, and a damaged index costs a second l
 });
 
 test('a page built to be slow to read is read quickly', () => {
-  const from = performance.now();
+  const from = cpuMs();
   iconsOn('<link '.repeat(80_000), 'https://acme.com');
-  assert.ok(performance.now() - from < 1000);
+  assert.ok(cpuMs() - from < 1000);
 });
 
 test('a picture built to be slow to read is read quickly', () => {
-  const from = performance.now();
+  const from = cpuMs();
   assert.equal(pictureKind(Buffer.from(`<!--${'--><!--'.repeat(30)}`)), null);
-  assert.ok(performance.now() - from < 1000);
+  assert.ok(cpuMs() - from < 1000);
   assert.equal(pictureKind(Buffer.from(`<!-- one --><!-- two -->\n<svg xmlns="http://www.w3.org/2000/svg">${' '.repeat(200)}</svg>`)), 'svg');
 });
 

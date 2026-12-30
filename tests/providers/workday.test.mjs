@@ -1,6 +1,7 @@
 import { pass, fail, ROOT, captureConsoleErrors } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
+import { cpuMs } from '../helpers/cpu-ms.mjs';
 
 console.log('\nProvider — workday');
 
@@ -444,11 +445,11 @@ try {
   }, noLocEntry).map((j) => j.location);
   if (JSON.stringify(weirdParsed) === JSON.stringify(['Greater Boston Area', 'Getafe', 'Getafe'])) pass('parseWorkdayResponse keeps an underscore region and falls back to the path on a non-string locationsText');
   else fail(`parseWorkdayResponse weird locations: got ${JSON.stringify(weirdParsed)}`);
-  const sepT0 = Date.now();
+  const sepT0 = cpuMs();
   const sepRun = `City${' '.repeat(40000)}X`;
   const sepOut = workdayModule.stripAreaSuffix(sepRun) === sepRun && workdayModule.stripAreaSuffix(`City${' '.repeat(40000)}Area`) === 'City';
-  if (sepOut && Date.now() - sepT0 < 500) pass('stripAreaSuffix is linear on a long separator run');
-  else fail(`stripAreaSuffix separator run: ok=${sepOut} took ${Date.now() - sepT0}ms`);
+  if (sepOut && cpuMs() - sepT0 < 500) pass('stripAreaSuffix is linear on a long separator run');
+  else fail(`stripAreaSuffix separator run: ok=${sepOut} took ${cpuMs() - sepT0}ms`);
 
   // decodeURIComponent throws on the first one, and that must not cost the other.
   const malformedPathJson = {

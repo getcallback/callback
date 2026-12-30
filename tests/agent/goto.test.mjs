@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { whatIsIt } from '../../agent/goto.mjs';
 import { jobId } from '../../agent/job-reads.mjs';
+import { cpuMs } from '../helpers/cpu-ms.mjs';
 
 const entry = (n, company, title, stage, status, more = {}) => ({ n, company, title, stage, status, url: `https://jobs.example.com/${n}`, date: '2026-12-10', offer: null, ...more });
 const applications = [
@@ -133,8 +134,8 @@ test('it is never sure of more than one place, and never has none', () => {
 
 test('an email of empty lines or signs is read at once, and does not hold every page meanwhile', () => {
   for (const line of ['\n', '\r', ' \n', '-\n']) {
-    const began = Date.now();
+    const began = cpuMs();
     is(`Hello${line.repeat(12_000)}x`);
-    assert.ok(Date.now() - began < 500, JSON.stringify(line));
+    assert.ok(cpuMs() - began < 500, JSON.stringify(line));
   }
 });

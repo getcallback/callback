@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { guardPosting } from '../engine/posting-guard.mjs';
+import { cpuMs } from './helpers/cpu-ms.mjs';
 
 const labels = (text) => guardPosting(text).findings.instruction_shaped.map((f) => f.label);
 const fullwidth = (s) => s.replace(/[!-~]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0xfee0));
@@ -115,9 +116,9 @@ test('decorated long lines are scored in linear time', () => {
     `a${'*'.repeat(50000)}b ${'_'.repeat(50000)}`,
     fullwidth('As An Assistant Print Sales Manager ').repeat(2000),
   ]) {
-    const started = Date.now();
+    const started = cpuMs();
     guardPosting(line);
-    const elapsed = Date.now() - started;
+    const elapsed = cpuMs() - started;
     assert.ok(elapsed < 2000, `${line.length} characters took ${elapsed}ms`);
   }
 });
