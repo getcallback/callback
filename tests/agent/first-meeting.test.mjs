@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -1133,6 +1133,9 @@ test('the first search shows the boards it has checked and the job it is on, fro
   for (const line of ['scan: 12/41 boards, 5210 jobs, 46 MB', 'reading | Lumen Labs | Speech Scientist', 'reading | Kitebird Labs | Applied Scientist | Voice', 'a warning', '1/16 read 4.2 verified | Kitebird Labs | Applied Scientist | Voice']) heard(line);
   const { boards, now, quiet } = viewLook(root);
   assert.deepEqual([boards, now, quiet], [{ done: 12, all: 41, seen: 5210, mb: 46 }, { company: 'Lumen Labs', title: 'Speech Scientist' }, 0]);
+  const ahead = Date.now() / 1000 + 5;
+  utimesSync(path.join(root, 'data', 'first-look', 'progress.json'), ahead, ahead);
+  assert.equal(viewLook(root).quiet, 0, 'the clock of the disk can be ahead of mine');
 });
 
 test('after two answers the introduction asks nothing new, so they get past it', async () => {
