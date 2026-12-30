@@ -21,6 +21,9 @@ if (process.env.CALLBACK_TEST_TEMP !== tmpdir()) {
   const dir = mkdtempSync(join(tmpdir(), 'cb-test-'));
   // Node and the browser read TMPDIR on a Mac and on Linux, and TEMP or TMP on Windows.
   for (const name of ['CALLBACK_TEST_TEMP', 'TMPDIR', 'TEMP', 'TMP']) process.env[name] = dir;
+  // A sign-in folder of their own, with nobody in it: a test that starts the real Claude by mistake is told to sign in, and nothing is sent or billed.
+  process.env.CLAUDE_CONFIG_DIR = join(dir, 'no-claude');
+  delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
   // After every 'exit' listener, not as one of them: the code under test clears its own folders there.
   const { emit } = process;
   process.emit = (name, ...args) => {
