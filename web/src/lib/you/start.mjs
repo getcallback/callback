@@ -6,7 +6,7 @@ export { inDigits } from "../money.mjs";
 const SINCE_1_8 = {
   ai: ["Gen AI", "NLP", "Computer Vision", "AI + Developer", "ML + Developer", "AI + Scientist", "ML + Scientist", "Applied + Scientist", "AI + Architect", "AI + Specialist", "MLE", "Artificial Intelligence", "Deep Learning", "Research Engineer", "Language Model", "Conversational AI", "Prompt Engineer", "Speech + Engineer", "Speech + Scientist", "Perception + Engineer", "Recommend + Engineer", "Recommend + Scientist", "Agent + Engineer", "Inference + Engineer", "Ranking + Engineer", "Relevance + Engineer", "Reinforcement Learning", "Post-Training", "Pretraining", "Pre-training", "Foundation Model", "RAG", "Evals", "AI Lead", "ML Lead"],
   research: ["Research + Scientist", "AI + Scientist", "ML + Scientist", "Machine Learning + Research", "ML + Research", "Reinforcement Learning"],
-  forward: ["Solution Engineer", "Solutions Architect", "Customer Engineer", "Implementation Engineer", "Integration Engineer", "Sales Engineer"],
+  forward: ["Solution Engineer", "Solutions Architect", "Solution Architect", "Customer Engineer", "Implementation Engineer", "Integration Engineer", "Sales Engineer"],
   backend: ["SWE", "Software + Engineer", "Software + Developer", "Software + Engr", "Software + Engg", "Software + Programmer", "Software + Eng", "Software Architect", "Programmer Analyst", "Analyst Programmer", "Application + Developer", "Distributed + Engineer", "Server-side", "Server Side", "Server + Developer", "Server Engineer", "Microservice", "API + Developer"],
   frontend: ["Web + Developer", "Web + Programmer", "UI + Developer", "UI + Engineer", "UX + Developer", "UX + Engineer", "JavaScript + Developer", "JavaScript + Engineer", "User Interface + Developer", "User Interface + Engineer", "Design Systems"],
   fullstack: ["Software + Engineer", "Software + Developer", "Web + Developer", "Web + Engineer", "Application + Developer", "word:MERN", "MEVN", "MEAN Stack", "word:Stack + Developer", "word:Stack + Engineer"],
@@ -181,17 +181,35 @@ const has = (track, title) => says(track, title) && (track.id === "leading" || !
 const LEVELS = /\b(?:junior|jr|mid|senior|sr|staff|principal|lead|intermediate|i{1,3}|iv)\b\.?|[-,()/]/gi;
 /** Whoever designs what people see on a screen has one job with several names, and most posts say "Product Designer". */
 const SCREENS = /\b(?:u[ix]|product|interaction)\b/i;
+/** Other jobs that go by several names. A name with another word in it, such as "AI Tech Lead", is a job of its own. @type {[RegExp, string[]][]} */
+const NAMES = [
+  [/^(?:software|technical|application) architect$/i, ["Software + Architect", "Technical Architect", "Application + Architect"]],
+  [/^tech(?:nical)? lead$/i, ["stem:Tech Lead", "Technical Lead"]],
+  [/^product (?:manager|owner)$/i, ["Product Manager", "Product Owner"]],
+  [/^technical product (?:manager|owner)$/i, ["Technical + Product Manager", "Technical + Product Owner"]],
+  [/^business (?:systems? )?analyst$/i, ["Business Analyst", "Business System + Analyst"]],
+  [/^(?:(?:technical|application|product|customer) )?support engineer$/i, ["Support Engineer", "Technical + Support + Engineer"]],
+  [/^(?:developer (?:advocate|relations|evangelist)|devrel)\b/i, ["Developer Advocate", "Developer Relations", "Developer Evangelist", "DevRel"]],
+];
+/** @param {string} title @returns {string[]} */
+export const alsoCalled = (title) => NAMES.flatMap(([name, all]) => (name.test(title.replace(/^(?:senior|sr|staff|principal|lead)\b\.?\s*/i, "")) ? all : []));
+/** Written with and without an s: "Systems Administrator" and "System Administrator". */
+const WITH_S = /^(system|solution|operation|service|application|control|robotic|game)s$/i;
 /**
  * A title of no kind above, as the search looks for it: "Senior Game Developer" also finds "Developer, Game Systems" and "Game Engineer". "Engineer" alone would find everything, so another word has to be with it.
  * A title of another trade stays together: "Product + Manager" would find the manager of a production line.
  * @param {string} title @returns {string[]}
  */
 export function looser(title) {
-  const words = title.replace(LEVELS, " ").trim().split(/\s+/);
-  const [trade] = words.splice(words.findLastIndex((word) => /^(?:engineer|developer|programmer|administrator|admin|dba)$/i.test(word)), 1);
+  const words = title.replace(LEVELS, " ").trim().split(/\s+/).map((word) => word.replace(WITH_S, "$1"));
+  const [trade] = words.splice(words.findLastIndex((word) => /^(?:engineer|developer|programmer|administrator|admin|dba|architect)$/i.test(word)), 1);
   if (/\bdesigner\b/i.test(title)) return [...new Set([title, ...words.filter((word) => !/^(?:designer|researcher|and|&)$/i.test(word)).map((word) => `${/^product$/i.test(word) ? "word:" : ""}${word} + Designer`), ...(SCREENS.test(title) ? ["Product Designer", "UX + Designer", "UI + Designer", "Interaction Designer"] : [])])]; // "UI/UX Designer" is two names for one job
   if (/^dba$/i.test(trade)) return [title, "Database + Admin", "Database + Engineer"];
-  const same = /^admin/i.test(trade) ? ["Admin"] : /^(?:engineer|developer|programmer)$/i.test(trade) ? ["Engineer", "Developer", "Programmer"] : [];
+  const other = alsoCalled(title);
+  if (other.length) return other;
+  const same = /^admin/i.test(trade) ? ["Admin"] : /^(?:engineer|developer|programmer)$/i.test(trade) ? ["Engineer", "Developer", "Programmer"] : /^architect$/i.test(trade) ? ["Architect"] : [];
+  const level = title.match(/\b(?:senior|staff|principal|lead)\b/i)?.[0];
+  if (same.length && !words.length && level) return [title, `${level} + Software + ${trade}`]; // "Staff Engineer" is mostly posted as "Staff Software Engineer"
   if (!same.length || !words.length) return [title];
   return [...same.map((name) => [...words, name].join(" + ")), ...(/^database$/i.test(words.join()) ? ["DBA", "Database + Engineer"] : [])];
 }
@@ -219,7 +237,7 @@ export function readForm(form) {
   const special = found.filter(({ id }) => !["backend", "fullstack"].includes(id));
   want.tracks.unshift(...(called.length || !special.length ? found : special));
   // The titles they named themselves say it better than the ones I have for that kind of work. One of no kind I know is looked for by its own name.
-  want.tracks = want.tracks.map((track) => { const theirs = named.filter((title) => has(track, title)); return theirs.length ? { ...track, roles: theirs } : track; });
+  want.tracks = want.tracks.map((track) => { const theirs = named.filter((title) => has(track, title)); return theirs.length ? { ...track, roles: theirs, titles: [...new Set([...track.titles, ...theirs.flatMap(alsoCalled)])] } : track; });
   const others = named.filter((title) => !want.tracks.some((track) => has(track, title)));
   if (others.length) want.tracks.unshift({ id: "named", name: others.join(", "), about: "In their own words", roles: others, titles: [...new Set(others.flatMap(looser))] });
   if (!want.tracks.length) return { error: "Pick at least one kind of work." };

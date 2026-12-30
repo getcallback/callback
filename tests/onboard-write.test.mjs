@@ -115,6 +115,15 @@ test('a shipped negative that conflicts with a user positive is dropped', () => 
   } finally { cleanup(dir); }
 });
 
+test('a shipped negative that rejects the very title they typed is dropped, also when the search words are looser', () => {
+  const { dir, res, read } = run({ ...ANSWERS, target_roles: ['Mechanical Engineer'], portals: { ...ANSWERS.portals, positive: ['Mechanical + Engineer'], negative: [] } });
+  try {
+    assert.equal(res.status, 0, describeSpawn(res));
+    const neg = yaml.load(read('portals.yml')).title_filter.negative.map(String);
+    assert.deepEqual(neg.filter((n) => /^(?:Mechanical|Civil) Engineer/.test(n)).map((n) => n.split(' ')[0]), ['Civil']);
+  } finally { cleanup(dir); }
+});
+
 test('a user negative that rejects a user positive exits 1 and writes nothing', () => {
   const answers = {
     ...ANSWERS,

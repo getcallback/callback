@@ -282,7 +282,7 @@ export function buildPortals(template, a) {
   // A word the template excludes must not reject a title the person wants, by the rules of the scan.
   const conflicting = new Set(shippedNegatives.filter((negative) => {
     const matches = compileKeyword(negative.split(' unless ')[0]);
-    return p.positive.some((positive) => matches(foldTitle(positive)));
+    return [...p.positive, ...a.target_roles].some((title) => matches(foldTitle(title))); // "Mechanical + Engineer" does not say "Mechanical Engineer"
   }));
   const [negStart, negEnd] = blockAfter(lines, '  negative:', null);
   for (let i = negEnd - 1; i > negStart; i--) {

@@ -35,7 +35,7 @@ function notLookedFor(portals, root) {
   const [mine, fits] = [TRACKS.filter(({ id }) => tracks.includes(id)), inReach(experienceOf(profile))];
   const missing = (words) => words.filter((word) => fits(word) && !has(titles, shown(word)));
   return {
-    kinds: missing(mine.flatMap((track) => wordsOf(track, landsOf(profile.location)))), general: missing(generalTitles(mine, experienceOf(profile))), languages: missing(languageTitles(readText(path.join(root, 'cv.md')) ?? '', mine)),
+    kinds: missing(mine.flatMap((track) => wordsOf(track, landsOf(profile.location)))), general: missing(generalTitles(mine, experienceOf(profile))), called: missing([profile.target_roles?.primary ?? []].flat().flatMap((role) => wordsFor(String(role)))), languages: missing(languageTitles(readText(path.join(root, 'cv.md')) ?? '', mine)),
     // What only a set-up of today asks for: both ends of the web are one job too, and first jobs have their own words in each language.
     together: missing([...withBoth(mine).filter((track) => !mine.includes(track)).flatMap((track) => wordsOf(track, landsOf(profile.location))), ...(!mine.length ? [] : isNew(experienceOf(profile)) ? localTitles([{ id: 'first' }], landsOf(profile.location)) : isEarly(experienceOf(profile)) ? JUNIOR : [])]),
     // Any other word that a search does not have, they may have taken out themselves.
@@ -102,7 +102,7 @@ const LANGUAGES = [['Python', 'Python', 'Django'], ['Java', 'word:Java', 'Spring
 /** Names that are also words count only as they are written: "Go", and not "go". A CV writes any other as it likes: "JAVA", "python", "Javascript". */
 const A_WORD = /^(?:Go|React|Angular|Vue|Rust|Scala|Swift|Ruby|Apex)$/;
 /** The same name written in another way. C# and .NET are one job. */
-const ALSO_WRITTEN = { 'Node.js': 'node ?js', React: 'react[. ]?js', Angular: 'angular[. ]?js', Vue: 'vue[. ]?js', 'C#': '(?:asp)?\\.net|dot ?net', '.NET': 'asp\\.net|dot ?net|c#' };
+const ALSO_WRITTEN = { Python: 'django|fastapi|flask', Java: 'spring ?boot', PHP: 'laravel|symfony', 'Node.js': 'node ?js|nest\\.?js|express\\.?js', React: 'react[. ]?js', Angular: 'angular[. ]?js', Vue: 'vue[. ]?js', 'C#': '(?:asp)?\\.net|dot ?net', '.NET': 'asp\\.net|dot ?net|c#' };
 const isOn = (cv, name, flags) => new RegExp(`(?<![\\p{L}\\p{N}.])(?:${name})(?![\\p{L}\\p{N}+#]|[- ]to[- ])`, flags).test(cv);
 const languagesOn = (cv) => LANGUAGES.filter(([name]) => isOn(cv, name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), A_WORD.test(name) ? 'u' : 'iu') || (name in ALSO_WRITTEN && isOn(cv, ALSO_WRITTEN[name], 'iu')));
 /** The kinds of work that are posted by a language too, and by which. All other work has a name of its own: a "Java Developer" is no tester, whatever a tester writes tests in. */
@@ -180,7 +180,7 @@ export function followRoles(source, before, after, location) {
   // "Senior Engineer" can be any engineer, so it goes only with the last kind of engineering.
   if (over.length && !after.some((role) => TRACKS.some((track) => isHandsOn(track) && has(track.roles, noLevel(role))) || knownFor(role).hands?.length)) over.push(...generalTitles(TRACKS, { years: null }));
   const gone = before.filter((role) => !has(after, role) && !kept.some(({ roles }) => has(roles, role)));
-  const stay = readSearch(doc).titles.filter((word) => mine.includes(word) || after.some((role) => finds(word, role)) || !(over.some((other) => shown(other) === word) || gone.some((role) => finds(word, role) || finds(role, word) || looser(role).includes(word))));
+  const stay = readSearch(doc).titles.filter((word) => mine.includes(word) || after.some((role) => finds(word, role)) || !(over.some((other) => shown(other) === word) || gone.some((role) => finds(word, role) || finds(role, word) || looser(role).map(shown).includes(word))));
   // A title I know brings every word for its kind of work, as on the start page. The same title at another level is not a new one.
   const known = TRACKS.filter(({ roles }) => after.some((role) => has(roles, noLevel(role)) && !has(before.map(noLevel), noLevel(role)))).flatMap((track) => wordsOf(track, landsOf(location))).filter(inReach({ years: 0 })); // their years are not known here, and `newNames` offers the rest
   const more = [...known, ...after.filter((role) => ![...stay, ...known].some((word) => finds(word, role))).flatMap(wordsFor)];
