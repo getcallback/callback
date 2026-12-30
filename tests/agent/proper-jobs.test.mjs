@@ -277,6 +277,18 @@ test('a vice president or a director is not shown before ten years of work, and 
   assert.deepEqual(['VP, Software Engineering', 'Vice President - Software Engineer', 'Associate Vice President - Software Engineer'].map((name) => [some.title(name), many.title(name)]), [[false, true], [false, true], [true, true]]);
 });
 
+test('a place is read however a board writes it: a list of cities, an office code, a country in brackets or another spelling', () => {
+  const all = Object.fromEntries(['India', 'United States', 'United Kingdom', 'Germany', 'Italy', 'Switzerland', 'Cyprus'].map((country) => [country, at(country, [country], 'backend', 5, '')]));
+  const cases = {
+    India: [['IN-MH-MUMBAI-NEON BUILDING', 'IND.DEL.Home Office', 'London, Montreal, Bangalore'], ['IN-Indianapolis', 'Fort Wayne, IN', 'London, Montreal']],
+    'United States': [['SF, NYC', 'SEA, NYC', 'NYC-Privy', 'US-Chicago', 'US-Remote; US-Chicago', 'Toronto, Chicago, Atlanta'], ['San Francisco, Córdoba, Argentina', 'British Columbia, Ontario, New Brunswick', 'Coventry (GB)']],
+    'United Kingdom': [['London, Montreal, Singapore', 'Paris, London', 'Coventry (GB)', 'Remote Roles - EMEA'], ['London, Ontario, Canada, Montreal', 'New London, CT', 'Remote Roles - APAC']],
+    Germany: [['Hybrid - London, Berlin', 'Cologne', 'Norddeutschland (Remote)'], ['London, Paris', 'Wilmington (DE), London, Paris']],
+    Italy: [['Milan', 'Roma', 'Verona (IT); Remote'], ['Milan, MI', 'Naples, FL']], Switzerland: [['Geneva'], ['Geneva, IL']], Cyprus: [['Nicosia'], ['Athens']],
+  };
+  assert.deepEqual(Object.entries(cases).flatMap(([who, [yes, no]]) => [...yes.filter((name) => !inPlace(all[who], name)).map((name) => `${who}, never shown: ${name}`), ...no.filter((name) => inPlace(all[who], name)).map((name) => `${who}, shown: ${name}`)]), []);
+});
+
 test('from seven years on, a vice president who is an engineer by title is shown, because at a bank that is a grade', () => {
   const [some, more] = [6, 8].map((years) => at('India', ['Pune'], 'backend', years, '').title);
   assert.deepEqual(['Lead Software Engineer : Vice President', 'Senior Software Engineer, VP', 'Vice President, Software Engineering'].map((name) => [some(name), more(name)]), [[false, true], [false, true], [false, false]]);

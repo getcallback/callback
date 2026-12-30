@@ -430,19 +430,22 @@ const US_CITY_LABELS = new Set([
 ]);
 // "NYC (Hybrid)", "Austin HQ", "NY Office / Remote": how they work there, or what the office is.
 const withoutOfficeWords = (lower) => withoutRemoteWords(lower.replace(/(?<![\p{L}\p{N}])(?:hybrid|on-?site|in-?office|in-?person|offices?|hq|hub|headquarters|(?:greater|metro|area)(?= )|(?<= )(?:metro|area))(?![\p{L}\p{N}])/gu, ' ').replace(/\b(st|d|c)\./g, '$1'));
-const inUsCity = (lower) => lower.split(/[;|/·]|\s(?:or|and|&)\s/).some((place) => US_CITY_LABELS.has(withoutOfficeWords(place)) || US_CITY_LABELS.has(withoutRemoteWords(place)));
+const usCity = (place) => US_CITY_LABELS.has(withoutOfficeWords(place)) || US_CITY_LABELS.has(withoutRemoteWords(place));
+// "SF, SEA, NYC, CHI" is a list, and two cities I know tell it from "San Francisco, Argentina". Ontario is a province before it is a town in California. NYC is one city only, also in "NYC-Privy".
+const inUsCity = (lower) => /(?<![\p{L}\p{N}])nyc(?![\p{L}\p{N}])/u.test(lower) || lower.split(/[;|/·]|\s(?:or|and|&)\s/).some((place) => usCity(place) || (!/\bontario\b/.test(place) && place.split(',').filter(usCity).length > 1));
 // "Remote (US - Continental)", "Anywhere in the US", "Remote, US & Canada". Not "Non-US", nor a shift that somebody elsewhere works: "Bengaluru (US hours)".
 // In capitals only: "us" is a word.
 const NAMES_US = /(?<![\p{L}\p{N}])(?:USA?|U\.S\.(?:A\.?)?)(?![\p{L}\p{N}])(?!\s*(?:client|shift|(?:business |working )?hours|time))/u;
 const NOT_THERE = /\b(?:non|not|no|except|excluding|excl|outside)\b/i;
 
-// "Los Angeles, USA" and "US-WA-Seattle": a place in the country, and not only "Remote, USA".
-const CITY_IN_US = /^(?!.*\bremote)(?:[\p{L}\p{M}.' ]+,\s*(?:usa|us|u\.s\.a?\.?)$|usa? ?- ?[a-z]{2} ?- ?\p{L})/u;
+// "Los Angeles, USA", "US-WA-Seattle" and "US-Chicago": a place in the country, and not only "Remote, USA". Each place of "US-Remote; US-Chicago" for itself.
+const CITY_IN_US = /(?:^|[;|·])\s*(?![^;|·]*\bremote)(?:[\p{L}\p{M}.' ]+,\s*(?:usa|us|u\.s\.a?\.?)\s*(?=$|[;|·])|usa? ?- ?\p{L})/u;
 
 // "Osasco - SP", "Cotia/SP", "SP - Vila Olímpia": how boards in Brazil write a place, without the country. Behind a comma only the states that are no one else's: "Boston, MA".
 const BRAZIL_STATE = /(?:\s[-–]\s?|\/)(?:A[CLMP]|BA|CE|DF|ES|GO|M[AGST]|P[ABEIR]|R[JNORS]|S[CEP]|TO)\s*(?=$|[(/;|]|-\s)|^(?:SP|RJ|MG)\s[-–]\s|,\s*(?:SP|RJ|MG|RS|DF|GO|CE|RN)\s*(?=$|[(/;|]|-\s)/;
 // The same for a town on no list of mine in Canada or Australia: "Guelph, ON", "Geelong, VIC". Tijuana has a BC of its own.
-const OWN_REGION = Object.entries({ BR: BRAZIL_STATE, CA: /^(?!.*\b(?:Tijuana|Mexicali|Ensenada)\b).*,\s*(?:ON|QC|BC|AB|MB|SK|NS|NB|NL|PE|PEI)\s*(?=$|[(/;|,]|-\s)/, AU: /,?\s(?:NSW|VIC|QLD|TAS|ACT)(?:\s\d{4})?\s*(?=$|[(/;|,]|-\s)/ });
+// And for an office whose name starts with its country and state: "IN-MH-MUMBAI-HIRANANDANI". IN alone can be Indiana.
+const OWN_REGION = Object.entries({ BR: BRAZIL_STATE, IN: /(?:^|[·;|])\s*(?:IND\b\s?[-.]|IN\s?-\s?(?:(?:AP|DL|GJ|HR|KA|KL|MH|PB|RJ|TG|TN|TS|UP|WB)\b|Maharashtra|Karnataka|Tamil|Telangana|Delhi|Haryana|Gujarat|Kerala|Uttar|Andhra|West Bengal))/i, CA: /^(?!.*\b(?:Tijuana|Mexicali|Ensenada)\b).*,\s*(?:ON|QC|BC|AB|MB|SK|NS|NB|NL|PE|PEI)\s*(?=$|[(/;|,]|-\s)/, AU: /,?\s(?:NSW|VIC|QLD|TAS|ACT)(?:\s\d{4})?\s*(?=$|[(/;|,]|-\s)/ });
 // No other country has a region with one of these codes, so "London, ON" is there for certain.
 const IN_CANADA = /^[^,;|/]+,\s*(?:ON|QC|AB|MB|NS|NB)$/;
 
