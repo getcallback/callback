@@ -23,7 +23,7 @@ import { ageOf, closingWords, judge, loadKnown, openedOn, ownPage, pastClosing, 
 import { outOfPlace } from './wishes.mjs';
 
 /** Above this many years asked for, a job is a stretch for most people two levels below it. */
-const STRETCH_YEARS_OVER = 1.5;
+export const STRETCH_YEARS_OVER = 1.5;
 /** A job asking for more years loses points for it, so the stretch list starts lower. */
 const GOOD_STRETCH = 3.5;
 

@@ -9,7 +9,7 @@ import { dayWords } from "@/lib/interviews/words.mjs";
 import { ended } from "@/lib/typeset.mjs";
 import { takeBack } from "./wrong";
 
-const SAID: Record<string, string> = { closed: "You said it has closed", open: "You said it is still open", not_real: "You said it is not real", real: "You said it is real", not_them: "You said it is another company", pay: "You said the pay is wrong", place: "You said the place is wrong", no: "You said it is not for you" };
+const SAID: Record<string, string> = { closed: "You said it has closed", open: "You said it is still open", not_real: "You said it is not real", real: "You said it is real", not_them: "You said it is another company", pay: "You said the pay is wrong", place: "You said the place is wrong", level: "You said the level is wrong", no: "You said it is not for you" };
 const AT_FIRST = 6;
 
 /** What they told me was wrong and what I do about it since. Removing one puts everything back. */

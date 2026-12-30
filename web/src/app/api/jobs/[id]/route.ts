@@ -25,10 +25,11 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const { id } = await params;
   const job = (await readJobs()).find((entry) => entry.ids.includes(id));
   if (!job) return NextResponse.json({ error: "This job is no longer on your list." }, { status: 404 });
-  const [post, company, { knownAt, othersAt }, application, { studyQuestion }, { scoreWords }, { beforeThere }, { whyMissed }] = await Promise.all([readAnyPost(job), readDesk().then(({ companies }) => findCompany(companies, job.company)), network(), job.tracked?.report ? readApplications().then((all) => all.find((entry) => entry.n === job.tracked!.report)) : undefined, questions(), agent<{ scoreWords(job: AgentJob): string | null }>("score"), agent<{ beforeThere(company: string, root: string, not: { n?: string; ids: string[] }): { n: string; says: string } | null }>("before"), agent<{ whyMissed(job: AgentJob, root: string): Promise<Missed | null> }>("missed")]);
+  const [post, company, { knownAt, othersAt }, application, { studyQuestion }, { scoreWords }, { beforeThere }, { likelyReasons }, { whyMissed }] = await Promise.all([readAnyPost(job), readDesk().then(({ companies }) => findCompany(companies, job.company)), network(), job.tracked?.report ? readApplications().then((all) => all.find((entry) => entry.n === job.tracked!.report)) : undefined, questions(), agent<{ scoreWords(job: AgentJob): string | null }>("score"), agent<{ beforeThere(company: string, root: string, not: { n?: string; ids: string[] }): { n: string; says: string } | null }>("before"), agent<{ likelyReasons(job: AgentJob): string[] }>("habits"), agent<{ whyMissed(job: AgentJob, root: string): Promise<Missed | null> }>("missed")]);
   // They can have told me of a skill after I read the post.
-  const read = job.read && { ...job.read, missing: (await grow()).stillMissing(job.read.missing, callbackRoot()) };
-  return NextResponse.json({ job: { ...job, read }, post, how: scoreWords(job), ask: application ? typeset(studyQuestion(application, callbackRoot())) : null, client: company.client, known: knownAt(company, callbackRoot()), people: othersAt(company, callbackRoot()), before: typeset(beforeThere(job.company, callbackRoot(), { n: application?.n, ids: job.ids })), missed: await whyMissed(job, callbackRoot()) });
+  const { skillNamed, stillMissing } = await grow();
+  const read = job.read && { ...job.read, missing: stillMissing(job.read.missing, callbackRoot()) };
+  return NextResponse.json({ job: { ...job, read }, post, how: scoreWords(job), ask: application ? typeset(studyQuestion(application, callbackRoot())) : null, client: company.client, known: knownAt(company, callbackRoot()), people: othersAt(company, callbackRoot()), before: typeset(beforeThere(job.company, callbackRoot(), { n: application?.n, ids: job.ids })), whyNot: likelyReasons(job), unnamed: read?.missing.filter((line) => !skillNamed(line)) ?? [], missed: await whyMissed(job, callbackRoot()) });
 }
 
 /** Put a job the user applied to without the agent among the applications. Its status is set through /api/status, as everywhere. */
@@ -56,13 +57,18 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
   return NextResponse.json({ n, row, status, report_link });
 }
 
-/** "Not for me", or back from there. A job I have studied has a status to say it with. Any other is ticked off the list of links. */
+/** "Not for me" or "Keep for later", or back from there. A job I have studied has a status to say it with. Any other is ticked off the list of links. */
 export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const passed = (await readJsonObject<{ passed?: unknown }>(req))?.passed === true;
+  const said = await readJsonObject<{ passed?: unknown; later?: unknown }>(req);
+  const passed = said?.passed === true;
   const job = (await readJobs()).find((entry) => entry.ids.includes(id));
   if (!job) return NextResponse.json({ error: "This job is no longer on your list." }, { status: 404 });
   const root = callbackRoot();
+  if (typeof said?.later === "boolean") {
+    (await agent<{ keepForLater(ids: string[], on: boolean, root: string): void }>("later")).keepForLater(job.ids, said.later, root);
+    return NextResponse.json({ ok: true });
+  }
   if (job.tracked?.report) {
     const { bringBack, setStatus } = await agent<{ bringBack(root: string, report: string): Promise<unknown>; setStatus(root: string, ...args: string[]): Promise<unknown> }>("status");
     await (passed ? setStatus(root, "--report", job.tracked.report, "SKIP") : bringBack(root, job.tracked.report));

@@ -1,4 +1,4 @@
-/** What the person says I got wrong, in data/corrections.json: the pay, the place, their reasons, and what each one says about the jobs beside it. trust.mjs holds what they said about the job itself. Taking one back takes back all of it. */
+/** What the person says I got wrong, in data/corrections.json: the pay, the place, the level, their reasons, and what each one says about the jobs beside it. trust.mjs holds what they said about the job itself. Taking one back takes back all of it. */
 import { rmSync } from 'node:fs';
 import path from 'node:path';
 import { loadTrackerRows } from '../engine/company-history.mjs';
@@ -6,13 +6,14 @@ import { funnelStageRank, parseStatusLogStages, recoverFunnelStages } from '../e
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { guardPosting } from '../engine/posting-guard.mjs';
 import { extractCellUrl, parseScore } from '../engine/tracker-parse.mjs';
+import { LEVEL, yearsSaid } from '../web/src/lib/level.mjs';
 import { homeCurrency, moneyAt, readPay } from '../web/src/lib/money.mjs';
 import { bareHost } from './boards.mjs';
 import { companyFile, companyKey, whoHires } from './companies.mjs';
 import { cleanPost, jobId, loadReads } from './job-reads.mjs';
-import { cityName, lastChanges, passedIds, placeFilters } from './jobs.mjs';
+import { cityName, lastChanges, passedIds, placeFilters, STRETCH_YEARS_OVER } from './jobs.mjs';
 import { readJson, readText, writeWhole } from './kits.mjs';
-import { readProfile, underMinimum, wherePerson } from './person.mjs';
+import { readProfile, underMinimum, wherePerson, yearsOfExperience } from './person.mjs';
 import { fitScore, fitWords, WORTH_APPLYING } from './score.mjs';
 import { correctJob, isJobBoard } from './trust.mjs';
 
@@ -22,7 +23,7 @@ const WRONG = ['closed', 'not_real', 'not_them'];
 /** What trust.mjs keeps with the job. Only one of these can be true of it. */
 const ABOUT_IT = [...WRONG, 'open', 'real'];
 /** "I have applied already" is a status and "not for me" on a company is the avoid list, so neither is kept here. */
-export const JOB_KINDS = [...ABOUT_IT, 'pay', 'place', 'no'];
+export const JOB_KINDS = [...ABOUT_IT, 'pay', 'place', 'level', 'no'];
 export const COMPANY_KINDS = ['not_real', 'not_them'];
 
 const fileOf = (root) => path.join(root, 'data', 'corrections.json');
@@ -84,11 +85,25 @@ function payIn(line, job, root) {
 const NOT_THERE = /(?:\b(?:remote|it)\s+(?:is\s+)?)?\b(?:not?(?!\.|\s+(?:more|far)\b)|never|isn['’]t)\b.*?(?=[,.;]|\bbut\b|\bit\b|$)/gi;
 /** "Work from home" is how many say remote. With days beside it, or "hybrid" or "sometimes", it is only a part of the time. */
 const asRemote = (line) => (/days?\b|\b(?:week|month|hybrid|some|part|occasional|until\b|till\b)/i.test(line) ? line : line.replace(/\b(?:wfh|work(?:ing)?[ -]from[ -]home)\b/gi, 'Remote'));
+/** From here on, a job for beginners is a step back. One that asks for more is, with three times as much on top. */
+const NO_BEGINNER = 2;
 const PUT_RIGHT = {
   not_them: (job, { line }) => (line ? { ...job, company: line } : job),
   pay(job, { line }, root) {
     const pay = payIn(line, job, root);
     return job.read ? reread(job, { pay: pay || null, pay_below_floor: underMinimum(pay, readProfile(root).compensation ?? {}) }) : job;
+  },
+  level(job, { line }, root) {
+    const years = yearsSaid(line);
+    // One of the answers beside the job, or a number of years. Anything else changes nothing.
+    if (!job.read?.fit || (years === null && !Object.values(LEVEL).includes(line))) return job;
+    const theirs = yearsOfExperience(root);
+    const known = years === null || theirs !== null;
+    const above = years === null ? line === LEVEL.senior : known && years > theirs + STRETCH_YEARS_OVER;
+    const below = years === null ? line === LEVEL.junior : known && theirs >= NO_BEGINNER + 3 * years;
+    // Too high or too low never makes a job better than it was. Without their own years, a number speaks for nothing: 3 is neither for nor against it.
+    const level = known && !above && !below ? 5 : Math.min(known ? 2 : 3, job.read.fit.level);
+    return { ...reread(job, { min_years: years ?? job.read.min_years, fit: { ...job.read.fit, level } }), stretch: known ? above : job.stretch };
   },
   // shortcut: a place they never named scores 2, whatever their notes say about moving, until the post is read again.
   place(job, { line }, root) {
@@ -123,7 +138,7 @@ function lesson(job, corrections) {
     if (wrong) taught = against(job, 'check', DOUBTS[wrong.kind](job.company, site));
     else if (new Set(here.map((entry) => companyKey(entry.company))).size >= BAD_BOARD) taught = against(job, 'check', `${here.length} jobs you looked at on ${site} were not what they said`);
   }
-  const ask = ['pay', 'place'].filter((kind) => theirs.some((entry) => entry.job && entry.kind === kind));
+  const ask = ['pay', 'place', 'level'].filter((kind) => theirs.some((entry) => entry.job && entry.kind === kind));
   return ask.length && job.read ? { ...taught, read: { ...job.read, ask_first: [`Is the ${ask.join(' and the ')} in the post right? You told me it was wrong on another job of theirs.`, ...(job.read.ask_first ?? [])] } } : taught;
 }
 
@@ -147,6 +162,7 @@ const NOW = {
   real: () => 'It is out of Likely fake, and stays out until the post itself changes.',
   pay: ({ company }) => `I tell you to confirm the pay on other jobs from ${company}.`,
   place: ({ company }) => `I tell you to confirm the place on other jobs from ${company}.`,
+  level: ({ company }) => `I tell you to confirm the level on other jobs from ${company}.`,
   no: () => 'I keep your reason in mind when I read new jobs.',
 };
 const shown = (entry) => ({ id: entry.id, kind: entry.kind, line: entry.line, at: entry.at, company: entry.company, title: entry.job?.title ?? null, now: NOW[entry.kind](entry) });

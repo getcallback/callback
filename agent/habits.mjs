@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readNotes } from '../web/src/lib/you/notes.mjs';
 import { getCallbackRoot, getProfilePath } from '../engine/path-resolver.mjs';
+import { guardPosting } from '../engine/posting-guard.mjs';
 import { askClaude } from './claude.mjs';
 import { whoHires } from './companies.mjs';
 import { reasonsToPass } from './corrections.mjs';
@@ -17,10 +18,12 @@ const LAST_TRY = 2; // askClaude asks three times, and after that only the wrong
 const EMPLOYERS = { services_or_consulting: 'services and consulting companies', staffing_firm: 'staffing firms', startup: 'startups', ai_lab: 'AI labs', health_or_biotech: 'health and biotech companies', product_company: 'product companies' };
 const TITLES = ['Founding', 'Staff', 'Principal', 'Lead', 'Manager', 'Architect', 'Consultant', 'Data Scientist', 'Data Engineer', 'Data Analyst', 'Frontend', 'Full Stack', 'Junior', 'Intern'].map((word) => [word, new RegExp(`\\b${word.replace(' ', '[ -]?')}\\b`, 'i')]);
 
+const officeDays = (read) => (read.workplace === 'remote' ? 0 : read.office_days ?? (read.workplace === 'office' ? 5 : 0));
+
 /** What a job has that a person may be passing on it for, the narrowest first. `rule` is the line it becomes among their limits. */
 function traitsOf({ company, title, city, read }) {
   if (!read) return [];
-  const days = read.workplace === 'remote' ? 0 : read.office_days ?? (read.workplace === 'office' ? 5 : 0);
+  const days = officeDays(read);
   return [
     { id: `company-${company}`, said: `at ${company}`, rule: `No jobs at ${company}`, company },
     ...[5, 4, 3].filter((n) => days >= n).map((n) => { const words = `${n}${n < 5 ? ' or more' : ''} days in the office`; return { id: `office-${n}`, said: `with ${words}`, rule: `No jobs with ${words}` }; }),
@@ -28,6 +31,34 @@ function traitsOf({ company, title, city, read }) {
     ...(city && days ? [{ id: `city-${city}`, said: `in ${city}`, rule: `No jobs in ${city}` }] : []),
     ...TITLES.filter(([, re]) => re.test(title)).map(([word]) => ({ id: `title-${word}`, said: `with “${word}” in the title`, rule: `No jobs with “${word}” in the title` })),
   ];
+}
+
+const KINDS = { services_or_consulting: 'A services or consulting company', staffing_firm: 'A staffing firm', startup: 'A startup', ai_lab: 'An AI lab', health_or_biotech: 'A health or biotech company' };
+/** A longer sentence is no button. */
+const TAP = 48;
+const REASONS = 3;
+/** What I tell them to do, or say of myself, them or their CV, is not how they would say it. */
+const NOT_THEIRS = /^(?:ask|be|bring|check|clarify|confirm|do|expect|find|get|look|make|open|prepare|raise|read|say|see|settle|tell|verify|weigh)\b|\b(?:I|my|you\w*|CV)\b/i;
+const orders = (words) => guardPosting(words).findings.instruction_shaped.length > 0;
+/** What they may say when they pass on this very job, the likeliest first: what I said may not fit, then what stands out in it, then what is only true of it. In their words and as short as a button, because I keep the one they press as their reason. */
+export function likelyReasons({ title, city, read, stretch, estimate }) {
+  if (!read) return [];
+  const [worry, ...more] = (read.top_worry ?? '').trim().split(/(?<=[.!?])\s+/);
+  const [days, years, office] = [read.office_days ?? 0, read.min_years, officeDays(read) > 0];
+  const facts = [
+    { says: read.pay_below_floor ? 'The pay is too low' : !read.pay && !estimate && 'The pay is not stated', about: /\b(?:pay|salary)\b/i, strong: read.pay_below_floor },
+    { says: office && (days ? `${days} ${days === 1 ? 'day' : 'days'} in the office` : 'It is in the office'), about: /\boffice\b|\bon-?site\b/i, strong: officeDays(read) >= 3 },
+    { says: /\b(?:(?<!smart )contract|contractor|freelance|fixed[- ]term|temporary)\b/i.test(title) && 'It is a contract', about: /\b(?:contract|freelance)\b/i, strong: true },
+    { says: stretch && years ? `It asks for ${years} years` : (stretch || read.fit?.level <= 3) && 'Not my level', about: /\b(?:years?|level|senior|junior)\b/i, strong: true },
+    { says: city && office && read.fit?.place <= 3 && `It is in ${city}`, about: /\b(?:relocat\w*|move to)\b/i, strong: true },
+    { says: KINDS[read.employer_type], strong: /^(?:services_or_consulting|staffing_firm)$/.test(read.employer_type) },
+  ].filter(({ says }) => says);
+  const meant = facts.filter(({ about }) => about?.test(worry));
+  // Only one whole sentence. "The office is in St. Gallen." looks like two, so it is none.
+  const own = !meant.length && !more.length && worry.length <= TAP && !NOT_THEIRS.test(worry) && worry.replace(/[.!?]$/, '');
+  const rest = facts.filter((fact) => !meant.includes(fact)).sort((a, b) => Boolean(b.strong) - Boolean(a.strong));
+  // A post can put an order to an AI in what I read from it, and their reason is read by Claude.
+  return [...(own ? [own] : []), ...[...meant, ...rest].map(({ says }) => says), 'Not this company', 'Not this kind of work'].filter((says) => !orders(says)).slice(0, REASONS);
 }
 
 export const plain = (rule) => rule.trim().replace(/\.$/, '').toLowerCase();

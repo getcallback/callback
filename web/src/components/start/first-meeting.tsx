@@ -155,7 +155,7 @@ export function FirstMeeting({ initial, claude, copies }: { initial: View; claud
   const on: Act = async (body) => { const next = await act(body); if (next) go(here(next)); return next; };
   const another = "questions" in view;
   if (!another || isWay(step)) return <GiveCv found={!another && view.found} way={isWay(step) ? step : "file"} own={!another && words.trim() !== ""} busy={busy} error={error} told={told} back={copies.length > 0 && !another ? <BringBack copies={copies} /> : undefined} onTold={setTold} onWay={go} onDraft={setAt} onGive={give} onExisting={() => void on({ do: "existing" })} onCancel={another ? () => go(here(view), true) : undefined} />;
-  if (view.moment === "job") return <FirstJob view={view} />;
+  if (view.moment === "job") return <FirstJob view={view} act={act} failed={error && (error === STOPPED ? STOPPED : "I could not load the job.")} />;
   const shared = { view, act, busy, error };
   const anew = (way: "file" | "tell") => go(view.told ? "tell" : way);
   // Their own page as they gave it, for as long as this window has it. After that, what I read in it.

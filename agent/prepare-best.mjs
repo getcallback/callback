@@ -4,6 +4,7 @@ import { normalizeCompany } from '../engine/tracker-utils.mjs';
 import { loadPost, postChangedAt } from './job-reads.mjs';
 import { loadJobs, viewOf } from './jobs.mjs';
 import { holdsUp, loadKit } from './kits.mjs';
+import { laterOn } from './later.mjs';
 import { yearsOfExperience } from './person.mjs';
 import { isFresh } from './quality.mjs';
 import { WORTH_APPLYING } from './score.mjs';
@@ -22,6 +23,9 @@ export function onePerCompanyFirst(jobs) {
 /** A job I only studied is still to be written for, unless the study speaks against it. */
 export const isStarted = (kit) => Boolean(kit) && !(kit.evaluation && holdsUp(kit) && !kit.cv && !kit.letter);
 
+/** They asked for this application, so it was not me who chose the job. Work that is done leaves the list after a month, and then nobody knows any more. `ids`: every id of the job. */
+export const askedFor = (ids, root = getCallbackRoot()) => listWork(root).some(({ kind, subject, input }) => kind === 'prepare' && !input?.auto && ids.includes(subject));
+
 /** `only`: which of them may be picked. */
 export function prepareBest({ limit = 25, root = getCallbackRoot(), start = startWorker, only = () => true } = {}) {
   const today = new Date().toLocaleDateString('en-CA');
@@ -29,8 +33,9 @@ export function prepareBest({ limit = 25, root = getCallbackRoot(), start = star
   // What failed for good, such as a post that Claude refuses, fails again until the post itself is another one.
   const changed = (job, { endedAt }) => job.ids.some((id) => postChangedAt(id, root) > Date.parse(endedAt));
   const started = (job) => asked.some((item) => job.ids.includes(item.subject) && !(item.final && changed(job, item))) || Boolean(job.tracked?.report && isStarted(loadKit(job.tracked.report, root)));
-  // A job I could not find at the employer waits for the person to say so.
-  const good = loadJobs(root, { years: yearsOfExperience() }).filter((job) => viewOf(job) === 'best' && job.trust.verdict === 'verified' && job.score >= WORTH_APPLYING && !(job.read?.closes_on < today));
+  const later = laterOn(root);
+  // A job I could not find at the employer waits for the person to say so, and one they keep for later waits until its post is about to close.
+  const good = loadJobs(root, { years: yearsOfExperience() }).filter((job) => viewOf(job) === 'best' && job.trust.verdict === 'verified' && job.score >= WORTH_APPLYING && !(job.read?.closes_on < today) && later(job) !== 'aside');
   // Employers choose among the people who came in the first days. All of these are good, so a new one goes before an older one with a better score.
   good.sort((a, b) => Boolean(b.closing) - Boolean(a.closing) || isFresh(b) - isFresh(a));
   // Started jobs take their company's first turn, so its second job waits for the other companies.

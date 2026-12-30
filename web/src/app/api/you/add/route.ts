@@ -27,7 +27,7 @@ export async function POST(req: Request) {
     const { words, shut } = await (await finder()).withLinks(read.typed, root);
     const closed = shut.join(" and ");
     if (shut.length && shut.reduce((rest, link) => rest.replace(link, ""), words).length + read.given.length - read.typed.length < 40) return no(`I could not open ${closed}. It may be private, or its site keeps other programs out. Tell me what it is in your own words, or choose its file.`);
-    const { stories = [], ...found } = await (await grow()).proposeEntries({ given: words + read.given.slice(read.typed.length), from: read.from }, root);
+    const { stories = [], ...found } = await (await grow()).proposeEntries({ given: words + read.given.slice(read.typed.length), from: read.from, did: read.did }, root);
     if (stories.length) (await waiting()).addFound({ stories }, root);
     // "How many people use it?" needs the line it is about beside it.
     const line = found.entries.length === 1 ? found.entries[0].entry : null;

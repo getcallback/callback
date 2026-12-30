@@ -10,6 +10,8 @@ const { alsoCounts, learned, mistakenFor, passedBecause, removeCorrection, saveC
 const { jobId, saveNote, savePost, saveRead } = await import('../../agent/job-reads.mjs');
 const { loadJobs, viewOf } = await import('../../agent/jobs.mjs');
 const { recheck } = await import('../../agent/recheck.mjs');
+const { yearsOfExperience } = await import('../../agent/person.mjs');
+const { fitScore } = await import('../../agent/score.mjs');
 const { doWork } = await import('../../agent/tasks.mjs');
 test.after(() => rmSync(root, { recursive: true, force: true }));
 
@@ -130,6 +132,44 @@ test('the right pay and place change the score, by their own cities and lowest f
   tell('pay', marrow, '');
   assert.equal(marrow().read.pay, null);
   assert.equal(learned(root).length, 2, 'a newer word on the pay takes the place of the older one');
+});
+
+const yearsAre = (n) => put('config/profile.yml', `candidate:\n${n === null ? '' : `  years_of_experience: ${n}\n`}  name: Ira Sample\nlocation:\n  country: India\n  city: Pune\n`);
+/** A job that asks for ten years, that I marked down for its level, and what an answer about it makes of it. */
+function levelled(company, level = 1) {
+  const read = { min_years: 10, fit: { work: 5, skills: 5, level, place: 5, company: 5 } };
+  putUp(company, { read, score: fitScore({ ...READ, ...read }) });
+  const job = () => loadJobs(root, { years: yearsOfExperience(root) }).find((one) => one.company === company);
+  const was = job();
+  return (line) => { tell('level', job, line); const { read, stretch, score } = job(); return { asks: read.min_years, level: read.fit.level, stretch, view: viewOf(job()), score: Math.sign(score - was.score) }; };
+}
+
+test('the right level changes the score and the list, by their own years', () => {
+  yearsAre(5);
+  const [low, high] = [levelled('Juniper'), levelled('Juniper Two', 4)];
+  for (const is of [low, high]) {
+    assert.deepEqual([is('Too senior for me').stretch, is('Too junior for me').stretch, is('It is right for me').stretch], [true, false, false]);
+    assert.deepEqual([is('Too senior for me').asks, is('It is right for me').asks], [10, 10], 'the page still shows the years that the post asks for');
+    assert.deepEqual([is('Too senior for me').level, is('Too junior for me').level, is('It is right for me').level], is === low ? [1, 1, 5] : [2, 2, 5]);
+    for (const line of ['Too senior for me', 'Too junior for me', '10+ years', '0 years']) assert.ok(is(line).score <= 0, `${line} never makes it better`);
+    assert.equal(is('It is right for me').score, 1);
+  }
+  for (const [line, asks, level, stretch] of [['5+ years', 5, 5, false], ['6.5 years', 6.5, 5, false], ['7 years', 7, 1, true], ['10+ years', 10, 1, true], ['1 year', 1, 1, false]]) {
+    const made = low(line);
+    assert.deepEqual([made.asks, made.level, made.stretch], [asks, level, stretch], line);
+  }
+  yearsAre(null);
+  assert.deepEqual([low('5 years').level, high('5 years').level, high('5 years').asks], [1, 3, 5], 'without their own years a number says nothing about them');
+  yearsAre(5);
+  assert.match(learned(root)[0].now, /confirm the level on other jobs from Juniper/);
+});
+
+test('other words about the level change nothing about the job, up or down', () => {
+  yearsAre(5);
+  const is = levelled('Kestrel');
+  const before = is('');
+  assert.deepEqual(before, { asks: 10, level: 1, stretch: true, view: 'stretch', score: 0 });
+  for (const line of ['I have 5 years, they want 8 years', 'I only have 5 years', '3 years more than me', 'I am too junior for this', 'zu senior', 'same level', '8 years is a typo, it is 3 years', '5-8 years', 'five years', '41 years', '-3', 'Senior']) assert.deepEqual(is(line), before, line);
 });
 
 test('a remote job that they call hybrid stays on the list', () => {

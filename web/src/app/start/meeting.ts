@@ -2,6 +2,7 @@ import "server-only";
 import type { First, Look, Meeting, View } from "@/components/start/types";
 import { openOn, payWords, permitSaid } from "@/components/job-list/job-row";
 import { agent, kits, readJobs, work } from "@/lib/agent/server";
+import type { AgentJob } from "@/lib/agent/types";
 import { callbackRoot } from "@/lib/callback";
 import { typeset } from "@/lib/typeset.mjs";
 import { waitWords } from "@/lib/when-back.mjs";
@@ -35,18 +36,34 @@ export async function readMeeting(): Promise<View> {
   await resumeMeeting(root).catch((err) => console.error("The first meeting did not resume:", err));
   const view = viewMeeting(root);
   if (!("questions" in view)) return view;
+  const first = view.first?.id ? await firstJob(view.first.id, view.first) : null;
   return {
-    ...view, told: view.file === TOLD, look: viewLook(root), nothing: view.first?.id === null, first: view.first?.id ? await firstJob(view.first.id, view.first) : null,
+    ...view, told: view.file === TOLD, look: viewLook(root), nothing: Boolean(view.first) && !first, first,
     intro: view.intro && { text: typeset(view.intro.text), proof: typeset(view.intro.proof), unsure: typeset(view.intro.unsure), again: view.intro.again },
     // An option's value and what they typed stay as they are: they are sent back and compared.
     questions: view.questions.map((q) => ({ ...q, name: typeset(q.name), ask: typeset(q.ask), why: typeset(q.why), words: typeset(q.words), options: q.options.map((o) => ({ ...o, name: typeset(o.name) })) })),
   };
 }
 
-async function firstJob(id: string, { ready: made, unfinished: cutOff = false }: { ready: boolean; unfinished?: boolean }): Promise<First | null> {
+/** They want an application for this job, so it waits on no list for later. After a no to the very first job, this one takes its place on the page that shows it. */
+export async function goFor(id: string) {
+  const [root, jobs, { loadMeeting, change }] = [callbackRoot(), await readJobs(), await meeting()];
+  const by = (one: string) => jobs.find((entry) => entry.ids.includes(one));
+  const job = by(id);
+  if (job?.later) (await agent<{ keepForLater(ids: string[], on: boolean, root: string): void }>("later")).keepForLater(job.ids, false, root);
+  const first = (loadMeeting(root)?.first as { id?: string | null } | null | undefined)?.id;
+  if (job && job.view !== "passed" && first && by(first)?.view === "passed") await change(() => ({ first: { id: job.id, ready: false, unfinished: true } }), root);
+}
+
+async function firstJob(id: string, saved: { ready: boolean; unfinished?: boolean }): Promise<First | null> {
   const jobs = await readJobs();
-  const job = jobs.find((entry) => entry.ids.includes(id));
+  const chosen = jobs.find((entry) => entry.ids.includes(id));
+  // They said no to it, so the best of the others stands here, and it comes back when they take that back. Nothing is written for the next one until they ask.
+  const next = chosen?.view === "passed";
+  const good = (entry: AgentJob) => entry.view === "best" && entry.trust.verdict === "verified" && !entry.later;
+  const job = next ? jobs.find(good) ?? jobs.find((entry) => entry.view === openOn(jobs)) : chosen;
   if (!job) return null;
+  const { ready: made, unfinished: cutOff = false } = next ? { ready: false, unfinished: good(job) } : saved;
   const others = jobs.filter((entry) => entry !== job);
   const view = openOn(others);
   const n = job.tracked?.report ?? null;
@@ -66,7 +83,7 @@ async function firstJob(id: string, { ready: made, unfinished: cutOff = false }:
     weak: kit?.cv?.review?.advance === "no", letter: kit?.letter != null, letter_unasked: kit?.letter === "" && Boolean(kit.letter_unasked), answers: kit?.answers?.length ?? 0, yours: kit?.answers?.filter((a) => a.needs_you && !a.answer).length ?? 0, stopped,
     doing: item?.status === "running" || item?.status === "queued" ? item.step ?? "Starting" : null,
     others: { view, count: others.filter((entry) => entry.view === view).length },
-    id: job.id, ready, unfinished: unfinished && !ready, n, url: job.url, study: study ? { checked: study.checked, legitimacy: study.legitimacy } : null, company: job.company, title: job.title, place: job.place, pay: payWords(job), permit: job.visa && permitSaid(job.read?.permit), why: job.read?.top_reason ?? null, worry: against ?? job.read?.top_worry ?? null,
+    id: job.id, next, whyNot: (await agent<{ likelyReasons(job: AgentJob): string[] }>("habits")).likelyReasons(job), ready, unfinished: unfinished && !ready, n, url: job.url, study: study ? { checked: study.checked, legitimacy: study.legitimacy } : null, company: job.company, title: job.title, place: job.place, pay: payWords(job), permit: job.visa && permitSaid(job.read?.permit), why: job.read?.top_reason ?? null, worry: against ?? job.read?.top_worry ?? null,
     cv: kit?.cv ? `/api/applications/${n}/file?picture&at=${encodeURIComponent(kit.at)}` : null,
   };
 }

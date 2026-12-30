@@ -4,8 +4,10 @@ import { fileText } from "@/lib/cv/file-text.mjs";
 import { readBytesUpTo } from "@/lib/json-body";
 import { TOLD } from "./start.mjs";
 
-/** `typed`: the part of it that they wrote, which stands first. */
-type Given = { given: string; typed: string; from: string } | { error: string };
+/** `typed`: the part of it that they wrote, which stands first. `did`: what a job asks for, when they say they have done it. Those words are the post's, not theirs. */
+type Given = { given: string; typed: string; from: string; did?: string } | { error: string };
+
+const MAX_DID = 200;
 
 /** A form sends every line end as "\r\n", and an editor on Windows saves them so. Everything here looks for "\n". */
 const plain = (words: string) => words.replace(/\r\n/g, "\n").trim();
@@ -35,6 +37,7 @@ export async function readGiven(req: Request): Promise<Given> {
   }
   if (given.includes("\0")) return { error: "I could not read that file. Paste the text instead." };
   if (given.length > MAX_CV_SOURCE_CHARS) return { error: TOO_LONG };
-  return { given, typed, from: file instanceof File && file.size ? file.name : form.get("told") ? TOLD : "what they typed" };
+  const did = String(form.get("did") ?? "").replace(/[<>\s]+/g, " ").trim().slice(0, MAX_DID);
+  return { given, typed, ...(did && { did }), from: file instanceof File && file.size ? file.name : form.get("told") ? TOLD : "what they typed" };
 }
 

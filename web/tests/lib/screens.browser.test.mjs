@@ -708,14 +708,222 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
       const [note, text] = [await said.boundingBox(), await page.locator("article h3").first().boundingBox()];
       assert.ok(note.y + note.height <= viewport.height);
       assert.ok(viewport.width < 600 ? note.y > text.y : note.x + note.width < text.x, "it covers nothing of the next job");
-      await page.getByRole("button", { name: "Why not?" }).filter({ visible: true }).click();
-      await page.getByRole("textbox", { name: "Why not?" }).filter({ visible: true }).waitFor();
+      const [taps, at] = [page.getByRole("group", { name: "Why not?" }).filter({ visible: true }), () => page.locator("article h2").evaluate((heading) => heading.getBoundingClientRect().y + scrollY)];
+      const before = await at();
+      await taps.getByRole("button").first().click();
+      await page.getByText("Saved. I keep that in mind.").filter({ visible: true }).waitFor();
+      assert.equal(await taps.getByRole("button").first().getAttribute("aria-pressed"), "true");
+      assert.equal(await at(), before, "a tap leaves the next job where it is");
       const saved = page.waitForResponse((answer) => answer.request().method() === "PUT");
       await page.getByRole("button", { name: "Undo" }).filter({ visible: true }).click();
       await page.locator("article h2", { hasText: title }).waitFor();
       await saved;
       await page.close();
     }
+  });
+
+  await t.test("on a phone the end of a job leads to the next one, and one kept for later waits on a list of its own until they bring it back", async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, reducedMotion: "reduce" });
+    await page.goto(new URL("/jobs", url).href, { waitUntil: "networkidle" });
+    const rows = async () => (await page.locator("[data-row] .line-clamp-2").allTextContents()).map((text) => text.replace(/, opened$/, ""));
+    const titles = await rows();
+    const title = page.locator("article h2");
+    const saved = () => page.waitForResponse((answer) => answer.request().method() === "PUT" && answer.ok());
+    await page.locator("[data-row]").first().tap();
+    await page.getByRole("region", { name: "The next job" }).getByRole("link").tap();
+    await title.filter({ hasText: titles[1] }).waitFor();
+    assert.equal(await page.evaluate(() => scrollY), 0, "it opens at its top");
+    await page.waitForTimeout(600);
+    await Promise.all([saved(), page.getByRole("button", { name: "Keep for later" }).click()]);
+    await title.filter({ hasText: titles[2] }).waitFor();
+    await page.locator("article").getByText(/ is in Kept for later\./).waitFor();
+    await page.goto(new URL("/jobs", url).href, { waitUntil: "networkidle" });
+    assert.ok(!(await rows()).includes(titles[1]), "it left the first page");
+    await page.getByRole("link", { name: "Kept for later 1" }).tap();
+    await page.locator("[data-row]", { hasText: titles[1] }).tap();
+    await page.waitForTimeout(600);
+    await Promise.all([saved(), page.getByRole("button", { name: "Bring it back" }).click()]);
+    await page.goto(new URL("/jobs", url).href, { waitUntil: "networkidle" });
+    assert.deepEqual(await rows(), titles);
+    await page.close();
+  });
+
+  await t.test("the last reason they press is the one I keep, their own words stay in the box, and Undo takes back one that is still being saved", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.route("**/api/corrections", async (route) => { if (route.request().method() === "POST") await new Promise((done) => setTimeout(done, 500)); await route.continue(); });
+    // The list reads itself again after a reason, and what it read before the Undo was saved is old.
+    await page.route("**/api/jobs/*", async (route) => { if (route.request().postData()?.includes("false")) await new Promise((done) => setTimeout(done, 2_000)); await route.continue(); });
+    await page.route("**/api/jobs", async (route) => { await new Promise((done) => setTimeout(done, 500)); await route.continue(); });
+    const kept = () => { const file = path.join(root, "data", "corrections.json"); return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")).filter(({ kind }) => kind === "no").map(({ line }) => line) : []; };
+    const before = kept();
+    await page.goto(new URL("/jobs", url).href, { waitUntil: "networkidle" });
+    await page.locator("[data-row]").nth(1).click();
+    const pass = async () => { await page.getByRole("heading", { name: "What you have" }).waitFor(); await page.waitForTimeout(600); await page.getByRole("button", { name: "Not for me", exact: true }).click(); };
+    await pass();
+    const taps = page.getByRole("group", { name: "Why not?" });
+    const tap = (n) => taps.getByRole("button").nth(n);
+    const pressed = (words) => taps.locator('[aria-pressed="true"]', { hasText: words }).waitFor();
+    const saved = () => page.waitForResponse((answer) => answer.url().endsWith("/api/corrections") && answer.ok());
+    const [first, second] = [await tap(0).innerText(), await tap(1).innerText()];
+    await tap(0).click();
+    await Promise.all([saved(), page.waitForResponse((answer) => answer.request().method() === "PUT" && answer.ok()), page.getByRole("button", { name: "Undo" }).click()]);
+    await pass();
+    assert.deepEqual(kept(), before, "nothing is left of a reason they took back at once");
+    await tap(0).click();
+    const both = saved().then(saved);
+    await tap(1).click();
+    await both;
+    await pressed(second);
+    assert.deepEqual(kept(), [second, ...before]);
+    await taps.getByRole("button", { name: "Something else" }).click();
+    const box = page.getByRole("textbox", { name: "Why not?" });
+    await box.fill("The team is too small");
+    await Promise.all([saved(), box.press("Enter")]);
+    await pressed("The team is too small");
+    await Promise.all([saved(), taps.getByRole("button", { name: first }).click()]);
+    await pressed(first);
+    await taps.getByRole("button", { name: "Something else" }).click();
+    assert.equal(await box.inputValue(), "The team is too small");
+    await Promise.all([page.waitForResponse((answer) => answer.request().method() === "PUT" && answer.ok()), page.getByRole("button", { name: "Undo" }).click()]);
+    assert.deepEqual(kept(), before);
+    await page.close();
+  });
+
+  await t.test("the level is put right with one tap, and only a number of years is typed", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(new URL("/jobs", url).href, { waitUntil: "networkidle" });
+    await page.locator("[data-row]").nth(1).click();
+    for (const [press, type, says] of [["Too senior for me", null, "Too senior for me"], ["It is right for me", null, "It is right for me"], ["Another number of years", "5+", "5+ years"]]) {
+      await page.getByRole("button", { name: "Tell me what is wrong" }).click();
+      await page.getByRole("button", { name: "The level is wrong" }).click();
+      await page.getByRole("button", { name: press }).click();
+      if (type) {
+        const box = page.getByLabel("How many years does it ask for?");
+        await box.fill("5-8");
+        await page.keyboard.press("Enter");
+        await page.getByText("Give the years as a number from 0 to 40.").waitFor();
+        await box.fill(type);
+        await page.keyboard.press("Enter");
+      }
+      await page.getByText(`You told me: “${says}”`).waitFor();
+      await page.getByRole("button", { name: "Undo" }).click();
+    }
+    await page.getByRole("button", { name: "Tell me what is wrong" }).waitFor();
+    await page.close();
+  });
+
+  await t.test("a slow save of a no asks for the list once, is taken back once, and one that fails leaves them on the job they opened", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const [saves, lists, full] = [[], [], "There is no room left on this computer."];
+    let fails = false;
+    page.on("request", (asked) => { if (asked.url().endsWith("/api/jobs")) lists.push(asked.url()); });
+    await page.route("**/api/jobs/*", async (route) => {
+      if (route.request().method() !== "PUT") return route.continue();
+      saves.push(route.request().postData());
+      await new Promise((done) => setTimeout(done, 1_000));
+      return fails ? route.fulfill({ status: 500, json: { error: full } }) : route.continue();
+    });
+    const settled = async (n) => { while (saves.length < n) await page.waitForTimeout(50); await page.waitForTimeout(2_000); };
+    await page.goto(new URL("/jobs", url).href, { waitUntil: "networkidle" });
+    await page.locator("[data-row]").nth(1).click();
+    lists.length = 0;
+    await page.getByRole("button", { name: "Not for me", exact: true }).click();
+    await page.getByRole("group", { name: "Why not?" }).getByRole("button").first().click();
+    await settled(1);
+    assert.ok(lists.length < 5, `${lists.length} times`);
+    await page.keyboard.press("ControlOrMeta+z");
+    await page.keyboard.press("ControlOrMeta+z");
+    await settled(2);
+    assert.deepEqual(saves, ['{"passed":true}', '{"passed":false}']);
+    fails = true;
+    await page.getByRole("button", { name: "Keep for later" }).click();
+    await page.waitForTimeout(300);
+    await page.locator("[data-row]").nth(4).click();
+    const open = page.locator("article h2").first();
+    const job = await open.innerText();
+    await page.getByText(full).filter({ visible: true }).waitFor();
+    assert.equal(await open.innerText(), job);
+    await page.close();
+  });
+
+  await t.test("on a phone the note about the job before leaves the next one free to tap", async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    await page.goto(new URL("/jobs", url).href, { waitUntil: "networkidle" });
+    await page.locator("[data-row]").first().tap();
+    await page.getByRole("button", { name: "Not for me", exact: true }).tap();
+    await page.getByRole("group", { name: "Why not?" }).waitFor();
+    await page.getByRole("heading", { name: "The next job" }).last().waitFor();
+    await page.waitForTimeout(500);
+    const hit = await page.evaluate(() => {
+      scrollTo(0, document.documentElement.scrollHeight);
+      const link = [...document.querySelectorAll("[aria-labelledby=onward] a")].find((a) => a.checkVisibility());
+      const { x, y, width, height } = link.getBoundingClientRect();
+      return link.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+    });
+    assert.ok(hit);
+    await Promise.all([page.waitForResponse((answer) => answer.request().method() === "PUT" && answer.ok()), page.getByRole("button", { name: "Undo" }).click()]);
+    await page.close();
+  });
+
+  await t.test("a no to the very first job is said aloud, asks again when the next one does not come, and is taken back once", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const { rows } = await (await fetch(new URL("/api/jobs", url))).json();
+    const [file, at] = [path.join(root, "data", "first-meeting.json"), new Date().toISOString()];
+    const before = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
+    fs.writeFileSync(file, JSON.stringify({ at, source: "x", words: 40, cv: { markdown: "# Ira Sample", check: [] }, intro: { text: "x", proof: "x", unsure: [], tracks: ["ai"], own: null, country: "India", city: "Pune", cities: ["Pune"], years: 5, jobs: [], pay: [3_000_000, 4_000_000], questions: [] }, agreed: at, fixes: [], answers: {}, details: {}, working: {}, problems: {}, done: at, first: { id: rows.find((row) => row.company === "Quillstack").id, ready: true } }));
+    const [heard, saves] = [[], []];
+    let fails = true;
+    await page.exposeFunction("heard", (words) => heard.push(words));
+    await page.addInitScript(() => addEventListener("callback:say", (event) => window.heard(event.detail)));
+    await page.route("**/api/start", (route) => (fails && route.request().method() === "POST" ? route.fulfill({ status: 500, json: { error: "x" } }) : route.continue()));
+    page.on("request", (asked) => { if (asked.method() === "PUT") saves.push(asked.postData()); });
+    try {
+      await page.goto(new URL("/start", url).href, { waitUntil: "networkidle" });
+      const job = page.locator("h1");
+      const first = await job.innerText();
+      await page.getByRole("button", { name: "Not this kind of job" }).click();
+      await page.getByText("I could not load the job.").waitFor();
+      fails = false;
+      await page.getByRole("button", { name: "Try again" }).click();
+      await job.filter({ hasNotText: first }).waitFor();
+      heard.length = 0;
+      await page.keyboard.press("ControlOrMeta+z");
+      await page.keyboard.press("ControlOrMeta+z");
+      await job.filter({ hasText: first }).waitFor();
+      await page.waitForTimeout(500);
+      assert.deepEqual(saves, ['{"passed":true}', '{"passed":false}']);
+      await page.getByRole("button", { name: "Not this kind of job" }).click();
+      await job.filter({ hasNotText: first }).waitFor();
+      await page.waitForTimeout(500);
+      assert.deepEqual(heard, ["Quillstack is back in Jobs.", "Quillstack is in Not for me."]);
+      await Promise.all([page.waitForResponse((answer) => answer.request().method() === "PUT" && answer.ok()), page.getByRole("button", { name: "Undo" }).click()]);
+    } finally {
+      if (before === null) fs.rmSync(file); else fs.writeFileSync(file, before);
+      await page.close();
+    }
+  });
+
+  await t.test("a line about what they have done waits for them, also when they opened another job while I read", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const entry = { section: "Projects", role: null, title: "Order queue", entry: "- Ran the queue behind our orders for two years", instead: null, facts: [{ fact: "You ran it for two years", quote: "for two years" }] };
+    await page.route("**/api/you/add", async (route) => { await new Promise((done) => setTimeout(done, 1_000)); await route.fulfill({ json: { entries: [entry], questions: [], stories: 0, problem: null } }); });
+    await page.goto(new URL("/jobs", url).href, { waitUntil: "networkidle" });
+    const done = page.getByRole("button", { name: /^I have done this/ });
+    let at = 0;
+    for (; !(await done.count()); at += 1) { await page.locator("[data-row]").nth(at).click(); await page.getByRole("heading", { name: "What you have" }).waitFor(); }
+    const row = page.locator('[data-row][aria-current="true"], [data-row][aria-selected="true"]').first();
+    const id = await row.getAttribute("data-row");
+    await done.first().click();
+    await page.getByRole("textbox", { name: "Tell me in one line what you did" }).fill("Yes, for two years at Northwind");
+    const answered = page.waitForResponse("**/api/you/add");
+    await page.getByRole("button", { name: "Show me the line" }).click();
+    await page.locator("[data-row]").nth(at + 1).click();
+    await answered;
+    await page.waitForTimeout(200);
+    assert.equal(await page.getByRole("button", { name: "Put on my CV" }).count(), 0, "this is another job");
+    await page.locator(`[data-row="${id}"]`).click();
+    await page.getByRole("button", { name: "Put on my CV" }).waitFor();
+    await page.close();
   });
 
   await t.test("from the search an arrow leads to what it found", async () => {

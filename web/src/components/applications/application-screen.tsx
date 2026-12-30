@@ -6,6 +6,7 @@ import { landed, useRouter } from "@/lib/use-router";
 import { ArrowUpRight } from "lucide-react";
 import { askAgent, refresh } from "@/components/job-list/use-work";
 import { Button } from "@/components/ui/button";
+import { Verdict } from "@/components/ui/facts";
 import { Filter, noLetters } from "@/components/ui/field";
 import { Head } from "@/components/ui/head";
 import { ClientNote, Note } from "@/components/ui/note";
@@ -31,7 +32,7 @@ import { LookUp, type Part } from "./look-up";
 import { Sheets, type Sheet } from "./sheets";
 import { PayPart } from "./pay-talk";
 import { Settle } from "./settle";
-import { PutRight, SomethingWrong, takeBack, tell, type Wrong } from "@/components/corrections/wrong";
+import { PutRight, reasonNow, SomethingWrong, takeBack, tell, WhyNot, type Wrong } from "@/components/corrections/wrong";
 import { SwitchAccount } from "@/components/settings/claude";
 import { OfferPart } from "./offer-part";
 import { InterviewPart } from "./interview-part";
@@ -66,7 +67,7 @@ function Stage({ id, name, onPick }: { id: string; name: string; onPick: (id: st
 }
 
 /** `client`: a client of the user's employer, where I never suggest writing to anyone before they apply. */
-export function ApplicationScreen({ application, kit, past, connected, people, client, pay, ask, post, sources, study, known, upNext, ending, named, backing, short, time, reason, beside, talk, settling, dates, took, practice, references, me, planned, justApplied }: { application: Application; kit: Kit | null; /** Their schools and past employers. */ past: string[]; /** They gave me their LinkedIn connections. */ connected: boolean; people: Person[]; client: boolean | "maybe"; pay: PayNotes | null; ask: Question | null; post: string | null; sources: Fact[]; /** What I wrote about the job before studies had parts. */ study: string | null; known: Known[]; /** The application to go on with, once this one is sent. */ upNext: { n: string; company: string; title: string } | null; ending: Ending | null; named: string | null; backing: string[]; short: string | null; time: MoreTime | null; reason: Reason | null; beside: boolean; /** A practice for this job they stopped partway. */ practice: string | null; /** There is something to read right before their interview. */ planned: boolean; talk: PayTalk; settling: Settling | null; dates: JobDates | null; /** What the search took, once they have signed. */ took: { applications: number; conversations: number } | null; /** What to send each person they name, once the company asked for some. */ references: string | null; /** Their own name. */ me?: string; justApplied: boolean | "seen" }) {
+export function ApplicationScreen({ application, kit, past, connected, people, client, pay, ask, post, sources, study, known, upNext, ending, named, backing, short, time, reason, beside, talk, settling, dates, took, practice, references, me, planned, justApplied, mine, fits, whyNot }: { application: Application; kit: Kit | null; /** Their schools and past employers. */ past: string[]; /** They gave me their LinkedIn connections. */ connected: boolean; people: Person[]; client: boolean | "maybe"; pay: PayNotes | null; ask: Question | null; post: string | null; sources: Fact[]; /** What I wrote about the job before studies had parts. */ study: string | null; known: Known[]; /** The application to go on with, once this one is sent. */ upNext: { n: string; company: string; title: string } | null; ending: Ending | null; named: string | null; backing: string[]; short: string | null; time: MoreTime | null; reason: Reason | null; beside: boolean; /** A practice for this job they stopped partway. */ practice: string | null; /** There is something to read right before their interview. */ planned: boolean; talk: PayTalk; settling: Settling | null; dates: JobDates | null; /** What the search took, once they have signed. */ took: { applications: number; conversations: number } | null; /** What to send each person they name, once the company asked for some. */ references: string | null; /** Their own name. */ me?: string; justApplied: boolean | "seen"; /** I got this ready without being asked. */ mine: boolean; /** Why this job, and why perhaps not. */ fits: { good: string; worry: string } | null; /** Why they may not want it, as they would say it. */ whyNot: string[] }) {
   const { n, company, stage, status, job_id: jobId, keeps } = application;
   const url = /^https?:/.test(application.url) ? application.url : null; // a job they pasted has no page
   const router = useRouter();
@@ -118,7 +119,13 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
     setKept(null);
     return true;
   };
+  /** Why it is not for them, when they said. */
+  const [because, setBecause] = useState<Correction | null>(null);
   const undoStatus = async () => {
+    const reason = await reasonNow(jobId ?? "", because);
+    const wrong = reason && (await takeBack(reason.id));
+    if (wrong) return setProblem(wrong);
+    setBecause(null);
     if (moved === status && !(await save("/api/status", "POST", { ...row, undo: true }))) return;
     if (kept && !(await save(`/api/applications/${n}/reply`, "POST", { at: kept, undo: true }))) return;
     setKept(null);
@@ -179,6 +186,8 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
   const unread = asks ? <ReplyCard key={asks.at} n={n} company={company} keeps={keeps} reply={asks} passed={application.passed} clash={application.clash} times={application.times} status={status} first={settling?.start_on ?? null} onStatus={setStatus} onKept={(changed) => { setKept(asks.at); if (!changed) setMoved(null); }} onDone={() => router.refresh()} /> : null;
   const suspect = application.scam && !unread ? received.find((entry) => entry.scam && !entry.posed) : null;
   const theirs = unread ?? (suspect ? <OnHold n={n} company={company} reply={suspect} why={application.scam!} saving={saving} sent={!before} onLetGo={() => setStatus(before ? "SKIP" : "Discarded")} onDone={() => router.refresh()} /> : null);
+  /** They said no a moment ago, so what comes next is their reason. */
+  const passed = moved === "SKIP" && status === "SKIP" && !theirs && !reading;
   const purpose = application.message && "purpose" in application.message ? application.message.purpose : null;
   /** They took another job, or stay in theirs, so an offer here gets a polite no. */
   const out = purpose === "withdraw";
@@ -236,14 +245,14 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
   const away = [prepare, redoCv, redoLetter].find((item) => item?.status === "waiting");
   const failed = [untrue.length ? redoCv : prepare].find((item) => item?.status === "failed");
 
-  useCommand((moved === status || kept) && (sent || signed || kept || !unread) && !saving && { id: "undo", title: "Undo", key: "mod+z", run: undoStatus });
+  const undoKeys = useCommand((moved === status || kept) && (sent || signed || kept || !unread) && !saving && { id: "undo", title: "Undo", key: "mod+z", run: undoStatus });
   const news = postNews(application.post_now);
   const notes = (
     <div className="mb-6 space-y-4 empty:hidden">
       {problem && !panel && <div ref={intoView}><Note kind="problem" title={problem} /></div>}
       {!before && client && stage !== "closed" && <ClientNote client={client} />}
       {news && <Note inText title={news.title}>{news.lines.map((line) => <p key={line}>{line}</p>)}<p>I looked on {longDay(application.post_now!.on)}.{post && " The post as I saved it is still here, under “The job”."}</p></Note>}
-      {(moved === status || kept) && !sent && (kept || !unread) && <Note kind="good" title={moved === status ? `Saved. This now says “${statusName(status, keeps)}”.` : "Saved."} action={<Button size="sm" variant="secondary" disabled={saving} onClick={undoStatus}>Undo</Button>} />}
+      {(moved === status || kept) && !sent && (kept || !unread) && !passed && <Note kind="good" title={moved === status ? `Saved. This now says “${statusName(status, keeps)}”.` : "Saved."} action={<Button size="sm" variant="secondary" disabled={saving} onClick={undoStatus}>Undo</Button>} />}
       {moved === null && status === "Rejected" && newest?.by_itself && !kit?.outcome && <Done title={`Saved. This now says “${statusName(status)}”.`} path={`/api/applications/${n}/reply`} method="POST" body={{ at: newest.at, undo: true }}>If I read it wrong, undo it and tell me.</Done>}
       {before && kit?.cv && <EditsLeft n={n} />}
       {before && jobId && kit?.cv && <NotOnPage told={kit.cv.told} letter={Boolean(kit.letter)} jobId={jobId} company={company} />}
@@ -290,7 +299,7 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
             {reading && <Busy title={reply!.input?.call ? "I am reading your notes." : "I am reading what they wrote."} seconds={15} />}
             {/* What they typed there stays, in case I cannot read it. */}
             <div hidden={reading}>{theirs ? theirs
-              : before ? <BeforePart application={application} kit={kit} ready={ready} known={known.some(({ draft }) => draft?.sent || draft?.last) ? [] : known.map(({ name }) => name)} client={client} step={busy ? busy.step ?? "" : null} weighing={weighing} asks={askFirst && Boolean(ask)} away={away ? away.error ?? "Your Claude plan is used up." : null} failed={failed ? failed.error ?? "I could not finish this." : null} final={Boolean(failed?.final)} problem={problem} saving={saving} onPrepare={getReady} onSkip={() => setStatus("SKIP")} />
+              : before ? <BeforePart application={application} kit={kit} ready={ready} mine={mine} known={known.some(({ draft }) => draft?.sent || draft?.last) ? [] : known.map(({ name }) => name)} client={client} step={busy ? busy.step ?? "" : null} weighing={weighing} asks={askFirst && Boolean(ask)} away={away ? away.error ?? "Your Claude plan is used up." : null} failed={failed ? failed.error ?? "I could not finish this." : null} final={Boolean(failed?.final)} problem={problem} saving={saving} onPrepare={getReady} onSkip={() => setStatus("SKIP")} />
               : sent ? <SentPart company={company} seen={justApplied === "seen"} person={application.person} until={application.message && "on" in application.message ? application.message.on : null} blank={unanswered} next={upNext} saving={saving} onUndo={undoStatus} />
               : stage === "offer" && !out && application.signed_with && keeps ? <Band title={`You are leaving ${company}, so its offer can rest.`} why={unnamed(`You signed with ${application.signed_with}. ${company} hears that with your resignation, and this offer needs no other answer.`)} />
               : deciding ? settling ? <Settle n={n} settling={settling} dates={dates !== null} /> : (
@@ -301,6 +310,12 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
                   {testFirst ? offers.toReversed() : offers}
                 </div>
               )
+              : passed ? (
+                <Band title={`${company} is in Not for me.`}>
+                  {jobId && <WhyNot job={jobId} reasons={whyNot} entry={because} onLine={setBecause} />}
+                  <Button variant="secondary" disabled={saving} aria-keyshortcuts={undoKeys} onClick={undoStatus}>Undo</Button>
+                </Band>
+              )
               : stage === "closed" ? (
                 <div className="space-y-10">
                   <Closed application={application} kit={kit} people={people} ending={ending} saving={saving} onBack={() => setStatus("Evaluated")} />
@@ -310,6 +325,7 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
               : <NextPart application={application} kit={kit} people={people} practice={practice} planned={planned} saving={saving} onClose={() => setStatus("Discarded")} />}
               {out && !theirs && stage === "offer" && <p className="mt-3 text-sm"><Press type="button" className="link min-h-11" disabled={saving} onClick={() => setStatus("Discarded")}>I have told them already</Press></p>}</div>
           </section>
+          {before && fits && sheets.length > 0 && <div className="mt-6"><Verdict level="h2" good={["Why it fits", fits.good]} catch={["Why it may not fit", fits.worry]} /></div>}
           {before && !askFirst && questions && <div className="mt-10 empty:hidden">{questions}</div>}
         </div>
         {before && sheets.length > 0 && <section aria-labelledby="papers" className="mt-10 min-w-0 @three/page:col-start-2 @three/page:row-span-2 @three/page:row-start-1 @three/page:mt-0"><h2 id="papers" className="mb-3 text-lg font-semibold">Papers</h2>{papers}</section>}

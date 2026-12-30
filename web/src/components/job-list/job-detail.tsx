@@ -14,27 +14,31 @@ import { PersonLink } from "@/components/ui/person-link";
 import { Takes } from "@/components/ui/takes";
 import { known, read } from "@/lib/ahead";
 import { WORTH_APPLYING } from "@/lib/applications.mjs";
+import { cn } from "@/lib/cn";
 import type { AgentJob, Missed, Person, Question } from "@/lib/agent/types";
 import { dayWords, onDay } from "@/lib/interviews/words.mjs";
 import { send } from "@/components/you/post";
 import { ended } from "@/lib/typeset.mjs";
 import { useCommand } from "@/lib/use-command";
+import { useOpener } from "@/lib/use-opener";
 import { useRouter } from "@/lib/use-router";
 import { whenBack } from "@/lib/when-back.mjs";
 import { Questions } from "@/components/today/questions";
 import { placeName } from "@/lib/you/start.mjs";
+import { Add, isReading } from "@/components/you/add";
+import { Change } from "@/components/you/change";
 import { KnownPeople } from "@/components/you/known-people";
 import { VisaLine } from "@/components/you/visa";
 import { youKnow } from "@/lib/you/known-words.mjs";
 import type { Known } from "@/lib/you/types";
-import { postedWords, trustOf, type JobRow } from "./job-row";
+import { postedWords, trustOf, type JobRow, viewIn } from "./job-row";
 import { MissedLine } from "./missed-line";
 import { SomethingWrong, type Wrong } from "@/components/corrections/wrong";
 import { SwitchAccount } from "@/components/settings/claude";
 import { askAgent, useWork } from "./use-work";
 
 /** `people`: the others saved for the company, beside the ones they know (`known`). `ask`: what only they can tell me, and it can change what I think of this job. `how`: where its score comes from. */
-type Detail = { job: AgentJob; how: string | null; ask: Question | null; post: string | null; client: boolean | "maybe"; known: Known[]; people: Person[]; /** What they already had with this company, and the application it was. */ before: { n: string; says: string } | null; /** Why no search showed them a job that they brought. */ missed: Missed | null };
+type Detail = { job: AgentJob; how: string | null; ask: Question | null; post: string | null; client: boolean | "maybe"; known: Known[]; people: Person[]; /** What they already had with this company, and the application it was. */ before: { n: string; says: string } | null; /** Why they may not want it, as they would say it. */ whyNot: string[]; /** What is missing that names no single skill. */ unnamed: string[]; /** Why no search showed them a job that they brought. */ missed: Missed | null };
 
 /** Where all about one job is. */
 export const detailOf = (id: string) => `/api/jobs/${id}`;
@@ -60,7 +64,7 @@ function facts(job: AgentJob, country: string): [string, string][] {
   const { read } = job;
   if (!read) return [];
   return ([
-    ["Experience", read.min_years ? `${read.min_years}+ years` : "Not stated"],
+    ["Experience", typeof read.min_years === "number" ? `${read.min_years}+ years` : "Not stated"],
     ["Office", read.office_days || read.workplace === "remote" ? "" : "Days not stated"], // the top says the place and the days
     [country ? `Open to people in ${placeName(country)}` : "Open to people where you live", read.open_to_them === "yes" && read.permit_says === "refuses" && job.visa ? "Only some, its words are below" : { yes: "Yes", no: "No", unclear: "Not clear, ask" }[read.open_to_them]],
     ["Closes", read.closes_on && !job.closing ? dayWords(read.closes_on) : ""], // the top says one that is near
@@ -71,8 +75,8 @@ function facts(job: AgentJob, country: string): [string, string][] {
 /** The second click of a double click lands on the next job's button, so the job after one passed on ignores its first moments. */
 const SETTLE_MS = 500;
 
-/** `unsaved`: why passing on it, or bringing it back, did not save. `back`: the list this job was just brought back to. `before`: what became of the job they passed on or put right before this one. `saved`: what they put right about this one, and `said` when. `onNext`: opens the job after this one, when there is one. */
-export function JobDetail({ row, country, onPass, onApplied, unsaved, onSay, before, saved, said, back, onNext }: { row: JobRow; country: string; onPass: (row: JobRow, done: boolean) => Promise<void>; onApplied: (row: JobRow, application: string) => void; unsaved: string | null; onSay: (row: JobRow, kind: Wrong) => Promise<string | null>; before: React.ReactNode; saved: React.ReactNode; said?: string; back: string | null; onNext: (() => void) | null }) {
+/** `onKeep`: keep it for later, or take that back. `unsaved`: why the last of these did not save. `back`: the list this job was just brought back to. `before`: what became of the job they passed on or put right before this one. `saved`: what they put right about this one, and `said` when. `onNext`: opens the job after this one, when there is one. `onward`: the way on from the end of this one, where the list is not beside it. */
+export function JobDetail({ row, country, onPass, onKeep, onApplied, unsaved, onSay, before, saved, said, back, onNext, onward }: { row: JobRow; country: string; onPass: (row: JobRow, done: boolean, why?: string[]) => Promise<void>; onKeep: (row: JobRow, done: boolean) => Promise<void>; onApplied: (row: JobRow, application: string) => void; unsaved: string | null; onSay: (row: JobRow, kind: Wrong) => Promise<string | null>; before: React.ReactNode; saved: React.ReactNode; said?: string; back: string | null; onNext: (() => void) | null; onward: React.ReactNode }) {
   const shownAt = useRef(-Infinity);
   const heading = useRef<HTMLHeadingElement>(null);
   // The button that was pressed is gone, so the keyboard carries on from this job.
@@ -100,12 +104,17 @@ export function JobDetail({ row, country, onPass, onApplied, unsaved, onSay, bef
 
   /** They passed on it themselves, so they can bring it back. */
   const passedOn = row.view === "passed" && !row.avoided && !row.ruled;
+  const later = row.view === "later";
   const getReady = async () => {
     if (passedOn) await onPass(row, false);
+    if (later) await onKeep(row, false);
     setRefused(await askAgent("prepare", row.id, `${row.company}: application`));
   };
   const pass = (done: boolean) => {
-    if (performance.now() - shownAt.current > SETTLE_MS) void onPass(row, done);
+    if (performance.now() - shownAt.current > SETTLE_MS) void onPass(row, done, detail?.whyNot);
+  };
+  const keep = (done: boolean) => {
+    if (performance.now() - shownAt.current > SETTLE_MS) void onKeep(row, done);
   };
 
   const applied = async () => {
@@ -119,7 +128,7 @@ export function JobDetail({ row, country, onPass, onApplied, unsaved, onSay, bef
   };
 
   const [busy, failed, waiting] = [/^(queued|running)$/.test(prepare?.status ?? ""), prepare?.status === "failed", prepare?.status === "waiting"];
-  const [fake, closed] = [row.view === "fake", row.view === "closed"];
+  const [fake, closed] = [viewIn(row) === "fake", viewIn(row) === "closed"];
   const good = (row.score ?? 0) >= WORTH_APPLYING;
   /** They told me they do not want this, so its score is not what counts. */
   const unwanted = row.note === LOW_PAY || row.note === ELSEWHERE ? row.note : null;
@@ -139,6 +148,8 @@ export function JobDetail({ row, country, onPass, onApplied, unsaved, onSay, bef
   /** It looks fake and I have not started on it, so the way out is the main button. */
   const fakes = fake && start;
   const leaves = undecided && row.view !== "passed";
+  /** Neither yes nor no yet. */
+  const keeps = leaves && !fakes && !later;
   const prepares = start && !fake && Boolean(again || !prepared || studied) && { title: again ?? (worth ? "Get my application ready" : "Get it ready anyway"), main: worth };
   const opens = Boolean(prepared) && (ready || !studied) && (ready ? { title: row.held ?? "Check it and apply", main: !row.held } : { title: "Open the application", main: row.view === "applied" });
   const post = /^https?:/.test(row.url) && row.url;
@@ -151,7 +162,8 @@ export function JobDetail({ row, country, onPass, onApplied, unsaved, onSay, bef
     post: useCommand(post && { id: "post", title: "Open the post", key: "mod+o", run: () => window.open(post, "_blank", "noreferrer") }),
     pass: useCommand(leaves && { id: "pass", title: "Not for me", key: "mod+backspace", main: fakes, run: () => pass(true) }),
   };
-  useCommand(passedOn && { id: "back", title: "Bring it back", run: () => pass(false) });
+  useCommand((passedOn || later) && { id: "back", title: later && closed ? "Let it go" : "Bring it back", run: () => (later ? keep(false) : pass(false)) });
+  useCommand(keeps && { id: "later", title: "Keep for later", run: () => keep(true) });
   useCommand(applies && !saving && { id: "applied", title: "I applied", run: applied });
   // In a very wide window what the post says stands beside what I say about it.
   return (
@@ -184,6 +196,8 @@ export function JobDetail({ row, country, onPass, onApplied, unsaved, onSay, bef
             : row.ruled ? <Link href="/you" className={buttonVariants({ variant: "ghost" })}>Your limit: {row.ruled}</Link>
             : <Button variant="secondary" onClick={() => pass(false)}>Bring it back</Button>
           : leaves && !fakes && <Button variant={leave ? "secondary" : "ghost"} aria-keyshortcuts={keys.pass} onClick={() => pass(true)}>Not for me</Button>}
+        {keeps && <Button variant="ghost" onClick={() => keep(true)}>Keep for later</Button>}
+        {later && <Button variant={closed ? "secondary" : "ghost"} onClick={() => keep(false)}>{closed ? "Let it go" : "Bring it back"}</Button>}
         {applies && <Button variant="ghost" disabled={saving} onClick={applied}>I applied</Button>}
         {undecided && !ready && busy && <p className="at-work w-full max-w-none text-sm text-quiet"><span className="font-medium text-ink">{prepare?.step ?? "Starting"}.</span> <Takes seconds={240} />{onNext && <> <button type="button" onClick={onNext} className="link -my-3 py-3">See the next job</button></>}</p>}
       </>}
@@ -205,6 +219,8 @@ export function JobDetail({ row, country, onPass, onApplied, unsaved, onSay, bef
           )}
         </Reading>
       )}
+      {/* The note about the job before this one lies over the end of the page, so there is room for it below. */}
+      {detail && <div className={cn("@two/page:hidden", before && "max-strip:not-low:pb-40")}>{onward}</div>}
     </Reader>
     </div>
     <aside aria-label="The whole post" tabIndex={0} className="min-h-0 overflow-y-auto border-l border-line px-5 pb-24 pt-10 outline-offset-0 @max-three/page:hidden">
@@ -215,7 +231,7 @@ export function JobDetail({ row, country, onPass, onApplied, unsaved, onSay, bef
 }
 
 /** `skip`: my advice against it. `children`: what they can say about this job once they have read whether it is real. */
-function Reading({ detail: { job, how, ask, post, known, people, before, missed }, n, country, undecided, skip, children }: { detail: Detail; n: string | null; country: string; undecided: boolean; skip: string | null; children: React.ReactNode }) {
+function Reading({ detail: { job, how, ask, post, known, people, before, unnamed, missed }, n, country, undecided, skip, children }: { detail: Detail; n: string | null; country: string; undecided: boolean; skip: string | null; children: React.ReactNode }) {
   const { read, trust, visa } = job;
   const list = (reasons: string[], className?: string) => <ul role="list" className={className}>{reasons.map((reason) => <li key={reason} className="letters">{ended(reason)}</li>)}</ul>;
   const others = people.length > 0 && (
@@ -291,9 +307,7 @@ function Reading({ detail: { job, how, ask, post, known, people, before, missed 
       {(read.must_have.length > 0 || read.missing.length > 0) && (
         <div className="grid gap-10 @sentence:grid-cols-2">
           {read.must_have.length > 0 && <Points title="What you have" items={read.must_have} />}
-          {read.missing.length > 0 && <Points title="What is missing" items={read.missing}>
-            {undecided && <p className="mt-3 text-sm text-quiet">Have you done any of this? <Link href="/you/work#add" className="link">Tell me about it</Link></p>}
-          </Points>}
+          {read.missing.length > 0 && <Points title="What is missing" items={read.missing} row={undecided ? (item) => <Missing item={item} unnamed={unnamed.includes(item)} /> : undefined} />}
         </div>
       )}
 
@@ -313,10 +327,21 @@ const WholePost = ({ post }: { post: string | null }) => post && (
 );
 const PostText = ({ children }: { children: string }) => <div className="letters mt-3 whitespace-pre-line break-words text-sm">{children.replace(/\*\*/g, "").replace(/\n{3,}/g, "\n\n")}</div>;
 
-const Points = ({ title, items, children }: { title: string; items: string[]; children?: React.ReactNode }) => (
+const Points = ({ title, items, row }: { title: string; items: string[]; row?: (item: string) => React.ReactNode }) => (
   <section>
     <h3 className="text-lg font-semibold">{title}</h3>
-    <ul role="list" className="rows text-sm">{items.map((item) => <li key={item}>{item}</li>)}</ul>
-    {children}
+    <ul role="list" className="rows text-sm">{items.map((item) => <li key={item} className="group">{row ? row(item) : item}</li>)}</ul>
   </section>
 );
+
+/** Something the post asks for and I did not find. When they have done it, they say so right here, and see the words before anything goes on their CV. */
+function Missing({ item, unnamed }: { item: string; unnamed: boolean }) {
+  const [open, setOpen] = useState(() => isReading(item));
+  const opener = useOpener(open);
+  return (
+    <>
+      <div className="flex items-baseline justify-between gap-6"><span className="min-w-0">{item}</span>{!open && <Change ref={opener} aria-label={`I have done this: ${item}`} onClick={() => setOpen(true)}>I have done this</Change>}</div>
+      {open && <div className="mt-3"><Add start={{ skill: item, unnamed }} onCancel={() => setOpen(false)} /></div>}
+    </>
+  );
+}

@@ -16,7 +16,7 @@ const { addWork, listWork, runQueue, watchWork, WITHOUT } = await import('../../
 const { can, doWork } = await import('../../agent/tasks.mjs');
 const { loadApplications } = await import('../../agent/applications.mjs');
 const { loadJobs } = await import('../../agent/jobs.mjs');
-const { allKits, loadKit, saveKit } = await import('../../agent/kits.mjs');
+const { allKits, loadKit, saveKit, writeWhole } = await import('../../agent/kits.mjs');
 const { answerQuestion, loadAsked } = await import('../../agent/questions.mjs');
 const { keepAlert } = await import('../../agent/alert.mjs');
 const { askInTalk } = await import('../../agent/talk.mjs');
@@ -163,6 +163,45 @@ test('a CV that would get them called is not written again by itself, its doubts
   claude.now('limit');
   await assert.rejects(doWork({ kind: 'cv', subject, input: { improve: true } }, () => {}));
   assert.match(claude.told()[0].prompt, /The best line is buried\. Put it first\./);
+});
+
+test('"Not for me" said while I write ends the work before the next part', async (t) => {
+  quick(t);
+  const claude = standIn(t);
+  const [subject, report] = [idOf('Quillstack'), String(Number(quill.n))];
+  const tracker = path.join(root, 'data', 'applications.md');
+  const [rows, { cv, letter }] = [readFileSync(tracker, 'utf8'), loadKit(quill.n, root)];
+  const say = () => writeWhole(tracker, rows.split('\n').map((row) => (row.includes('Quillstack') ? row.replace(/\| (?:Evaluated|Ready)[^|]*\|/, '| SKIP |') : row)).join('\n'));
+  t.after(() => { writeWhole(tracker, rows); saveKit(quill.n, { cv, letter }, root); });
+  saveKit(quill.n, { cv: null, letter: null }, root);
+  const passed = { report, stopped: 'passed' };
+  assert.deepEqual(await doWork({ kind: 'prepare', subject }, (step) => { if (step === 'Writing the CV') say(); }), passed);
+  const before = claude.told();
+  assert.ok(before.length && before.every(({ schema }) => !/"letter"/.test(schema)), 'the CV was asked for, and no letter after it');
+  claude.now('refuses');
+  assert.deepEqual(await doWork({ kind: 'prepare', subject }, () => {}), passed);
+  assert.equal(claude.told().length, 0, 'and no CV either, once they have said so');
+});
+
+test('"Not for me" said while I read the finished CV ends it there: it is not written again, and I look for nobody to write to', async (t) => {
+  quick(t);
+  const claude = standIn(t);
+  const { n, cv, letter } = allKits(root).find((kit) => kit.company === 'Orrery Science');
+  const [subject, report, file] = [idOf('Orrery Science'), String(Number(n)), 'data/cv-approved.json'];
+  const tracker = path.join(root, 'data', 'applications.md');
+  const rows = readFileSync(tracker, 'utf8');
+  t.after(() => { writeWhole(tracker, rows); saveKit(n, { cv, letter }, root); });
+  const say = () => writeWhole(tracker, rows.split('\n').map((row) => (row.includes('Orrery Science') ? row.replace(/\| (?:Evaluated|Ready)[^|]*\|/, '| SKIP |') : row)).join('\n'));
+  const lookedFor = () => listWork(root).some((item) => item.kind === 'people' && item.subject === report);
+  for (const advance of ['no', 'yes']) {
+    writeWhole(tracker, rows);
+    saveKit(n, { cv: { json: file, html: file, pdf: file, told: [] }, letter: 'Hello' }, root);
+    claude.now(['answers', 'refuses'], [{ advance, because: 'The best line is buried.', doubts: [{ quote: null, doubt: 'The best line is buried.', fix: 'Put it first.', needs_fact: false }], first_question: 'How did you measure it?' }]);
+    assert.deepEqual(await doWork({ kind: 'prepare', subject }, (step) => { if (step === 'Reading your CV as the hiring manager') say(); }), { report, stopped: 'passed' });
+    assert.deepEqual([claude.told().length, lookedFor()], [1, false], 'it was being read already, and that is all');
+  }
+  await doWork({ kind: 'people', subject: report, input: { auto: true } }, () => {});
+  assert.equal(claude.told().length, 1, 'nor when that look was waiting for its turn');
 });
 
 test('one part that fails takes no finished part with it, and is all that another try asks for', async (t) => {

@@ -173,13 +173,17 @@ export const canAnswer = ({ doubts }) => doubts.filter((d) => !d.needs_fact);
 /** Nothing else needs this part, so what is finished stands without it. Claude out of reach is waited for. */
 const unlessAway = (err) => { if (claudeIsAway(err)) throw err; console.error('One part was left out:', err); };
 
-/** Read the CV as the hiring manager, answer the doubts that true facts can answer, and read it once more. The page that reads better stays, with what was said about it. A page that would get them called stays as it is, unless they `asked`. */
+/** They said "Not for me" to it, maybe while I was writing. */
+const passedOn = async (n) => /^skip$/i.test((await applicationsNow()).find((row) => row.n === String(Number(n)))?.status);
+
+/** Read the CV as the hiring manager, answer the doubts that true facts can answer, and read it once more. The page that reads better stays, with what was said about it. A page that would get them called stays as it is, unless they `asked`. Without that, it ends once they have said no to the job. */
 async function improve(kit, step, asked = false) {
   const { n } = kit;
   const found = loadKit(n).cv.review ?? await review(kit, step, true);
   const over = (kept) => saveKit(n, (now) => ({ cv: { ...now.cv, review: now.cv.review && { ...now.cv.review, improving: undefined, kept } } }));
   const doubts = canAnswer(found);
   if (!doubts.length || (found.advance === 'yes' && !asked)) return void over();
+  if (!asked && await passedOn(n)) return;
   const { cv: before } = loadKit(n);
   const history = historyNow();
   const at = ({ json, html, pdf }) => Object.fromEntries(Object.entries({ json, html, pdf }).map(([kind, file]) => [kind, path.join(getCallbackRoot(), file)]));
@@ -189,6 +193,7 @@ async function improve(kit, step, asked = false) {
     const mine = await cv({ ...kit, ...loadKit(n) }, step, `Someone who hires for such a job read the page and had these doubts. Answer them. Use only true facts from their history, and leave a doubt alone when nothing true answers it.\n${doubts.map((d) => `- ${d.doubt} ${d.fix}`).join('\n')}`, true);
     const { cv: after } = loadKit(n);
     if (after.review) return void over(true); // it came out the same
+    if (!asked && await passedOn(n)) return;
     const page = readText(at(after).json);
     const again = await review(kit, step);
     // A line that is not true, or something they told me or put right, is on the new page only.
@@ -251,7 +256,7 @@ const WORK = {
     return { job: state === 'dropped' ? (await jobReader(getCallbackRoot())(job, { step })).id : id };
   },
   /**
-   * Everything needed to apply. Each part is saved as it finishes, and a retry carries on from there. "Not for me", said while it waits or while I read about the company, ends it.
+   * Everything needed to apply. Each part is saved as it finishes, and a retry carries on from there. "Not for me", said while it waits or while I am at it, ends it before the next part.
    * When the agent chose the job itself (`auto`), a study that ends in anything but Apply, that finds the pay too low, or that doubts the employer or the opening, stops it there.
    */
   async prepare(id, step, input) {
@@ -266,17 +271,21 @@ const WORK = {
     const kit = await study(id, step);
     if (!job.tracked && findJob(id).job.let_go) return void await setStatus(getCallbackRoot(), '--report', String(Number(kit.n)), 'SKIP');
     if (input?.auto && !holdsUp(kit)) return { report: String(Number(kit.n)), stopped: kit.evaluation.score >= WORTH_APPLYING && kit.evaluation.decision !== 'Skip' && !studyDoubt(kit) ? 'ask' : true };
+    const n = String(Number(kit.n));
+    const let_go = { report: n, stopped: 'passed' };
+    if (await passedOn(n)) return let_go;
     // The letter goes with the page, so it is written once there is one, while the page is read as the hiring manager. When one fails, what the other finished is kept.
     let wrong = null;
     if (!kit.cv || kit.cv.untrue?.length) await cv(kit, step).catch((err) => { wrong = err; });
     if (wrong && claudeIsAway(wrong)) throw wrong;
+    if (await passedOn(n)) return let_go;
     const writing = [wrong ? Promise.reject(wrong) : (async () => {
       if (toImprove(loadKit(kit.n).cv)) await improve(kit, step).catch(unlessAway);
       if (loadKit(kit.n).letter == null) step('Writing the letter and answers');
     })(), kit.letter != null ? null : application({ ...kit, cv: loadKit(kit.n).cv }, () => {})];
     const failed = (await Promise.allSettled(writing)).flatMap(({ reason }) => reason ?? []);
     if (failed.length) throw failed.find(claudeIsAway) ?? failed[0];
-    const n = String(Number(kit.n));
+    if (await passedOn(n)) return let_go;
     if (!loadKit(n).people && toLookFor(job.company)) addWork({ kind: 'people', subject: n, label: `${job.company}: who to write to`, input: { auto: true } });
     return { report: n };
   },
@@ -326,6 +335,7 @@ const WORK = {
   async people(n, step, input, { kept } = {}) {
     const kit = await tracked(n);
     if (!input?.name && !companyKey(kit.company)) return; // the page says why there is nobody to look for
+    if (input?.auto && await passedOn(n)) return;
     const found = input?.name ? [input] : (input?.auto && kit.people?.at && kit.people.found) || kept?.people || (step(`Looking for who to write to at ${kit.company}`), await lookForPeople(n, kit));
     const first = found[0] ?? savedAt(kit.company);
     if (!first || (!input?.name && found.some((person) => person.message))) return;

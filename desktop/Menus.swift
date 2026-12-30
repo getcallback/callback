@@ -123,7 +123,7 @@ final class Menus: NSObject {
         + [line(), item(calling.title, #selector(App.place), to: app, calling.href)]),
       sub("Job", [
         can("Get My Application Ready", "prepare"), can("Open the Application", "open"), can("Open the Post", "post", "mod+o"), line(),
-        can("I Applied", "applied"), can("Not for Me", "pass", "mod+backspace"), can("Put It Back", "back"), sub("Change Stage", [], in: stages), line(),
+        can("I Applied", "applied"), can("Not for Me", "pass", "mod+backspace"), can("Keep for Later", "later"), can("Put It Back", "back"), sub("Change Stage", [], in: stages), line(),
         can("Look for New Jobs", "look"),
       ], in: job),
       sub("Interview", [
