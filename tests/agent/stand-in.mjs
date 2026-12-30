@@ -9,8 +9,8 @@ const { linkSync, readFileSync, writeFileSync, readdirSync } = require('node:fs'
 const path = require('node:path');
 const say = (it) => process.stdout.write(typeof it === 'string' ? it : JSON.stringify(it));
 const args = process.argv.slice(2);
-const { does: plan, answers } = JSON.parse(readFileSync(path.join(__dirname, 'does.json'), 'utf8'));
-if (args[0] === 'auth') { say({ loggedIn: plan.at(-1) !== 'signed out' }); process.exit(0); }
+const { does: plan, answers, auth } = JSON.parse(readFileSync(path.join(__dirname, 'does.json'), 'utf8'));
+if (args[0] === 'auth') { say({ loggedIn: plan.at(-1) !== 'signed out', ...auth }); process.exit(0); }
 const input = readFileSync(0, 'utf8');
 const after = (name) => args[args.indexOf(name) + 1];
 let nth = readdirSync(path.join(__dirname, 'calls')).length;
@@ -28,6 +28,8 @@ const FAILS = {
   refuses: REFUSES,
   fits: REFUSES,
   limit: "You've hit your session limit · resets 3:30am (Asia/Kolkata)",
+  'no fable left': "You've reached your Fable limit for this week. Switch models?",
+  'costs extra': 'Fable 5.2 requires usage credits · /model to pick another model',
   'signed out': 'Not logged in · Please run /login',
   busy: 'API Error: 529 overloaded_error',
   offline: 'API Error: Connection error. ENOTFOUND',
@@ -44,11 +46,12 @@ else { say({ is_error: true, result: FAILS[does] }); process.exit(1); }
 `;
 
 /** `does`: what each call does, or a list of it, call by call, and then the last of it again and again.
- * @returns {{ now: (does: string | string[], answers?: object[]) => void, told: () => { model: string, system: string, prompt: string, web: boolean, schema: string }[] }} */
+ * `auth`: what else it says of the sign-in, such as the plan.
+ * @returns {{ now: (does: string | string[], answers?: object[], auth?: object) => void, told: () => { model: string, system: string, prompt: string, web: boolean, schema: string }[] }} */
 export function standIn(t, does = 'refuses') {
   const dir = mkdtempSync(path.join(tmpdir(), 'stand-in-'));
   const before = { PATH: process.env.PATH, ANTHROPIC_BASE_URL: process.env.ANTHROPIC_BASE_URL };
-  const now = (what, answers = []) => { rmSync(path.join(dir, 'calls'), { recursive: true, force: true }); mkdirSync(path.join(dir, 'calls')); writeFileSync(path.join(dir, 'does.json'), JSON.stringify({ does: [what].flat(), answers })); };
+  const now = (what, answers = [], auth = {}) => { rmSync(path.join(dir, 'calls'), { recursive: true, force: true }); mkdirSync(path.join(dir, 'calls')); writeFileSync(path.join(dir, 'does.json'), JSON.stringify({ does: [what].flat(), answers, auth })); };
   writeFileSync(path.join(dir, 'claude'), PROGRAM);
   chmodSync(path.join(dir, 'claude'), 0o755);
   writeFileSync(path.join(dir, 'package.json'), '{"type":"commonjs"}');

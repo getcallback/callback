@@ -1064,6 +1064,24 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     }
   });
 
+  await t.test("a double click in the first meeting answers one question, and not the next one that came under it", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const [file, at] = [path.join(root, "data", "first-meeting.json"), new Date().toISOString()];
+    const before = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
+    const unsure = [{ what: "Your voice bot was not shipped. Should I leave it out?", quote: "voice bot, not shipped" }, { what: "It was rolled out to all. Did you do that alone?", quote: "rolled out to all" }];
+    fs.writeFileSync(file, JSON.stringify({ at, source: "A voice bot, not shipped. The search was rolled out to all.", words: 40, cv: { markdown: "# Ira Sample", check: [] }, intro: { text: "x", proof: "x", unsure, tracks: ["ai"], own: null, country: "India", city: "Pune", cities: ["Pune"], years: 5, jobs: [], pay: [3_000_000, 4_000_000], questions: [] }, agreed: null, fixes: [], answers: {}, details: {}, working: {}, problems: {}, done: null }));
+    try {
+      await page.goto(new URL("/start", url).href, { waitUntil: "networkidle" });
+      await page.getByRole("button", { name: "Leave it out", exact: true }).dblclick();
+      await page.getByText("Did you do that alone?").waitFor();
+      await page.waitForTimeout(300);
+      assert.deepEqual([await page.getByText("2 of 2").count(), await page.getByRole("button", { pressed: true }).count(), JSON.parse(fs.readFileSync(file, "utf8")).fixes], [1, 0, []]);
+    } finally {
+      if (before === null) fs.rmSync(file); else fs.writeFileSync(file, before);
+      await page.close();
+    }
+  });
+
   await t.test("a line about what they have done waits for them, also when they opened another job while I read", async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     const entry = { section: "Projects", role: null, title: "Order queue", entry: "- Ran the queue behind our orders for two years", instead: null, facts: [{ fact: "You ran it for two years", quote: "for two years" }] };

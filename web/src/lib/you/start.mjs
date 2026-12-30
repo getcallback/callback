@@ -225,7 +225,7 @@ export function readForm(form) {
     tracks: list(form.tracks).flatMap((id) => TRACKS.filter((track) => track.id === id)), years: Number(form.years), /** How many of them were doctoral research. Null without a doctorate. */ doctorate: typeof form.doctorate === "number" ? form.doctorate : null, goal: text(form.goal), payWords: text(form.payWords, 300), floor: text(form.floor), office: days(form.office),
     // Worded like the ones habits.mjs adds, so a job is held to it in the same way.
     rules: [...list(form.rules), ...(form.office ? [`No jobs with ${form.office + 1} or more days in the office`] : [])],
-    current: text(form.current), /** Do they have a job now? */ working: form.working === true, notice: days(form.notice), start: text(form.start), leaving: said(form.leaving), more: said(form.more), companies: said(form.companies), place: said(form.place), proof: text(form.proof, 500), corrected: said(form.corrected),
+    current: text(form.current), /** Do they have a job now? */ working: form.working === true, notice: days(form.notice), start: text(form.start), leaving: said(form.leaving), more: said(form.more), level: said(form.level), size: said(form.size), drains: said(form.drains), trade: said(form.trade), companies: said(form.companies), /** Real jobs they said yes to when we met. */ liked: said(form.liked), place: said(form.place), proof: text(form.proof, 500), corrected: said(form.corrected),
   };
   // Work outside the kinds above, in their own words.
   if (form.own?.role) want.tracks.push({ id: "own", name: text(form.own.role), about: text(form.own.role), roles: [text(form.own.role)], titles: [...new Set((list(form.own.titles).length ? list(form.own.titles) : [text(form.own.role)]).flatMap(looser))] });
@@ -288,7 +288,10 @@ const GRADE = "word:Engineer | word:Developer | word:Programmer";
 export const tooHigh = (them) => [...(isNew(them) ? ABOVE_A_FIRST_JOB : []), ...(them.years !== null && them.years < 10 ? ["word:Director unless Associate", ...(them.years < 7 ? ["word:VP", "Vice President unless Assistant | Associate"] : [`word:VP unless ${GRADE}`, `Vice President unless Assistant | Associate | ${GRADE}`])] : [])];
 /** Is a title of a kind they look for in reach for them? A whole department is not, before ten years of work. @param {{ years: number | null }} them */
 export const inReach = ({ years }) => (/** @type {string} */ title) => years === null || years >= 10 || !/^(?:Head|Director|VP|Vice President)\b/.test(title);
-const isFirstJob = (/** @type {Want} */ want) => isNew(want) && !want.working;
+/** One of the two they can tap in place of a level (agent/first-meeting.mjs). */
+const saidLevel = (/** @type {Want} */ want, /** @type {string} */ words) => want.level.some((said) => said.words === words);
+/** They would take an internship too. */
+const isFirstJob = (/** @type {Want} */ want) => isNew(want) && !want.working && !saidLevel(want, "A job at once");
 const NO_PAY = "Not decided yet";
 
 /** What onboard-write.mjs takes. @param {Want} want */
@@ -308,12 +311,25 @@ export function answersFor(want) {
   };
 }
 
+/**
+ * What makes people look, to tap, each with what whoever writes for them has to know about it. "" when nothing in it can hurt them.
+ * @type {Readonly<Record<string, string>>}
+ */
+export const WHY_NOW = Object.freeze({
+  "I want to grow": "", "The pay": "Never give pay as the reason.", "The team or company": "Say nothing against a team or a company.",
+  "My job ended": "Say no more about how or why their job ended than they did, and only when an employer asks.", "I am moving": "", "Only looking": "No employer hears that they are only looking.",
+});
+/** @param {Said[]} all */
+const careWith = (all) => Object.entries(WHY_NOW).filter(([tap, care]) => care && all.some(({ words }) => words.split(". ").includes(tap))).map(([, care]) => ` ${care}`).join("");
 /** What stands under "Your Exit Narrative" until they say it. */
 export const NO_REASON_YET = "Not written yet. Never invent a reason for leaving.";
 export const inTheirWords = (/** @type {Said[]} */ all) => all.map(({ words, on, ask }) => `${ask ? `Asked "${ask}" ` : ""}${on ? `Said by them on ${on}: ` : ""}"${words}"`).join("\n\n");
 /** As they stand on the You page, which is also what a window sends back as what it began from. @param {number | null} years */
 export const yearsShown = (years) => (years === null ? "" : yearsWords({ years }).replace(" of experience", ""));
 const experience = (/** @type {Want} */ want) => (isNew(want) ? "New to the work" : yearsWords(want));
+
+/** What they want of the next job, each under its own heading in their notes. Whoever reads jobs for them has to read all of these (PROFILE_SECTIONS in agent/person.mjs). */
+export const WISHES = Object.freeze({ level: "Level They Want", size: "Company Size They Want", drains: "Work They Want Less Of", trade: "What They Would Trade", companies: "Companies They Want" });
 
 /** modes/_profile.md and modes/_brief.md: what the agent reads before it judges any job. @param {Want} want */
 export function notesFor(want) {
@@ -327,9 +343,11 @@ ${want.remote ? `- Remote with no country given, or "worldwide": score **4.0** a
 - Closed to people living in ${from}: score **1.0**.${landsOf(want).includes(want.country) ? "" : `\n- A job in ${want.country}: score **2.0**. They live there now, and picked only places in other countries.`}`;
   const tracks = want.tracks.map((track) => `| **${track.roles.join(" / ")}** | ${track.about} |`).join("\n");
   const pay = [`- **Target:** ${want.goal || NO_PAY}.`, want.payWords ? `- **In their own words:** "${want.payWords}" Ask for the figure that is for this kind of job.` : "", want.floor ? `- **Walk-away:** ${want.floor}. Never tell an employer that.` : "", want.current ? `- **Current pay:** ${want.current}. Private: never tell an employer.` : "", "- **Pay not stated** is not a mark against a job. Keep it and ask."].filter(Boolean).join("\n");
-  const level = isNew(want) ? `${experience(want)}. A junior, graduate, trainee or fresher job is exactly what they look for, so never pass one over for that.${isFirstJob(want) ? " They have no job yet, so a paid internship is worth it too, after the jobs that stay." : ""} A job that asks for two years or more is a stretch.`
+  const level = isNew(want) ? `${experience(want)}. A junior, graduate, trainee or fresher job is exactly what they look for, so never pass one over for that.${isFirstJob(want) ? ` They have no job yet, so a paid internship is worth it too${saidLevel(want, "An internship that can become a job") ? "" : ", after the jobs that stay"}.` : ""} A job that asks for two years or more is a stretch.`
     : want.doctorate !== null ? `${experience(want)}. A research or applied science job counts a doctorate in full, and a post that asks for a PhD or for years of work means them too. Another employer may count only a part of it: such a job is a fit when the work is, and I say what those years were. A junior, trainee or fresher job is below their level, unless it is for people with a new PhD.`
     : `${experience(want)}. A job that asks for up to one year more is a natural fit. Two or more is a stretch.`;
+  // Not "Said by them on", which marks a proof for their CV (told.mjs): "a team of 10" that they want is none they had.
+  const wishes = Object.entries(WISHES).filter(([key]) => want[/** @type {keyof typeof WISHES} */ (key)].length).map(([key, heading]) => `\n## ${heading}\n\n${inTheirWords(want[/** @type {keyof typeof WISHES} */ (key)]).replaceAll("Said by them on", "Told on")}\n`).join("");
   const profile = `# What the agent knows about ${want.name}
 
 <!-- This file is yours. An update never changes it. The You page edits it in plain words. -->
@@ -339,7 +357,7 @@ ${want.remote ? `- Remote with no country given, or "worldwide": score **4.0** a
 | Role | The work |
 |------|----------|
 ${tracks}
-${want.more.length ? `\nWhat they want more of. ${inTheirWords(want.more)}\n` : ""}${want.companies.length ? `\n## Companies They Want\n\n${inTheirWords(want.companies)}\n` : ""}
+${want.more.length ? `\nWhat they want more of. ${inTheirWords(want.more)}\n` : ""}${wishes}
 ## Your Adaptive Framing
 
 Lead with the work on the CV that is closest to the job.${want.more.length ? ` Where the job has more of it, lead with what they want more of: ${want.more.map(({ words }) => `"${words}"`).join(" ")}` : ""}
@@ -347,10 +365,10 @@ Lead with the work on the CV that is closest to the job.${want.more.length ? ` W
 ## Your Natural Level & Company-Stage Calibration
 
 ${level}
-
+${want.liked.length ? `\nReal jobs they said yes to when we met: ${want.liked.map(({ words }) => `"${words}"`).join(" ")} They have applied to none of them.\n` : ""}
 ## Your Exit Narrative
 
-${want.leaving.length ? `${inTheirWords(want.leaving)}\n\nThis was said to their agent. To an employer, say it kindly and in a sentence.` : NO_REASON_YET}
+${want.leaving.length ? `${inTheirWords(want.leaving)}\n\nThis was said to their agent. To an employer, say it kindly and in a sentence.${careWith(want.leaving)}` : NO_REASON_YET}
 ${want.corrected.length ? `\n${inTheirWords(want.corrected)}\n\nThis was said to their agent about their CV. What the CV does not say, an employer hears only when they ask, kindly and in a sentence.\n` : ""}
 ## Your Cross-cutting Advantage
 

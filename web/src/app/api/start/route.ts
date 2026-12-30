@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
-import { meeting, readMeeting } from "@/app/start/meeting";
+import { firstLook, meeting, readMeeting } from "@/app/start/meeting";
 import type { Meeting } from "@/components/start/types";
 import { callbackRoot } from "@/lib/callback";
 import { MAX_CV_SOURCE_CHARS, tooLong } from "@/lib/cv/upload.mjs";
 import { readJsonObject } from "@/lib/json-body";
 import { movedOn } from "@/lib/kept-words.mjs";
-import { readGiven } from "@/lib/you/document";
+import { typeset } from "@/lib/typeset.mjs";
+import { plain, readGiven } from "@/lib/you/document";
 import { sponsor } from "@/lib/you/server";
 import { isEmail, tidyLink } from "@/lib/you/start.mjs";
 
@@ -15,6 +16,11 @@ export const dynamic = "force-dynamic";
 const no = (error: string, status = 400) => NextResponse.json({ error }, { status });
 const show = async () => NextResponse.json(await readMeeting());
 const text = (value: unknown, max = Infinity) => (typeof value === "string" ? value.trim().slice(0, max) : "");
+const picks = (value: unknown) => (Array.isArray(value) ? value.map((one) => text(one, 200)).filter(Boolean).slice(0, 20) : []);
+/** When the answer their window began from was given, for as long as it says so. */
+const began = (from: unknown) => (typeof from === "string" || from === null ? { from } : {});
+/** One answer of theirs, as the page sends it. `asked`: the question as it stood there. */
+const readAnswer = (one: Record<string, unknown>) => ({ id: text(one.id, 80), picked: picks(one.picked), said: text(one.said), skipped: one.skipped === true, ...(typeof one.asked === "string" && { asked: text(one.asked, 1000) }), ...(typeof one.ends === "string" && { ends: text(one.ends, 10) }), ...began(one.from) });
 /** Shorter than this there is nothing to work from. A few plain lines are longer. */
 const SHORTEST = 120;
 
@@ -24,21 +30,46 @@ export const GET = show;
 export async function POST(req: Request) {
   const root = callbackRoot();
   const m = await meeting();
+  /** What they typed beside their CV, or what stops me. */
+  const giveMore = async (github: unknown, ai: unknown) => {
+    const tooMuch = tooLong(ai);
+    if (!tooMuch) await m.setMore({ github: text(github, 200), ai: plain(text(ai)) }, root);
+    return tooMuch;
+  };
   try {
     if (req.headers.get("content-type")?.startsWith("multipart/")) {
       const read = await readGiven(req);
       if ("error" in read) return no(read.error);
+      if (read.form.get("more")) {
+        if (read.given.length < SHORTEST) return no("I found almost no text in that file. Save your page as a PDF once more.");
+        await m.setMore({ profile: { file: read.from, text: read.given } }, root);
+        return show();
+      }
       if (read.given.length < SHORTEST) return no("That is too little to work from. Tell me what you studied or where you worked, one thing you made or did there, and what you used.");
+      const tooMuch = await giveMore(read.form.get("github"), read.form.get("ai"));
+      if (tooMuch) return no(tooMuch);
       await m.begin({ text: read.given, file: read.from === "what they typed" ? null : read.from }, root);
       return show();
     }
     const body = await readJsonObject<Record<string, unknown>>(req);
     if (body?.do === "existing") {
+      const tooMuch = await giveMore(body.github, body.ai);
+      if (tooMuch) return no(tooMuch);
       await m.beginAgain(root);
       return show();
     }
+    const tooMuchPost = body?.do === "door" ? tooLong(body.post, MAX_CV_SOURCE_CHARS) : null;
+    if (tooMuchPost) return no(tooMuchPost);
+    if (body?.do === "more") {
+      await m.setMore({ profile: null }, root);
+      return show();
+    }
+    if (body?.do === "door") {
+      await m.setDoor(body, root);
+      return show();
+    }
     const saved = m.loadMeeting(root);
-    if (!saved) return no("Give me your CV first.", 409);
+    if (!saved?.source) return no("Give me your CV first.", 409);
     if (saved.done) return show();
     const long = tooLong(body?.words) ?? tooLong(body?.said) ?? tooLong(body?.text, MAX_CV_SOURCE_CHARS);
     if (long) return no(long);
@@ -49,16 +80,14 @@ export async function POST(req: Request) {
         break;
       }
       case "fix": {
-        const words = text(body.words);
-        if (!words) return no("Tell me what is not right.");
-        // The same words from another window, while the first ones are not in their CV yet, are said once.
-        let twice = false;
-        await m.change((now) => {
-          const last = now!.fixes.at(-1);
-          twice = last?.words === words && !last.on;
-          return twice ? null : { fixes: [...now!.fixes, { words, asked: m.doubtsOf(now!) }] };
-        }, root);
-        if (!twice || (m.viewMeeting(root) as Meeting).problem) await m.startSteps(["copy", "introduce"], root);
+        // What I asked is kept as I wrote it, and not as the page shows it.
+        const asks = m.doubtsOf(saved);
+        const answers = (Array.isArray(body.answers) ? (body.answers as Record<string, unknown>[]) : [body]).slice(0, 20).map((one) => ({ words: text(one?.words), asked: asks.find((ask) => typeset(ask) === one?.asked) ?? text(one?.asked, 1000) })).filter(({ words }) => words);
+        if (!answers.length) return no("Tell me what is not right.");
+        const tooMuch = answers.map(({ words }) => tooLong(words)).find(Boolean);
+        if (tooMuch) return no(tooMuch);
+        const steps = await m.putRight(answers, root);
+        if (steps.length) await m.startSteps(steps, root);
         break;
       }
       case "cv": {
@@ -73,11 +102,14 @@ export async function POST(req: Request) {
         await m.change(() => ({ agreed: new Date().toISOString() }), root);
         break;
       case "answer": {
-        const picked = Array.isArray(body.picked) ? body.picked.map((value) => text(value, 200)).filter(Boolean).slice(0, 20) : [];
-        const steps = await m.saveAnswer({ id: text(body.id, 80), picked, said: text(body.said), skipped: body.skipped === true, ...(typeof body.ends === "string" && { ends: text(body.ends, 10) }), ...((typeof body.from === "string" || body.from === null) && { from: body.from }) }, root);
-        // Words have to be understood before I know where to look. That step starts the search itself.
+        const lowest = body.lowest as Record<string, unknown> | undefined;
+        const rows = Array.isArray(body.rows) ? (body.rows as Record<string, unknown>[]).slice(0, 20) : undefined;
+        const tooMuch = [lowest, ...(rows ?? [])].map((one) => tooLong(one?.said)).find(Boolean);
+        if (tooMuch) return no(tooMuch);
+        const steps = await m.saveAnswer(rows ? { rows: rows.map(readAnswer) } : { ...readAnswer(body), ...(lowest && { lowest: { ...readAnswer(lowest), id: "lowest", skipped: !text(lowest.said) && !picks(lowest.picked).length } }) }, root);
         if (steps.length) await m.startSteps(steps, root);
-        else m.startLooking(m.loadMeeting(root), root);
+        // Words have to be understood before I know where to look. That step starts the search itself.
+        if (!steps.some((name) => name.startsWith("answer:"))) m.startLooking(m.loadMeeting(root), root);
         break;
       }
       case "details": {
@@ -106,6 +138,9 @@ export async function POST(req: Request) {
         break;
       case "line":
         await m.sayLine({ id: text(body.id, 200), value: typeof body.value === "string" ? body.value : null, words: text(body.said) }, root);
+        break;
+      case "post":
+        await (await firstLook()).sayPost({ id: text(body.id, 200), want: typeof body.want === "boolean" ? body.want : null, why: text(body.why) }, root);
         break;
       case "go":
         await m.settle({ without: body.without === true }, root);

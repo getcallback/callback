@@ -213,6 +213,19 @@ export function inventedMotive(text, theirs = '', own = '') {
   return bad ? `"${bad}" says they read or felt something nobody told you about. State the fact about the company on its own.` : null;
 }
 
+/** Each way a job can end, in the words an employer would remember. */
+const ENDINGS = [
+  /\b(?:I|we)(?: was| were| got| have been| had been|['’]ve been) (?:\w+ )?let go\b|(?<=\w )let (?:me|us) go(?=\W*$|[.,;!]| (?:last|this|when|because|in (?:\d{4}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*))\b)|\blaid (?:me |us )?off\b|\blay-?offs?\b|\bmade redundant\b|\bmy (?:last )?(?:job|role|position|team|department)(?: (?:at|with|in) [^.,;]{1,40}?)? (?:was|were|got|has been|had been) (?:(?!to\b)\w+ )?(?:cut|eliminated|closed|axed|dissolved|removed)\b|\b(?:reduction in force|workforce reduction)\b|\bbetriebsbedingt/i,
+  /\bmy (?:[\w-]+ )?contract(?: (?:at|with|for) [^.,;]{1,40}?)? (?:has |had )?(?:just |now )?(?:ended(?! up)|ran out|expired|is over|came to an end|was not (?:renewed|extended))\b|\bmein (?:\w+ )?vertrag\b[^.]*\b(?:endete|ausgelaufen|lief\b[^.]*\baus)\b/i,
+  /\bI (?:have |had )?(?:just )?(?:quit|resigned|handed in (?:my|the) (?:notice|resignation)|(?:decided|chose) to (?:leave|quit|resign))\b|\bich habe\b[^.]*\bgekündigt\b/i,
+  /\bI (?:was|got|have been|had been) (?:\w+ )?(?:fired|sacked|dismissed|terminated)\b|\bmy employment (?:was|got|has been|had been) terminated\b|\b(?:mir|ich) wurde\b[^.]*\b(?:entlassen|gekündigt)/i,
+];
+/** "My job ended" is all that somebody has to say. How it ended is never worked out for them. @param {string} known all they told */
+export function endedOtherwise(text, known) {
+  const found = ENDINGS.map((way) => (way.test(known) ? null : text.match(way)?.[0])).find(Boolean);
+  return found ? `"${found}" says how a job of theirs ended, and they did not tell you that. Say no more about it than they did, or leave it out.` : null;
+}
+
 const HE_OR_SHE = /\b(?:[Hh]e|[Ss]he|[Hh]im|[Hh]is|[Hh]ers?)(?:self)?\b/;
 /** A first name does not say "he" or "she", and a wrong guess is in an email the engineer sends. */
 export function guessedPronoun(text, given) {

@@ -4,12 +4,12 @@ import { agent, readApplications, work } from "@/lib/agent/server";
 import type { Application, Weighed } from "@/lib/agent/types";
 import { callbackRoot } from "@/lib/callback";
 import { typeset } from "@/lib/typeset.mjs";
-import { readUser } from "@/lib/you/server";
+import { preparesFirst, readUser } from "@/lib/you/server";
 
 /** The list stays where it is while they go from one application to the next. */
 export default async function ApplicationsLayout({ children }: { children: React.ReactNode }) {
   // Someone new starts with the first meeting. There is nothing to show them here before it.
-  if (readUser() === null) redirect("/start");
+  if (readUser() === null && !preparesFirst()) redirect("/start");
   const root = callbackRoot();
   const applications = await readApplications();
   const { weighed } = await agent<{ weighed(applications: Application[], root: string): Weighed | null }>("weigh");

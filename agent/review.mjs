@@ -27,7 +27,7 @@ const LEFT_OUT = /\b(?:leave|keep)\b[^.!?]{0,60}\bout\b|(?:\bdo not|\bdon['’]?
 const yearsOf = (words) => words.match(/\b(?:19|20)\d\d\b/g) ?? [];
 /** A time without work that they asked to leave out is settled, so nobody tells them to explain it on the page. @param {string} notes what they told me, with the day of each */
 export function withoutSettled(doubts, notes) {
-  const left = sentences(notes.replace(/Asked "[^"]*"|Said by them on \S+/g, ' ')).filter((said) => LEFT_OUT.test(said) && (yearsOf(said).length || /\b(?:gap|break|time|months?)\b/i.test(said)));
+  const left = sentences(notes.replace(/Asked "[^"]*"|(?:Said by them|Told) on \S+/g, ' ')).filter((said) => LEFT_OUT.test(said) && (yearsOf(said).length || /\b(?:gap|break|time|months?)\b/i.test(said)));
   return doubts.filter(({ quote, doubt }) => !GAP.test(doubt) || !left.some((said) => !yearsOf(said).length || yearsOf(said).some((year) => `${quote} ${doubt}`.includes(year))));
 }
 

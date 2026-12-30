@@ -123,6 +123,9 @@ export function readUser(): Notes | null {
   return profile === null ? null : (readNotes(profile, readOwn(inRoot(FILES.notes)) ?? "") as Notes);
 }
 
+/** An interview came before the rest of the first meeting, so its pages open though I know no more of them than their CV (`openDoor` in agent/first-meeting.mjs). */
+export const preparesFirst = () => readOwn(inRoot(path.join("data", "door", FILES.notes))) !== null;
+
 /** The same with what they earn now, which they may have told me on a form. */
 export async function readPerson(): Promise<Notes | null> {
   const notes = readUser();

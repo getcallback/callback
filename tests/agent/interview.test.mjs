@@ -1139,6 +1139,12 @@ test('after a real interview the next round opens, and starts from what that one
   assert.doesNotMatch(heard, /Lumen Labs/);
 });
 
+test('the first sentence I suggest says no more about how a job ended than they did', () => {
+  const says = (said, given) => notBacked({ asks_about: 'them', sentences: [{ says: said, from: [given] }] }, { given, question: 'Why are you looking?' });
+  assert.match(says('I was laid off.', 'My job ended'), /says how a job of theirs ended/);
+  assert.deepEqual([says('My job ended.', 'My job ended'), says('My team was cut.', 'My team was cut in May')], [null, null]);
+});
+
 test('the examples the coach is given for a suggested answer are ones the check lets through, and the ones it is warned off are refused', () => {
   const told = readFileSync(new URL('../../agent/prompts/interview-suggest.md', import.meta.url), 'utf8');
   const known = { given: 'I was on call that night.', question: 'What would you like to know about us?', job: '' };

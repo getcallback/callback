@@ -152,6 +152,10 @@ test('an answer is compared with what they sent, and their reasons were never se
   rmSync(path.join(root, 'modes'), { recursive: true });
 });
 
+test('how a job of theirs ended is said only as they said it', () => {
+  refused('teacher', [['I was laid off in May.', /says how a job of theirs ended/], ['My role was cut, so I have time to do this well.', /says how a job of theirs ended/]]);
+});
+
 test('a tool they are learning is no tool they know', () => {
   refused('teacher', [['I am an expert in Kubernetes.', /learning it/], ['I run Kubernetes in production.', /learning it/]]);
   shown('teacher', ['I have used Kubernetes for our timetable.']);

@@ -9,9 +9,10 @@ const MODELS = Object.freeze({
   haiku: 'claude-haiku-5-5',
   sonnet: 'claude-sonnet-5-6',
   opus: 'claude-opus-5-6',
+  fable: 'claude-fable-5-2',
 });
 
-/** The first Claude Code that can use all three: https://code.claude.com/docs/en/model-config */
+/** The first Claude Code that can use all of them: https://code.claude.com/docs/en/model-config */
 export const LEAST_CLAUDE_CODE = '2.1.354';
 
 const TASKS = Object.freeze({
@@ -19,9 +20,12 @@ const TASKS = Object.freeze({
   match_answers: { model: MODELS.sonnet, effort: 'low', timeoutMs: 120_000 },
   read_form: { model: MODELS.sonnet, effort: 'low', timeoutMs: 180_000 },
   drive_form: { model: MODELS.sonnet, effort: 'low', timeoutMs: 90_000 },
-  first_answer: { model: MODELS.sonnet, effort: 'low', timeoutMs: 60_000 },
+  talk_answer: { model: MODELS.sonnet, effort: 'low', timeoutMs: 60_000 },
   first_pick: { model: MODELS.sonnet, effort: 'low', timeoutMs: 120_000 },
   first_meeting: { model: MODELS.opus, effort: 'medium', timeoutMs: 300_000 },
+  first_questions: { model: MODELS.opus, effort: 'low', timeoutMs: 120_000 },
+  first_answer: { model: MODELS.opus, effort: 'low', timeoutMs: 60_000 },
+  first_leads: { model: MODELS.opus, effort: 'low', timeoutMs: 120_000 },
   read_alert: { model: MODELS.sonnet, effort: 'low', timeoutMs: 180_000 },
   read_job: { model: MODELS.sonnet, effort: 'medium', timeoutMs: 180_000 },
   research: { model: MODELS.sonnet, effort: 'medium', timeoutMs: 600_000, web: true },
@@ -40,8 +44,11 @@ const TASKS = Object.freeze({
   interview_question: { model: MODELS.opus, effort: 'low', timeoutMs: 120_000 },
 });
 
-export function modelFor(task) {
+/** The steps of the first meeting. Fable takes them when somebody turned that on in Settings (`fableNow` in account.mjs), and Opus when Fable is not there. */
+export const canBeFable = (task) => /^first_(?:meeting|questions|answer|leads)$/.test(task);
+
+export function modelFor(task, { fable = false } = {}) {
   const entry = TASKS[task];
   if (!entry) throw new Error(`Unknown agent task "${task}". Known tasks: ${Object.keys(TASKS).join(', ')}`);
-  return entry;
+  return fable ? { ...entry, model: MODELS.fable } : entry;
 }

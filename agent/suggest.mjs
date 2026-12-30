@@ -1,5 +1,5 @@
 /** An answer I suggest they give. They may say it word for word to someone who checks, so each sentence comes with the words it rests on, copied from what they gave me, and code holds it to them. */
-import { problems, saysMore, saysTheyDid, standsIn } from './grounding.mjs';
+import { endedOtherwise, problems, saysMore, saysTheyDid, standsIn } from './grounding.mjs';
 import { list, shape } from './schema.mjs';
 import { gapIn } from '../web/src/lib/their-language.mjs';
 
@@ -29,6 +29,8 @@ function wrongWith({ says, from }, { asks_about: about }, { given, question, job
   const stray = from.find((quote) => !standsIn(quote, given));
   if (stray && !standsIn(stray, job)) return `"${stray}" in \`from\` is not in what they gave you.`;
   if (stray && theirs) return `"${stray}" in \`from\` is the company's, and "${says}" is about them. Say what the company wants in a sentence of its own.`;
+  const ended = endedOtherwise(says, given);
+  if (ended) return ended;
   // What they ask the interviewer says nothing about them.
   if (!theirs && /\?\s*$/.test(says)) return null;
   const free = about === 'how' ? /\b(?:would|could|should|might|can|expect)\b/.test(says) || !theirs : !from.length && ONLY_A_GAP.test(says);

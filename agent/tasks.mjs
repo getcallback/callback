@@ -17,7 +17,7 @@ import { draftFiles, publishCv, toldAfter, withTold, writeCv } from './cv.mjs';
 import { claudeIsAway } from './claude.mjs';
 import { mailWords } from './email.mjs';
 import { evaluateJob, run, saveReport } from './evaluate.mjs';
-import { planId } from './interview.mjs';
+import { planAgain, planId } from './interview.mjs';
 import { planLearning } from './grow.mjs';
 import { keepEdit } from './habits.mjs';
 import { loadJobs, viewOf } from './jobs.mjs';
@@ -88,10 +88,11 @@ function findJob(id) {
   return { job: { ...job, id, url: own.url, title: own.title, tracked: { ...job.tracked, report: own.n, status: own.status, date: own.date, score: own.score } }, post };
 }
 
-/** Study a job once. Doing it again needs `again`. */
-async function study(id, step, { again = false } = {}) {
+/** Study a job once. Doing it again needs `again`. `of`: the application this post belongs to, when they told me of it before I had the post. */
+async function study(id, step, { again = false, of = null } = {}) {
   const { job, post } = findJob(id);
-  const number = job.tracked?.report ?? null;
+  if (of) job.company = loadKit(of).company; // the row of their list has the name they gave
+  const number = of ?? job.tracked?.report ?? null;
   const kit = number ? loadKit(number) : null;
   if (kit?.evaluation && !again) return { ...kit, job, post };
   step(`Researching ${job.company || 'the job'}`);
@@ -243,7 +244,9 @@ const WORK = {
       return { alert };
     }
     const job = loadJobs(getCallbackRoot(), { years: yearsOfExperience() }).find((entry) => entry.ids.includes(added.job));
-    if (!added.known && job && viewOf(job) === 'best' && job.trust.verdict === 'verified') addWork({ kind: 'prepare', subject: job.id, label: `${job.company}: application`, input: { auto: true } });
+    // It is the post of an interview they have, so how they interview there is what matters now.
+    if (input?.n) addWork({ kind: 'evaluate', subject: added.job, label: `${loadKit(input.n).company}: study the job`, input: { n: input.n } });
+    else if (!added.known && job && viewOf(job) === 'best' && job.trust.verdict === 'verified') addWork({ kind: 'prepare', subject: job.id, label: `${job.company}: application`, input: { auto: true } });
     return { job: added.job, ...(added.known && { known: true }), ...(job && { name: `${job.title} at ${job.company}` }) };
   },
   /** A job alert they brought. It reads its own file, so it goes on where it stopped, and does what they asked for since. */
@@ -290,8 +293,9 @@ const WORK = {
     if (!loadKit(n).people && toLookFor(job.company)) addWork({ kind: 'people', subject: n, label: `${job.company}: who to write to`, input: { auto: true } });
     return { report: n };
   },
-  async evaluate(id, step) {
-    const { n, company, people, evaluation: { score, before } } = await study(id, step, { again: true });
+  async evaluate(id, step, input) {
+    const { n, company, people, evaluation: { score, before } } = await study(id, step, { again: true, of: input?.n });
+    if (input?.n) planAgain(input.n, getCallbackRoot());
     const report = String(Number(n));
     // They applied without me, so nothing of this was made on the way.
     if (!people && toLookFor(company) && (await applicationsNow()).find((entry) => entry.n === report)?.stage === 'applied') addWork({ kind: 'people', subject: report, label: `${company}: who to write to`, input: { auto: true } });

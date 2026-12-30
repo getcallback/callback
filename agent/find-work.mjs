@@ -221,6 +221,23 @@ async function readOne(id, root, gh) {
   return { id, name: repo.name, secret: !repo.own && repo.private !== false, words: await describe(repo) };
 }
 
+/** How many of their projects I look at when they only gave their address. Without a sign-in GitHub answers sixty times in an hour, and one project takes about twelve. */
+const AT_FIRST = 3;
+/** What anybody can see of theirs on GitHub: the projects that others liked most and the newest, as Claude is told of them. "" when there are none. */
+export async function publicWork(login, gh = publicly(login)) {
+  const theirs = [];
+  // shortcut: the 500 newest, because each page is one of the sixty. Their own can stand behind a hundred copies of other people's.
+  for (let page = 1, all = Array(100); page <= 5 && all.length === 100 && theirs.length < AT_FIRST; page += 1) {
+    all = JSON.parse(await gh(['api', `users/${login}/repos?sort=pushed&per_page=100&page=${page}`]));
+    theirs.push(...all.filter(({ fork, archived, size }) => !fork && !archived && size));
+  }
+  const best = theirs.sort((a, b) => b.stargazers_count - a.stargazers_count || String(b.pushed_at).localeCompare(String(a.pushed_at))).slice(0, AT_FIRST);
+  const read = await Promise.allSettled(best.map(async ({ full_name: name }) => { const repo = await onSite(name, gh); return `## ${repo.name}\n${await describe(repo)}`; }));
+  const open = read.flatMap(({ value }) => value ?? []);
+  if (best.length && !open.length) throw read[0].reason; // one that does not open is no reason to lose the others
+  return open.join('\n\n');
+}
+
 const LINK = /https?:\/\/[^\s<>"]*[^\s<>".,;:!?)\]']/gi;
 const LINKS = 3;
 /** Longer than this is a document they pasted, and its links are not what they are giving me. */

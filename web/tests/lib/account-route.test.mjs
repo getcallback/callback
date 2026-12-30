@@ -45,6 +45,28 @@ test("somebody who signed out is told so as soon as a step stops for it", { skip
   assert.deepEqual([await email(), await email("?fresh")], ["ira@example.com", null]);
 });
 
+test("the switch for Fable shows only on a plan that includes it, is off at first, and goes once the first meeting is over", { skip: process.platform === "win32" && "a script cannot stand in for a program there" }, async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), "callback-fable-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, "data"));
+  mkdirSync(path.join(root, "config"));
+  const plan = path.join(root, "plan");
+  writeFileSync(plan, "pro");
+  writeFileSync(path.join(root, "claude"), `#!/bin/sh\n[ "$1" = auth ] && { echo "{\\"loggedIn\\": true, \\"email\\": \\"ira@example.com\\", \\"subscriptionType\\": \\"$(cat '${plan}')\\"}"; exit; }\necho '99.0.0 (Claude Code)'\n`, { mode: 0o755 });
+  process.env.CALLBACK_ROOT = root;
+  process.env.PATH = `${root}${path.delimiter}${process.env.PATH}`;
+  const { GET, POST } = await import("../../src/app/api/account/route.ts");
+  const fable = async () => (await (await GET(new Request("http://127.0.0.1/api/account?fresh"))).json()).fable;
+  assert.equal(await fable(), null, "each call would cost extra there");
+  writeFileSync(plan, "ultra");
+  assert.deepEqual(await fable(), { on: false });
+  const turned = await POST(new Request("http://127.0.0.1/api/account", { method: "POST", body: JSON.stringify({ fable: true }) }));
+  assert.deepEqual((await turned.json()).fable, { on: true });
+  writeFileSync(path.join(root, "config", "profile.yml"), "candidate: {}\n");
+  writeFileSync(path.join(root, "portals.yml"), "");
+  assert.equal(await fable(), null);
+});
+
 test("a page knows who is signed in before it is drawn, without a look of its own", { skip: process.platform === "win32" && "a script cannot stand in for a program there" }, async (t) => {
   const root = mkdtempSync(path.join(tmpdir(), "callback-known-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));

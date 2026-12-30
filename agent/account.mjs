@@ -117,10 +117,12 @@ export async function isOld(root = getCallbackRoot()) {
   return tooOld(version) || version === readJson(refusedFile(root))?.version;
 }
 
-/** What Claude Code knows of the sign-in in use: whether there is one, and when it ends. It asks Claude Code on this computer, and nothing is sent. */
+/** The plans that Fable is part of: Max, Ultra and the premium seats of a team (claude.com/pricing, 30 December 2026). On any other plan each call costs extra, and `claude -p` does not ask first. */
+const WITH_FABLE = /max|ultra|premium/i;
+/** What Claude Code knows of the sign-in in use: whether there is one, when it ends, and whether Fable is part of its plan. It asks Claude Code on this computer, and nothing is sent. */
 const signIn = (root) => new Promise((resolve) => {
   execFile('claude', ['auth', 'status', '--json'], { env: claudeEnv(process.env, root), timeout: 15_000, windowsHide: true }, (_err, out) => {
-    try { const { loggedIn, loginExpiresAt = null } = JSON.parse(out); resolve({ on: loggedIn === true, ends: loginExpiresAt }); } catch { resolve({ on: false, ends: null }); }
+    try { const { loggedIn, loginExpiresAt = null, subscriptionType, planTier } = JSON.parse(out); resolve({ on: loggedIn === true, ends: loginExpiresAt, fable: loggedIn === true && WITH_FABLE.test(`${subscriptionType} ${planTier}`) }); } catch { resolve({ on: false, ends: null, fable: false }); }
   });
 });
 export const signedIn = async () => (await signIn()).on;
@@ -135,3 +137,18 @@ export async function signedInAgain(root = getCallbackRoot()) {
   const { on, ends } = await signIn(root);
   return on && ends !== null && ends !== readJson(refusedFile(root))?.ends;
 }
+
+/* Fable, for the first meeting. It is off until they turn it on in Settings. */
+const fableFile = (root) => path.join(root, 'data', 'fable.json');
+const FABLE_REST_MS = 864e5;
+export const planHasFable = async (root = getCallbackRoot()) => (await signIn(root)).fable;
+export const fableOn = (root = getCallbackRoot()) => readJson(fableFile(root))?.on === true;
+export const setFable = (on, root = getCallbackRoot()) => writeWhole(fableFile(root), `${JSON.stringify({ on })}\n`);
+/** When Claude last said that Fable is used up or not there, or null. After a day I ask it again. */
+export function fableAway(root = getCallbackRoot()) {
+  const { on, away } = readJson(fableFile(root)) ?? {};
+  return on === true && Date.now() - Date.parse(away) < FABLE_REST_MS ? away : null;
+}
+export const setFableAway = (root = getCallbackRoot()) => { if (fableOn(root)) writeWhole(fableFile(root), `${JSON.stringify({ on: true, away: new Date().toISOString() })}\n`); };
+/** Is this one for Fable? The plan is asked each time, because they can use another account since. */
+export const fableNow = async (root = getCallbackRoot()) => fableOn(root) && !fableAway(root) && planHasFable(root);

@@ -151,6 +151,12 @@ test('start with the round that is booked, then the next one, then the weakest',
   assert.equal(startWith(likely, { practised: [...all, { round: 'lld', score: 4.5 }] }).id, 'design'); // the latest try counts
 });
 
+test('an interview with a day is a talk with people, and an online test only when the company says so', () => {
+  const first = (post, unnamed = true) => { const { id, why } = startWith(likelyRounds({ track: 'backend', level: 'early', post }), { unnamed }); return [id, why]; };
+  assert.deepEqual([first(''), first('', false)[0]], [['dsa', 'I do not know which round it is, so this is my guess.'], 'test']);
+  assert.equal(first('## Interview process\n\n1. Online test on HackerRank\n2. Technical interview\n3. Hiring manager')[0], 'test');
+});
+
 test('a technique they missed comes back, but not straight away', () => {
   const [first, second, third] = [nextPattern([], 'mid'), 'sliding window', 'two pointers'];
   assert.equal(first, 'counting with a hash map');

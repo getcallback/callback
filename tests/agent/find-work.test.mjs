@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
 import { ClaudeLimitError } from '../../agent/claude.mjs';
-import { findAgain, findWork, inFolder, onGithub, saidWith, startFinding, viewFound, withLinks, withoutKeys } from '../../agent/find-work.mjs';
+import { findAgain, findWork, inFolder, onGithub, publicWork, saidWith, startFinding, viewFound, withLinks, withoutKeys } from '../../agent/find-work.mjs';
 import { addFound, loadFound, settleFound } from '../../agent/found.mjs';
 import { viewTalk } from '../../agent/talk.mjs';
 import { listWork } from '../../agent/work.mjs';
@@ -35,6 +35,28 @@ const line = (over) => ({ n: 1, gain: 3, section: 'Projects', role: null, title:
 const says = (over = {}) => ({ seen: [{ n: 1, what: 'A room finder' }], entries: [], stories: [], questions: [], ...over });
 /** Claude, who answers once: the check of the caller decides whether that stands. */
 const claude = (made, calls = []) => async (call) => { calls.push(call); const wrong = call.check(made, 0); if (wrong) throw new Error(wrong); return made; };
+
+test('from an address alone I read the best three of their own public projects, and never one of somebody else', async () => {
+  const names = (n, over = {}) => ({ name: n, full_name: `mira/${n}`, owner: { login: 'mira' }, stargazers_count: 0, pushed_at: '2026-01-01', size: 9, fork: false, archived: false, description: `About ${n}`, ...over });
+  const repos = [names('newest', { pushed_at: '2026-11-01' }), names('copied', { fork: true, stargazers_count: 900 }), names('kite', { stargazers_count: 40 }), names('empty', { size: 0 }), names('older'), names('old', { pushed_at: '2020-01-01' })];
+  const asked = [];
+  const gh = async ([, ...args]) => {
+    const address = args.find((one) => !one.startsWith('-'));
+    asked.push(address);
+    if (address === 'user') return '{"login":"mira"}';
+    if (address.startsWith('users/')) return JSON.stringify(repos);
+    if (/^repos\/mira\/[a-z]+$/.test(address)) return JSON.stringify(repos.find(({ full_name: name }) => address.endsWith(name)));
+    if (address.includes('/git/trees/')) return JSON.stringify({ tree: [{ type: 'blob', path: 'README.md' }] });
+    if (address.includes('/contents/')) return `Notes of ${address.split('/')[2]}. password: hunter22222`;
+    return '[]';
+  };
+  const words = await publicWork('mira', gh);
+  assert.deepEqual(words.match(/^## .*/gm), ['## kite', '## newest', '## older']);
+  assert.match(words, /Notes of kite/);
+  assert.doesNotMatch(words, /hunter/);
+  assert.ok(!asked.some((address) => address.includes('copied')));
+  assert.equal(await publicWork('mira', async () => '[]'), '');
+});
 
 test('a folder is listed by its repositories and documents, without what tools made, hidden folders and my own', async (t) => {
   const { mine, work } = home(t);
@@ -163,4 +185,19 @@ test('two that write what I found at the same moment lose nothing', async (t) =>
     for (let i = 0; i < 8; i++) addFound({ stories: [{ title: '${who} ' + i }] }, ${JSON.stringify(mine)});`]);
   await Promise.all(['the page', 'the worker', 'the talk'].map(add));
   assert.equal(loadFound(mine).stories.length, 24); // few enough that nobody waits five seconds for a turn on a slow disk
+});
+
+test('a hundred copies of other projects do not hide their own, and one that does not open takes no other with it', async () => {
+  const repo = (name, over) => ({ name, full_name: `mira/${name}`, owner: { login: 'mira' }, stargazers_count: 0, pushed_at: '2026-01-01', size: 9, fork: false, archived: false, ...over });
+  const repos = [...Array.from({ length: 100 }, (_, i) => repo(`copy${i}`, { fork: true })), repo('kite'), repo('closed')];
+  const gh = (shut) => async ([, ...args]) => {
+    const address = args.find((one) => !one.startsWith('-'));
+    if (shut.some((name) => address === `repos/mira/${name}`)) throw new Error('GitHub: 403');
+    if (address.startsWith('users/')) { const page = Number(address.match(/&page=(\d+)/)?.[1] ?? 1); return JSON.stringify(repos.slice((page - 1) * 100, page * 100)); }
+    if (/^repos\/mira\/[a-z]+$/.test(address)) return JSON.stringify(repos.find(({ full_name: name }) => address.endsWith(name)));
+    if (address.includes('/git/trees/')) return JSON.stringify({ tree: [{ type: 'blob', path: 'README.md' }] });
+    return address.includes('/contents/') ? 'Notes' : address === 'user' ? '{"login":"mira"}' : '[]';
+  };
+  assert.deepEqual((await publicWork('mira', gh(['closed']))).match(/^## .*/gm), ['## kite']);
+  await assert.rejects(publicWork('mira', gh(['kite', 'closed'])), 'and when none opens they are told');
 });

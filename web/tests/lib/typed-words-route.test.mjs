@@ -9,8 +9,8 @@ import { fileURLToPath } from "node:url";
 import "../helpers/web-ts-alias-loader.mjs";
 import { makeDemo } from "../../../agent/demo.mjs";
 import { loadKit, saveKit } from "../../../agent/kits.mjs";
-import { matchFields } from "../../src/lib/apply/match-answers.mjs";
 import { standIn } from "../../../tests/agent/stand-in.mjs";
+import { matchFields } from "../../src/lib/apply/match-answers.mjs";
 
 process.chdir(fileURLToPath(new URL("../..", import.meta.url))); // the app finds the agent from the folder it runs in
 
@@ -67,7 +67,7 @@ test("what they typed is never cut: too much of it is refused with how much I ca
     const res = await (await import(`../../src/app/api/${route}/route.ts`))[method](new Request("http://127.0.0.1/", { method, body: JSON.stringify(body) }));
     return [res.status, (await res.json()).error?.match(/I can take ([\d,]+) characters/)?.[1]];
   };
-  writeFileSync(path.join(root, "data", "first-meeting.json"), JSON.stringify({ cv: { markdown: "x" }, fixes: [] })); // a first meeting that is not over
+  writeFileSync(path.join(root, "data", "first-meeting.json"), JSON.stringify({ source: "x", cv: { markdown: "x" }, fixes: [] })); // a first meeting that is not over
   const rounds = `Coding, then system design. ${"They said more. ".repeat(400)}`.trim();
   assert.deepEqual(await send("interviews", "POST", { do: "correct", n: "1", told_rounds: rounds }), [200, undefined]);
   assert.equal(loadKit("1", root).told_rounds, rounds, "a long one is kept whole");
@@ -81,6 +81,7 @@ test("what they typed is never cut: too much of it is refused with how much I ca
     ["you/work", "PATCH", { part: "Work Experience", title: "x", was: "x", text: long.repeat(4) }, "60,000"],
     ["start", "POST", { do: "fix", words: long }],
     ["start", "POST", { do: "cv", text: long.repeat(4) }, "60,000"],
+    ["start", "POST", { do: "door", kind: "job", post: long.repeat(4) }, "60,000"],
     ["corrections", "POST", { kind: "not_real", company: "Mock Metals", line: long }, "200"],
     ["work", "POST", { kind: "letter", subject: "x", input: { wish: long.repeat(4) } }, "60,000"],
     ["work", "POST", { kind: "ask", subject: "x", input: { said: long } }],
@@ -110,6 +111,47 @@ test("the same correction from two windows is told once, until it is in their CV
   assert.deepEqual(await after({ words, on: "2026-12-24" }), [200, 2]);
   started = JSON.parse(readFileSync(file, "utf8")).working.introduce.pid;
   assert.notEqual(started, process.pid);
+});
+
+test("an answer on the introduction is kept with what I asked, in my own words and not as the page shows them", async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), "callback-asked-"));
+  t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 10 }));
+  process.env.CALLBACK_ROOT = root;
+  mkdirSync(path.join(root, "data"));
+  const file = path.join(root, "data", "first-meeting.json"), asked = 'Is "Kite" the name of the company?';
+  writeFileSync(file, JSON.stringify({ source: "x", cv: { markdown: "# CV -- Ira Sample", check: [asked] }, intro: { text: "x", proof: "x", unsure: [], tracks: ["ai"], own: null, country: "India", city: "Pune", cities: ["Pune"], years: 4, jobs: [], employer: null, pay: [3_000_000], questions: [] }, plan: { questions: [], limits: [] }, fixes: [], answers: {}, details: {}, working: {}, problems: {} }));
+  const [{ GET, POST }] = [await import("../../src/app/api/start/route.ts")];
+  const shown = (await (await GET()).json()).intro.unsure[0];
+  assert.notEqual(shown, asked);
+  const send = (answers) => POST(new Request("http://127.0.0.1/", { method: "POST", body: JSON.stringify({ do: "fix", answers }) }));
+  assert.equal((await send([{ words: "a ".repeat(15_000), asked: shown }])).status, 400);
+  const view = await (await send([{ words: "That is right.", asked: shown }])).json();
+  const { fixes, working } = JSON.parse(readFileSync(file, "utf8"));
+  assert.deepEqual([view.intro.unsure, fixes[0].asked, Object.keys(working)], [[], [asked], []]);
+});
+
+test("the pay and the lowest go in one press, and what they say of a real job is kept with the meeting", async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), "callback-pay-"));
+  t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 10 }));
+  process.env.CALLBACK_ROOT = root;
+  mkdirSync(path.join(root, "data"));
+  const file = path.join(root, "data", "first-meeting.json");
+  writeFileSync(file, JSON.stringify({ source: "x", cv: { markdown: "# CV -- Ira Sample", check: [] }, intro: { text: "x", proof: "x", unsure: [], tracks: ["ai"], own: null, country: "India", city: "Pune", cities: ["Pune"], years: 4, jobs: [], employer: null, pay: [3_000_000] }, agreed: "x", fixes: [], answers: {}, details: {}, working: {}, problems: {}, posts: { j1: { id: "j1", ids: ["j1"], title: "AI Engineer", company: "Kite", words: "AI Engineer at Kite" } } }));
+  const { POST } = await import("../../src/app/api/start/route.ts");
+  const post = async (body) => { const res = await POST(new Request("http://127.0.0.1/", { method: "POST", body: JSON.stringify(body) })); return [res.status, JSON.parse(readFileSync(file, "utf8"))]; };
+  const [status, { answers }] = await post({ do: "answer", id: "pay", picked: ["₹40 lakh fixed"], said: "", lowest: { picked: [], said: "34 LPA", from: null } });
+  assert.deepEqual([status, answers.pay.picked, answers.lowest.said], [200, ["₹40 lakh fixed"], "34 LPA"]);
+  const [crossed, after] = await post({ do: "answer", id: "pay", picked: ["₹40 lakh fixed"], said: "", lowest: { picked: [], said: "50 LPA" } });
+  assert.deepEqual([crossed >= 400, after.answers.lowest.said], [true, "34 LPA"]);
+  assert.ok((await post({ do: "answer", id: "pay", picked: [], said: "", lowest: { picked: [], said: "x".repeat(50_000) } }))[0] >= 400);
+  // All rows of a page go together, each under the question as they saw it.
+  const rows = (asked) => post({ do: "answer", rows: [{ id: "next:level", asked: "A step up, or the same level?", picked: ["A step up"], said: "", from: null }, { id: "next:companies", asked, picked: [], said: "Zerodha", from: null }] });
+  const [refused, none] = await rows("Which company do you like?");
+  assert.deepEqual([refused, none.answers["next:level"]], [409, undefined]);
+  const [kept, page] = await rows("Is there a company you dream of?");
+  assert.deepEqual([kept, page.answers["next:level"].picked, page.answers["next:companies"].said], [200, ["A step up"], "Zerodha"]);
+  const [said, { posts }] = await post({ do: "post", id: "j1", want: false, why: "No startups" });
+  assert.deepEqual([said, posts.j1.want, posts.j1.why], [200, false, "No startups"]);
 });
 
 test("what they promised is kept when they say that they sent the note it stands in, and Undo brings it back", async (t) => {
