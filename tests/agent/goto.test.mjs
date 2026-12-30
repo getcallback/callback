@@ -1,6 +1,7 @@
 /** What a paste is, decided by fixed rules. Every person and company here is made up. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { looksLikeAlert } from '../../agent/alert.mjs';
 import { whatIsIt } from '../../agent/goto.mjs';
 import { jobId } from '../../agent/job-reads.mjs';
 import { cpuMs } from '../helpers/cpu-ms.mjs';
@@ -138,4 +139,10 @@ test('an email of empty lines or signs is read at once, and does not hold every 
     is(`Hello${line.repeat(12_000)}x`);
     assert.ok(cpuMs() - began < 500, JSON.stringify(line));
   }
+});
+
+test('a Notion page can be anything, so its link alone makes no job and no job alert', () => {
+  const pages = ['Prep-14014db36db3494f94ea8da604ee3ecb', 'Benefits-24014db36db3494f94ea8da604123456', 'Handbook-34014db36db3494f94ea8da604654321'].map((page) => `https://acme.notion.site/${page}`);
+  assert.equal(looksLikeAlert({ text: 'Hi Tara, here are our prep guide, benefits and handbook. See you on Friday, Sam', links: pages }), false);
+  assert.deepEqual(whatIsIt({ text: pages[0] }, { applications: [], jobs: [], root: '/nowhere' }).places.map(({ to }) => to), ['add', 'work'], 'it can be their own work');
 });

@@ -156,6 +156,12 @@ refused:
   - { name: StepStone and Totaljobs, hosts: [stepstone, totaljobs.com], why: They answer software with a refusal. }
   - { name: The Hub, hosts: [thehub.io], why: 'Its terms: nobody may copy or save its content without written consent.' }
   - { name: MyCareersFuture, hosts: [mycareersfuture.gov.sg], why: 'Its terms: no link to it, no copy and no part of it in a retrieval system without written permission.' }
+  - { name: GermanTechJobs and DevITjobs, hosts: [germantechjobs.de, swissdevjobs.ch, devitjobs.uk, devitjobs.nl, devitjobs.com, devitjobs.jobcopilot.com], why: 'Every address, the feeds too, leads to a page to sign up, and robots.txt there closes the whole site.' }
+  - { name: JustJoin, hosts: [justjoin.it], why: 'Its terms, 11.3: nobody may take data from it automatically without written consent. robots.txt closes /api.' }
+  # Its terms could not be opened on 2026-12-30.
+  - { name: NoFluffJobs, hosts: [nofluffjobs.com], why: 'robots.txt closes /api and /posting, where its jobs are read from.' }
+  # The pages people publish with Notion. The company Notion has its own jobs on Ashby, so its name and notion.com are not here.
+  - { name: Notion Sites, hosts: [notion.site, notion.so, app.notion.com], why: 'The terms of Notion forbid any robot or other automatic device that collects information from it.' }
   # Investor boards of Accel, Antler, General Catalyst, Khosla, Insight and 3one4.
   - { name: Getro, provider: getro, hosts: [getro.com, jobs.accel.com, careers.antler.co, jobs.generalcatalyst.com, jobs.khoslaventures.com, jobs.insightpartners.com, jobs.3one4capital.com], why: 'robots.txt on api.getro.com closes every address, and the terms forbid crawling by hand or by machine. Read the companies on their own boards.' }
   # Investor boards of Peak XV, Lightspeed, Sequoia, a16z, Bessemer and Chiratae.

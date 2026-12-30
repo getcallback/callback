@@ -457,7 +457,7 @@ For an employer without a public API, or whose API closes itself to software, su
 
 ## Evaluated, not supported
 
-These boards carry software jobs, and Callback may not or cannot read them.
+These boards carry software jobs, and Callback may not or cannot read them, or gains too little from it.
 Recorded here so that nobody repeats the same investigation from scratch.
 
 | Board | Reason | Evaluated |
@@ -466,10 +466,12 @@ Recorded here so that nobody repeats the same investigation from scratch.
 | hiring.cafe (`hiringcafe.com`, global) | Three requests were tested: the home page, the `/jobs` listing and the `/api/search-jobs` endpoint the site's search calls. Each answered HTTP 403 with `cf-mitigated: challenge`. | 2026-11-08 |
 | Glassdoor (global) | Reading this board requires Playwright **plus `playwright-stealth`** (active bot-detection evasion) to get any content — out of scope on both technical and ethical grounds, independent of `robots.txt`. | 2026-08-26 |
 | Dice (global) | Same failure mode as Glassdoor: reading it needs stealth-mode browser automation despite Dice's own docs describing it as static HTML. | 2026-08-26 |
+| Arbeitnow (Germany, UK, France, Switzerland, Netherlands) | Its API is open to programs, with a link back. Of 591 software and data jobs, 524 were in the open job index and 26 were from agencies, other boards or other work. It dates all within a week, also 178 that the index dates over 60 days back. | 2026-12-30 |
 
-A board stays out when it carries no jobs for software or AI engineers, when a
-login, a CAPTCHA or a bot check is in the way, when its operator asks Callback
-not to read it, and when its `robots.txt` closes the listing to everyone.
+A board stays out when it carries no jobs for software or AI engineers, when it
+adds fewer than 50 to those of the open job index, when a login, a CAPTCHA or a
+bot check is in the way, when its operator asks Callback not to read it, and
+when its `robots.txt` closes the listing to everyone.
 
 ## Refused by name
 
