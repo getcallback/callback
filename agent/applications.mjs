@@ -232,6 +232,8 @@ export function loadApplications(root = getCallbackRoot(), { followUps = new Map
   const reportOf = (row) => row.report?.match(/\[(\d+)\]/)?.[1] ?? null;
   const { rows } = loadTrackerRows(root);
   const [wroteTo, keyOf, asks, strangers] = [askedLast(root, today), loadNameBook(root), placesAsked(root), writesFirst(root)];
+  /** At a client of their employer a note can reach their manager. */
+  const clients = new Set(strangers ? (readJson(path.join(root, 'data', 'companies.json')) ?? []).filter(({ client }) => client).map(({ name }) => keyOf(name)) : []);
   // Of two jobs they signed for, the newest is the one they take.
   const signings = rows.filter((row) => /^hired$/i.test(row.status) && !(reportOf(row) && seeKit(reportOf(row), root)?.settle?.looking));
   const line = signings.length > 1 ? signedOn(root) : new Map();
@@ -314,9 +316,11 @@ export function loadApplications(root = getCallbackRoot(), { followUps = new Map
     const unread = unsaved(kit?.replies);
     const wrote = Boolean(unread);
     const newest = kit?.messages?.[0];
-    const { sent, word, heard, asked: request, draft: newestDraft, owes: waiting } = standing(kit, entry);
+    const all = standing(kit, entry);
+    const { sent, heard } = all;
+    // A test that came after the offer has its own place, so what is owed here is owed to the offer.
     const ofOffer = stage === 'offer' ? besideOffer(kit, entry, false) : null;
-    const draft = ofOffer ? ofOffer.draft : newestDraft;
+    const { word, asked: request, draft, owes: waiting } = ofOffer ?? all;
     // An answer from before an interview has nothing left to settle once it is over, whatever comes after it.
     const about = request ?? word ?? draft;
     const reading = stage === 'offer' && !offer && listWork(root).filter(isWork('offer', n)).some((item) => UNDER_WAY.test(item.status));
@@ -348,7 +352,7 @@ export function loadApplications(root = getCallbackRoot(), { followUps = new Map
     const weak = stage === 'ready' && kit?.cv?.review?.advance === 'no'; // I read the CV as they would, and they would say no
     const hope = who ? askedAt(who, job?.read?.closes_on, today) : null;
     // Not when it closes before they may answer.
-    const first = stage === 'ready' && !doubt && !weak && !asks.has(keyOf(plainName(row.company))) && !(job?.read?.closes_on <= plus(today, GIVE_THEM)) ? writeBefore(kit, job?.known, strangers && !wantsNoNotes(url && loadPost(jobId(url), root))) : null;
+    const first = stage === 'ready' && !doubt && !weak && !asks.has(keyOf(plainName(row.company))) && !(job?.read?.closes_on <= plus(today, GIVE_THEM)) ? writeBefore(kit, job?.known, strangers && !clients.has(keyOf(plainName(row.company))) && !wantsNoNotes(url && loadPost(jobId(url), root))) : null;
     return {
       n, row: String(row.num), report_link: row.report, job_id: url ? jobId(url) : null, url, company: plainName(row.company), title: row.role, date: row.date, applied, dated: Boolean(entry?.appliedDate), unsent: entry?.appDateSource === 'evaluation-date-fallback' && !/^applied$/i.test(row.status), status: row.status, score, words: score === null ? null : fitWords(score),
       stage, next: nextStep({ stage, status: at, score, skip, due: due && message.purpose, offered: Boolean(kit?.offer), spoken, ask_letter, reading, doubt, late, test, wrote, been, untrue, signed_with, owes: owes && (kit.interview_on !== today || been), called, scam, asked: hope, no_answer, keeps: Boolean(kit?.keeps), promised: promised.length > 0, weak, write_first: first, stops: Boolean(message?.stop) }), weak, doubt, skip, late, untrue, written: kit?.cv ? 'cv' : kit?.letter ? 'letter' : null, yours: isYours({ stage, status: at, due: lapsed({ due, message }, today) ? null : due, test: longPast(test?.on, today) ? null : test, wrote, been, owes, scam, asked: hope, signed_with, theirs: theirs || (longPast(answer_by, today) && !(kit.interview_on >= today)), promised: promised.some(({ by }) => !longPast(by, today)) }), promised, check, signed_with, staying: Boolean(signed_with) && staying, keeps: Boolean(kit?.keeps), due, message, test, wrote, passed: unread ? passedIn(unread, today) : null, ...(called && { called }), owes, scam, asked: hope, sent: sent.map(({ num, date, notes }) => ({ num, date, ...(notes === TEST_REPLY && { test: true }) })), waits, meets, may_be_no_show: /^interview$/i.test(at) && !scam && !signed_with && !kit?.out_since && mayBeNoShow(kit ?? {}, today, Date.now(), entry) && (kit.interview_on >= plus(today, -1) || /^(?:thank_you|chase)$/.test(asks_for?.purpose)), draft: draft?.at ?? null, test_reply: (ofOffer && test && besideOffer(kit, entry, true).draft?.at) || null, drafted, unanswered, question: kit?.evaluation?.ask_first?.[0] ?? null, found: found?.what ?? null, here: 1, after: null, rescored: job?.rescored ?? null, late_why: !late ? null : past ? 'Its closing date has passed, though the page was still up.' : 'I have not opened its page for more than two months.', closing: stage === 'closed' ? null : late ? past ? 'Its closing date has passed' : 'It may have closed' : job?.closing ?? null, off, ahead, met: kit?.met ? { on: kit.met.on, round: kit.met.round } : null, interview_on: kit?.interview_on ?? null, ...(kit?.interview && kit.interview.on === kit.interview_on ? { interview_at: kit.interview.at, interview_there: kit.interview.there ?? null, interview_round: kit.interview.round } : { interview_at: null, interview_there: null, interview_round: null }), clash: null, first: Boolean(kit?.first), has_cv: Boolean(kit?.cv),

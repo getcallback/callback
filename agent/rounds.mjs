@@ -221,7 +221,7 @@ export function levelOf(title, years) {
 const SAID = [
   ['recorded', /\bone-way\b|\bone way (?:video|interview)|\bpre-?recorded\b|\bhire ?vue\b|\basync(?:hronous)? (?:video|interview)|\brecorded (?:video |ai )?(?:interview|questions|answers)|\brecord (?:your|a few|some|short) (?:short |video )?(?:answers?|videos?)|\b(?:ai|virtual|automated) interviewer\b|\bai[- ](?:led|powered|voice|video|driven) (?:video |voice )?interview|\binterview(?:ed)? by an ai\b/],
   // Tools that they use. A talk with an AI, or with an engineer of AI, is another round.
-  ['withai', /\bai[- ](?:native|enabled|assisted|augmented) (?:\w+ )?(?:interview|round|session|exercise|coding|programming|development)|\b(?:with|using|use)\b(?: [\w'’]+){0,3} (?:ai (?:coding |developer )?tools?|ai coding (?:assistants?|agents?)|cursor|claude code|copilot|codex|windsurf)\b|\bhow you (?:use|work with|code with|build with) ai\b|\b(?:your|live) ai (?:workflow|setup)\b|\bai fluency\b/],
+  ['withai', /\bai[- ](?:native|enabled|assisted|augmented) (?:\w+ )?(?:interview|round|session|exercise|coding|programming|development)|\b(?:with|using|use)\b(?: [\w'’]+){0,3} (?:ai (?:coding |developer )?tools?|ai coding (?:assistants?|agents?)|(?<!\b(?:a|the|database|db|sql) )cursor(?! (?:team|handling))|claude code|copilot|codex|windsurf)\b|\bhow you (?:use|work with|code with|build with) ai\b|\b(?:your|live) ai (?:workflow|setup)\b|\bai fluency\b/],
   ['recruiter', /recruiter|talent (?:partner|acquisition|team)|(?:phone|intro(?:ductory)?|screening|first|exploratory) call|phone screen/], ['test', /online (?:\w+ )?(?:assessment|test|challenge)|\boa\b|hacker ?rank|codility|hacker ?earth|codesignal|mettl|aptitude|coding test|timed test|screening test/], ['sql', /\bsql\b|data model/],
   ['build', /machine coding|(?:front.?end|\bui\b|react|component|app|screen).{0,30}(?:build|coding|exercise|challenge)|build an? .{0,30}(?:component|page|screen|widget)/],
   ['lld', /low.?level|\blld\b|object.?oriented|\bood\b|class design/], ['debug', /debug|\bbug[ -]?(?:squash|bash|hunt|fix)|fix(?:ing)? (?:a|the) bug|\bre-?engineering\b|code (?:review|comprehension|reading)|(?:\bpr|(?:pull|merge) request) review|reading code|codebase navigation|existing code|troubleshoot|incident|outage/],
@@ -238,19 +238,25 @@ const ruledOut = (words) => (words.toLowerCase().match(NOT) ?? []).some((part) =
 /** "A call of 30 minutes" with no word on what it is about is the first one. */
 const SHORT_CALL = /\bcall of (?:about )?\d+|\b\d+[- ]?min(?:ute)?s?[- ](?:\S+ )?call\b/;
 const ONE_WITH_CODING = ['test', 'sql', 'build', 'lld', 'debug', 'dsa', 'withai'];
-/** "Using AI tools is not allowed." */
-const BANS_AI = /\bai\b.*\b(?:not|cannot|never|prohibited|forbidden|banned|disqualif\w+)\b|n['’]t\b.*\bai\b/i;
+/** "Using AI tools is not allowed.", "Avoid Copilot." The second half stands before the tool and is heard only close to it, or a "not" about something else would count. */
+const TOOL = String.raw`\b(?:ai|cursor|copilot|codex|claude|chatgpt|windsurf)\b`;
+const REFUSED = String.raw`\b(?:prohibited|forbidden|banned|disallowed|disqualif\w+|reject\w*|(?:switched|turned) off|disabled|(?:not|never) (?:be )?(?:allowed|permitted|accepted|used))\b`;
+const BANS_AI = new RegExp(String.raw`${TOOL}.{0,120}(?:${REFUSED}|\b(?:not|cannot|never)\b)|(?:n['’]t|\b(?:cannot|refrain\w*|avoid\w*|ban(?:s|ned)?|prohibit\w*|forbid\w*|disallow\w*)\b).{0,60}${TOOL}`, 'i');
+/** The same, said after a list: "Using Copilot, Cursor or other assistants leads to a rejection." */
+const REFUSES_ALL = new RegExp(`${TOOL}.{0,160}${REFUSED}`, 'i');
+/** "We may use AI tools to support parts of the hiring process, such as reviewing applications." That is their own use of it. */
+const THEIR_AI = /\bai\b.{0,80}?\b(?:(?:hiring|recruit\w+|selection|application) process|(?:review|screen|assess|analy[sz]|evaluat|sort|rank|summari[sz])\w*\s+(?:[\w-]+ ){0,2}?(?:applications?|applicants?|candidates?|resum[eé]s?|cvs?|responses)\b)/i;
+const theirAi = (line) => THEIR_AI.test(line) && !/\byou\b.*\bai\b/i.test(line);
 /** "System design with the CTO" says who is there, and not what it is about. */
 const WITH_ONE = /(?:\bwith\b|\().*(?:manager|founder|\bcto\b|head of|director|\bvp\b)/;
 /** The rounds one line names, in the order it names them. "Coding on data structures" is one round, not two. */
-function heard(line, track) {
+function heard(line, track, noAi = false) {
   const words = line.toLowerCase().replace(NOT, ' ');
-  const found = SAID.map(([id, re]) => ({ id, at: words.search(re) })).filter(({ at }) => at >= 0).sort((a, b) => a.at - b.at)
+  const found = SAID.map(([id, re]) => ({ id, at: words.search(re) })).filter(({ id, at }) => at >= 0 && !(id === 'withai' && (noAi || BANS_AI.test(line) || theirAi(line)))).sort((a, b) => a.at - b.at)
     // What a frontend or mobile interview calls machine coding is a build. Everywhere else it is classes and methods.
     .map(({ id }) => (id === 'build' && /machine coding/.test(words) && !['frontend', 'fullstack', 'mobile'].includes(track) ? 'lld' : id));
   if (!found.length && SHORT_CALL.test(words) && !/\bwith\b/.test(words)) return ['recruiter'];
   return found.filter((id) => {
-    if (id === 'withai') return !BANS_AI.test(line);
     if (id === 'recruiter') return !found.includes('recorded');
     if (id === 'coding') return !found.some((other) => ONE_WITH_CODING.includes(other));
     if (id === 'behaviour') return !found.some((other) => ['people', 'recorded'].includes(other));
@@ -263,7 +269,10 @@ function heard(line, track) {
 /** Each round named in some text, in its order, with the words that named it. */
 export function roundsIn(text, track) {
   const found = new Map();
-  for (const line of text.split(/\n|(?<=[.;])\s+|,(?!\s*(?:our|the|who)\b)\s*(?:and |then )?|\bthen\b|->|→/)) for (const id of heard(line, track)) if (!found.has(id)) found.set(id, bare(line));
+  for (const whole of text.split(/\n|(?<=[.;])\s+/)) {
+    const noAi = REFUSES_ALL.test(whole) || theirAi(whole);
+    for (const line of whole.split(/,(?!\s*(?:our|the|who)\b)\s*(?:and |then )?|\bthen\b|->|→/)) for (const id of heard(line, track, noAi)) if (!found.has(id)) found.set(id, bare(line));
+  }
   return [...found].map(([id, said]) => ({ id, said }));
 }
 
@@ -274,9 +283,9 @@ const hiringPart = (post) => {
 };
 
 /** Work with AI tools that write code, asked for anywhere in a post: "daily use of Cursor or Claude Code". Building AI is another thing, and so is a post that sells such a tool. */
-const WANTS_AI = /(?:(?<!\b(?:customers|users|clients|companies|developers) )\b(?:use|using)\b|\b(?:work(?:ing)?|experienced?|comfortable|familiar(?:ity)?|fluen(?:t|cy)|proficien(?:t|cy)|cod(?:e|ing)|build(?:ing)?|ship(?:ping)?) (?:with|in)\b)[^.;\n]{0,60}?(?:\bai (?:coding |developer |dev )?tools?\b|\b(?:ai )?coding (?:assistants?|agents?)\b|\bcursor\b(?![- ](?:based|pagination))|\bclaude code\b|\bgithub copilot\b|\bwindsurf\b)|\bai[- ](?:native|assisted|augmented) (?:engineer(?:s|ing)?|development|coding|programming)\b/i;
+const WANTS_AI = /(?:(?<!\b(?:customers|users|clients|companies|developers) )\b(?:use|using)\b|\b(?:work(?:ing)?|experienced?|comfortable|familiar(?:ity)?|fluen(?:t|cy)|proficien(?:t|cy)|cod(?:e|ing)|build(?:ing)?|ship(?:ping)?) (?:with|in)\b)[^.;\n]{0,60}?(?:\bai (?:coding |developer |dev )?tools?\b|\b(?:ai )?coding (?:assistants?|agents?)\b|(?<!\b(?:a|the|database|db|sql) )\bcursor\b(?![- ](?:based|pagination|handling|team))|\bclaude code\b|\bgithub copilot\b|\bwindsurf\b)|\bai[- ](?:native|assisted|augmented) (?:engineer(?:s|ing)?|development|coding|programming)\b/i;
 const bare = (line) => line.replace(/^\s*(?:[-*•]\s*|\d+[.):]\s*)+/, '').trim();
-const wantsAi = (post) => post.split(/\n|(?<=[.;])\s+/).filter((line) => WANTS_AI.test(line.toLowerCase().replace(NOT, ' ')) && !BANS_AI.test(line)).slice(0, 1).map((line) => ({ id: 'withai', said: bare(line) }));
+const wantsAi = (post) => post.split(/\n|(?<=[.;])\s+/).filter((line) => WANTS_AI.test(line.toLowerCase().replace(NOT, ' ')) && !BANS_AI.test(line) && !theirAi(line)).slice(0, 1).map((line) => ({ id: 'withai', said: bare(line) }));
 
 const ORDER = Object.keys(ROUNDS);
 const CLIP = 160;

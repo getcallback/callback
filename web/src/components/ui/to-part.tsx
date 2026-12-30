@@ -3,6 +3,12 @@
 import { useEffect } from "react";
 import { partNamed } from "@/lib/opened.mjs";
 
+/** As a link to it does, also when they were there before and folded it since: the address stays the same then, and the browser says nothing. */
+export function showPart(hash: string) {
+  if (location.hash === hash) dispatchEvent(new Event("hashchange"));
+  else location.hash = hash;
+}
+
 /** A link to a part of a page goes there once the page has loaded, and opens it when it is folded. A part they can see already stays where it is. */
 export function ToPart() {
   useEffect(() => {
@@ -16,9 +22,11 @@ export function ToPart() {
       if (folded || (arrived && !scrollY && el.getBoundingClientRect().top > innerHeight / 2)) (part && el.tagName !== "LI" ? part : el).scrollIntoView();
     };
     const changed = () => go(false); // the browser goes to an open part by itself
+    const pressed = ({ target }: MouseEvent) => { if (location.hash && (target as Element).closest?.("a")?.getAttribute("href") === location.hash) go(false); };
     go(true);
     addEventListener("hashchange", changed);
-    return () => removeEventListener("hashchange", changed);
+    addEventListener("click", pressed);
+    return () => { removeEventListener("hashchange", changed); removeEventListener("click", pressed); };
   }, []);
   return null;
 }

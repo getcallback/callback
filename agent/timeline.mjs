@@ -129,7 +129,7 @@ export function standing(kit, entry, counts = () => true) {
 }
 
 /** Does this reply answer their message about a test? */
-const forTest = (kit, { purpose, at }) => purpose === 'reply' && Boolean(kit.replies?.find((reply) => reply.answer && !reply.scam && reply.at <= at)?.test);
+const forTest = (kit, { purpose, at, answers }) => purpose === 'reply' && Boolean(kit.replies?.find((reply) => (answers ? reply.at === answers : reply.answer && !reply.scam && reply.at <= at))?.test);
 /** A test beside an offer is a thread of its own: what goes out in one settles nothing in the other. @param {boolean} test the thread of the test, or that of the offer */
 export const besideOffer = (kit, entry, test) => standing({ ...kit, replies: kit?.replies?.filter((reply) => Boolean(reply.test) === test), messages: kit?.messages?.filter((message) => forTest(kit, message) === test) }, entry, ({ notes }) => (notes === TEST_REPLY) === test);
 
@@ -205,18 +205,18 @@ export const calledOff = (kit) => Boolean(noShow(kit) || (!kit?.interview_on && 
 
 /** The ways a post says that nobody should write about an application, in English and in German. */
 const NO_NOTES = [
-  /\b(?:do not|don['’]t|refrain from|avoid)\s+(?:directly\s+)?(?:(?:call|phone|visit)(?:ing)?(?:,|\s+or|\s+and)*\s+)*(?:contact|e-?mail|messag|writ|follow(?:ing)?[ -]up|reach(?:ing)? out|chas)\w*[^:]{0,50}?\b(?:us|hiring (?:manager|team)s?|our (?:team|office|staff|hr)|(?:about|regarding|concerning) (?:[\w']+ ){0,4}application)\b/i,
-  /\b(?:do not|don['’]t) follow up\b/i,
+  /(?<!\b(?:we|they|who|if you|i)\s+)\b(?:do not|don['’]t|refrain from|avoid)\s+(?:directly\s+)?(?:(?:call|phone|visit)(?:ing)?(?:,|\s+or|\s+and)*\s+)*(?:contact|e-?mail|messag|writ|follow(?:ing)?[ -]up|reach(?:ing)? out|chas)\w*[^:]{0,50}?\b(?:us|hiring (?:manager|team)s?|our (?:team|office|staff|hr)|(?:about|regarding|concerning) (?:[\w']+ ){0,4}application)\b/i,
+  /(?<!\b(?:we|they|who|if you|i)\s+)\b(?:do not|don['’]t) follow up\b(?! on (?!(?:your|the|an?) (?:application|status)\b))/i,
   /\bno (?:(?:phone )?calls?(?:,|\s+or|\s+and)*\s+)?(?:e-?mails?|follow[ -]?ups?|(?:status )?(?:enquir|inquir)(?:y|ies))\b[^:]{0,40}\bplease\b|\bplease,? no (?:(?:phone )?calls?(?:,|\s+or|\s+and)*\s+)?(?:e-?mails?|follow[ -]?ups?|(?:status )?(?:enquir|inquir)(?:y|ies))\b/i,
   /\bvon\s+(?:[\p{L}-]+\s+){0,3}(?:rück|nach)fragen\b.{0,80}?\b(?:abzusehen|ab)\s*$/iu,
   /\bauf\s+(?:[\p{L}-]+\s+){0,3}(?:rück|nach)fragen\b.{0,60}?\bverzichten\b|\bverzichten\b.{0,30}\bauf\s+(?:[\p{L}-]+\s+){0,3}(?:rück|nach)fragen\b/iu,
   /\bbitte keine\s+(?:[\p{L}-]+\s+){0,2}(?:rück|nach)fragen\b/iu,
   /\b(?:kontaktier|schreib)(?:e|t|en)(?:\s+sie)?\s+uns\s+(?:bitte\s+)?nicht\s*$/iu,
 ];
-/** It is said to agencies, only about the phone, or only for some time or some people. */
-const NOT_THEM = /\b(?:agenc|staffing|headhunt|third[- ]part|vendor|unsolicited|recruit(?:ment|ing) (?:firm|compan|partner|consult)|recruiters\s*[:,]|personal(?:vermittl|dienst|berat)|vermittl|agentur|dienstleist)|\b(?:telephone|telefonisch\w*|whatsapp|before|until|unless|bevor|bis)\b|\b(?:if you are|wenn sie)\b/i;
+/** It is said to agencies, only about the phone or about where to send the CV, or only for some time or some people. */
+const NOT_THEM = /\b(?:agenc|staffing|headhunt|third[- ]part|vendor|unsolicited|recruit(?:ment|ing) (?:firm|compan|partner|consult)|recruiters\s*[:,]|personal(?:vermittl|dienst|berat)|vermittl|agentur|dienstleist)|\b(?:telephone|telefonisch\w*|whatsapp|before|until|unless|bevor|bis)\b|\b(?:if you are|wenn sie)\b|\bby (?:mobile )?phone\b(?!,? (?:or|and)\b)|\b(?:e-?mail|send|write)\w* (?:us )?(?:your|an?|any) (?:cvs?|resum[eé]s?|applications?|documents)\b/i;
 /** Does the post say plainly that they want no notes about an application? A line about agencies can stand in the sentence before. */
-export const wantsNoNotes = (post) => String(post ?? '').split(/[.!?]+(?:\s|$)|\n+/).some((said, i, all) => NO_NOTES.some((way) => way.test(said.trim())) && !NOT_THEM.test(`${all[i - 1] ?? ''} ${said}`));
+export const wantsNoNotes = (post) => String(post ?? '').split(/(?<![.!?])[.!?]+(?:\s|$)|\n+/).some((said, i, all) => NO_NOTES.some((way) => way.test(said.trim())) && !NOT_THEM.test(`${all[i - 1] ?? ''} ${said}`));
 
 /**
  * The next message to send, with the day for it, or why there is none.

@@ -336,7 +336,8 @@ export function runsNow(root = getCallbackRoot()) {
  */
 export async function morning(root = getCallbackRoot(), { look = lookOutside, start = startWorker, alert = showAlert, ask, everyMs = 5_000, asked, auto = !asked, since, tellOnly = false, step = () => {} } = {}) {
   const last = readJson(morningFile(root));
-  since = last?.untold?.since ?? (asked || tellOnly ? null : takeOverMorning(root)) ?? since; // what an alert never told is still news, and is older
+  const waited = asked || tellOnly ? null : takeOverMorning(root); // also when an older alert is still to be told, or the same day is searched twice
+  since = last?.untold?.since ?? waited ?? since; // what an alert never told is still news, and is older
   const began = since ?? new Date().toISOString();
   const problems = [];
   /** Then the queue does the rest when Claude is back, because all I could write for now is older than what it finds. */

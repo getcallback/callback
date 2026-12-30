@@ -962,6 +962,9 @@ test('after twenty applications without a call I propose one change, from their 
   assert.equal(first(), null);
   await answerQuestion('silence:1', { value: 'yes' }, folder);
   assert.deepEqual(first(), { name: 'Noor Demo', say: 'Write to Noor first', written: false }, 'the one that is ready names who to write to first');
+  put('data/companies.json', [{ name: 'Demo 21', client: true }]);
+  assert.equal(first(), null, 'at a client of their employer a note can reach their manager');
+  put('data/companies.json', []);
   keepAsk(idOf('Imran Demo', 'Demo 21', folder), { name: 'Imran Demo', company: 'Demo 21', sent: day(9) }, folder);
   assert.equal(first(), null, 'and nobody once someone there has had a note');
   put('data/referrals.json', {});
@@ -1029,6 +1032,7 @@ test('the talk about their work is offered while it would change something, and 
   assert.ok(offered());
   const asked = (more, input = {}) => openQuestions({ applications: more, jobs: [], ...input }, folder).some(({ kind }) => kind === 'ten');
   assert.deepEqual([0, 1, 2].map((days) => asked([{ interview_on: day(days) }])), [false, false, true], 'not on the day of an interview or the day before, when Today says to rest');
+  assert.equal(asked([{ interview_on: day(1), status: 'Rejected' }]), true, 'one that is off holds nothing back');
   assert.equal(asked([], { held: true }), false, 'nor while I wait for Claude, because it could not begin');
 });
 

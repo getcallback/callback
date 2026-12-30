@@ -5,6 +5,7 @@ import { ArrowUpRight } from "lucide-react";
 import { SwitchAccount } from "@/components/settings/claude";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ClientNote, Note } from "@/components/ui/note";
+import { showPart } from "@/components/ui/to-part";
 import type { Application, Kit } from "@/lib/agent/types";
 import { beforeApplying, unnamed } from "@/lib/applications.mjs";
 import { useCommand } from "@/lib/use-command";
@@ -26,12 +27,12 @@ export function BeforePart({ application, kit, ready, mine, known, client, step,
   // Somebody inside comes before the form, and one of the two is the thing to do now.
   const inside = act === "form" && !client ? application.write_first : null;
   const toThem = inside && { title: inside.say, href: inside.written ? "#note" : "#follow-up" };
-  const command = { form: toThem ? { id: "open", title: toThem.title, run: () => { location.hash = toThem.href; } } : open("Open their form", `/applications/${n}/apply`), first: open("Open that one", `/applications/${after?.n}`), prepare: write("Get my application ready"), choose: write("Get my application ready"), again: write("Try again"), cv: write("Write a new CV") }[act as string];
+  const command = { form: toThem ? { id: "open", title: toThem.title, run: () => showPart(toThem.href) } : open("Open their form", `/applications/${n}/apply`), first: open("Open that one", `/applications/${after?.n}`), prepare: write("Get my application ready"), choose: write("Get my application ready"), again: write("Try again"), cv: write("Write a new CV") }[act as string];
   const keys = useCommand(command && { ...command, main: true });
   const offered = /^(choose|doubt|skip|stuck)$/.test(act);
   const quietly = mine && !offered && !application.signed_with;
   const leave = useCommand((offered || quietly) && !saving && { id: "pass", title: "Not for me", key: "mod+backspace", main: act === "skip", run: onSkip });
-  const toWrite = kit?.people?.found.find((person) => person.message && !person.message.sent);
+  const toWrite = kit?.people?.found.find((person) => person.message && !person.message.sent && (!inside || person.name === inside.name));
   const form = <Link href={`/applications/${n}/apply`} aria-keyshortcuts={act === "form" && !toThem ? keys : undefined} className={buttonVariants({ variant: act === "form" && !toThem ? "primary" : "secondary" })}>Open their form</Link>;
   const prepare = <Button variant={/^(prepare|choose)$/.test(act) ? "primary" : "secondary"} aria-keyshortcuts={/^(prepare|choose)$/.test(act) ? keys : undefined} onClick={onPrepare}>Get my application ready</Button>;
   const post = /^https?:/.test(url) && <a href={url} target="_blank" rel="noreferrer" className={buttonVariants()}>See the post <ArrowUpRight aria-hidden className="size-4" /></a>;

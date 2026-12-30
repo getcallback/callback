@@ -68,8 +68,9 @@ export async function writeAsk({ company, name, how = '', last = null, n = null,
   if (before && !(remind ? next && !before.reminder : next)) throw new Error(`There is nothing more to ask ${name} for.`);
   const known = before ? before.how : how.trim();
   const step = remind ? stepOf(before) : before ? next.then : !known ? 'view' : (last === 'years' || (!last && person.old)) && !WANTS_REFERRAL.test(known) ? 'hello' : 'ask';
-  const job = await jobAt(company, n ?? before?.n, root);
-  const did = didThere((n && loadKit(n, root)) || {}, root);
+  const which = n ?? before?.n;
+  const job = await jobAt(company, which, root);
+  const did = didThere((which && loadKit(which, root)) || {}, root);
   const them = hidePrivatePay([whyLooking(root), profileSections(['Claims To Keep Out'], root), knownOf(root), did].filter(Boolean).join('\n\n'), root);
   const facts = theirWords(them);
   const stage = !job ? 'There is no open job there right now.' : `The job: ${job.title} at ${company}. ${job.applied ?? 'They have not applied yet.'}`;

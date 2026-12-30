@@ -9,7 +9,7 @@ import { Field, Input } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
 import { sends } from "@/components/ui/press";
 import { Takes } from "@/components/ui/takes";
-import type { Application, Kit, Person } from "@/lib/agent/types";
+import type { Application, Kit, Message, Person } from "@/lib/agent/types";
 import { pasteAt, pasteName, toMove, toWhom } from "@/lib/applications.mjs";
 import { onLeaving } from "@/lib/offers.mjs";
 import { useCommand } from "@/lib/use-command";
@@ -100,7 +100,7 @@ function Promised({ application: { n, company, promised } }: { application: Appl
 }
 
 /** An interview that is coming: when, who, and getting ready for it. */
-function Coming({ application, kit, people, practice, planned, main }: { application: Application; kit: Kit | null; people: Person[]; practice: string | null; planned: boolean; main: boolean }) {
+function Coming({ application, kit, draft, people, practice, planned, main }: { application: Application; kit: Kit | null; draft: Message | null; people: Person[]; practice: string | null; planned: boolean; main: boolean }) {
   const { n, company, interview_on: day, clash } = application;
   const met = kit?.met;
   const call = kit?.interview?.on === day ? kit?.interview : null;
@@ -119,6 +119,8 @@ function Coming({ application, kit, people, practice, planned, main }: { applica
       {/* The reply that waits above says it already. */}
       {clash && !(application.owes && application.drafted) && <Overlap clash={clash} />}
       {invited && <Write n={n} company={company} purpose="reply" people={people} received={invited} main={false} />}
+      {/* They had said yes already, so nothing above waits for it. */}
+      {!application.owes && draft?.purpose === "reply" && <Send key={draft.at} application={application} replies={kit?.replies} message={draft} people={people} main={false} />}
       {call && <Meeting interview={call} />}
       {met && <p className="text-sm text-quiet">You met {new Intl.ListFormat("en").format(met.with) || "them"} {onDay(met.on)}.{kit?.review?.on !== met.on && <> <Link href={`/interviews?open=real&job=${n}`} className="link">Go over what they asked</Link></>}</p>}
       {changing && <DayForm n={n} day={day ?? ""} at={call?.at ?? ""} onSaved={() => setChanging(false)} />}
@@ -169,14 +171,16 @@ export function NextPart({ application, kit, people, practice, planned, saving, 
   // As on Today and in the list: a test can go before a note that can wait an hour.
   const testFirst = application.next === "Do their test";
   const main = !meeting && !testFirst;
+  // Beside a test that comes before the offer they only talked about, the test has the main button.
+  const replyMain = application.spoken ? main : !meeting;
   const words = now && (draft?.purpose === now.purpose && draft.by === now.by ? <Send key={draft.at} application={application} replies={kit?.replies} message={draft} people={people} main={main} /> : <Write key={now.purpose} n={n} company={company} purpose={now.purpose} first={toWhom(kit, now.purpose, application.sent.length)} people={people} fixed={now.purpose === "withdraw" && application.staying} main={main} />);
   const reading = useWorkItem("reply", n);
   // I write the reply right after I have read their message.
   const writing = /^(queued|running)$/.test(reading?.status ?? "");
   const answer = application.owes && (
     <Band title={application.ask_letter ? `Ask ${company} for the offer in writing.` : application.called ? `Confirm what you agreed with ${company}.` : WRITE.reply(company)} why={writing ? <p className="at-work">I am writing it now. <Takes seconds={30} /></p> : draft && application.clash ? `${application.clash.say}${application.clash.asked ? "" : " This reply does not, so change it before you send it."}` : undefined}>
-      {application.drafted && draft ? <Send key={draft.at} application={application} replies={kit?.replies} message={draft} people={people} main={!meeting} name={application.called ? "Your note after the call" : undefined} />
-        : !writing && <Write n={n} company={company} purpose="reply" people={people} received={kit?.replies?.find((reply) => reply.kept && reply.answer)?.text} main={!meeting} />}
+      {application.drafted && draft ? <Send key={draft.at} application={application} replies={kit?.replies} message={draft} people={people} main={replyMain} name={application.called ? "Your note after the call" : undefined} />
+        : !writing && <Write n={n} company={company} purpose="reply" people={people} received={kit?.replies?.find((reply) => reply.kept && reply.answer && !(application.spoken && reply.test))?.text} main={replyMain} />}
     </Band>
   );
   const ask = early && now && (coming || test) && <Band title={WRITE.sooner(company)} why={now.why}>{words}</Band>;
@@ -199,7 +203,7 @@ export function NextPart({ application, kit, people, practice, planned, saving, 
   const refused = Boolean(kit?.no_test) && status === "Assessment" && !coming && !answer && !note;
   const owed = application.promised.length > 0 && <Promised application={application} />;
   const noteFirst = Boolean(answer || coming || test || (now && now.purpose !== "chase"));
-  const comes = coming && <Coming application={application} kit={kit} people={people} practice={practice} planned={planned} main={meeting || (!first && (!test || Boolean(later)))} />;
+  const comes = coming && <Coming application={application} kit={kit} draft={draft} people={people} practice={practice} planned={planned} main={meeting || (!first && (!test || Boolean(later)))} />;
 
   return (
     <div className="space-y-6">

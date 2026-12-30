@@ -242,6 +242,14 @@ test('they sign, and then sign for a better one: the newest counts everywhere, a
   assert.match(waiting[0].why, /read what your contract with Brindle says about leaving before the first day/);
   tracker([1, 'Brindle', 'Discarded'], [2, 'Paperlantern', 'Hired']);
   assert.deepEqual(openQuestions({ applications: list(), jobs: [] }, root).filter(({ what }) => /still leaving/.test(what)), [], 'and nobody asks if they still leave');
+
+  // A year on they are still there, and sign for a third one.
+  on('2028-01-10');
+  offer('3', 'Oakline', { start_on: '2028-06-01' });
+  tracker([1, 'Brindle', 'Discarded'], [2, 'Paperlantern', 'Discarded'], [3, 'Oakline', 'Hired']);
+  await followSigning(root, { row: '3', start: () => {} });
+  const { stage, resigned_on } = settling('3', 'Oakline', root);
+  assert.deepEqual([stage, resigned_on], ['resign', null], 'a resignation whose last day is over is not this one');
 });
 
 test('the company they work for makes an offer too, and they stay: the others hear it, and nothing speaks of a first day or a notice', async () => {

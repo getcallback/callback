@@ -6,7 +6,7 @@ import { callbackRoot } from "@/lib/callback";
 import { getProfilePath } from "@/lib/core/profile-path.mjs";
 import { inRoot, mayLeave, readOwn } from "@/lib/you/server";
 import { readApplyProfile } from "./blank-unknown.mjs";
-import { classifyEmpty } from "./diagnose";
+import { awake, classifyEmpty } from "./diagnose";
 import { driveSession } from "./drive";
 import { handoffAllowed } from "./handoff-gate.mjs";
 import type { ApplyIssue } from "./issue";
@@ -448,7 +448,7 @@ function watch(run: Run & { sessionId: string }) {
   const look = async () => {
     if (run.ended || run.state.sent || page.isClosed()) return;
     try {
-      const frames = await Promise.all(page.frames().map((frame) => frame.locator(TO_FILL_IN).evaluateAll((fields) => {
+      const frames = await Promise.all((await awake(page)).map((frame) => frame.locator(TO_FILL_IN).evaluateAll((fields) => {
         const open = fields.filter((field) => field.getClientRects().length > 0);
         return { form: open.length > 0, read: open.some((field) => field.hasAttribute("data-co-field")), text: document.body?.innerText ?? "" };
       }).catch(() => null)));

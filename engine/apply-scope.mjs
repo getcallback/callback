@@ -54,13 +54,16 @@ export function freshLaunchOptions(requested = {}) {
   return options;
 }
 
+// The form can stand in a frame far down the page, and Chrome loads such a frame only when somebody scrolls to it.
+const WINDOW = ['--window-position=-3200,-3200', '--window-size=1280,940', '--blink-settings=lazyLoadEnabled=false'];
+
 export const HEADED_APPLY_LAUNCH = freshLaunchOptions({
   channel: 'chrome',
   headless: false,
-  args: withWindowPosition(['--window-position=-3200,-3200', '--window-size=1280,940']),
+  args: withWindowPosition(WINDOW),
 });
 
 export const BUNDLED_HEADED_LAUNCH = freshLaunchOptions({
   headless: false,
-  args: withWindowPosition(['--window-position=-3200,-3200', '--window-size=1280,940']),
+  args: withWindowPosition(WINDOW),
 });

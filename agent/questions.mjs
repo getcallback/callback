@@ -1379,8 +1379,8 @@ function setClient(name, client, root) {
   return before;
 }
 
-/** They are interviewed on this day or the next one. */
-const meetsSoon = (applications, day) => applications.some((a) => a.interview_on === day || a.interview_on === plus(day, 1));
+/** They are interviewed on this day or the next one. One that is over keeps its day. */
+const meetsSoon = (applications, day) => applications.some((a) => !/^(?:hired|rejected|discarded|skip)$/i.test(a.status) && (a.interview_on === day || a.interview_on === plus(day, 1)));
 /** Every question there is a reason to ask now, answered before or not. `quiet` is a day with nothing else for them. `held`: I wait for Claude, so no talk can begin. */
 export function openQuestions({ applications, jobs, quiet = false, held = false }, root = getCallbackRoot(), day = localToday()) {
   const rests = signedFor(applications, root) !== null;
@@ -1509,7 +1509,7 @@ export async function takeBack(id, root = getCallbackRoot()) {
 }
 
 /** Changed where it stands: on the job it is about, in its own place under You, or in Settings. */
-const ON_THE_JOB = /^(doubt|when|asked|friend|ended|which|settle|sooner|others|visa|permit|morning|ten|leader)$/;
+const ON_THE_JOB = /^(doubt|stranger|when|asked|friend|ended|which|settle|sooner|others|visa|permit|morning|ten|leader)$/;
 /** Is what they said yes to still in force? They can also change a limit or a way of writing by hand. */
 const holds = ({ kind, to }, root) => (kind === 'habit' ? voice(root).includes(to.rule) : to.company ? readText(path.join(root, 'data', 'blacklist.md')).split('\n').some((line) => line.startsWith('|') && line.includes(to.company)) : readNotes(readText(getProfilePath(root)), readText(YOU_FILES.notes(root))).rules.includes(to.rule));
 

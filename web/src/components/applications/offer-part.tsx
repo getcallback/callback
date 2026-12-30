@@ -192,7 +192,7 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
     <div className="space-y-10">
       {unread && <Note kind="problem" title="I could not read the new version of their offer." action={<Button size="sm" variant="secondary" onClick={() => setAgain(true)}>Try again</Button>}>{unread}</Note>}
       {pasted && !unread && <Note title={unnamed(`${company} has changed the offer since.`)} action={<Button size="sm" variant="secondary" onClick={() => { setText(asChanged(pasted, offer.text)); setAgain(true); }}>Read the new version</Button>}>What follows is still about the version before.</Note>}
-      <Band title={turn.title} why={turn.why || (asking && inReply.length > 0 ? notYet(settle.length) : "")}>
+      <Band title={turn.title} why={turn.why || (asking && !soon && inReply.length > 0 ? notYet(settle.length) : "")}>
         <div>
           {month ? <><p className="text-2xl font-semibold tabular-nums">About {monthly(month)}</p><p className="text-quiet">a month in your bank.{total && ` They call it ${money(total.amount, currency)} a year.`}</p></>
             : sure ? <><p className="text-2xl font-semibold tabular-nums">{money(sure, currency)}</p><p className="text-quiet">a year that you can count on. {notSalary(figures)}{unsure > 0 && ` Another ${money(unsure, currency)} comes only if they pay all of the variable part.`} {leftOut(figures)}</p></>

@@ -285,7 +285,8 @@ export async function followSigning(root = getCallbackRoot(), { row = null, ...h
     const before = applications.find((a) => a.n && a.n !== fresh.n && !a.keeps && settled(a) && settling(a.n, a.company, root).now?.company === here.now?.company);
     if (before) {
       const { resigned_on, last_day, done = [] } = seeKit(before.n, root).settle;
-      if (here.now) saveSettle(fresh.n, { resigned_on, last_day }, root);
+      // One whose last day is over was for another time: they stayed, or came back, and have to resign anew.
+      if (here.now && settling(before.n, before.company, root).last_day >= localToday()) saveSettle(fresh.n, { resigned_on, last_day }, root);
       const same = settling(before.n, before.company, root).papers.filter(({ id, when, what }) => (when !== 'new' || THEIR_OWN.test(id)) && here.papers.some((one) => one.id === id && one.what === what)).map(({ id }) => id);
       for (const id of done.filter((id) => same.includes(id))) saveSettle(fresh.n, { done: { id, on: true } }, root);
     }

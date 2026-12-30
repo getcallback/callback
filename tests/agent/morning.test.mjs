@@ -570,6 +570,12 @@ test('a morning that was cut off goes on from when it began, so what it had read
   const { found, good } = await morning(root, { since: runsNow(root), look: async () => ({ looked: true }), start: () => rmSync(path.join(root, 'data', 'work'), { recursive: true, force: true }), alert: async (text) => alerts.push(text), ask: async () => ({ habits: [], limits: [] }) });
   assert.deepEqual([found, good, alerts], [1, 1, ['One new job is worth your time: Newton.']]);
   mkdirSync(path.join(root, 'data', 'work'), { recursive: true });
+  writeFileSync(path.join(root, 'data', 'morning.json'), JSON.stringify({ at: began.toISOString(), untold: { since: began.toISOString() } }));
+  addWork({ kind: 'morning', subject: 'all', input: { auto: true } }, root);
+  let waits;
+  await morning(root, { look: async () => { waits = listWork(root).some(({ kind }) => kind === 'morning'); return { looked: true }; }, start: () => rmSync(path.join(root, 'data', 'work'), { recursive: true, force: true }), alert: async () => {}, ask: async () => ({ habits: [], limits: [] }) });
+  assert.equal(waits, false, 'an alert that is still to be told does not leave the same day to be searched twice');
+  mkdirSync(path.join(root, 'data', 'work'), { recursive: true });
   writeFileSync(path.join(root, 'data', 'work', 'morning.pid'), '1');
   utimesSync(path.join(root, 'data', 'work', 'morning.pid'), began, began);
   assert.equal(runsNow(root), undefined, 'a whole morning ended since');

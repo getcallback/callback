@@ -235,7 +235,7 @@ export function ApplicationScreen({ application, kit, past, connected, people, s
       ...(talks ? [{ id: "interview", name: "What they will ask", open: application.ahead || Boolean(talk.on && status === "Responded"), body: <div className="space-y-10">{plan && <InterviewPart n={n} kit={kit} practise={status !== "Interview"} />}<section id="pay" className="scroll-mt-6"><h3 className="mb-3 text-lg font-semibold">What pay to ask for</h3>{payPart}</section></div> }] : []),
       ...(naming ? [{ id: "people", name: "People", about: unnamed(`${company} asked for references`), body: naming }] : status === "Applied" && !out && (!client || known.length > 0) ? [someone] : []),
       // It can be the better one, so what it says stays here, and so does their yes.
-      ...(status === "Offer" && !keeps ? [{ id: "offer", name: "Their offer", about: "What it pays, and what is in it", body: offer }] : []),
+      ...(status === "Offer" && !keeps ? [{ id: "offer", name: "Their offer", about: application.offer ? "What it pays, and what is in it" : null, body: offer }] : []),
       wrote,
       ...(sheets.length ? [paperLine] : []),
       jobLine,

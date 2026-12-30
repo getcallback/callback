@@ -22,7 +22,7 @@ export const whenWords = (when, today = new Date()) => (when.length > 7 ? longDa
 export const worksOn = ({ what }) => (what === "sells" ? "what the company sells" : "what the company needs for itself");
 
 /** People who came, went or are wanted are not how many there are. */
-const MOVES = /\b(?:hir\w*|recruit\w*|laid|lay\w*|let go|cut|cuts|lost|left|join\w*|add(?:s|ed|ing)?|plan\w*|will|open(?:s|ed|ing)?)\b/i;
+export const MOVES = /\b(?:hir\w*|recruit\w*|laid|lay\w*|let go|cut|cuts|lost|left|join\w*|add(?:s|ed|ing)?|plan\w*|will|open(?:s|ed|ing)?)\b/i;
 const SIZE = /\b(?:(?:about|around|some|nearly|almost|over|under|roughly|approximately|between|up to|(?:more|fewer|less) than)\s+)?\d[\d,.]*k?\+?(?:\s*(?:to|and|[-–])\s*\d[\d,.]*\+?)?\s+(?:people|employees|staff)\b(?:\s+(?:in|across|worldwide|globally)\b[^.,;:()]*)?/i;
 /** How many people work there, in the words of what I read: "About 60 people". Null when it does not say. @param {unknown} research */
 export function sizeOf(research) {

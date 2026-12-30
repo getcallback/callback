@@ -51,8 +51,8 @@ test('what is new at a company is from the last half year, the newest first, and
 
 test('a company is small only when the research shows it', () => {
   const small = (...facts) => smallCompany({ stage: facts.map((fact) => ({ fact })) });
-  for (const fact of ['About 60 people.', '51 to 200 employees', 'Raised a seed round of $4M in March 2026.', 'Series A of $250M in 2025.', 'Series B, about 140 people', 'It has sixty people.']) assert.equal(small(fact), true, fact);
-  for (const fact of ['201-500 employees', '200+ employees', 'More than 200 people', '1.2k employees', '60 people in Pune, 3,000 worldwide', 'Series B in 2024.', 'Series A in 2023. Series C in 2025.', 'Profitable.', 'Listed in New York.']) assert.equal(small(fact), false, fact);
+  for (const fact of ['About 60 people.', '51 to 200 employees', 'Raised a seed round of $4M in March 2026.', 'Series A of $250M in 2025.', 'Series B, about 140 people', 'It has sixty people.', 'About 60 people, with an office in Pune.']) assert.equal(small(fact), true, fact);
+  for (const fact of ['201-500 employees', '200+ employees', 'More than 200 people', '1.2k employees', '60 people in Pune, 3,000 worldwide', 'Series B in 2024.', 'Series A in 2023. Series C in 2025.', 'Profitable.', 'Listed in New York.', 'Laid off 50 employees in 2026', 'It hired 40 people this year', 'Series A. Hired 300 people this year.', 'The Pune office has 80 employees', 'A subsidiary of Oakline with 90 employees']) assert.equal(small(fact), false, fact);
   assert.deepEqual([smallCompany(null), smallCompany({})], [false, false]);
 });
 

@@ -12,7 +12,7 @@ import { readJson, writeWhole } from './kits.mjs';
 import { wherePerson } from './person.mjs';
 import { list, shape } from './schema.mjs';
 import { inDigits, moneyIn } from '../web/src/lib/money.mjs';
-import { isLately } from '../web/src/lib/new-there.mjs';
+import { isLately, MOVES } from '../web/src/lib/new-there.mjs';
 import { isDay } from '../web/src/lib/you/start.mjs';
 
 const PROMPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'prompts', 'research.md');
@@ -54,14 +54,19 @@ const A_NUMBER = String.raw`(\d+(?:\.\d+)?)(\s?k\b)?`;
 const HEADS = new RegExp(String.raw`(\b(?:over|above|more than) )?${A_NUMBER}(\+)?(?:\s*(?:-|–|to)\s*${A_NUMBER}(\+)?)?\s+(?:[\p{L}-]+ ){0,2}?(?:people|employees|staff|team members)\b`, 'giu');
 const EARLY = /\b(?:pre-?seed|seed|series a)\b/i;
 const LATER = /\bseries [b-z]\b|\b(?:public(?:ly)?|ipo|listed|acquired|subsidiary)\b/i;
+/** "The Pune office has 80 employees", "a subsidiary with 90": a part, and the whole can be large. */
+const A_PART = /\b(?:office|hub|site|campus|branch|division|team)\b.{0,30}\b(?:has|have|employs?|with|of)\b.{0,20}\d|\bsubsidiary\b/i;
 /** Does the research show a small company: 200 people or fewer, or one before its Series B? One that I cannot tell is not, because a wrong yes costs more. */
 export function smallCompany(research) {
   const said = digitsOnly(inDigits([...(research?.stage ?? []), ...(research?.new_there ?? []).filter(({ kind }) => kind === 'money')].map(({ fact }) => fact).join('\n')));
   const size = (n, k, more) => Number.parseFloat(n) * (k ? 1000 : 1) + (more ? 1 : 0);
-  const counts = [...said.matchAll(HEADS)].map(([, over, n, k, plus, to, toK, toPlus]) => Math.max(size(n, k, over || plus), to ? size(to, toK, toPlus) : 0));
+  const heads = (text) => [...text.matchAll(HEADS)].map(([, over, n, k, plus, to, toK, toPlus]) => Math.max(size(n, k, over || plus), to ? size(to, toK, toPlus) : 0));
+  const counts = heads(said);
+  // People who came or went, or who sit in one office, are not how many there are. A large number of them still says that it is no small company.
+  const sized = said.split(/\n|(?<=[.;])\s+/).some((line) => heads(line).length > 0 && !MOVES.test(line) && !A_PART.test(line));
   // "60 people in Pune, 3,000 worldwide": any other large number there can be the whole company. Money and years are none.
   const rest = moneyIn(said).filter(({ bare }) => !bare).reduce((left, one) => left.replace(one.said, ' '), said.replace(HEADS, ' ')).replace(NO_FIGURE, ' ');
-  return ![...counts, ...numbers(rest).map((n) => size(n))].some((n) => n > SMALL) && (counts.length > 0 || (EARLY.test(said) && !LATER.test(said)));
+  return ![...counts, ...numbers(rest).map((n) => size(n))].some((n) => n > SMALL) && (sized || (EARLY.test(said) && !LATER.test(said)));
 }
 
 /** Every address of a page is the same page: with www or m before it, and with whatever a "?" or a "#" adds. */

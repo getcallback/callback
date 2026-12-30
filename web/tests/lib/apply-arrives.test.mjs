@@ -32,7 +32,7 @@ async function fill(t, html, answers, { cv, server, meanwhile, also, wall } = {}
   const { fields } = await extractForm(page.mainFrame());
   const values = Object.fromEntries(Object.entries(answers).map(([label, value]) => [fields.find((f) => f.label.startsWith(label)).id, value]).concat(Object.entries(also?.(fields) ?? {})));
   await meanwhile?.(page);
-  globalThis.__coApplySessions.set("one", { id: "one", url: "about:blank", title: "", fields, page, frame: page.mainFrame(), context: page.context(), createdAt: Date.now() });
+  globalThis.__coApplySessions.set("one", { id: "one", url: "about:blank", title: "", fields, page, frame: page.mainFrame(), readAt: "https://jobs.example.test/7", context: page.context(), createdAt: Date.now() });
   t.after(() => globalThis.__coApplySessions.delete("one"));
   if (wall) await blockSending("one");
   const done = await fillSession("one", values, fields, cv, cv && "Tara-Quill-CV.pdf");
@@ -126,6 +126,34 @@ chrome("a frame of a site I do not know does not take the place of the form of t
   const short = `${NAME}<label>Email <input name="email"></label><label>CV <input type="file" name="cv"></label>`;
   const both = '<iframe src="https://adverts.example.net/form"></iframe><iframe src="https://boards.greenhouse.io/form"></iframe>';
   assert.ok(await withFrame(t, both, "boards.greenhouse.io", { "boards.greenhouse.io": short }), "an advertisement with more boxes does not win over it");
+  const message = `<form>${NAME}<label>Email <input name="email"></label><label>Phone <input name="phone"></label><button>Submit</button></form>`;
+  const beside = `<h1>Data Engineer</h1>${message}<iframe src="https://forms.example.net/form"></iframe>`;
+  assert.ok(await withFrame(t, beside, "forms.example.net"), "boxes that do not say what they are for do not take the place of a form that asks for a CV");
+  assert.ok(await withFrame(t, beside, "jobs.example.test", { "forms.example.net": `${NAME}<label>Email <input name="b"></label><label>Phone <input name="c"></label><label>City <input name="d"></label>` }), "and between two that do not say it, the page itself wins");
+});
+
+chrome("a frame that says nothing, such as a video far down the page, holds nothing up", async (t) => {
+  const html = `<form>${NAME}</form><iframe src="https://counter.example.net/"></iframe><div style="height: 9000px"></div><iframe loading="lazy" src="https://video.example.net/"></iframe>`;
+  const meanwhile = async (page) => {
+    await page.context().route("https://*.example.net/**", (route) => (route.request().url().includes("video") ? route.fulfill({ contentType: "text/html", body: "<p>A film" }) : undefined)); // this server never answers
+    await page.evaluate((frames) => document.body.insertAdjacentHTML("beforeend", frames), html.slice(html.indexOf("<iframe")));
+    closeWhenSilent(page.context(), page, 200, 10);
+  };
+  const at = Date.now();
+  const { inForm, issues, page } = await fill(t, `<form>${NAME}</form>`, { "Full name": "Tara Quill" }, { meanwhile, wall: true });
+  assert.deepEqual([inForm.name, issues, page.frames().length], ["Tara Quill", [], 3]);
+  await new Promise((resolve) => { setTimeout(resolve, 3_000); });
+  assert.deepEqual([page.isClosed(), Date.now() - at < 30_000], [false, true]);
+});
+
+chrome("a page that went to another site before I filled it in gets nothing, whatever it asks", async (t) => {
+  const form = `<form>${NAME}<label>Email <input name="email"></label><label>CV <input type="file" name="cv"></label></form>`;
+  const meanwhile = async (page) => {
+    await page.context().route("https://other.example.net/**", (route) => route.fulfill({ contentType: "text/html", body: form }));
+    await page.goto("https://other.example.net/7");
+  };
+  const { inForm, steps, navigated } = await fill(t, form, { "Full name": "Tara Quill", Email: "tara@example.test" }, { meanwhile, cv });
+  assert.deepEqual([inForm, steps.map(({ ok }) => ok), navigated], [{ name: "", email: "", cv: "" }, [false, false], true]);
 });
 
 test("a form on another site than the post is named, and one of the company or of a job board is not", async () => {

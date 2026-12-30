@@ -334,7 +334,7 @@ const WORK = {
     const message = await writeMessage({ job: { ...kit, against: theirs(kit)?.against, wants: theirs(kit)?.asks, choice: theirs(kit)?.interview }, post: loadPost(kit.job_id) ?? '', answers: kit.answers, ...(input.purpose === 'more_time' && kit.offer && { received: kit.offer.text }), ...input });
     const { sent } = (await applicationsNow()).find((entry) => entry.n === String(Number(n)));
     // They may have pressed Undo, or picked a time, while I wrote.
-    saveKit(n, (now) => { const { messages = [] } = now; const fits = input.purpose === 'reply' ? asChosen(message, theirs(now)?.interview, theirs(kit)?.interview) : !over(now) && message; return fits ? { messages: [{ ...fits, logged: sent.length }, ...messages] } : {}; });
+    saveKit(n, (now) => { const { messages = [] } = now; const fits = input.purpose === 'reply' ? asChosen(message, theirs(now)?.interview, theirs(kit)?.interview) : !over(now) && message; return fits ? { messages: [{ ...fits, logged: sent.length, ...(input.purpose === 'reply' && { answers: theirs(kit)?.at }) }, ...messages] } : {}; });
   },
   /** Find who to write to about this job, and write to the first of them. With a `name`, only the message to that person. */
   async people(n, step, input, { kept } = {}) {
