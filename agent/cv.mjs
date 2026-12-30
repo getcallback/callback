@@ -129,9 +129,10 @@ export function longHeadline(headline, approved) {
 
 /**
  * A recruiter looks for the job title first. The place and the dates stand elsewhere on the page. @param {object} approved the CV they approved @param {string} facts all they told me
+ * @param {boolean} typed they may call themselves less than they were: a Staff AI Engineer who wants to go out as "AI Engineer". I never do that for them.
  * @returns {{ fix: string, title: string, why: string } | null} `fix`: for the writer. `title` and `why`: for them, when they typed it.
  */
-function headlineFault(headline, approved, facts = '') {
+function headlineFault(headline, approved, facts = '', typed = false) {
   const jobs = approved.experience.filter((job) => !isBreak(job));
   const held = titlesHeld(approved);
   const said = flat(headline);
@@ -144,7 +145,7 @@ function headlineFault(headline, approved, facts = '') {
   // Someone who has not had a job yet has no title to start with, so the page starts with what they studied.
   const early = !held.length && headline.match(/\b(?:engineer|developer|programmer|scientist|analyst|designer|researcher)\b/i)?.[0];
   return early ? fault(`calls them "${early}", and they have not had such a job. Start with what they studied, as in "Computer engineering graduate".`, `Your history has no job as "${early}" yet.`, 'Start with what you studied.')
-    : held.length && ![...held, ...callThemselves(facts)].some((title) => said.includes(flat(title))) ? fault(`names no job title they have held. Start it with one of: ${held.join(', ')}.`, `"${headline}" names no job title from your history.`)
+    : held.length && ![...held, ...callThemselves(facts), ...(typed ? held.map((title) => title.replace(/^(?:senior|sr\.?|staff|principal|lead) /i, '')).filter((title) => title.includes(' ')) : [])].some((title) => said.includes(flat(title))) ? fault(`names no job title they have held. Start it with one of: ${held.join(', ')}.`, `"${headline}" names no job title from your history.`)
     : higher ? fault(`says "${higher}", which they have not been or done. Use one of the titles they have held: ${held.join(', ')}.`, `Your history does not back up "${higher}".`)
     : from && !approved.experience.some((job) => flat(job.company).includes(flat(from))) ? fault(`names "${from}", where they have not worked.`, `Your history does not say that you worked at "${from}".`, 'Take it out.')
     : /\b(?:19|20)\d\d\b/.test(headline) ? fault('has a year in it. Use the title and keywords only.', 'The headline has a year in it.', 'Your jobs below give the years.') : null;
@@ -601,7 +602,7 @@ export async function buildCv(payload, { json, html, pdf }, most = pagesOf(), vo
     const own = [...historyLines(known), ...(approved ? plainLines(approved) : [])];
     const { invented, unsupportedFacts: unproved } = notProven(found, payload, own, approved);
     // Whoever wrote the page: I, or they, by hand. The title of their own CV is theirs already.
-    const fault = approved && payload.candidate.title !== approved.candidate.title && headlineFault(payload.candidate.title, approved, known);
+    const fault = approved && payload.candidate.title !== approved.candidate.title && headlineFault(payload.candidate.title, approved, known, true);
     const claimed = [...(fault ? [{ kind: 'headline', value: payload.candidate.title, ...fault }] : []), ...unheldTitles(payload, `${known} ${JSON.stringify(approved)}`, approved?.experience)];
     const unsupportedFacts = [...unproved, ...claimed];
     const facts = { ...found, invented, unsupportedFacts, verdict: claimed.length ? 'block' : invented.length || unsupportedFacts.length || found.forbidden.length ? found.verdict : 'pass' };

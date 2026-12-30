@@ -28,6 +28,13 @@ test('work is done, a failure is kept with its reason, and the same work is not 
   assert.equal(removeWork(byKind.cv.id, root), true);
 });
 
+test('a file of another shape beside the work stops no page that shows some', (t) => {
+  const root = scratch(t);
+  addWork({ kind: 'find', subject: 'all' }, root);
+  for (const [name, text] of [['list', '[]'], ['words', '"later"'], ['bare', '{}'], ['number', '{"addedAt":5}']]) writeFileSync(path.join(root, 'data', 'work', `${name}.json`), text);
+  assert.deepEqual(listWork(root).map(({ kind }) => kind), ['find']);
+});
+
 test('what is asked for in the same moment is done in the order it was asked for', (t) => {
   const root = scratch(t);
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2027-01-05T07:00:00Z') });

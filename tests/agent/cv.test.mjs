@@ -431,6 +431,13 @@ test('a CV without an email takes the one they told me, and says what is missing
   assert.deepEqual(await titled('Principal Engineer, search'), [['headline', 'Your history does not back up "principal".']]);
   assert.deepEqual(await titled('Tech Lead'), [['headline', '"Tech Lead" names no job title from your history.']]);
   assert.deepEqual(await titled('Engineer looking for search work', 'As tech lead, built the search that 200 people use every day to find a claim'), [['title', 'tech lead']]);
+  // Less than they were is theirs to say, and never mine.
+  const [approved, staff] = [path.join(root, 'data', 'cv-approved.json'), { ...cv, experience: [{ ...cv.experience[0], role: 'Staff Search Engineer' }] }];
+  writeFileSync(approved, JSON.stringify(staff));
+  const headline = async (title) => (await titled(title) ?? []).filter(([kind]) => kind === 'headline').length;
+  assert.deepEqual([await headline('Search Engineer'), await headline('Payments Engineer'), await headline('Principal Search Engineer')], [0, 1, 1]);
+  assert.match(headlineProblem('Search Engineer', staff), /names no job title/);
+  writeFileSync(approved, JSON.stringify(cv));
   const other = { ...cv, candidate: { ...cv.candidate, email: 'tara@example.com' }, experience: [{ ...cv.experience[0], dates: '2019 - Now' }] };
   assert.match((await buildCv(other, files)).needs, /^Your CV says ".*2019 - now", and Your work does not say that any more/i);
   const next = readFileSync(path.join(root, 'cv.md'), 'utf8').replace('2021 - Now', '2019 - Now');

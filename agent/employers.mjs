@@ -23,8 +23,10 @@ import { companyKey } from './companies.mjs';
 import { readShared, writeWhole } from './kits.mjs';
 
 const HERE = import.meta.dirname;
-/** The ones whose own careers page I cannot read or may not read, each with the reason. The rest of that file had no job for an engineer on the day I looked. */
-export const loadUnread = () => JSON.parse(readFileSync(path.join(HERE, 'employers', 'no-board.json'), 'utf8')).filter(({ reason }) => /cannot read|not allow software/.test(reason));
+/** Good employers I do not check, each with the reason and its own careers page. `shut`: I cannot or may not. The others mostly had no job for an engineer on the day I looked. */
+export const loadUnchecked = () => readShared(path.join(HERE, 'employers', 'no-board.json')).map((one) => ({ ...one, shut: /cannot read|software/.test(one.reason) }));
+/** The ones of them whose own careers page I cannot read or may not read. */
+export const loadUnread = () => loadUnchecked().filter(({ reason }) => /cannot read|not allow software/.test(reason));
 export const loadEmployers = () => readShared(path.join(HERE, 'employers', 'list.json'));
 
 /** The names a city goes by in job posts. An employer's cities use the first. */
@@ -114,13 +116,13 @@ const portalsFile = (root) => process.env.CALLBACK_PORTALS || path.join(root, 'p
 /** `bestEmployers` for someone's own list, without the ones they avoid and the pages that are gone. */
 function pickFor(want, mine, root) {
   const avoided = loadBlacklist(path.join(root, 'data', 'blacklist.md'));
-  const { allowed } = partitionBlacklisted(loadEmployers(), avoided, (employer) => [employer.website, ...employer.boards.map((board) => board.careers_url)]);
+  const { allowed } = partitionBlacklisted(loadEmployers().filter(want.only ?? Boolean), avoided, (employer) => [employer.website, ...employer.boards.map((board) => board.careers_url)]);
   return bestEmployers({ ...want, mine, employers: allowed, dead: loadDeadBoards(deadFile(root)) });
 }
 /** How many more companies `addEmployers` would add. @param {Record<string, any>} portals */
 export const moreEmployers = (want, portals, root = getCallbackRoot()) => new Set(pickFor(want, portals.tracked_companies ?? [], root).map(({ name }) => name)).size;
 
-/** Put the best employers on this person's list. Everything already in portals.yml stays as it is, and a copy is kept. */
+/** Put the best employers on this person's list. Everything already in portals.yml stays as it is, and a copy is kept. `want.only`: which employers may be added. */
 export async function addEmployers(want = {}, { root = getCallbackRoot(), dryRun = false } = {}) {
   const file = portalsFile(root);
   return withPipelineLock(file, () => {

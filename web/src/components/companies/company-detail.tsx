@@ -136,7 +136,7 @@ export function CompanyDetail({ row, country, onAvoid, onStudied }: { row: Compa
   );
 }
 
-function Reading({ detail: { company, jobs, fake, passed, people, known, visa, research, pitch, watched, closed, application }, country, avoided, failed, onAgain, onChange }: { detail: CompanyDetailData; country: string; avoided: boolean; failed: boolean; onAgain?: () => void; onChange: () => void }) {
+function Reading({ detail: { company, jobs, fake, passed, people, known, visa, research, pitch, watched, closed, unchecked, application }, country, avoided, failed, onAgain, onChange }: { detail: CompanyDetailData; country: string; avoided: boolean; failed: boolean; onAgain?: () => void; onChange: () => void }) {
   const why = company.why || company.signals.find((signal) => signal.why)?.why;
   const warning = research?.warnings?.[0];
   const careful = company.watch || (warning && <>{warning.fact} <Source href={warning.source} /></>);
@@ -157,7 +157,7 @@ function Reading({ detail: { company, jobs, fake, passed, people, known, visa, r
       )}
       {company.signals.length > 0 && <Signals signals={company.signals} client={company.client} />}
       {facts.length > 0 && <Facts facts={facts} className="@sentence:grid-cols-2" />}
-      <Jobs jobs={jobs} fake={fake.length > 0} passed={passed} company={company.name} watched={watched} closed={closed} avoided={avoided} />
+      <Jobs jobs={jobs} fake={fake.length > 0} passed={passed} company={company.name} watched={watched} closed={closed} unchecked={unchecked} avoided={avoided} />
       <NewThere research={research} write={!company.client && !avoided && !fake.length} hiring={jobs.length > 0} className="text-lg" />
       {!company.client && !avoided && !fake.length && (pitch || !jobs.some((job) => job.view === "best" || job.view === "applied")) && <PitchPart company={company.name} pitch={pitch} onChange={onChange} />}
       {!company.client && !avoided && visa && <VisaPart key={`visa-${company.name}`} company={company.name} need={visa} />}
@@ -189,7 +189,7 @@ function Signals({ signals, client }: { signals: Signal[]; client: boolean | "ma
   );
 }
 
-function Jobs({ jobs, fake, passed, company, watched: loaded, closed, avoided }: { jobs: CompanyJob[]; fake: boolean; passed: boolean; company: string; watched: boolean; closed: string | null; avoided: boolean }) {
+function Jobs({ jobs, fake, passed, company, watched: loaded, closed, unchecked, avoided }: { jobs: CompanyJob[]; fake: boolean; passed: boolean; company: string; watched: boolean; avoided: boolean } & Pick<CompanyDetailData, "closed" | "unchecked">) {
   const [all, setAll] = useState(false);
   return (
     <section>
@@ -211,14 +211,14 @@ function Jobs({ jobs, fake, passed, company, watched: loaded, closed, avoided }:
       )}
       <div className="mt-4 flex flex-wrap items-center gap-2">
         {!all && jobs.length > JOBS_AT_FIRST && <Button variant="secondary" onClick={() => setAll(true)}>Show all {jobs.length}</Button>}
-        {!avoided && (closed ? <p className="text-sm text-quiet">{keptOut(company, closed)}</p> : <Watch key={`${loaded}`} company={company} watched={loaded} />)}
+        {!avoided && (closed ? <p className="text-sm text-quiet">{keptOut(company, closed)}</p> : <Watch key={`${loaded}`} company={company} watched={loaded} unchecked={unchecked} />)}
       </div>
     </section>
   );
 }
 
 /** Adds the company's job board to every scan. A board is found by name, so the user says whether it is theirs first. */
-function Watch({ company, watched: loaded }: { company: string; watched: boolean }) {
+function Watch({ company, watched: loaded, unchecked }: { company: string; watched: boolean } & Pick<CompanyDetailData, "unchecked">) {
   const [watched, setWatched] = useState(loaded);
   const [board, setBoard] = useState<{ url: string; jobs: number } | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
@@ -236,7 +236,9 @@ function Watch({ company, watched: loaded }: { company: string; watched: boolean
   };
   if (watched) return <p className="text-sm text-quiet">I check their job board every time I look for new jobs.</p>;
   if (problem) return <Note kind="problem" title={problem} className="w-full" action={<Button size="sm" variant="secondary" onClick={() => ask(false)}>Try again</Button>} />;
-  if (board === null) return <p data-said className="text-sm text-quiet">I could not find a job board of theirs that I can read. Look at their careers page.</p>;
+  const theirs = unchecked && <a href={unchecked.careers} target="_blank" rel="noreferrer" className="link">See their jobs page</a>;
+  if (unchecked?.shut) return <p className="text-sm text-quiet">I cannot check their jobs. {unchecked.reason} {theirs}</p>;
+  if (board === null) return <p data-said className="text-sm text-quiet">I could not find a job board of theirs that I can read. {theirs || "Look at their careers page."}</p>;
   if (board) {
     return (
       <Note title={`I found a job board with ${board.jobs} open ${board.jobs === 1 ? "job" : "jobs"}. Is it theirs?`} className="w-full" action={<Button size="sm" variant="secondary" disabled={busy} onClick={() => ask(true)}>{busy ? "Adding it" : "Yes, watch it"}</Button>}>
