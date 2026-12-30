@@ -6,9 +6,6 @@ import careerpuck from '../engine/providers/careerpuck.mjs';
 import darwinbox from '../engine/providers/darwinbox.mjs';
 import deel from '../engine/providers/deel.mjs';
 import kula from '../engine/providers/kula.mjs';
-import paycom from '../engine/providers/paycom.mjs';
-
-const PAYCOM_KEY = '0123456789ABCDEF0123456789ABCDEF';
 
 const CASES = [
   ['deel', deel, [
@@ -23,10 +20,6 @@ const CASES = [
     'https://acme.darwinbox.in/ms/candidatev2/a6f1c2e/careers/jobDetails/a1',
     'https://acme.darwinbox.in/ms/candidatev2/a6f1c2e/careers/jobDetails/b2',
   ], 'https://acme.darwinbox.in/ms/candidatev2/a6f1c2e/careers/allJobs'],
-  ['paycom', paycom, [
-    `https://www.paycomonline.net/v4/ats/web.php/portal/${PAYCOM_KEY}/jobs/111`,
-    `https://www.paycomonline.net/v4/ats/web.php/portal/${PAYCOM_KEY}/jobs/222`,
-  ], `https://www.paycomonline.net/v4/ats/web.php/portal/${PAYCOM_KEY}/career-page`],
   ['careerpuck', careerpuck, [
     'https://app.careerpuck.com/job-board/acme/job/1',
     'https://app.careerpuck.com/job-board/acme/job/2',
@@ -55,7 +48,6 @@ test('a link that names no board gives nothing', () => {
     ['deel', deel, 'https://jobs.deel.com/'],
     ['kula', kula, 'https://careers.kula.ai/api/v1/jobs'],
     ['darwinbox', darwinbox, 'https://acme.darwinbox.in/ms/candidate/careers'],
-    ['paycom', paycom, 'https://www.paycomonline.net/v4/ats/web.php/portal/not-a-key/jobs/1'],
     ['careerpuck', careerpuck, 'https://app.careerpuck.com/login'],
   ]) {
     assert.equal(provider.detect({ careers_url: link }), null, `${vendor} provider: ${link}`);

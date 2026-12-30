@@ -8,7 +8,6 @@ import { jobId } from '../../agent/job-reads.mjs';
 import { loadJobs } from '../../agent/jobs.mjs';
 import { loadSources, refusedEntry } from '../../agent/refused.mjs';
 import { boardFacts, dueSources, givesLess, isOnIndex, placesIRead, readsAfter, scanList, scanSources } from '../../agent/sources.mjs';
-import { buildStaffingAgencyFilter } from '../../engine/lib/staffing-agency-filter.mjs';
 import { loadYaml } from '../../engine/lib/yaml-document.mjs';
 import { fetchText } from '../../engine/providers/_http.mjs';
 import { loadProviders } from '../../engine/providers/_registry.mjs';
@@ -54,11 +53,24 @@ test('the best source comes first, one read today waits, and one that refused re
 test("the person's own list wins, also where they turned a feed off", () => {
   const due = [{ name: 'Himalayas', read: { provider: 'himalayas', q: 'Software Engineer' } }, { name: 'NoDesk', read: { provider: 'nodesk' } }, { name: 'Jobicy', read: { provider: 'jobicy' } }];
   const portals = { title_filter: { positive: ['Engineer'] }, tracked_companies: [{ name: 'Acme' }], job_boards: [{ name: 'My search', provider: 'himalayas', q: 'LLM' }, { name: 'Jobicy', provider: 'jobicy', enabled: false }] };
-  const lists = (portals, due) => { const { staffing_agency_filter: _, ...list } = scanList(portals, due); return list; };
-  assert.deepEqual(lists(portals, due), { ...portals, job_boards: [{ name: 'NoDesk', provider: 'nodesk', enabled: true }, ...portals.job_boards] });
-  assert.deepEqual(lists({}, []), { job_boards: [] });
+  assert.deepEqual(scanList(portals, due), { ...portals, job_boards: [{ name: 'NoDesk', provider: 'nodesk', enabled: true }, ...portals.job_boards] });
+  assert.deepEqual(scanList({}, []), { job_boards: [] });
   const [index] = scanList({ job_boards: [{ name: 'Index', provider: 'stapply', enabled: true }] }, []).job_boards;
   assert.deepEqual(['greenhouse', 'icims', 'apple', 'meta', 'rippling', 'uber', 'ycombinator'].filter((name) => index.systems.includes(name)), ['greenhouse']);
+});
+
+test('a list of agencies that names nobody, or only marks and cannot be read, never reaches the scan, which would stop at it', () => {
+  const left = (block) => scanList({ staffing_agency_filter: block }, []).staffing_agency_filter;
+  for (const block of [{ mode: 'flag', agencies: [], hosts: [] }, { mode: 'flag' }, { mode: 'skip', agencies: [] }, {}, ['Grindstone Staffing'], 'Grindstone Staffing', { mode: 'flag', agencies: [2026] }]) assert.equal(left(block), undefined, JSON.stringify(block));
+  for (const block of [{ agencies: ['Grindstone Staffing'] }, { mode: 'skip', hosts: ['grindstone.example'] }]) assert.equal(left(block), block);
+  const mistake = { mode: 'skip', agencies: ['Grindstone Staffing', 2026] };
+  assert.equal(left(mistake), mistake, 'a mistake among names they never want to see is said, not passed over');
+});
+
+test('Settings hears which places are on their list and keep software out', async () => {
+  const portals = { tracked_companies: [{ name: 'Acme', careers_url: 'https://jobs.lever.co/acme' }, { name: 'Oracle', careers_url: 'https://careers.oracle.com' }, { name: 'Kite Freight', careers_url: 'https://www.paycomonline.net/v4/ats/web.php/portal/1/career-page' }, { name: 'Hooli', provider: 'no-such-reader' }], job_boards: [{ name: 'Investors', provider: 'getro' }] };
+  const { tracked_companies: companies, closed } = await placesIRead(portals, mkdtempSync(path.join(tmpdir(), 'callback-')));
+  assert.deepEqual([companies.map(({ name }) => name), closed], [['Acme'], [{ name: 'Oracle', site: 'Oracle' }, { name: 'Kite Freight', site: 'Paycom' }, { name: 'Investors', site: 'Getro' }]]);
 });
 
 test('Settings counts and offers only the places there is a reader for', async () => {
@@ -105,15 +117,11 @@ test('Himalayas is read for the country they live in, the newest first, and for 
 
 test('a place whose rules keep software out is never scanned, even from their own list', () => {
   const ours = { name: 'Acme', careers_url: 'https://boards.greenhouse.io/acme' };
-  const { staffing_agency_filter: filter, ...list } = scanList({ tracked_companies: [ours, { name: 'Bosch', provider: 'custom', api: 'https://careers.smartrecruiters.com/BoschGroup' }, { name: 'Beta', careers_url: 'https://careers.smartrecruiters.com/Beta' }, { name: 'Amazon', careers_url: 'https://www.amazon.jobs/en' }, { name: 'Cisco', careers_url: 'https://cisco.wd5.myworkdayjobs.com/x' }],
+  const list = scanList({ tracked_companies: [ours, { name: 'Bosch', provider: 'custom', api: 'https://careers.smartrecruiters.com/BoschGroup' }, { name: 'Beta', careers_url: 'https://careers.smartrecruiters.com/Beta' }, { name: 'Amazon', careers_url: 'https://www.amazon.jobs/en' }, { name: 'Cisco', careers_url: 'https://cisco.wd5.myworkdayjobs.com/x' }],
     job_boards: [{ name: 'Investors', provider: 'getro' }, { name: 'NoDesk', provider: 'nodesk' }] }, []);
   assert.deepEqual(list, { tracked_companies: [ours], job_boards: [{ name: 'NoDesk', provider: 'nodesk' }] });
   assert.equal(refusedEntry({ name: 'Ciscope', careers_url: 'https://jobs.lever.co/ciscope' }), false);
-  // The open index has their jobs too. The engine drops those by address, before it writes them down for me to open.
-  const drops = (url, block = filter) => buildStaffingAgencyFilter(block)({ company: 'x', url })?.mode === 'skip';
-  assert.deepEqual(['https://careers.qualcomm.com/careers/job/1', 'https://jpmc.fa.oraclecloud.com/hcmUI/job/1', 'https://acme.fa.oraclecloud.com/hcmUI/job/1'].map((url) => drops(url)), [true, true, false]);
-  const both = scanList({ staffing_agency_filter: { mode: 'skip', hosts: ['agency.example'] } }, []).staffing_agency_filter;
-  assert.ok(drops('https://agency.example/1', both) && drops('https://careers.qualcomm.com/1', both), 'the agencies they skip stay skipped');
+  assert.deepEqual([{ name: 'Kite Freight', provider: 'paycom' }, { name: 'Lantern Tools', api: 'https://recruiting.ultipro.com/LAN1000' }, { name: 'Oracle' }].map((entry) => refusedEntry(entry)), ['Paycom', 'UKG', 'Oracle'], 'and says whose rules they are');
 });
 
 test('a board that refused, did not answer or broke off is a warning', () => {

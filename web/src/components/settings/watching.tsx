@@ -26,10 +26,29 @@ export function Watching({ search, broken: loaded, onChange }: { search: Search;
       <div className="mb-6">
         <SwitchList title="Companies" list="companies" entries={search.companies} onChange={onChange} />
         <SwitchList title="Job boards" list="boards" entries={search.boards} onChange={onChange} />
+        {search.closed.length > 0 && <Closed entries={search.closed} />}
       </div>
       <LookWider />
       <NewCompanies onDone={onChange} />
     </div>
+  );
+}
+
+/** On their list and in neither of the two above, so I say why. */
+function Closed({ entries }: { entries: Search["closed"] }) {
+  return (
+    <details className="border-t border-line">
+      <summary className="py-3 font-medium">On your list, and I may not check them ({entries.length})</summary>
+      <p className="mt-1 text-sm text-quiet">Their sites keep software out. Look there yourself.</p>
+      <ul role="list" className="mt-1 divide-y divide-line">
+        {entries.map(({ name, site }) => (
+          <li key={name} className="flex min-h-11 items-center gap-3">
+            <span className="min-w-0 flex-1 truncate font-medium">{name}</span>
+            {site !== name && <span className="max-w-1/2 truncate text-sm text-quiet">{site}</span>}
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 

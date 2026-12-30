@@ -43,7 +43,7 @@ test("work has one name everywhere, and my own filing is said only when it fails
   assert.equal(nameOf({ kind: "cv", label: "Lumen Labs: CV" }), "Lumen Labs: CV");
   assert.deepEqual([nameOf({ kind: "prepare", label: "?: application" }), nameOf({ kind: "people", label: "?: who to write to" }), newsIn([done("research", { label: "?" })], now)[0].say], ["Getting an application ready", "Company not named: who to write to", "I read about the company."], "a post does not always name the employer");
   const work = [{ kind: "outcome", status: "running" }, { kind: "outcome", status: "failed" }, { kind: "cv", status: "running" }];
-  assert.deepEqual(worthSaying(work), work.slice(1));
+  assert.deepEqual(worthSaying([...work, { kind: "links", status: "running" }]), work.slice(1));
   assert.deepEqual(brokeOff([...work, { kind: "cv", status: "failed", stopped: true }]), [work[1]], "what they stopped themselves is no news to them");
 });
 

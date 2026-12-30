@@ -139,13 +139,6 @@ try {
     (jobs) => jobs.length === 1 && jobs[0].url === 'https://www.careers-page.com/acme/job/AB12',
   );
 
-  const { parsePaycom } = await load('paycom.mjs');
-  check(
-    'paycom.parsePaycom',
-    () => parsePaycom({ jobPostingPreviews: [{ jobId: `${LONE}bad`, jobTitle: 'Bad Id' }, { jobId: 101, jobTitle: 'Good Id' }] }, '0123456789ABCDEF0123456789ABCDEF', 'Acme'),
-    (jobs) => jobs.length === 1 && jobs[0].url === 'https://www.paycomonline.net/v4/ats/web.php/portal/0123456789ABCDEF0123456789ABCDEF/jobs/101',
-  );
-
   const { parseRemoteJobs } = await load('remote-com.mjs');
   check(
     'remote-com.parseRemoteJobs',
@@ -197,7 +190,6 @@ try {
     'inhire.mjs',
     'keka.mjs',
     'manatal.mjs',
-    'paycom.mjs',
     'phenom.mjs',
     'polymer.mjs',
     'remote-com.mjs',

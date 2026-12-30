@@ -89,7 +89,7 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
   const { id: finished } = startPractice({ round: "manager", track: "backend", story: "The night the queue filled" }, root);
   await change(finished, () => ({ ended: new Date().toISOString(), wants_next: false, turns: [], debrief: { move_on: "close", headline: "Say the number first.", ready: ["You explain it well."], not_ready: [], work_on: [{ kind: "told_badly", what: "The result comes last", how: "Start with it.", better: "Wrong answers fell from 14% to 3%." }], stories: [], new_story: null } }), root);
   const screens = [
-    "/", "/jobs", "/companies", "/applications", "/interviews", "/you", "/you/work", "/you/cv", "/settings", "/start", "/activity",
+    "/", "/jobs", "/jobs/links", "/companies", "/applications", "/interviews", "/you", "/you/work", "/you/cv", "/settings", "/start", "/activity",
     ...applications.map((n) => `/applications/${n}`),
     ...applications.slice(0, 1).map((n) => `/applications/${n}/cv`),
     `/interviews/${practice}`, `/interviews/${finished}`, `/interviews?past=${finished}`, `/interviews?application=${applications[0]}`, "/this-page-does-not-exist",

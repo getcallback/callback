@@ -81,7 +81,7 @@ test("every page at every size", { skip: liveServerSkip("SIZES_TEST_URL", "SIZES
   await first.goto(new URL("/companies", url).href, { waitUntil: "load" });
   const company = await first.locator('a[href*="?company="]').first().getAttribute("href");
   await first.close();
-  const pages = ["/", "/jobs", job, "/companies", company, "/applications", "/applications/call", "/applications/messages", ...applications.map((n) => `/applications/${n}`), `/applications/${applications[0]}/cv`,
+  const pages = ["/", "/jobs", job, "/jobs/links", "/companies", company, "/applications", "/applications/call", "/applications/messages", ...applications.map((n) => `/applications/${n}`), `/applications/${applications[0]}/cv`,
     "/interviews", "/interviews?open=round-dsa", "/interviews?view=stories", `/interviews/${code}`, `/interviews/${talk}`, "/you", "/you/cv", "/you/work", "/you/talk", "/settings", "/start", "/activity"];
 
   const goTo = async (page, address) => {

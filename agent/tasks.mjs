@@ -478,7 +478,12 @@ const WORK = {
     }
     step('Reading the new jobs', { pages });
     await WORK.read(_, step, {}, { kept: { pages } });
+    addWork({ kind: 'links', subject: 'links', input: { auto: true } }); // beside what comes next, so that nobody waits for it
     return { warnings: pages.warnings };
+  },
+  /** Jobs on sites that I may not read, as links. When it fails, the list stays as it is until the next look. */
+  async links() {
+    await script('agent/links.mjs').catch((err) => console.error('links:', err));
   },
   /** Every company on the three hiring systems the best startups use. Takes about an hour, and carries on where it stopped. */
   wider: (_, step) => lookWider(step),

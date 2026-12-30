@@ -28,8 +28,8 @@ export function resultOf({ kind, subject, result }) {
 /** What a piece of work is called wherever they read it. "?" stands for an employer that the post does not name. @param {Pick<Item, "kind" | "label">} item */
 export const nameOf = ({ kind, label }) => (kind === "prepare" ? label.replace(/^\?(?=: application$)/, "an application").replace(/^(.+): application$/, "Getting $1 ready") : label.replace(/^\?(?=:|$)/, "Company not named"));
 
-/** What to show of the work. Filing how an application ended and choosing what to ask them are my own bookkeeping, so they are said only when they fail. @template {Pick<Item, "kind" | "status">} T @param {T[]} work */
-export const worthSaying = (work) => work.filter(({ kind, status }) => !/^(outcome|talk)$/.test(kind) || status === "failed");
+/** What to show of the work. Filing how an application ended, choosing what to ask them and listing jobs on sites that I may not read are my own bookkeeping, so they are said only when they fail. @template {Pick<Item, "kind" | "status">} T @param {T[]} work */
+export const worthSaying = (work) => work.filter(({ kind, status }) => !/^(links|outcome|talk)$/.test(kind) || status === "failed");
 
 /** What ended before it was done, and not because they stopped it. @template {Pick<Item, "kind" | "status"> & { stopped?: boolean }} T @param {T[]} work */
 export const brokeOff = (work) => worthSaying(work).filter(({ status, stopped }) => status === "failed" && !stopped);

@@ -40,7 +40,7 @@ sources:
     read: { provider: stapply }
 
   # Hiring systems of the same index that have jobs in only a few countries, so nobody else downloads them. Left out,
-  # because their terms, read on 2026-12-30, forbid robots or could not be read: ukg, paycom, taleo, adp, isolved_hire,
+  # because their terms, read on 2026-12-30, forbid robots or could not be read: taleo, adp, isolved_hire,
   # applicantpro, onlyfy, dvinci, concludis, varbi.
   - name: 'Open job index: United States'
     for: Openings from one more hiring system of the same index, Paylocity, which mostly smaller employers there use.
@@ -135,11 +135,14 @@ sources:
 
 # The one list of places whose rules keep software out. agent/refused.mjs reads it before anything opens a
 # link, follows a redirect, starts a browser or fills in a form. Such a link stays a link the person opens.
+# What counts is the site that is read. An employer that keeps software off its own website can have its jobs on a
+# hiring system that is open, and then its board is only here when its careers page points to those terms too.
 #
 # name     as the person reads it: "LinkedIn does not let me read it"
 # hosts    the site and everything under it. One without a dot has an address in each country: glassdoor.co.in
 # except   an address under one of them that is open to software
 # provider the connector that reads it, so that an entry of portals.yml or the open index cannot use it either
+# links    false when its rules forbid a link to it too, so that agent/links.mjs never lists one of its jobs
 refused:
   - { name: LinkedIn, hosts: [linkedin.com, lnkd.in, licdn.com], why: Its terms forbid software. }
   - { name: Naukri, hosts: [naukri.com, naukrigulf.com], why: Its terms forbid software. }
@@ -155,7 +158,7 @@ refused:
   - { name: The Muse, hosts: [themuse.com], why: It answers software with a refusal. }
   - { name: StepStone and Totaljobs, hosts: [stepstone, totaljobs.com], why: They answer software with a refusal. }
   - { name: The Hub, hosts: [thehub.io], why: 'Its terms: nobody may copy or save its content without written consent.' }
-  - { name: MyCareersFuture, hosts: [mycareersfuture.gov.sg], why: 'Its terms: no link to it, no copy and no part of it in a retrieval system without written permission.' }
+  - { name: MyCareersFuture, hosts: [mycareersfuture.gov.sg], links: false, why: 'Its terms: no link to it, no copy and no part of it in a retrieval system without written permission.' }
   - { name: GermanTechJobs and DevITjobs, hosts: [germantechjobs.de, swissdevjobs.ch, devitjobs.uk, devitjobs.nl, devitjobs.com, devitjobs.jobcopilot.com], why: 'Every address, the feeds too, leads to a page to sign up, and robots.txt there closes the whole site.' }
   - { name: JustJoin, hosts: [justjoin.it], why: 'Its terms, 11.3: nobody may take data from it automatically without written consent. robots.txt closes /api.' }
   # Its terms could not be opened on 2026-12-30.
@@ -177,7 +180,10 @@ refused:
   - { name: iCIMS, provider: icims, hosts: [icims.com], why: 'Its terms of use forbid any robot, spider or other automatic device.' }
   - { name: BambooHR, provider: bamboohr, hosts: [bamboohr.com], why: 'Its terms forbid copying content with any robot, spider or other automated device.' }
   - { name: Paycor, provider: paycor, hosts: [recruitingbypaycor.com, paycor.com], why: 'Its terms of use forbid any robot, spider or other automatic device.' }
-  - { name: Gupy, provider: gupy, hosts: [gupy.io], why: 'Its terms forbid to collect, copy or repeat any part of it, and to link to its jobs.' }
+  - { name: UKG, provider: ultipro, hosts: [ultipro.com, ultipro.ca, ukg.net, ukg.com], why: 'robots.txt closes the list of jobs on every board, and its terms forbid robots. Read on 2026-12-30.' }
+  - { name: UKG Ready, provider: ukg-ready, hosts: [saashr.com], why: 'robots.txt closes every address. Read on 2026-12-30.' }
+  - { name: Paycom, provider: paycom, hosts: [paycomonline.net, paycom.com], why: 'robots.txt closes the address its job pages read, and its terms forbid software that extracts data. Read on 2026-12-30.' }
+  - { name: Gupy, provider: gupy, hosts: [gupy.io], links: false, why: 'Its terms forbid to collect, copy or repeat any part of it, and to link to its jobs.' }
   - { name: CATS, provider: catsone, hosts: [catsone.com], why: 'Its terms forbid to crawl, scrape or spider any page, by hand or by machine.' }
   - { name: Apple, provider: apple, hosts: [apple.com], why: The site's terms forbid robots. }
   - { name: Amazon, provider: amazon, hosts: [amazon.jobs], why: Amazon's terms forbid robots and data mining. }
@@ -187,6 +193,7 @@ refused:
   - { name: Goldman Sachs, provider: goldman, hosts: [higher.gs.com], why: robots.txt closes the careers site. }
   - { name: Adobe, hosts: [adobe.com, adobe.wd5.myworkdayjobs.com], why: The website's terms forbid automated reading or copying. }
   - { name: Cisco, hosts: [cisco.com, cisco.wd5.myworkdayjobs.com], why: The website's terms forbid automated reading or copying. }
+  - { name: Oracle, hosts: [oracle.com, eeho.fa.us2.oraclecloud.com], why: 'The terms of its websites, which its careers page points to, forbid robots. Read on 2026-12-30. The boards of other employers on Oracle Cloud are open.' }
   - { name: Dynatrace, hosts: [dynatrace.com], why: The website's terms forbid automated reading or copying. }
   - { name: Micron, hosts: [micron.com, micron.eightfold.ai, micron.wd1.myworkdayjobs.com], why: The website's terms forbid automated reading or copying. }
   - { name: PayPal, hosts: [paypal.com, paypal.eightfold.ai, paypal.wd1.myworkdayjobs.com], why: The website's terms forbid automated reading or copying. }

@@ -62,7 +62,7 @@ let kept: JobRow[] | null = null;
 
 const figure = (n: number) => n.toLocaleString("en-IN");
 
-export function JobsScreen({ start, cities, country, looked: lastLook, signed, alerts }: { start: Jobs; cities: City[]; country: string; looked: Looked | null; /** They gave me a job alert in the last 30 days. */ alerts: boolean; /** The company they signed with, or stay at: the search rests. */ signed: { n: string; company: string; keeps: boolean } | null }) {
+export function JobsScreen({ start, cities, country, looked: lastLook, signed, alerts, links }: { start: Jobs; cities: City[]; country: string; looked: Looked | null; /** They gave me a job alert in the last 30 days. */ alerts: boolean; /** How many jobs I have for them on sites that I may not read. Null when there is nothing on that page, also none that they said no to. */ links: number | null; /** The company they signed with, or stay at: the search rests. */ signed: { n: string; company: string; keeps: boolean } | null }) {
   const [rows, setRows] = useState(start.whole ? start.rows : kept ?? start.rows);
   const [whole, setWhole] = useState(start.whole || kept !== null);
   useEffect(() => { if (whole) kept = rows; }, [rows, whole]);
@@ -293,7 +293,10 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed, a
       </>}
       foot={<>
         {sent.length > 0 && <ListLines><ListLine away href={sent.length === 1 ? `/applications/${sent[0].application}` : "/applications"} label="Applications" count={sent.length} /></ListLines>}
-        {!list && !searches && lines.length > 0 && <ListLines>{lines.map(({ id, label: name, count }) => <ListLine key={id} href={hrefTo(id)} label={name} count={count} onGo={() => setHeld(null)} />)}</ListLines>}
+        {!list && !searches && (lines.length > 0 || links !== null) && <ListLines>
+          {lines.map(({ id, label: name, count }) => <ListLine key={id} href={hrefTo(id)} label={name} count={count} onGo={() => setHeld(null)} />)}
+          {links !== null && <ListLine away href="/jobs/links" label="On sites I may not read" count={links} />}
+        </ListLines>}
         {!list && !searches && <div className="mt-6 space-y-2">{lookLine}{alerts && <Link href="/jobs/alerts" className="link-alone text-xs">What I found in your job alerts</Link>}</div>}
         {(searches || view === "rest") && <LeftOut query={search.trim()} searched={many} none={nowhere} onPick={(id) => change({ view: null, job: id })} />}
       </>}

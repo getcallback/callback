@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { KEEP_OUT, refusesSoftware } from '../../agent/refused.mjs';
@@ -49,4 +52,24 @@ test('a scan that somebody starts by hand is held to the list too', async () => 
     const { stdout } = await promisify(execFile)(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(watch)}`, fileURLToPath(new URL(`../../engine/${script}.mjs`, import.meta.url)), '--help']);
     assert.match(stdout, /\nkept out\n$/, script);
   }
+});
+
+test('a scan of an old list says which boards I may not read, and leaves out every job on such a site', async () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'callback-'));
+  mkdirSync(path.join(root, 'data'));
+  const boards = {
+    'Kite Freight': { careers_url: 'https://www.paycomonline.net/v4/ats/web.php/portal/0123456789ABCDEF0123456789ABCDEF/career-page' },
+    'Harbour Mills': { provider: 'ukg-ready', careers_url: 'https://secure6.saashr.com/ta/HARBOUR.careers' },
+    'Lantern Tools': { provider: 'ultipro', careers_url: 'https://jobs.lantern.example' },
+    'Example Database': { careers_url: 'https://eeho.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_45001/jobs' },
+  };
+  const theirs = Object.entries(boards).map(([name, board]) => ({ name, ...board }));
+  const portals = path.join(root, 'portals.yml');
+  writeFileSync(portals, JSON.stringify({ title_filter: { positive: ['Engineer'] }, tracked_companies: [...theirs, { name: 'Fixture Labs', careers_url: 'https://example.invalid/jobs', parser: { command: 'node', script: 'tests/fixtures/refused-hosts-board.mjs' } }] }));
+  const { stdout, stderr } = await promisify(execFile)(process.execPath, [fileURLToPath(new URL('../../engine/scan.mjs', import.meta.url)), '--json'], { cwd: root, env: { ...process.env, CALLBACK_ROOT: root, CALLBACK_PORTALS: portals } });
+  assert.match(stderr, new RegExp(`I do not read these, because their sites keep software out: ${Object.keys(boards).join(', ')}\\.`));
+  const { errors, found, filtered, added } = JSON.parse(stdout);
+  assert.deepEqual({ errors, found, filtered, added }, { errors: [], found: 6, filtered: 4, added: 2 });
+  const pipeline = readFileSync(path.join(root, 'data', 'pipeline.md'), 'utf8');
+  assert.deepEqual([...pipeline.matchAll(/^- \[ \] (\S+)/gm)].map(([, url]) => new URL(url).hostname), ['acme.fa.us2.oraclecloud.com', 'news.ycombinator.com']);
 });

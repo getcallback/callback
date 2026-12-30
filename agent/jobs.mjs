@@ -84,8 +84,8 @@ const citiesOf = (city, known) => parts(city).flatMap((part) => part.split(/\s*,
 }, []));
 
 const NO_PLACE = 'Place not given';
-function placeOf(read, given, home) {
-  const listed = given?.split(/\s*,\s*/).filter((part) => !/^(unavailable|[A-Z]{2})$/i.test(part)).join(', '); // iCIMS writes "Gurgaon, UNAVAILABLE, IN, India"
+export function placeOf(read, given, home) {
+  const listed = given?.split(/\s*,\s*/).filter((part) => !/^(unavailable|null|[A-Z]{2})$/i.test(part)).join(', '); // iCIMS writes "Gurgaon, UNAVAILABLE, IN, India"
   if (!read) return listed || NO_PLACE;
   const city = cityName(read.city);
   const days = read.office_days ? `${read.office_days} ${read.office_days === 1 ? 'day' : 'days'} in the office` : null;

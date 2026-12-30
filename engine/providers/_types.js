@@ -18,6 +18,7 @@
  *   Only from a field of its own. Spread `...employmentTypeField(raw)` from `_employment-type.mjs`: it omits a value that
  *   names no known type ("Volunteer", "Permanent"). Written to scan-history.tsv.
  * @property {number} [postedAt] Epoch ms when the posting was published. scan-ats-full.mjs filters by it.
+ * @property {number} [seenAt] Epoch ms when an index of other sites last saw the posting on its own site.
  * @property {number} [minAgeDays] The least age in days, only when postedAt is absent and the source says something like
  *   Workday's "Posted 30+ Days Ago" (30). The age filters of scan.mjs use it.
  * @property {{min?: number, max?: number, currency?: string, period?: string, posted?: {min?: number, max?: number}}} [salary]

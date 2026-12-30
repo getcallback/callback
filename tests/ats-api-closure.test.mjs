@@ -37,13 +37,6 @@ const CASES = [
     type: 'text/html',
     body: fixture('zoho-recruit-detail-locked.html'),
   },
-  {
-    flag: 'UKG OpportunityIsClosed: true',
-    url: 'https://recruiting2.ultipro.com/EXA1000EXCO/JobBoard/0c8a6f9e-2b1d-4e57-9a3c-5d7f1e2b4c60/OpportunityDetail?opportunityId=5e0c2b9a-7f41-4d2e-8b6a-1c9d3e7f2a10',
-    api: 'recruiting2.ultipro.com',
-    type: 'text/html',
-    body: fixture('ultipro-detail-closed.html'),
-  },
   // No flag: the description itself says closed.
   {
     flag: 'closure text in the greenhouse API description: expired_body',

@@ -24,7 +24,7 @@ import { midSentence, onDay } from "@/lib/interviews/words.mjs";
 import { ended } from "@/lib/typeset.mjs";
 import { whenBack } from "@/lib/when-back.mjs";
 import { PitchPart } from "./pitch-part";
-import { dateWords, noWarning, siteName, type Avoided, type CompanyDetailData, type CompanyJob, type CompanyRow, type Fact, type Research, type Signal } from "./company-row";
+import { dateWords, keptOut, noWarning, siteName, type Avoided, type CompanyDetailData, type CompanyJob, type CompanyRow, type Fact, type Research, type Signal } from "./company-row";
 
 const JOBS_AT_FIRST = 6;
 const ROLES: Record<string, string> = { "hiring-manager": "Hiring manager", recruiter: "Recruiter", peer: "Would be a colleague" };
@@ -135,7 +135,7 @@ export function CompanyDetail({ row, country, onAvoid, onStudied }: { row: Compa
   );
 }
 
-function Reading({ detail: { company, jobs, fake, passed, people, known, visa, research, pitch, watched, application }, country, avoided, failed, onAgain }: { detail: CompanyDetailData; country: string; avoided: boolean; failed: boolean; onAgain?: () => void }) {
+function Reading({ detail: { company, jobs, fake, passed, people, known, visa, research, pitch, watched, closed, application }, country, avoided, failed, onAgain }: { detail: CompanyDetailData; country: string; avoided: boolean; failed: boolean; onAgain?: () => void }) {
   const why = company.why || company.signals.find((signal) => signal.why)?.why;
   const warning = research?.warnings?.[0];
   const facts = ([[country ? `In ${country}` : "Where you live", company.india], ["Stage", inTheTop(company.stage) ? "" : company.stage]] as [string, string][]).filter(([, text]) => text && text !== "unknown");
@@ -149,7 +149,7 @@ function Reading({ detail: { company, jobs, fake, passed, people, known, visa, r
       {(why || company.watch || research) && <Verdict good={why ? ["Why it fits", why] : undefined} catch={["What to be careful about", company.watch || (warning ? <>{warning.fact} <Source href={warning.source} /></> : noWarning(research, failed))]} />}
       {company.signals.length > 0 && <Signals signals={company.signals} client={company.client} />}
       {facts.length > 0 && <Facts facts={facts} className="@sentence:grid-cols-2" />}
-      <Jobs jobs={jobs} fake={fake.length > 0} passed={passed} company={company.name} watched={watched} avoided={avoided} />
+      <Jobs jobs={jobs} fake={fake.length > 0} passed={passed} company={company.name} watched={watched} closed={closed} avoided={avoided} />
       {!company.client && !avoided && !fake.length && (pitch || !jobs.some((job) => job.view === "best" || job.view === "applied")) && <PitchPart company={company.name} pitch={pitch} />}
       {!company.client && !avoided && visa && <VisaPart key={`visa-${company.name}`} company={company.name} need={visa} />}
       {!company.client && !avoided && <KnownPeople key={company.name} company={company.name} n={application} known={known} />}
@@ -180,7 +180,7 @@ function Signals({ signals, client }: { signals: Signal[]; client: boolean | "ma
   );
 }
 
-function Jobs({ jobs, fake, passed, company, watched: loaded, avoided }: { jobs: CompanyJob[]; fake: boolean; passed: boolean; company: string; watched: boolean; avoided: boolean }) {
+function Jobs({ jobs, fake, passed, company, watched: loaded, closed, avoided }: { jobs: CompanyJob[]; fake: boolean; passed: boolean; company: string; watched: boolean; closed: string | null; avoided: boolean }) {
   const [all, setAll] = useState(false);
   return (
     <section>
@@ -202,7 +202,7 @@ function Jobs({ jobs, fake, passed, company, watched: loaded, avoided }: { jobs:
       )}
       <div className="mt-4 flex flex-wrap items-center gap-2">
         {!all && jobs.length > JOBS_AT_FIRST && <Button variant="secondary" onClick={() => setAll(true)}>Show all {jobs.length}</Button>}
-        {!avoided && <Watch key={`${loaded}`} company={company} watched={loaded} />}
+        {!avoided && (closed ? <p className="text-sm text-quiet">{keptOut(company, closed)}</p> : <Watch key={`${loaded}`} company={company} watched={loaded} />)}
       </div>
     </section>
   );

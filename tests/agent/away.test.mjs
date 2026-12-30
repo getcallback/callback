@@ -31,6 +31,9 @@ function folder(t, jobs, says, signedIn = false) {
 }
 const windows = { skip: process.platform === 'win32' };
 
+/** Is the look for jobs that only they can open waiting in the queue? */
+const linksWait = (root) => listWork(root).some(({ kind, status }) => kind === 'links' && status === 'queued');
+
 test('with nobody signed in, a look stops at the first answer, keeps what it has, and waits for them', windows, async (t) => {
   const { root, asked } = folder(t, 400, NOT_IN);
   const list = readFileSync(path.join(root, 'data', 'pipeline.md'), 'utf8');
@@ -89,6 +92,7 @@ test('a look that a used-up plan stopped goes on with the reading, and does not 
   assert.deepEqual([said.name, said.resets, asked()], ['ClaudeLimitError', '11 pm', 1]);
   assert.deepEqual(said.steps[0], ['Reading the new jobs', ['Acme did not answer.']]);
   assert.ok(!said.steps.some(([text]) => /careers pages/.test(text)));
+  assert.equal(linksWait(root), false, 'the jobs that I may not read wait until the others are read');
 });
 
 test('one search reads 40 posts in all, however often a used-up plan stops it', windows, async (t) => {
@@ -105,6 +109,7 @@ test('one search reads 40 posts in all, however often a used-up plan stops it', 
   read(43, 46);
   await goOn();
   assert.equal(asked(), 1, 'all 40 are read, so there is nothing to choose');
+  assert.equal(linksWait(root), true, 'and the look for the jobs that only they can open is a piece of work of its own, so nobody waits for it');
 });
 
 test('a sign-in that Claude refuses is known as refused until a call goes through, or another account is used', windows, async (t) => {

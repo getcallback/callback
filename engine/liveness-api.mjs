@@ -12,7 +12,6 @@
 import { DEFAULT_USER_AGENT } from './user-agent.mjs';
 import { hireHiveTenantOf } from './providers/hirehive.mjs';
 import { ZOHO_HOST_RE } from './providers/zoho-recruit.mjs';
-import { HOST_RE as ULTIPRO_HOST_RE } from './providers/ultipro.mjs';
 import { BOARD_URL as ATLASSIAN_BOARD_URL, parseListings as parseAtlassianListings } from './providers/atlassian.mjs';
 import { resolveHibobTenant } from './providers/hibob.mjs';
 import { cxsTenantFromHost } from './providers/workday.mjs';
@@ -209,20 +208,6 @@ const ATS_PROVIDERS = [
       return bySlug ? { host, version: 'v2', id: `job_${bySlug[1]}` } : null;
     },
     api: ({ host, version, id }) => `https://${host}/api/${version}/jobs/${id}`,
-  },
-  {
-    id: 'ultipro',
-    // {host}/{tenant}/JobBoard/{boardId}/OpportunityDetail?opportunityId={id}. No JSON address: the page holds the record.
-    match(u) {
-      if (!ULTIPRO_HOST_RE.test(u.hostname)) return null;
-      const m = u.pathname.match(/^\/([^/]+)\/JobBoard\/([^/]+)\/OpportunityDetail\/?$/);
-      const id = u.searchParams.get('opportunityId');
-      if (!m || !id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null;
-      // UKG answers with the id in lower case.
-      return { host: u.hostname, tenant: m[1], boardId: m[2], id: id.toLowerCase() };
-    },
-    api: ({ host, tenant, boardId, id }) => `https://${host}/${tenant}/JobBoard/${boardId}/OpportunityDetail?opportunityId=${id}`,
-    accept: 'text/html',
   },
   {
     id: 'atlassian',
@@ -625,7 +610,6 @@ export const JD_TEXT_API_ATS = new Set([
   'jobtech',
   'lever',
   'smartrecruiters',
-  'ultipro',
   'workable',
   'workable-short',
   'workday',
