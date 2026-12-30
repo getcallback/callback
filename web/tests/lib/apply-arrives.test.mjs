@@ -26,6 +26,7 @@ async function fill(t, html, answers, { cv, server, meanwhile, also, wall } = {}
   const page = await browser.newPage();
   t.after(() => page.close());
   page.setDefaultTimeout(1500);
+  page.setDefaultNavigationTimeout(30_000); // the first page of a cold browser is slow on a busy computer
   await page.context().route("https://jobs.example.test/**", (route) => (route.request().isNavigationRequest() ? route.fulfill({ contentType: "text/html", body: html }) : server(route)));
   await page.goto("https://jobs.example.test/7");
   const { fields } = await extractForm(page.mainFrame());

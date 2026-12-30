@@ -203,6 +203,7 @@ describe("with a real form", { skip: !process.env.APPLY_UPLOAD_BROWSER_TEST, con
     globalThis.__openForm = async (_url, onPageOpen) => {
       const context = await browser.newContext();
       context.setDefaultTimeout(2000);
+      context.setDefaultNavigationTimeout(30_000); // the first page of a cold browser is slow on a busy computer
       page = await context.newPage();
       await page.goto(`http://127.0.0.1:${server.address().port}/`);
       onPageOpen();
@@ -410,6 +411,7 @@ describe("with a form of more pages", { skip: !process.env.APPLY_UPLOAD_BROWSER_
     globalThis.__openForm = async (_url, onPageOpen) => {
       const context = await browser.newContext();
       context.setDefaultTimeout(2000);
+      context.setDefaultNavigationTimeout(30_000); // the first page of a cold browser is slow on a busy computer
       page = await context.newPage();
       await goTo("/1");
       onPageOpen();
