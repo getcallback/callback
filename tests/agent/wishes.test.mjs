@@ -251,6 +251,23 @@ test('a title that names no kind of work is offered to those it fits, and goes w
   assert.deepEqual(after(['Product Manager']), ['Product Manager']);
 });
 
+test('a language counts however a CV writes it, and C# and .NET are one job', () => {
+  const first = readFileSync(new URL('../../templates/portals.example.yml', import.meta.url), 'utf8');
+  const { want } = readForm({ name: 'Tara Quill', email: 'tara@example.com', country: 'India', cities: ['Pune'], tracks: ['backend'], years: 5 });
+  const search = (cv) => keepKinds(buildPortals(first, normalizeAnswers({ ...answersFor(want), spend_tier: 'standard' })), cv);
+  const cases = { 'JAVA, SQL': 'Senior Java Developer', 'python, sql': 'Python Developer', 'Javascript': 'JavaScript Developer', 'NodeJS': 'Node.js Developer', 'Node JS': 'Senior Node Developer', 'ReactJS': 'Développeur Python / React', 'React.js': 'ReactJS Developer', 'AngularJS': 'Angular Developer', 'GoLang': 'Golang Developer',
+    'C#, SQL Server': 'Senior .NET Developer', 'ASP.NET Core': 'C# Developer', 'Dot Net': '.NET Engineer', 'Cobol, JCL': 'COBOL Developer', 'SAP ABAP': 'SAP ABAP Developer', 'Apex, LWC': 'Salesforce Developer' };
+  assert.deepEqual(Object.entries(cases).filter(([cv, title]) => !keeps(search(cv))(title)), []);
+  const words = 'I go to work, react to incidents, take swift action and leave no rust. See example.net and index.php';
+  assert.deepEqual(['Golang Developer', 'React Developer', 'Swift Developer', 'Rust Developer', '.NET Developer', 'PHP Developer', 'Senior Java Developer'].filter(keeps(search(words))), [], 'and a word is no language');
+  assert.equal(keeps(search('ReactJS'))('Mechanical Engineer, Reactor Design'), false);
+
+  const until19 = '    - "Junior"\n    - ".NET unless Python | C# | TypeScript"\n';
+  const now = skipBesideTheirs(until19, 'C#');
+  assert.equal(now, '    - "Junior"\n    - ".NET unless Python | C# | .NET | TypeScript"\n');
+  assert.equal(skipBesideTheirs(now, 'C#'), now);
+});
+
 test('a language on the CV finds titles only for work that is posted by it', () => {
   const first = readFileSync(new URL('../../templates/portals.example.yml', import.meta.url), 'utf8');
   const shows = (track, cv) => {

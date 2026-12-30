@@ -98,8 +98,13 @@ const finds = (word, title) => [title, SHORT.reduce((text, [long, short]) => tex
   || (joined(word).length > 5 && joined(title).includes(joined(word)));
 
 /** A language or a framework their CV names is in many titles that name no kind of work: "Python Developer", "Technical Lead - Java". `word:` where another word holds it, as in "Zero Trust". */
-const LANGUAGES = [['Python', 'Python', 'Django'], ['Java', 'word:Java', 'Spring Boot'], ['Go', 'Golang', 'word:Go Engineer', 'word:Go Developer'], ['Golang', 'Golang', 'word:Go Engineer', 'word:Go Developer'], ['TypeScript', 'TypeScript', 'JavaScript'], ['JavaScript'], ['Node.js', 'word:Node', 'NodeJS'], ['React', 'React + Engineer', 'React + Developer', 'Next.js', 'NextJS'], ['Angular'], ['Vue', 'word:Vue', 'Vue.js'], ['C#'], ['C++'], ['.NET'], ['Rust', 'word:Rust'], ['Scala', 'word:Scala'], ['Kotlin'], ['Swift', 'Swift Developer', 'Swift Engineer'], ['Ruby', 'word:Ruby', 'word:Rails'], ['PHP', 'PHP', 'Laravel'], ['Elixir']];
-const languagesOn = (cv) => LANGUAGES.filter(([name]) => new RegExp(`(?<![\\p{L}\\p{N}.])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}+#]|[- ]to[- ])`, 'u').test(cv));
+const LANGUAGES = [['Python', 'Python', 'Django'], ['Java', 'word:Java', 'Spring Boot'], ['Go', 'Golang', 'word:Go Engineer', 'word:Go Developer'], ['Golang', 'Golang', 'word:Go Engineer', 'word:Go Developer'], ['TypeScript', 'TypeScript', 'JavaScript'], ['JavaScript'], ['Node.js', 'word:Node', 'NodeJS'], ['React', 'word:React', 'ReactJS', 'Next.js', 'NextJS'], ['Angular'], ['Vue', 'word:Vue', 'Vue.js'], ['C#', 'C#', '.NET', 'Dotnet'], ['C++'], ['.NET', 'C#', '.NET', 'Dotnet'], ['Rust', 'word:Rust'], ['Scala', 'word:Scala'], ['Kotlin'], ['Swift', 'Swift Developer', 'Swift Engineer'], ['Ruby', 'word:Ruby', 'word:Rails'], ['PHP', 'PHP', 'Laravel'], ['Elixir'], ['COBOL'], ['ABAP'], ['Apex', 'Salesforce + Developer', 'Salesforce + Engineer']];
+/** Names that are also words count only as they are written: "Go", and not "go". A CV writes any other as it likes: "JAVA", "python", "Javascript". */
+const A_WORD = /^(?:Go|React|Angular|Vue|Rust|Scala|Swift|Ruby|Apex)$/;
+/** The same name written in another way. C# and .NET are one job. */
+const ALSO_WRITTEN = { 'Node.js': 'node ?js', React: 'react[. ]?js', Angular: 'angular[. ]?js', Vue: 'vue[. ]?js', 'C#': '(?:asp)?\\.net|dot ?net', '.NET': 'asp\\.net|dot ?net|c#' };
+const isOn = (cv, name, flags) => new RegExp(`(?<![\\p{L}\\p{N}.])(?:${name})(?![\\p{L}\\p{N}+#]|[- ]to[- ])`, flags).test(cv);
+const languagesOn = (cv) => LANGUAGES.filter(([name]) => isOn(cv, name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), A_WORD.test(name) ? 'u' : 'iu') || (name in ALSO_WRITTEN && isOn(cv, ALSO_WRITTEN[name], 'iu')));
 /** The kinds of work that are posted by a language too, and by which. All other work has a name of its own: a "Java Developer" is no tester, whatever a tester writes tests in. */
 const POSTED_BY = { backend: /./, frontend: /./, fullstack: /./, mobile: /^(?:Kotlin|Swift)$/, embedded: /^C\+\+$/, ai: /^Python$/, data: /^(?:Scala|Python)$/ };
 const languageTitles = (cv, tracks) => [...new Set(languagesOn(cv).filter(([name]) => tracks.some(({ id }) => POSTED_BY[id]?.test(name))).flatMap(([name, ...titles]) => (titles.length ? titles : [name])))];
@@ -117,7 +122,9 @@ function besideTheirs(cv) {
  */
 export function skipBesideTheirs(source, cv) {
   const [beside, theirList] = [besideTheirs(cv), /^(title_filter:.*\r?\n(?:(?:[ #].*)?\r?\n)*? {2}negative:.*\r?\n)((?:(?: {3,}.*| *#.*| *)\r?\n)+)/m];
-  return source.replace(theirList, (all, head, list) => (/^ *- .* unless /m.test(list) ? all : head + list.replace(/^( {4}- )"([^"]+)"(?=\r?$)/gm, (line, dash, word) => (NOT_ALONE.test(word) ? `${dash}${JSON.stringify(beside(word))}` : line))));
+  // Version 1.9 did not know that C# and .NET are one job.
+  const net = source.replace(/^( {4}- "\.NET unless (?:[^"\n]*\| )?C#)(?=[ "])(?![^"\n]*\.NET)/m, '$1 | .NET');
+  return net.replace(theirList, (all, head, list) => (/^ *- .* unless /m.test(list) ? all : head + list.replace(/^( {4}- )"([^"]+)"(?=\r?$)/gm, (line, dash, word) => (NOT_ALONE.test(word) ? `${dash}${JSON.stringify(beside(word))}` : line))));
 }
 
 /** What I skipped while they were new to the work is not skipped any more, or is skipped with the exceptions of today. Only a line as I wrote it changes. @param {string} source @param {{ years: number | null, doctorate?: number | null }} them */
