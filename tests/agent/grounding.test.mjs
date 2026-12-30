@@ -291,3 +291,9 @@ test('a sentence goes on after a short form, and a real end is still one', () =>
 test('health checks of a server are no work in healthcare', () => {
   assert.deepEqual([isTheirTrade('Healthcare', 'Added health checks to 9 services'), isTheirTrade('Healthcare', 'Built the booking page of a hospital')], [false, true]);
 });
+
+test('private pay written out in German or French is found, and a count in lakh is no pay', () => {
+  for (const text of ['Ab siebzigtausend Euro komme ich gern.', 'Je demande au moins soixante-dix mille euros.']) assert.ok(leakedPay(text, [70_000]), text);
+  for (const text of ['Served 42 lakh users', 'Moved 42 lakh daily active customers with no downtime', 'Grew it to 3.5 lakh users a month']) assert.deepEqual([leakedPay(text, [4_200_000]), hidePay(text, [4_200_000])], [null, text]);
+  for (const text of ['I want 42 lakh plus stock', 'I get 42 lakh from clients', 'I earn 42 lakh and employees like me', '₹42 lakh customers']) assert.ok(leakedPay(text, [4_200_000]), text);
+});

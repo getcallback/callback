@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { asChanged, currencyIn, holdsOffer, homeCurrency, isNewVersion, money, moneyAt, moneyIn, moneyOf, namesPay, partsOf, paysByDay, readPay, sayMoney, tellsOtherPay, tidyPay } from "../../src/lib/money.mjs";
+import { inDigits, asChanged, currencyIn, holdsOffer, homeCurrency, isNewVersion, money, moneyAt, moneyIn, moneyOf, namesPay, partsOf, paysByDay, readPay, sayMoney, tellsOtherPay, tidyPay } from "../../src/lib/money.mjs";
 
 const UNSURE = "not sure";
 const NONE = "no pay";
@@ -270,4 +270,12 @@ test("pay in naira with an N in front, as people in Nigeria write it, is read, a
 
 test("a month's pay in a Nordic language is a month's, and never taken for a year's", () => {
   for (const [words, home, year] of [["95 000 kr i måneden", "NOK", 1_140_000], ["45.000 kr om måneden", "DKK", 540_000], ["45.000 kr. pr. måned", "DKK", 540_000], ["kr. 45.000 pr. md.", "DKK", 540_000], ["55 000 kr i månaden", "SEK", 660_000]]) assert.equal(readPay(words, { home, own: true })?.low, year, words);
+});
+
+test("thousands written out in German and French are figures, and smaller words stay words", () => {
+  const said = { "siebzigtausend Euro": "70000 Euro", "fünfundsiebzigtausend": "75000", "zweihundertfünfzigtausend": "250000", "siebzigtausendfünfhundert": "70500", "soixante et onze mille": "71000", "quatre-vingt-dix mille euros": "90000 euros", "deux cent cinquante mille": "250000", "einige tausend Nutzer": "einige tausend Nutzer", "ein tausendstel": "ein tausendstel", "mille mercis": "mille mercis", "un mille-feuille": "un mille-feuille" };
+  for (const [words, figures] of Object.entries(said)) assert.equal(inDigits(words), figures);
+  const began = Date.now();
+  for (const word of ["fünfund", "quatre-vingt-", "un "]) inDigits(word.repeat(40_000));
+  assert.ok(Date.now() - began < 2_000, "a long text without spaces is read at once");
 });

@@ -1,5 +1,5 @@
 /** cv.md taken apart: its sections, and the jobs under Experience. */
-import { parseExperienceStart } from '../engine/cv-experience-order.mjs';
+import { parseExperienceStart, parsePeriod } from '../engine/cv-experience-order.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { onPage, orderOf } from '../web/src/lib/cv-page/paper.mjs';
 import { isDates } from '../web/src/lib/you/fields.mjs';
@@ -31,10 +31,16 @@ const linesOf = (part) => part.split('\n').slice(1).reduce((all, line, i, raw) =
 }, []);
 /** Two parts with one name are one here. What they put inside a remark is out of use, and no page may bring it back. */
 export const partsOf = (cv) => cv.split(/<!--[\s\S]*?-->/).join('').split(/^## /m).slice(1).reduce((parts, part) => { const name = part.split('\n')[0].trim(); return { ...parts, [name]: [...(parts[name] ?? []), ...linesOf(part)] }; }, {});
+/** Whether these dates, under a second name in bold, are those of a title they had before or after this one. A project is done while the job runs, so its dates lie inside. */
+function apart(dates, job) {
+  const [one, other] = [parsePeriod(dates), parsePeriod(job)].map((period) => period && [period.start, period.end].map(({ year, month }, end) => year * 12 + (month ?? (end ? 12 : 1))));
+  return Boolean(one && other) && (one[0] < other[0] || one[0] >= other[1]);
+}
 export function jobsOf(cv) {
   const parts = partsOf(cv);
   const experience = [];
-  for (const line of parts[Object.keys(parts).find((name) => /experience|employment/i.test(name))] ?? []) {
+  const lines = parts[Object.keys(parts).find((name) => /experience|employment/i.test(name))] ?? [];
+  for (const [i, line] of lines.entries()) {
     const job = experience.at(-1);
     if (line.startsWith('### ')) {
       const [company, location = ''] = line.slice(4).split(/ (?:--|\u2014) /);
@@ -42,6 +48,7 @@ export function jobsOf(cv) {
     } else if (!job) continue;
     else if (LISTED.test(line)) job.bullets.push(plain(line.replace(LISTED, '')));
     else if (!job.role && line.startsWith('**')) job.role = plain(line);
+    else if (/^\*\*[^*]+\*\*$/.test(line) && isDates(lines[i + 1] ?? '') && apart(plain(lines[i + 1]), job.dates)) experience.push({ ...job, role: plain(line), dates: '', bullets: [] });
     else if (!job.dates && isDates(line)) job.dates = plain(line);
   }
   return experience;
@@ -55,7 +62,7 @@ export function datedJob(cv, { company, role }, dates, was = '') {
   const hasDates = (from) => { const next = lines.findIndex((line, i) => i > from && line.startsWith('#')); return lines.slice(from + 1, next < 0 ? undefined : next).some((line) => isDates(line.trim()) && !LISTED.test(line.trim())); };
   return lines.flatMap((line, i) => {
     if (line.startsWith('#')) at = line.startsWith('### ') && plain(line.slice(4).split(/ (?:--|\u2014) /)[0]) === company ? 'job' : null;
-    else if (at === 'job' && line.startsWith('**')) at = plain(line) === role ? 'role' : null;
+    else if (at && line.startsWith('**')) at = plain(line) === role ? 'role' : 'job';
     else if (at === 'role' && was && plain(line) === was) return dates ? [dates] : [];
     return at === 'role' && !was && plain(line) === role && !hasDates(i) ? [line, dates] : [line];
   }).join('\n');
