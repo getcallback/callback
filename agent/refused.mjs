@@ -22,6 +22,9 @@ export function refusesSoftware(url) {
   return false;
 }
 
+/** The same for a site of jobs. Notion holds pages of every kind, so a link there says nothing about a job. */
+export const refusedJobSite = (url) => { const name = refusesSoftware(url); return name !== 'Notion Sites' && name; };
+
 /** Whether an entry of portals.yml points at a place whose rules keep software out. */
 export function refusedEntry({ name, provider, careers_url, api }, { refused } = loadSources()) {
   return Boolean(refusesSoftware(careers_url) || refusesSoftware(api)) || refused.some((no) => no.name === name || (no.provider && no.provider === provider));

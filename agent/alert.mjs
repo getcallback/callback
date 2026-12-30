@@ -23,7 +23,7 @@ import { isOnline, NO_LINE } from './online.mjs';
 import { yearsOfExperience } from './person.mjs';
 import { prepareBest } from './prepare-best.mjs';
 import { A_LOOK, bestToRead, fetchPost, jobReader, profileNotes, sortTitles, waitingJobs } from './read-jobs.mjs';
-import { refusesSoftware } from './refused.mjs';
+import { refusedJobSite, refusesSoftware } from './refused.mjs';
 import { titleKey } from './same-job.mjs';
 import { list, shape } from './schema.mjs';
 import { isJobBoard, loadKnown, ownPage } from './trust.mjs';
@@ -54,7 +54,7 @@ const hash = (words) => createHash('sha256').update(words).digest('hex').slice(0
 /** The site a link is on, when it is one that people know by name. */
 const siteOf = (url) => refusesSoftware(url) || null;
 
-const isJobPlace = (url) => Boolean(refusesSoftware(url) || isJobBoard(url) || boardOfPosting(url));
+const isJobPlace = (url) => Boolean(refusedJobSite(url) || isJobBoard(url) || boardOfPosting(url));
 /** The page of one job carries its number. */
 const isOneJob = (url) => isJobPlace(url) && /\d{5}/.test(url);
 /** A list says less than this about each of its jobs, and a post that links to others says more. */

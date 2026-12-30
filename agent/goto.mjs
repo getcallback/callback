@@ -11,7 +11,7 @@ import { readPasted } from '../web/src/lib/pasted.mjs';
 import { looksLikeAlert } from './alert.mjs';
 import { mailWords } from './email.mjs';
 import { jobId } from './job-reads.mjs';
-import { refusesSoftware } from './refused.mjs';
+import { refusedJobSite, refusesSoftware } from './refused.mjs';
 import { fromWhereTheyWork, whoWrote } from './reply.mjs';
 import { HIRING_SYSTEMS, isJobBoard } from './trust.mjs';
 
@@ -20,7 +20,7 @@ const on = (hosts) => (url) => hosts.test(hostOf(url));
 const isMeeting = on(/(?:^|\.)(?:zoom\.us|meet\.google\.com|teams\.(?:microsoft|live)\.com|webex\.com|whereby\.com|calendly\.com|cal\.com|calendar\.app\.google|goodtime\.io)$/);
 const isTheirWork = on(/(?:^|\.)(?:github\.com|gist\.github\.com|github\.io|gitlab\.com|bitbucket\.org|huggingface\.co|kaggle\.com|arxiv\.org|medium\.com|substack\.com|behance\.net|dribbble\.com|figma\.com|youtube\.com|youtu\.be|npmjs\.com|pypi\.org)$/);
 const NAMES_A_JOB = /job|career|vacanc|position|opening|hiring|recruit|stelle|karriere|emploi|empleo|vaga/i;
-const isJob = (url) => Boolean(refusesSoftware(url) || isJobBoard(url) || boardOfPosting(url) || HIRING_SYSTEMS.test(hostOf(url)) || NAMES_A_JOB.test(url));
+const isJob = (url) => Boolean(refusedJobSite(url) || isJobBoard(url) || boardOfPosting(url) || HIRING_SYSTEMS.test(hostOf(url)) || NAMES_A_JOB.test(url));
 
 const HEAD = /^[*_]*(?:from|to|subject|sent|von|an|betreff|gesendet|de|à|objet|para|asunto|assunto)[*_]*\s?:/im;
 // `^` holds on every line, so nothing before a word may run over the end of one: an email of empty lines would hold the app for a minute.

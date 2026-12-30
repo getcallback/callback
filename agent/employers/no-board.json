@@ -73,7 +73,7 @@
 {"name":"SAS","website":"https://sas.com","careers":"https://careers.sas.com/","system":"iCIMS","reason":"iCIMS, which runs its board, does not allow software to read it."},
 {"name":"Haptik","website":"https://haptik.ai","careers":"https://www.haptik.ai/careers","system":"Freshteam","reason":"I cannot read Freshteam boards yet."},
 {"name":"Infra.Market","website":"https://infra.market","careers":"https://infra.market/careers/","system":"PeopleStrong","reason":"I cannot read PeopleStrong boards yet."},
-{"name":"LimeChat","website":"https://limechat.ai","careers":"https://limechat.notion.site/Careers-at-LimeChat-14014db36db3494f94ea8da604ee3ecb","system":"Notion page","reason":"I cannot read its Notion page yet."},
+{"name":"LimeChat","website":"https://limechat.ai","careers":"https://limechat.notion.site/Careers-at-LimeChat-14014db36db3494f94ea8da604ee3ecb","system":"Notion page","reason":"Notion, which runs its page, does not allow software to read it."},
 {"name":"ToolJet","website":"https://tooljet.com","careers":"https://wellfound.com/company/tooljet/jobs","system":"Wellfound","reason":"Wellfound, which runs its board, does not allow software to read it."},
 {"name":"Decentro","website":"https://decentro.tech","careers":"https://decentro.tech/careers","system":"Wellfound","reason":"Wellfound, which runs its board, does not allow software to read it."},
 {"name":"Open Financial","website":"https://open.money","careers":"https://open.money/company/careers","system":"Keka","reason":"I can read its board, but it had no engineering job in India or remote when I looked."},
