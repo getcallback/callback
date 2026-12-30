@@ -714,7 +714,7 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
       await page.getByText("Saved. I keep that in mind.").filter({ visible: true }).waitFor();
       assert.equal(await taps.getByRole("button").first().getAttribute("aria-pressed"), "true");
       assert.equal(await at(), before, "a tap leaves the next job where it is");
-      const saved = page.waitForResponse((answer) => answer.request().method() === "PUT");
+      const saved = page.waitForResponse((answer) => answer.request().postData() === '{"passed":false}'); // the no itself can still be on its way
       await page.getByRole("button", { name: "Undo" }).filter({ visible: true }).click();
       await page.locator("article h2", { hasText: title }).waitFor();
       await saved;

@@ -3,9 +3,17 @@ import type { VisaNeed } from "@/lib/you/types";
 
 type JobRead = {
   summary: string; employer_type: string; open_to_them: "yes" | "no" | "unclear"; /** What the post says about a work permit. A job read before I looked for it has none. */ permit?: string | null; /** Whether that sentence helps them, refuses them or only asks. */ permit_says?: "helps" | "refuses" | "asks" | null; /** The full name in the post, when it is another one. */ legal_name?: string | null; workplace: "remote" | "hybrid" | "office" | "unstated";
-  office_days: number | null; city: string | null; min_years: number | null; pay: string | null; pay_below_floor: boolean; closes_on: string | null;
+  office_days: number | null; city: string | null; min_years: number | null; pay: string | null; pay_below_floor: boolean; /** When it ends, for a job that ends within a year and somebody who has not said that this is fine: "after 26 weeks". */ ends?: string | null; closes_on: string | null;
   must_have: string[]; missing: string[]; ask_first: string[]; dealbreakers: { what: string; quote: string | null }[];
-  fit: Record<"work" | "skills" | "level" | "place" | "company", number>; top_reason: string; top_worry: string;
+  /** Null when the post says nothing by which to judge the company. */
+  fit: Record<"work" | "skills" | "level" | "place", number> & { company: number | null }; top_reason: string; top_worry: string;
+  // A job read before I looked for these three has none of them.
+  /** What kind of contract it is, and for how many months, in the words of the post. */
+  contract?: { kind: "permanent" | "fixed_term" | "contract" | "internship" | "part_time"; quote: string; months: number | null } | null;
+  /** Work outside the ordinary working day, in the words of the post. */
+  hours?: { kind: "shifts" | "on_call" | "weekends" | "other_time_zone"; quote: string } | null;
+  /** The skill the post names first as a must, and whether their history shows it. */
+  first_must?: { skill: string; shown: boolean } | null;
 };
 
 /** A study gave another score than the one before it: what moved it, by name, and both scores in a sentence. */
@@ -41,6 +49,14 @@ export type AgentJob = {
   read: JobRead | null; stretch: boolean; passed: boolean; avoided: boolean; /** Their own limit that rules it out. */ ruled: string | null; tracked: Tracked | null; copies: number; view: JobView;
   /** What the study found it pays. The post may not say, and this is never its word. */
   estimate: string | null;
+  /** How much of what the post demands their history proves, counted in the study. `lacks`: what it does not, the most important first. */
+  musts: { proven: number; partly: number; of: number; lacks: string[] } | null;
+  /** Its place among the best jobs when I last compared them, and in one sentence what sets it apart. The list is in this order already. */
+  rank: number | null; why_here: string | null;
+  /** The one thing that would make a job just under the line worth applying to, when they do have it. */
+  would_lift: { part: "skills"; what: string } | null;
+  /** Just under the line, and they know somebody there who can say more than the post does. */
+  ask_first_person: boolean;
   rescored: Rescored;
   /** The list it goes back to when the user wants it after all. */
   home: JobView;

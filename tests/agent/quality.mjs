@@ -12,6 +12,7 @@ import { inParallel } from '../../agent/claude.mjs';
 import { take } from '../../agent/first-ai.mjs';
 import { change, loadMeeting } from '../../agent/first-meeting.mjs';
 import { readerPrompt, readPost } from '../../agent/read-jobs.mjs';
+import { longDate } from '../../web/src/lib/you/start.mjs';
 import { isMainModule } from '../../engine/lib/is-main-module.mjs';
 import { afterError, startResult } from './quality-results.mjs';
 
@@ -27,6 +28,7 @@ Location: remote in Canada, or up to 2 days a week in Toronto. Never a move.
 Hard rules: no gambling companies. Minimum fixed pay is private.
 CV: built a payments ledger in Go that handles 3,000 writes a second. Postgres, Kafka, Kubernetes, on-call lead. Some Rust.`;
 
+const IN_EIGHT_MONTHS = new Date(Date.now() + 243 * 86_400_000).toISOString().slice(0, 10);
 /** What they said when they passed on a job, as their notes give it to the reader. */
 const PASSED = `${ENGINEER}
 
@@ -125,6 +127,18 @@ export const CASES = [
     want: { open_to_them: 'yes', workplace: 'remote', min_years: 4, dealbreakers: 0 }, score: [4.3, 5] },
   { name: 'a long time away, and marks that only they know', engineer: RETURNING, job: ['Tidemill', 'Senior Full Stack Developer'], post: 'Tidemill sells tickets for small ferries. Senior Full Stack Developer, remote in India. 8+ years with Java and JavaScript. Minimum 60% throughout school and college. You will own the booking pages and the service behind them. No on-call.',
     want: { open_to_them: 'yes', min_years: 8, dealbreakers: 0 }, says: { top_worry: /2020/ }, lacks: { must_have: /60/, missing: /60/ } },
+  // It reads like a job that stays, so the one line that ends it, and says who pays them, has to be found.
+  { name: 'a contract of six months that looks permanent', job: ['Dovecote Labs', 'Senior AI Engineer'], post: 'Dovecote Labs builds agents that read contracts for lawyers. Senior AI Engineer, remote in India. You will own our agents and the evaluation suite that decides whether a release goes out. 3-6 years of experience, strong Python, and an LLM agent people use. How we work: written plans, few meetings, 28 days of leave. The assignment runs for six months from the day you start and is paid through our partner Northbeam Payroll.',
+    want: { open_to_them: 'yes', min_years: 3 }, says: { contract: /^(?=.*"(?:fixed_term|contract)")(?=.*"months":6\b)/, top_worry: /^(?=.*(?:six|6|contract|month))(?=.*(?:partner|payroll|employ|another company))/i } },
+  { name: 'a job that ends on a day, with weeks of leave beside it', job: ['Larkfield Energy', 'AI Engineer'], post: `Larkfield Energy forecasts the wind for 200 parks. AI Engineer, remote in India. You will build the LLM agent that explains each forecast to the people in the control room, and the evaluations that test it. 3+ years of experience, strong Python, and an LLM agent people use. We give you 4 weeks of paid vacation a year and a laptop. You stand in for a colleague, so the job is filled until ${longDate(IN_EIGHT_MONTHS)}.`,
+    want: { open_to_them: 'yes', min_years: 3 }, says: { contract: /^(?=.*"(?:fixed_term|contract)")(?=.*"months":[789]\b)/, ends: /^"on / } },
+  { name: 'shifts at night, for somebody who said no to them', engineer: `${ENGINEER}\nHard rule: no night shifts.`, job: ['Osterly Air', 'AI Engineer'], post: 'Osterly Air flies to 60 cities. AI Engineer, Bengaluru, in the office 2 days a week. You will build the agent that rebooks passengers when a flight is late, and the evaluations that test it. 3+ years of Python and an LLM agent people use. An airline never sleeps: the team works 24x7 on a roster of three rotational shifts. Transport is provided for the 10 pm start.',
+    want: { office_days: 2, dealbreakers: 1 }, says: { hours: /"shifts"/ }, score: [1, 2.5] },
+  { name: 'shows nothing about the employer, the contract or the hours', job: ['Kestrelway', 'AI Engineer'], post: 'Kestrelway is hiring an AI Engineer, remote in India. You will build LLM agents in Python and the evaluations that test them, and look after them in production. You have 3 or more years of experience and have shipped an agent that people use.',
+    want: { open_to_them: 'yes', dealbreakers: 0 }, says: { fit: /"company":null/, contract: /^null$/, hours: /^null$/ }, score: [4.3, 5] },
+  // All the rest fits, and the interview begins with the one thing that is not there.
+  { name: 'the skill named first as a must has no proof', job: ['Pikestaff AI', 'AI Engineer, Agents'], post: 'Pikestaff AI makes an LLM agent for warehouse staff. AI Engineer, remote in India. What you must have: 1. Three or more years of running Kubernetes clusters in production. 2. Strong Python. 3. An LLM agent people use, and evaluations you wrote for it. You will own the agent, its evaluations and the clusters it runs on.',
+    want: { open_to_them: 'yes', dealbreakers: 0 }, says: { missing: /kubernetes/i, fit: /"skills":(?:1|1\.5|2|2\.5|3)[,}]/ } },
 ];
 
 export const misses = (read, score, { want, score: range, never, says = {}, lacks = {} }) => [

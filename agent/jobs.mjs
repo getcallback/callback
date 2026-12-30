@@ -9,17 +9,19 @@ import { canonicalCountryName } from '../engine/providers/_country.mjs';
 import { locationNameVariants } from '../engine/providers/_location-names.mjs';
 import { normalizeCompany } from '../engine/tracker-utils.mjs';
 import { CITY, companyKey, companyRatings, loadNameBook } from './companies.mjs';
+import { endsSoon, forContracts } from './contract.mjs';
 import { corrector } from './corrections.mjs';
 import { ruler } from './habits.mjs';
 import { jobId, loadPost, loadReads, seePost } from './job-reads.mjs';
-import { neverAnswered, readText, seeKit, studyDoubt } from './kits.mjs';
+import { neverAnswered, readJson, readText, seeKit, studyDoubt } from './kits.mjs';
 import { knownByJob } from './network.mjs';
 import { belowMinimum, profileSections, readProfile, wherePerson } from './person.mjs';
 import { isAboveSenior, quality } from './quality.mjs';
 import { employerKey, hostOf, numberInUrl, openings, plainTitle, titleKey } from './same-job.mjs';
-import { DEALBREAKER_CAP, fitScore, fitWords, mostAgainst, scoreChange, WORTH_APPLYING } from './score.mjs';
+import { DEALBREAKER_CAP, fitScore, fitWords, heldBy, mostAgainst, scoreChange, WORTH_APPLYING } from './score.mjs';
 import { visaNeeded } from './sponsor.mjs';
 import { ageOf, closingWords, judge, loadKnown, openedOn, ownPage, pastClosing, saidOf, signsOf } from './trust.mjs';
+import { named, stillHolds } from './why-here.mjs';
 import { outOfPlace } from './wishes.mjs';
 
 /** Above this many years asked for, a job is a stretch for most people two levels below it. */
@@ -141,10 +143,28 @@ function verdictWith(kept, copies) {
 /** By the score they see. A job at their own level, what speaks against a job, what speaks for it and its age only decide between equals, in that order. */
 export const bestFirst = (a, b) => (b.score ?? 0) - (a.score ?? 0) || b.quality.level - a.quality.level || b.quality.order - a.quality.order || b.quality.up - a.quality.up || (a.ageDays ?? 999) - (b.ageDays ?? 999);
 
+/** What no comparison can change: a job I am not sure of, or one that ends within a year, comes after the others, and one under the line after all of those. */
+export const groupOf = ({ score, trust, read }) => (score < WORTH_APPLYING ? 2 : trust.verdict !== 'verified' || read?.dealbreakers?.length || read?.ends ? 1 : 0);
+/** Those I have compared with each other stay in the order of that. One that came later goes where its group puts it, and in its group where its score does: never in front of a compared one with a better score. */
+export function byRank(jobs) {
+  const ranked = jobs.filter(({ rank }) => rank).sort((a, b) => groupOf(a) - groupOf(b) || a.rank - b.rank);
+  const others = jobs.filter(({ rank }) => !rank).sort((a, b) => groupOf(a) - groupOf(b))
+    .flatMap((job) => [...ranked.splice(0, ranked.findLastIndex((one) => (groupOf(one) - groupOf(job) || bestFirst(one, job)) < 0) + 1), job]);
+  return [...others, ...ranked];
+}
+/** What the best jobs looked like side by side (shortlist.mjs): the place of each and why it has it, by its id. A file that is missing or broken gives none, and then the rule alone decides. */
+function ranks(root) {
+  const { at, jobs } = readJson(path.join(root, 'data', 'shortlist.json')) ?? {};
+  return new Map(Array.isArray(jobs) ? jobs.map((job, i) => [job?.id, { ...job, at, rank: i + 1 }]) : []);
+}
+/** A study can move the score of a job a little, and it keeps its place. More than this, or over the line, and it is another job than the one I compared. */
+const A_LITTLE = 0.2;
+const isAsCompared = (one, score) => one && (one.score < WORTH_APPLYING) === (score < WORTH_APPLYING) && Math.round((one.score - score) * 10) / 10 <= A_LITTLE;
+
 /** Where they tick off a job. It changes most often, and only two things about that one job come from it. */
 const tickedIn = (root) => path.join(root, 'data', 'pipeline.md');
 /** Every other file and folder the list is made from. A file in one of the folders is always put in place whole, which changes the time of the folder. */
-const MADE_FROM = ['data/job-reads.jsonl', 'data/job-posts', 'data/status-log.tsv', 'data/applications', 'data/research', 'data/blacklist.md', 'data/corrections.json', 'data/companies.json', 'data/might-be-hiring.jsonl', 'data/board-owners.json', 'data/Connections.csv', 'data/contacts.tsv', 'data/circle.json', 'cv.md', 'data/cv-approved.json', 'portals.yml', 'modes/_profile.md'];
+const MADE_FROM = ['data/job-reads.jsonl', 'data/job-posts', 'data/status-log.tsv', 'data/applications', 'data/research', 'data/blacklist.md', 'data/corrections.json', 'data/companies.json', 'data/might-be-hiring.jsonl', 'data/board-owners.json', 'data/Connections.csv', 'data/contacts.tsv', 'data/circle.json', 'data/shortlist.json', 'cv.md', 'data/cv-approved.json', 'portals.yml', 'modes/_profile.md'];
 const markOf = (file) => {
   const stat = statSync(file, { throwIfNoEntry: false, bigint: true }); // a file number on Windows is too long for a plain number, and two neighbours would look the same
   return `${file} ${stat && `${stat.mtimeNs} ${stat.size} ${stat.ino}`}`;
@@ -179,7 +199,7 @@ export function loadJobs(root = getCallbackRoot(), { years = null, now = new Dat
 const withTicks = ({ all, list }, ticked) => Object.freeze(all.map((job, i) => {
   const let_go = job.ids.some((id) => ticked.has(id));
   const passed = job.passed || (let_go && !job.tracked); // a job put up again after its application ended has no row that says it
-  return list[i]?.passed === passed && list[i].let_go === let_go ? list[i] : Object.freeze({ ...job, passed, let_go });
+  return list[i]?.passed === passed && list[i].let_go === let_go ? list[i] : Object.freeze({ ...job, passed, let_go, ask_first_person: job.ask_first_person && !passed });
 }));
 
 /** What I made of each post, for each of the lists above. */
@@ -217,14 +237,15 @@ function makeJobs(root, { years, now, key }) {
   const known = loadKnown(root);
   const today = now.toLocaleDateString('en-CA');
   const { compensation, location } = readProfile(root);
+  const them = forContracts(root);
   const theirs = JSON.stringify(compensation);
   if (lowest.theirs !== theirs) lowest = { theirs, tooLow: belowMinimum(compensation ?? {}) };
   const rowOf = (entry, { ids, keys }) => ids.map((id) => tracker.get(id)).find(Boolean) ?? sameOpening(keys.map((name) => tracker.get(name)).find(Boolean), entry);
   const listings = entries.map((entry) => {
     const last = postsNow.get(entry);
     if (last && last.row === JSON.stringify(rowOf(entry, last))) return last.listing;
-    // Older readings asked about India. The lowest pay they would take can change after I read a post.
-    const read = entry.read ? { ...entry.read, open_to_them: entry.read.open_to_them ?? entry.read.open_to_india, permit: aboutPermit(entry.read.permit), pay_below_floor: lowest.tooLow(entry.read.pay, entry.read.pays_by_day) } : null;
+    // Older readings asked about India. The lowest pay they would take, and whether a contract is fine, can change after I read a post.
+    const read = entry.read ? { ...entry.read, ends: endsSoon(entry.read, { title: entry.title, at: entry.read_at ?? entry.at, them }), open_to_them: entry.read.open_to_them ?? entry.read.open_to_india, permit: aboutPermit(entry.read.permit), pay_below_floor: lowest.tooLow(entry.read.pay, entry.read.pays_by_day) } : null;
     const word = saidOf(entry);
     const company = nameOf(entry);
     const avoided = avoids(entry.read?.company || entry.company, entry.url) || avoids(company, entry.url); // or by the shorter name they see
@@ -236,14 +257,16 @@ function makeJobs(root, { years, now, key }) {
     const listed = plainTitle(entry.title).title || title; // the employer's words, before the reader tidied them
     const keys = [listed, title].map((name) => openingKey({ company, title: name }));
     const tracked = rowOf(entry, { ids, keys });
-    const by_post = (read?.fit?.work && read.pay_below_floor !== Boolean(entry.read.pay_below_floor) ? fitScore(read) : entry.score) ?? null;
+    const stretch = years !== null && (read?.min_years ?? 0) > years + STRETCH_YEARS_OVER;
+    // An older reading has a score from before one low mark held it back, and a reader does not know which jobs are a stretch.
+    const by_post = (read?.fit?.work && (read.pay_below_floor !== Boolean(entry.read.pay_below_floor) || read.ends !== (entry.read.ends ?? null) || heldBy(read).length) ? fitScore(read, { stretch }) : entry.score) ?? null;
     const score = tracked?.score ?? by_post;
     const ruled = tracked ? null : rules({ company, title, city: cityName(read?.city), read });
     const listing = {
       id: entry.id, ids, url: entry.url, listing: entry.listed ?? entry.url, added: Boolean(entry.added), own: page.own, company, title, listed, called: read?.title_in_post ?? called, cut: Boolean(entry.cut),
       place: placeOf(read, entry.place, country), listed_in: entry.place ?? '', city: cityName(read?.city), posted: entry.posted, ageDays: ageOf(entry, page, now), opened: openedOn(entry),
       foundAt: entry.at, state: word === 'open' && entry.state === 'closed' ? (read ? 'read' : 'unread') : entry.state, score, by_post, words: score === null ? null : fitWords(score), signs, said: word, judged, trust: judged(), read, closing: closingWords(read?.closes_on, today),
-      stretch: years !== null && (read?.min_years ?? 0) > years + STRETCH_YEARS_OVER,
+      stretch,
       passed: (avoided || Boolean(ruled)) && !tracked, avoided, ruled, tracked, copies: 1, seats: 1,
     };
     postsNow.set(entry, { ids, keys, row: JSON.stringify(tracked), listing });
@@ -256,20 +279,52 @@ function makeJobs(root, { years, now, key }) {
     .map(corrector(root));
   const people = knownByJob(jobs, root);
   const above = isAboveSenior(profileSections(['Your Target Roles'], root));
-  return jobs.map((job) => ({ ...job, known: people.get(job.id) ?? [], visa: job.read && visaNeeded(job, location), elsewhere: job.elsewhere && outOf(job) }))
+  const places = ranks(root);
+  const isNamed = places.size ? named(root) : null;
+  const reads = places.size && new Map(entries.map(({ id, read_at, at }) => [id, read_at ?? at]));
+  const placeIn = (job) => {
+    const one = job.ids.map((id) => places.get(id)).find((place) => isAsCompared(place, job.score));
+    // What was said of a job is about the reading that was compared.
+    const isNewer = one && reads.get(one.id) > one.at;
+    return { rank: one?.rank ?? null, why_here: typeof one?.why_here === 'string' && !isNewer && stillHolds(one.why_here, job, isNamed(job)) ? one.why_here : null };
+  };
+  const list = jobs.map((job) => ({ ...job, known: people.get(job.id) ?? [], visa: job.read && visaNeeded(job, location), elsewhere: job.elsewhere && outOf(job) }))
     .map((job) => ({ ...job, quality: quality(job, wanted.get(keyOf(job.company)) ?? null, above) }))
+    .map((job) => ({ ...job, ...placeIn(job), would_lift: wouldLift(job), ask_first_person: asksFirst(job) }))
     .sort(bestFirst);
+  return byRank(list);
+}
+
+/** Under the line and not far below it. From here a word from somebody inside, or one thing I did not find in their history, can change the answer. */
+const NEAR_MISS = 3.5;
+const isNear = ({ score, quality: { aside }, trust, tracked }) => score >= NEAR_MISS && score < WORTH_APPLYING && !aside && !/^(?:closed|fake)$/.test(trust.verdict) && (!tracked || /^(?:evaluated|speculative)$/i.test(tracked.status));
+const asksFirst = (job) => job.known.length > 0 && isNear(job);
+/** What the post demands and I found no proof for, when that one thing alone would make a near miss worth applying to. Years are not something I can have overlooked. */
+function wouldLift(job) {
+  const { read, musts, stretch } = job;
+  if (!read?.fit?.work || !isNear(job)) return null;
+  const lacks = musts?.lacks ?? read.missing ?? [];
+  const [what] = lacks.filter((one) => !/\b(?:years?|yrs?)\b/i.test(one));
+  const { skills } = read.fit;
+  return what && fitScore({ ...read, fit: { ...read.fit, skills: skills + (5 - skills) / lacks.length } }, { stretch }) >= WORTH_APPLYING ? { part: 'skills', what } : null;
 }
 
 /** From here down, what I found about the employer is a warning, and is said however little it takes from the score. */
 const POOR_EMPLOYER = 2.5;
-const catchOf = (study, before) => [...new Set([mostAgainst(study) ?? before, study.fit?.company <= POOR_EMPLOYER && study.fit_why?.company])].filter(Boolean).join(' ');
+const catchOf = (study, before) => [...new Set([mostAgainst(study) ?? before, study.fit?.company && study.fit.company <= POOR_EMPLOYER && study.fit_why?.company])].filter(Boolean).join(' ');
 
 /** What a study says of a job, in place of what the post alone made me think. The post's own words, such as its pay and its summary, stay. */
 const asStudied = (read, study) => ({
   ...read, fit: study.fit, dealbreakers: study.dealbreakers, top_reason: study.strengths?.[0] ?? read.top_reason, top_worry: catchOf(study, read.top_worry),
   must_have: study.needs.filter(({ match }) => match === 'strong').map(({ need }) => need), missing: study.gaps.map(({ gap }) => gap), ask_first: study.ask_first,
 });
+
+/** How much of what the post demands they can prove, counted in the study. `partly`: something close. `lacks`: what is not proven, the most important first. */
+function countMusts({ needs = [] }) {
+  const musts = needs.filter(({ importance }) => importance === 'must');
+  const which = (...matches) => musts.filter(({ match }) => matches.includes(match));
+  return musts.length ? { proven: which('strong').length, partly: which('partial').length, of: musts.length, lacks: which('partial', 'none').map(({ need }) => need) } : null;
+}
 
 /**
  * A job has one verdict, the newest. A study reads far more than the post, so once there is one, its reasons, its catch and its questions stand beside its score. When it doubts the employer or finds the job gone, that counts here too.
@@ -282,6 +337,7 @@ function afterStudy({ read, place, trust, tracked, said }, by_post, root) {
   return {
     trust: doubt ? { verdict: 'check', reasons: [doubt.what.replace(/\.$/, ''), ...(trust.verdict === 'check' ? trust.reasons : [])] } : trust,
     estimate: study?.pay?.found ?? study?.pay?.more ?? null,
+    musts: study ? countMusts(study) : null,
     place: place === NO_PLACE && study?.where?.countries.length ? anyOf.format(study.where.countries.slice(0, 3)) : place,
     countries: study?.where?.countries ?? [],
     rescored: study?.before ? scoreChange(study.before, study, { studied: true }) : scoreChange({ ...read, score: by_post }, study),

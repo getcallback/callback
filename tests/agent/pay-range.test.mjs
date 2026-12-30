@@ -10,7 +10,7 @@ const { findPay, payTalk } = await import('../../agent/pay-range.mjs');
 const { loadKit, saveKit } = await import('../../agent/kits.mjs');
 const { jobId, saveRead } = await import('../../agent/job-reads.mjs');
 const { leakedPay } = await import('../../agent/grounding.mjs');
-const { privatePay } = await import('../../agent/person.mjs');
+const { hidePrivatePay, privatePay, profileSections } = await import('../../agent/person.mjs');
 test.after(() => rmSync(root, { recursive: true, force: true }));
 
 function person(pay = 'target_range: ₹55 lakh fixed\n  minimum: ₹42 lakh fixed\n  currency: INR', country = 'India') {
@@ -190,6 +190,33 @@ test('what they earn now and their least stay private in the words they write th
   for (const line of ['At least ₹55 lakh fixed', 'I ask for 70 lakh in Hyderabad', 'At least 5 years in one place', 'In hand should be 3 lakh', 'I need 60 lakh now, not later', 'I now have 5 years of experience', 'Now 3 days in the office', 'Companies now pay 60 LPA for this', 'Expected CTC 60 LPA', 'Want 60 LPA, and at least 5 people in the team', 'I want 60 LPA, the last hike was years ago', '3 days in the office is fine', 'I would like 60', '60 fixed', 'I am 28 and live in Pune', 'I have 28 people now']) assert.deepEqual(secret(`- ${line}`), [4_200_000], `${line}: no secret`);
   for (const line of ['I make 28 now', 'Now 28, looking for 60', 'CCTC 28, ECTC 60', 'I would join at 28', 'My company gives me 28']) assert.ok(secret(`- ${line}`).includes(2_800_000), line);
   for (const line of ['In hand 1.6 lakh a month', '1.6 lakh a month in hand']) assert.ok(secret(`- ${line}`).includes(160_000), line);
+  person();
+});
+
+test('what they would settle for is private in every part of the profile where they say what they want', () => {
+  person();
+  const secret = (title, said) => { writeFileSync(path.join(root, 'modes', '_profile.md'), `## ${title}\n\nAsked "Would you take less than 50 lakh?" They want, told on 2026-12-20: "${said}"\n`); return privatePay(root).filter((n) => n !== 4_200_000); };
+  for (const [title, said, least] of [
+    ['What They Would Trade', 'I would take 38 LPA for a remote job', 3_800_000], ['Level They Want', 'Senior, and I would go down to 40 lakh for a lead role', 4_000_000], ['Company Size They Want', '20 to 200 people, and 39 lakh is enough there', 3_900_000],
+    ['Work They Want Less Of', 'reporting, unless it pays 37 lakh', 3_700_000], ['Companies They Want', 'Fernbank, even for 35 lakh', 3_500_000], ['Your Exit Narrative', 'I would take 33 lakh to get out', 3_300_000],
+  ]) assert.deepEqual(secret(title, said), [least], said);
+  for (const [title, said] of [['Company Size They Want', 'A startup that raised $20 million is fine'], ['Your Exit Narrative', 'I saved them ₹2 crore a year'], ['Your Target Roles', 'evaluations in a team of 5']]) assert.deepEqual(secret(title, said), [], `${said}: no secret`);
+  person();
+});
+
+test('a sum in number words, as TEUR or as 130k, what they were paid, and a sum among their notes on places are private too, and never told to Claude', () => {
+  person('target_range: "₹90 LPA"');
+  const told = (title, said) => { writeFileSync(path.join(root, 'modes', '_profile.md'), `## ${title}\n\nThey want, told on 2026-12-20: "${said}"\n`); return hidePrivatePay(profileSections([title], root), root); };
+  for (const [title, said] of [
+    ['Your Exit Narrative', 'I would take thirty-eight lakh to get out'], ['Your Exit Narrative', 'They paid me only 28 LPA'], ['Your Exit Narrative', 'I left because Tarn paid just 28 LPA'], ['Your Target Roles', 'I left because they paid only 28 LPA'], ['Your Exit Narrative', 'I would join for ₹28 lakh'], ['Your Exit Narrative', 'My floor is EUR 85.000'], ['Your Exit Narrative', 'Not a rupee less than 41,00,000'], ['Your Exit Narrative', '85k works for me if the work is good'],
+    ['Dealbreakers (hard no)', 'No job that pays under 85 TEUR'], ['What They Would Trade', 'I would settle for 85 TEUR'], ['What They Would Trade', 'Even 130k is OK if it is remote'], ['Your Target Roles', '130k or I stay where I am'], ['Level They Want', 'For a small company I would come down to 85k'], ['Company Size They Want', 'For the right team 41,00,000 is fine'],
+    ['Your Location Policy', 'Pune or remote, and never under 38 LPA'], ['Your Location Policy', 'I earn 28 LPA now, and I would move for 60 LPA'], ['Your Location Policy', 'My floor is ₹38 lakh'],
+  ]) assert.match(told(title, said), /\[private\]/, `${title}: ${said}`);
+  for (const [title, said] of [
+    ['Your Location Policy', 'Pune. At least 80 lakh to move'], ['Your Location Policy', 'Office at most 3 days, and 45 minutes away'], ['Your Exit Narrative', 'I saved them ₹2 crore a year'], ['Your Exit Narrative', 'Our search served 130k users'], ['Your Exit Narrative', 'They paid 40 vendors by hand'], ['Company Size They Want', 'A product with 130k users is fine'],
+  ]) assert.doesNotMatch(told(title, said), /\[private\]/, `${title}: ${said}`);
+  person('minimum: "$130,000"\n  currency: USD');
+  for (const line of ['Served 130k users.', 'The index grew to 130k.', 'I can draw 130k polygons in an hour.']) assert.equal(hidePrivatePay(line, root), line, 'the same figure in their CV counts something else');
   person();
 });
 

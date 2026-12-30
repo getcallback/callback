@@ -42,6 +42,8 @@ export const KINDS = Object.freeze({
   find: 'Find new jobs',
   links: 'List jobs on sites I may not read',
   read: 'Read the new jobs',
+  shortlist: 'Compare the best jobs',
+  again: 'Look again at jobs with what you told me',
   wider: 'Look at more companies',
   add: 'Add a job',
   alert: 'Read a job alert',
@@ -86,8 +88,8 @@ export const countIn = (line, say, step) => (text) => {
 const WITHOUT_CLAUDE = /^(links|mail|outcome|contact|backup|restore)$/;
 /** What goes on when only this model is used up. A kind in neither needs both. The message that `people` ends with still waits for Opus, and what `morning` learns last is left for the next one. */
 export const WITHOUT = {
-  Opus: /^(look|morning|find|read|reread|wider|add|alert|people|research|pay)$/,
-  Sonnet: /^(cv|review|letter|message|ask|reply|plan|test|check|offer|reason|weigh|settle|profiles|talk|lines|work)$/,
+  Opus: /^(look|morning|find|read|again|reread|wider|add|alert|people|research|pay)$/,
+  Sonnet: /^(cv|review|letter|message|ask|reply|plan|test|check|offer|reason|weigh|settle|profiles|talk|lines|work|shortlist)$/,
 };
 /** What goes on once they have signed: what others wait for, the new start, and their own files. The rest looks for jobs or gets one ready. */
 const AFTER_SIGNING = /^(message|ask|reply|offer|outcome|settle|contact|backup|restore)$/;
@@ -362,7 +364,10 @@ export async function runQueue(doWork, root, { idleMs = 1_000 } = {}) {
     const lane = (item) => (item.kind === 'pay' ? `pay:${item.subject}` : item.subject);
     // Oldest first, but what the user asked for goes ahead, and one place is always free for it. Two pieces of work on one job would write over each other, so the second waits.
     const next = () => {
-      const queued = listWork(root).filter((item) => item.status === 'queued' && !busy.has(lane(item)) && !limitOf(item));
+      const all = listWork(root).filter((item) => item.status === 'queued' && !limitOf(item));
+      // What only looks at old jobs again begins when nothing else is left, so on a small Claude plan the new ones come first.
+      const isLast = ({ kind }) => kind === 'again' && (busy.size > 0 || all.some((item) => item.kind !== kind));
+      const queued = all.filter((item) => !busy.has(lane(item)) && !isLast(item));
       const alone = [...busy.values()].filter((item) => item.input?.auto).length;
       return queued.filter((item) => !item.input?.auto).at(-1) ?? (alone < AT_ONCE - 1 ? queued.at(-1) : undefined);
     };
@@ -526,6 +531,8 @@ async function main([command, ...args]) {
   } else if (command === 'run') {
     await import('./keep-out.mjs');
     const { doWork } = await import('./tasks.mjs');
+    const { noteWhatIKnow } = await import('./read-jobs.mjs');
+    try { noteWhatIKnow(getCallbackRoot()); } catch (err) { console.error('What I know of them was not written down:', err); } // after an update nothing says it yet, and the first change would be lost
     // Work that Claude was away for is begun again when it is back.
     while (await runQueue(doWork)) {
       const left = listWork();

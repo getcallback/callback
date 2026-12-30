@@ -79,8 +79,10 @@ test("the page in the window of the Mac, and its keys", { skip: liveServerSkip("
     await page.waitForTimeout(600); // a job that has just come does not take the second press of a double one
     await page.keyboard.press("Meta+Backspace");
     await page.waitForFunction((was) => document.activeElement.matches("[aria-current=true]") && document.activeElement.dataset.row !== was, first);
+    const saved = page.waitForResponse((answer) => answer.request().postData() === '{"passed":false}'); // it is shown before it is saved
     await page.keyboard.press("Meta+z");
     await page.waitForFunction((was) => document.activeElement.dataset.row === was, first);
+    await saved;
     await page.close();
   });
 

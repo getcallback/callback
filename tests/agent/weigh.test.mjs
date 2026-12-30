@@ -12,7 +12,7 @@ const root = mkdtempSync(path.join(tmpdir(), 'callback-weigh-'));
 test.after(() => rmSync(root, { recursive: true, force: true }));
 for (const folder of ['config', 'data', 'modes']) mkdirSync(path.join(root, folder));
 writeFileSync(path.join(root, 'config', 'profile.yml'), 'cover_letter: { notice_period_days: 60 }\n');
-writeFileSync(path.join(root, 'modes', '_profile.md'), '## Your Location Policy\n\n- Remote work comes before pay.\n\n## Your Negotiation Scripts\n\n- Say 55 first.\n');
+writeFileSync(path.join(root, 'modes', '_profile.md'), '## Work They Want Less Of\n\nDashboards.\n\n## What They Would Trade\n\nA smaller title for better work.\n\n## Your Location Policy\n\n- Remote work comes before pay.\n\n## Your Negotiation Scripts\n\n- Say 55 first.\n');
 
 const held = (n, company, fixed, place) => {
   const offer = { text: 'x', reply: 'x', pay: { currency: 'INR', fixed, notes: '' }, clauses: [{ about: 'Place of work', says: place, quote: 'x' }], promised: [], settle: [{ what: `Weeks on call at ${company}`, why: 'The offer names no pay for them.' }] };
@@ -28,7 +28,7 @@ test('offers are weighed once against what they want, and again only when an off
   assert.deepEqual(weighed(offers, root), { said: null });
   let asked;
   await weighOffers(offers, { root, ask: async (request) => { asked = request; return made; } });
-  assert.match(asked.prompt, /Remote work comes before pay[\s\S]+<offer name="Kite">[\s\S]+₹60 lakh[\s\S]+<offer name="Fern">[\s\S]+Remote from anywhere/);
+  assert.match(asked.prompt, /Dashboards[\s\S]+A smaller title[\s\S]+Remote work comes before pay[\s\S]+<offer name="Kite">[\s\S]+₹60 lakh[\s\S]+<offer name="Fern">[\s\S]+Remote from anywhere/);
   assert.match(asked.prompt, /Still to settle: Weeks on call at Kite\. The offer names no pay for them\./, 'what my reading found reaches the advice');
   assert.deepEqual(asked.schema.properties.take.enum, ['Kite', 'Fern']);
   assert.equal(asked.check(made), null);

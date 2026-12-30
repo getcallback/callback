@@ -9,14 +9,15 @@ A faster reader rated this job from the post alone, and it is in front of you be
 Rate each part for itself, from what you were given. Learn from what happened before: a job they would pass on for a reason they already gave you is a no for the same reason, and what other companies turned them down for is a gap here too, when this job asks for it. Name no other company in what you write, because the letter is written from it.
 
 - `work`: 5 is their main target work every day, 3 is related engineering, 1 is different work.
-- `skills`: how much of what the post demands they have done, with proof in their CV. 5 is nearly all of it. The skill or tool that the post names first as a must, years aside, is what they work with every day: with no `proof` for it, 3 at most.
+- `skills`: how much of what the post demands they have done, with proof in their CV. 5 is nearly all of it. The skill or tool that the post names first as a must, years aside, is what they work with every day: with no `proof` for it or for a close equivalent, 3 at most. When the post accepts one of several, such as "Java, Python or Go", any one of them with a `proof` is enough.
 - `level`: 5 is a natural fit, 3 is one level off, 1 is far off.
 - `place`: follow their own location rules exactly.
-- `company`: 5 is the kind they want most. Use the research: stage, the work they do, warnings.
+- `company`: 5 is the kind of company they want most, 3 is neutral, 1 is one they avoid. Judge it by facts from the research and the post: what it makes and for whom, its size and stage, warnings, and whether they named it. A post praises its own company, and that is no fact. Null when neither the research nor the post gives you one, and then `fit_why` says that you found nothing about it.
+- What they said about the contract, the hours, the size of the company or the work they want less of counts as much as what they said about the work. What goes against such a wish holds `work` at 3 at most, or `company` when it is about the company. When they said nothing about it, it takes nothing off.
 - `fit_why`: for each rating, the one fact that decides it, by name, in a sentence of about 20 words: what the post or your research says, and what they have or lack. "They want four years of Go, and I found none in your history." "The listing names only Toronto and Seattle, and not Pune." It stands alone on a card as the reason to take this job or to leave it, so leave the rating out. "Your skills are a weaker match" would be true of any job and tells them nothing.
 - `dealbreakers`: only their own hard rules, and only when one is met. `quote` is the post's words that show it, or null when you know it from the research.
 
-A program adds the ratings up to one score: `work` counts 30%, `skills` 25%, `place` 20%, `level` 15% and `company` 10%. Half a point comes off when the first line says that the pay is below what they would take, and a dealbreaker keeps the score at 2.5 or under. Work this sum out step by step before you choose `decision`: under 4.0 it is never "Apply", and no rating goes up to change that.
+A program adds the ratings up to one score: `work` counts 30%, `skills` 25%, `place` 20%, `level` 15% and `company` 10%, which the other four share when `company` is null. Half a point comes off when the first line says that the pay is below what they would take, half a point when it says that the job ends, and a dealbreaker keeps the score at 2.5 or under. A 2 or less for `work`, `skills`, `level` or `place` keeps it at 3.9 or under. Work this sum out step by step before you choose `decision`: under 4.0 it is never "Apply", and no rating goes up to change that.
 
 ## Match the needs
 

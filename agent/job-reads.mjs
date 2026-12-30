@@ -8,14 +8,17 @@ import { appendLedgerRows } from '../engine/tracker-utils.mjs';
 import { normalizeUrl } from '../engine/url-key.mjs';
 import { asOneStep, readShared, readText, writeWhole } from './kits.mjs';
 import { inPost } from './same-job.mjs';
-import { WEIGHTS } from './score.mjs';
+import { fromFile, toFile, WEIGHTS } from './score.mjs';
 
 const dataDir = (root) => path.join(root ?? getCallbackRoot(), 'data');
 const readsFile = (root) => path.join(dataDir(root), 'job-reads.jsonl');
 export const jobId = (url) => createHash('sha256').update(normalizeUrl(url) || url).digest('hex').slice(0, 12);
 
-/** A reading with a rating missing cannot be scored or shown. It counts as unread, so one damaged line does not stop the whole list. */
-const isWhole = ({ read }) => !read?.fit || Object.keys(WEIGHTS).every((part) => read.fit[part] >= 1 && read.fit[part] <= 5);
+/** A reading with a rating missing cannot be scored or shown. It counts as unread, so one damaged line does not stop the whole list. Only the company can be null, when the post does not show it. */
+const isWhole = ({ read }) => !read?.fit || Object.keys(WEIGHTS).every((part) => (part === 'company' && read.fit[part] === null) || (read.fit[part] >= 1 && read.fit[part] <= 5));
+
+const asLine = (entry) => `${JSON.stringify({ ...entry, read: toFile(entry.read) })}\n`;
+const lineRead = (line) => { const entry = JSON.parse(line); return entry.read ? { ...entry, read: fromFile(entry.read) } : entry; };
 
 /** Every job by its id. The list is the caller's own, and what it holds is only to look at. */
 export const loadReads = (root) => new Map(readShared(readsFile(root), readAll));
@@ -25,7 +28,7 @@ function readAll(file) {
   for (const line of readText(file).split('\n')) {
     if (!line.trim()) continue;
     try {
-      const read = JSON.parse(line);
+      const read = lineRead(line);
       const { note, ...rest } = read;
       const { said, said_of } = reads.get(read.id) ?? {};
       // Only a note changes what they told me: a reading can have begun before they said it.
@@ -39,7 +42,7 @@ function readAll(file) {
 }
 
 export function saveRead(read, root) {
-  asOneStep(readsFile(root), () => appendLedgerRows(readsFile(root), `${JSON.stringify(read)}\n`));
+  asOneStep(readsFile(root), () => appendLedgerRows(readsFile(root), asLine(read)));
 }
 
 /** One line for each job again, with every note on it, because only that is ever read. */
@@ -48,7 +51,7 @@ export function tidyReads(root) {
   asOneStep(readsFile(root), () => {
     const reads = loadReads(root);
     if (!reads.size || readText(readsFile(root)).trimEnd().split('\n').length <= reads.size) return; // a list with no whole line is broken, not empty
-    writeWhole(readsFile(root), [...reads.values()].map((read) => `${JSON.stringify(read)}\n`).join(''));
+    writeWhole(readsFile(root), [...reads.values()].map(asLine).join(''));
   });
 }
 

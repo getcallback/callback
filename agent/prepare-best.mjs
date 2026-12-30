@@ -2,7 +2,7 @@
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { normalizeCompany } from '../engine/tracker-utils.mjs';
 import { loadPost, postChangedAt } from './job-reads.mjs';
-import { loadJobs, viewOf } from './jobs.mjs';
+import { byRank, loadJobs, viewOf } from './jobs.mjs';
 import { holdsUp, loadKit } from './kits.mjs';
 import { laterOn } from './later.mjs';
 import { yearsOfExperience } from './person.mjs';
@@ -23,6 +23,9 @@ export function onePerCompanyFirst(jobs) {
 /** A job I only studied is still to be written for, unless the study speaks against it. */
 export const isStarted = (kit) => Boolean(kit) && !(kit.evaluation && holdsUp(kit) && !kit.cv && !kit.letter);
 
+/** What it is worth that a job was put up in the last week, in points of the score. Employers choose among the people who came in the first days, and yet a much better job of last week goes first. */
+const FRESH_IS_WORTH = 0.3;
+
 /** They asked for this application, so it was not me who chose the job. Work that is done leaves the list after a month, and then nobody knows any more. `ids`: every id of the job. */
 export const askedFor = (ids, root = getCallbackRoot()) => listWork(root).some(({ kind, subject, input }) => kind === 'prepare' && !input?.auto && ids.includes(subject));
 
@@ -36,10 +39,13 @@ export function prepareBest({ limit = 25, root = getCallbackRoot(), start = star
   const later = laterOn(root);
   // A job I could not find at the employer waits for the person to say so, and one they keep for later waits until its post is about to close.
   const good = loadJobs(root, { years: yearsOfExperience() }).filter((job) => viewOf(job) === 'best' && job.trust.verdict === 'verified' && job.score >= WORTH_APPLYING && !(job.read?.closes_on < today) && later(job) !== 'aside');
-  // Employers choose among the people who came in the first days. All of these are good, so a new one goes before an older one with a better score.
-  good.sort((a, b) => Boolean(b.closing) - Boolean(a.closing) || isFresh(b) - isFresh(a));
+  const worth = (job) => job.score + (isFresh(job) ? FRESH_IS_WORTH : 0);
+  good.sort((a, b) => worth(b) - worth(a));
+  // One about to close cannot wait. After that, those I have compared with each other go in that order.
+  const [closing, rest] = [good.filter((job) => job.closing), good.filter((job) => !job.closing)].map(byRank);
   // Started jobs take their company's first turn, so its second job waits for the other companies.
-  const picked = onePerCompanyFirst([...good.filter(started), ...good.filter((job) => !started(job))]).filter((job) => !started(job) && only(job) && loadPost(job.id, root)).slice(0, limit);
+  const inOrder = [...closing, ...rest];
+  const picked = onePerCompanyFirst([...inOrder.filter(started), ...inOrder.filter((job) => !started(job))]).filter((job) => !started(job) && only(job) && loadPost(job.id, root)).slice(0, limit);
   for (const job of picked) addWork({ kind: 'prepare', subject: job.id, label: `${job.company}: application`, input: { auto: true } }, root);
   if (picked.length) start(root);
   return picked;

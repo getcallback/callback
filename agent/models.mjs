@@ -26,6 +26,7 @@ const TASKS = Object.freeze({
   read_job: { model: MODELS.sonnet, effort: 'medium', timeoutMs: 180_000 },
   research: { model: MODELS.sonnet, effort: 'medium', timeoutMs: 600_000, web: true },
   evaluate: { model: MODELS.opus, effort: 'medium', timeoutMs: 1_200_000 },
+  shortlist: { model: MODELS.opus, effort: 'medium', timeoutMs: 600_000 },
   offer: { model: MODELS.opus, effort: 'high', timeoutMs: 1_200_000 },
   learn: { model: MODELS.opus, effort: 'medium', timeoutMs: 600_000 },
   write: { model: MODELS.opus, effort: 'medium', timeoutMs: 1_200_000 },

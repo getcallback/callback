@@ -163,10 +163,11 @@ test('a job that has stood on Today for a week makes room for the next, and an o
 
 test('an empty day shows at most three jobs a little under the line, each with its catch, and no other day does', () => {
   const near = (id, over = {}) => ({ id, ids: [id], company: `Co ${id}`, title: 'AI Engineer', view: 'weak', score: 3.8, tracked: null, stretch: false, quality: { aside: false }, trust: { verdict: 'verified' }, foundAt: '2026-01-01T01:00', read: { top_worry: 'It asks for Go.', dealbreakers: [] }, ...over });
-  const jobs = [near('a'), near('b', { score: 3.9 }), near('c'), near('d', { score: 3.7 }), near('e', { company: 'Co b' }), near('low', { score: 3.6 }), near('aside', { quality: { aside: true } }), near('check', { trust: { verdict: 'check' } }), near('rule', { read: { top_worry: 'x', dealbreakers: [{}] } })];
+  const jobs = [near('b', { score: 3.9 }), near('a'), near('c'), near('d', { score: 3.7 }), near('e', { company: 'Co b' }), near('low', { score: 3.6 }), near('aside', { quality: { aside: true } }), near('check', { trust: { verdict: 'check' } }), near('rule', { read: { top_worry: 'x', dealbreakers: [{}] } })];
   const applications = [application({ stage: 'applied', status: 'Applied', yours: false, due: null })];
   const quiet = today({ jobs, applications, looks: '07:00' });
   assert.deepEqual([quiet.next.kind, quiet.list_is, quiet.list.map((row) => row.job.id)], ['quiet', 'near', ['b', 'a', 'c']]);
+  assert.deepEqual(today({ jobs: [jobs[2], ...jobs], applications, looks: '07:00' }).list.map((row) => row.job.id), ['c', 'b', 'a'], 'in the order of the list, which knows how I compared them');
   assert.equal(today({ jobs: [...jobs, { ...job, foundAt: '2026-01-01T01:00', opened: new Date().toISOString() }], applications, looks: '07:00' }).list_is, 'best');
   assert.deepEqual(today({ jobs, applications: [application()], looks: '07:00' }).list, [], 'with something to do, that is the day');
 });

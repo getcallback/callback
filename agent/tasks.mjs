@@ -39,7 +39,7 @@ import { planTest, theirLimits } from './test-task.mjs';
 import { writePitch } from './pitch.mjs';
 import { KEEP_OUT } from './refused.mjs';
 import { researchCompany } from './research.mjs';
-import { A_LOOK, jobReader } from './read-jobs.mjs';
+import { A_LOOK, jobReader, readAgain, toReadAgain } from './read-jobs.mjs';
 import { addWork, countIn, limitIn } from './work.mjs';
 import { refreshCvs } from './contact.mjs';
 import { findPay } from './pay-range.mjs';
@@ -51,6 +51,7 @@ import { planFirstDays } from './settle.mjs';
 import { lookBack } from './redflags.mjs';
 import { readsWorse, reviewCv } from './review.mjs';
 import { WORTH_APPLYING } from './score.mjs';
+import { makeShortlist, toCompare } from './shortlist.mjs';
 import { sponsorOf } from './sponsor.mjs';
 import { planTalk, writeLines } from './talk.mjs';
 import { noShow } from './timeline.mjs';
@@ -103,7 +104,7 @@ async function study(id, step, { again = false } = {}) {
   const evaluation = {
     ...await evaluateJob({ job, post, research, openOn, sponsor }),
     checked: { on: localToday(), open_on: openOn, own_page: job.own },
-    before: kit?.evaluation && (({ score, fit, dealbreakers, pay_below_floor }) => ({ score, fit, dealbreakers, pay_below_floor }))(kit.evaluation),
+    before: kit?.evaluation && (({ score, fit, dealbreakers, pay_below_floor, ends }) => ({ score, fit, dealbreakers, pay_below_floor, ends }))(kit.evaluation),
   };
   // The post did not give a last day but the web did: keep it with the job, so every list shows it.
   const seen = loadReads().get(job.id);
@@ -503,6 +504,14 @@ const WORK = {
   async links() {
     await script('agent/links.mjs').catch((err) => console.error('links:', err));
   },
+  /** Which of the best jobs to look at first. They did not ask for it, and without it the list is in the order of the scores, so only Claude out of reach is worth a word. */
+  async shortlist() {
+    await makeShortlist().catch(unlessAway);
+  },
+  /** The jobs I read before they told me something new. What I could not read is tried again tomorrow, so nothing waits for it, and no screen says that it stopped. */
+  async again(_, step) {
+    await readAgain(getCallbackRoot(), { step }).catch((err) => console.error('Some jobs were not read again:', err));
+  },
   /** Every company on the three hiring systems the best startups use. Takes about an hour, and carries on where it stopped. */
   wider: (_, step) => lookWider(step),
   /** The best of what is waiting, whoever asked: a first search can find thousands. The next look reads the next best. One that Claude stopped goes on with what is left of its number. */
@@ -516,8 +525,17 @@ const WORK = {
 
 export const can = Object.keys(WORK);
 
+/** New jobs can change which one comes first. */
+const FINDS_JOBS = /^(look|find|read)$/;
 export async function doWork(item, step) {
   const { kind, subject, input } = item;
   if (!WORK[kind]) throw new Error(`The agent cannot do "${kind}" yet.`);
-  return WORK[kind](subject, step, input, item);
+  const result = await WORK[kind](subject, step, input, item);
+  try {
+    if (FINDS_JOBS.test(kind) && toCompare(getCallbackRoot(), { again: !input?.auto })) addWork({ kind: 'shortlist', subject: 'all', input: { auto: true } });
+    if (FINDS_JOBS.test(kind) && !input?.auto && toReadAgain(getCallbackRoot())) addWork({ kind: 'again', subject: 'all', input: { auto: true } }); // a morning does it after its applications
+  } catch (err) {
+    console.error('The best jobs were not compared, or not read again:', err); // what was asked for is done
+  }
+  return result;
 }

@@ -63,6 +63,10 @@ export const pagesOf = (profile = readProfile()) => (experienceOf(profile).years
 /** The most a CV that is there already may take: it stays as long as it is. Their own CV, `made` null, is no page for a job, so it may run on. @param {{ fill?: number | null } | null} made */
 export const pagesFor = (made) => (made ? Math.max(pagesOf(), made.fill > 100 ? 2 : 1) : 9);
 
+/** Why they want to leave. It is theirs, so it goes only to who needs it. */
+export const WHY_THEY_LEAVE = 'Your Exit Narrative';
+/** The parts of modes/_profile.md that decide fit, whichever of them they have. The rest is for writing CVs and letters. */
+export const PROFILE_SECTIONS = ['Your Target Roles', 'Work They Want Less Of', 'Your Natural Level & Company-Stage Calibration', 'Level They Want', 'Company Size They Want', WHY_THEY_LEAVE, 'What They Would Trade', 'Dealbreakers (hard no)', 'Companies They Want', 'Your Location Policy'];
 /** The parts of modes/_profile.md under these headings, or all of it. */
 export function profileSections(titles, root = getCallbackRoot()) {
   const text = readText(path.join(root, 'modes', '_profile.md'));
@@ -156,9 +160,12 @@ export function whatTheyEarn(root = getCallbackRoot()) {
 export const keepsPay = (root = getCallbackRoot()) => /^- \*\*Current pay:\*\*.*\bPrivate\b/m.test(readText(path.join(root, 'modes', '_profile.md')));
 
 /** The same in their own words, which only mean that among their notes on pay: "I earn 28 LPA now", "At least 40 LPA". */
-const OWN_WORDS = /\b(?:walk away|(?:not|cannot|nothing|never|less|\w+n['’]t)(?: (?:go(?:ing)?|tak(?:e|ing)|accept(?:ing)?|consider(?:ing)?|work(?:ing)?|for|anything|less))* (?:below|under|than)|(?:would|could|can|will|['’]d) (?:take|live with)|at least|minimum|lowest|bottom line|down to|my (?:ctc|pay|salary|package)|I(?: am|['’]m)? (?:(?:only|just|still|now|currently) )*(?:earn|paid|get|getting|make|making|draw|drawing|on|at))\b[^\d$₹€£\n]{0,40}([$₹€£]?\s?\d[^\n]{0,32})/gi;
+const OWN_WORDS = /\b(?:walk away|(?:not|cannot|nothing|never|less|\w+n['’]t)(?: (?:go(?:ing)?|tak(?:e|ing)|accept(?:ing)?|consider(?:ing)?|work(?:ing)?|for|anything|less|a|rupee|dollar|euro))* (?:below|under|than)|(?:would|could|can|will|['’]d) (?:take|live with|join for)|pay(?:s|ing)? (?:below|under)|at least|minimum|lowest|as low as|my floor|bottom line|down to|my (?:ctc|pay|salary|package)|I(?: am|['’]m)? (?:(?:only|just|still|now|currently) )*(?:earn|paid|get|getting|make|making|draw|drawing|on|at))\b[^\d$₹€£\n]{0,40}([$₹€£]?\s?\d[^\n]{0,32})/gi;
 /** "40 LPA minimum", "40 LPA is the least I would take", "45 LPA would be ok". */
-const LEAST_AFTER = /([$₹€£]?\s?\d(?:[^\n;.,]|[.,](?=\d)){0,24}?)\b(?:minimum|floor|least|lowest|bottom line|walk-?away|(?:is|would be|would also be) (?:ok|okay|fine|enough|acceptable))\b/gi;
+const LEAST_AFTER = /([$₹€£]?\s?\d(?:[^\n;.,]|[.,](?=\d)){0,24}?)\b(?:minimum|floor|least|lowest|bottom line|walk-?away|(?:is|would be|would also be) (?:ok|okay|fine|enough|acceptable)|works for me|or I (?:stay|walk|leave))\b/gi;
+/** What they are paid or were, which they can say anywhere: "They paid me 28 LPA", "I left because Tarn paid only 28 LPA", "I earn 28 LPA now". */
+const PAID_ME = /\b(?:(?:pays?|paid|gives?|gave) (?:me|only|just|barely)|(?:left|leave|leaving) (?:because|as|since)\b[^.;\n]{0,40}\bpa(?:ys?|id)|I(?: am|['’]m| was)? (?:(?:only|just|still|now|currently) )*(?:earn(?:ed)?|paid|on))\b[^\d$₹€£\n]{0,40}([$₹€£]?\s?\d[^\n]{0,32})/gi;
+const MOVES = /\b(?:mov(?:e|es|ing)|relocat\w+|umz(?:ug|ieh)\w*)\b/i;
 /** Where they are now, in a part of a sentence that asks for nothing: "Now at 28 LPA, want 55", "in hand 1.6 lakh a month". */
 const NOW = /\b(?:now|current(?:ly)?|present(?:ly)?|at the moment|today|in[- ]hand|take[- ]home|earning|drawing|last drawn|(?:last|latest|recent) (?:hike|raise|appraisal|increment)|earned|drew|was (?:on|at|paid|getting|making)|derzeit\w*|aktuell\w*|zurzeit|momentan|jetzt|jetzige\w*|zuletzt|bisher\w*|letztes gehalt|jahresbrutto|fixgehalt)\b|^\W*(?:(?:total|fixed|annual) )?c?ctc\b/i;
 /** What others pay is no secret: "Companies now pay 60 LPA". */
@@ -178,8 +185,12 @@ export function privatePay(root = getCallbackRoot()) {
   const said = [...readText(path.join(root, 'modes', '_profile.md')).matchAll(/(?:walk-away|never below|\baccept|say yes to|settle for|\b(?:current|present|last|previous)(?: drawn| fixed| annual| base)? (?:ctc|pay|salary|package|in-hand|take-home|compensation))[^\d$₹€£\n]{0,40}([$₹€£]?\s?\d[^\n]{0,32})/gi)];
   const could = (words, most) => moneyIn(words ?? '').slice(0, most).flatMap((one) => one.could);
   const open = could(goal);
-  const notes = profileSections(['Your Comp Targets'], root).replace(/\bbottom line\b|\bneed (?=\S+ to (?:move|leave|join|make this work)\b)/gi, 'minimum '); // "I need 36 to move" is no wish
-  const own = [OWN_WORDS, LEAST_AFTER].flatMap((words) => [...notes.matchAll(words)]).flatMap((match) => clearAmounts(match[1]).slice(0, 1).flatMap((one) => one.could));
+  // The question they were asked, and who said it when, are no words of theirs. What a company raised is no pay. "I need 36 to move" is no wish.
+  const plain = (titles) => profileSections(titles, root).replace(/^.*?\b(?:They want, told|Said by them) on [\d-]+: /gm, '').replace(/\b(?:raised|raising|funded|funding of|revenue of|valued at) (?:\w+ ){0,2}[$₹€£]?\s?[\d.,]+\s?(?:million|billion|mn?|bn?|crores?|cr)\b/gi, '').replace(/\bbottom line\b|\bneed (?=\S+ to (?:move|leave|join|make this work)\b)/gi, 'minimum ');
+  // They can say what they would settle for wherever they say what they want. Why they leave can also name a sum they saved somebody, so there only the words for settling count. What it would take to move is no secret.
+  const [reasons, places] = [plain([WHY_THEY_LEAVE]), plain(['Your Location Policy'])];
+  const notes = [plain(['Your Comp Targets', ...PROFILE_SECTIONS.filter((title) => title !== WHY_THEY_LEAVE && title !== 'Your Location Policy')]), ...sentences(places).filter((one) => !MOVES.test(one))].join('\n');
+  const own = [[OWN_WORDS, `${notes}\n${reasons}`], [LEAST_AFTER, `${notes}\n${reasons}`], [PAID_ME, `${notes}\n${reasons}\n${places}`]].flatMap(([words, text]) => [...inDigits(text).matchAll(words)]).flatMap((match) => clearAmounts(match[1]).slice(0, 1).flatMap((one) => one.could));
   return [...new Set([...could(minimum), ...said.flatMap((match) => could(match[1], 1)), ...own, ...paidNow(notes), ...ownPay(notes), ...otherSums(notes), ...whatTheyEarn(root)])].filter((n) => !open.includes(n));
 }
 
