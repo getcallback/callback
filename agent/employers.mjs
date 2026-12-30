@@ -75,11 +75,12 @@ const WORKS_WITH = { testing: ['backend', 'frontend', 'fullstack', 'mobile'], le
 /**
  * The boards to search for this person, best employer first, as entries for portals.yml.
  * `mine` is their own list: a company on it, on or off, by any of its names or boards, is not repeated.
- * @param {{ country?: string, remote?: boolean, cities?: string[], tracks?: string[], limit?: number, quick?: boolean, mine?: any[], dead?: Map<string, any>, employers?: any[] }} [want]
+ * @param {{ country?: string, remote?: boolean, cities?: string[], tracks?: string[], limit?: number, quick?: boolean, named?: boolean, mine?: any[], dead?: Map<string, any>, employers?: any[] }} [want]
  *   `tracks` are the ids in web/src/lib/you/start.mjs. `limit` counts companies, whatever their number of boards.
+ *   `named`: they named these themselves, so one without a job where they would work on the day I looked is checked too. The first one there may open tomorrow.
  *   `quick` leaves out the boards that take most of a minute or more, for a first search while the person waits. `dead` comes from loadDeadBoards.
  */
-export function bestEmployers({ country = 'India', remote = false, cities = [], tracks = [], limit = Infinity, quick = false, mine = [], dead = new Map(), employers = loadEmployers() } = {}) {
+export function bestEmployers({ country = 'India', remote = false, cities = [], tracks = [], limit = Infinity, quick = false, named = false, mine = [], dead = new Map(), employers = loadEmployers() } = {}) {
   const names = new Set(mine.map((entry) => companyKey(entry?.name)));
   const boards = new Set(mine.flatMap((entry) => [entry?.careers_url, entry?.api].filter(Boolean).map(boardId)));
   const near = citiesIn(cities.join(' '));
@@ -92,10 +93,10 @@ export function bestEmployers({ country = 'India', remote = false, cities = [], 
       // Where the countries are on file, an office in the next country is no job here: only a remote job is.
       const unsure = !india && !employer.offices;
       const away = (india || unsure ? employer.remote : employer.anywhere ?? []).some((region) => here.has(region));
-      if (!office && !(away && (remote || !india))) return null;
+      if (!named && !office && !(away && (remote || !india))) return null;
       const place = (office && employer.india.some((city) => near.includes(city))) || (remote && away);
       // A job done from anywhere does not name India, so asking a board for India would miss it.
-      const ask = office || unsure ? country : undefined;
+      const ask = office || unsure || !away ? country : undefined;
       // Outside India, an employer with jobs in their country comes before any that only hires from afar.
       return { employer, ask, score: (!india && office ? 10 : 0) - 2 * employer.tier + (tracks.flatMap((track) => WORKS_WITH[track] ?? [track]).some((track) => employer.tracks.includes(track)) ? 3 : 0) + (place ? 1 : 0) };
     })

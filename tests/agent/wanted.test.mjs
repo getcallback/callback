@@ -28,6 +28,9 @@ test('an employer they named is checked with the others, however far down my lis
   assert.ok(loadEmployers().length > 200);
   assert.deepEqual([...new Set((await followWanted(root)).map(({ name }) => name))], [LAST]);
   assert.deepEqual(followed(root).sort(), ['Fernbank', LAST].sort());
+  // Hires in the United States alone on the day I looked: a job in India may open tomorrow.
+  assert.deepEqual(bestEmployers({ country: 'India', remote: true, employers: loadEmployers().filter(({ name }) => name === 'Figma') }), []);
+  assert.deepEqual((await followWanted(folder(t, 'Figma', { companies: ['Fernbank'] }))).map(({ name }) => name), ['Figma']);
   const files = readdirSync(root);
   assert.deepEqual([await followWanted(root), readdirSync(root)], [[], files], 'nothing is written again');
   assert.deepEqual(await followWanted(folder(t, `Anything but ${LAST}`, { companies: ['Fernbank'] })), []);

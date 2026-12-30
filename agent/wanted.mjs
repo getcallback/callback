@@ -14,7 +14,7 @@ import { lookingFor } from './wishes.mjs';
 /** Is it an employer they named, by any of its names? */
 const isTheirs = (root) => { const isNamed = named(root); return ({ name, also = [] }) => [name, ...also].some((company) => isNamed({ company })); };
 /** Put the employers they named on the list I check. The best hundred I began with need not hold the one they dream of. */
-export const followWanted = async (root = getCallbackRoot()) => (await addEmployers({ ...lookingFor(searchSettings(root), root), only: isTheirs(root) }, { root })).added;
+export const followWanted = async (root = getCallbackRoot()) => (await addEmployers({ ...lookingFor(searchSettings(root), root), only: isTheirs(root), named: true }, { root })).added;
 /** The employers they named that I do not check, each with the reason and its own careers page. */
 export const uncheckedWanted = (root = getCallbackRoot()) => loadUnchecked().filter(isTheirs(root));
 
