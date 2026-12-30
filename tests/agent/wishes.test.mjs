@@ -195,6 +195,7 @@ test('a level that was too high for a first job is not skipped once they have wo
   assert.deepEqual([first, noLongerNew(first, { years: 1 }), noLongerNew(first, { years: 3 })].map((text) => keeps(text)('Senior Data Engineer')), [false, false, true]);
   const byHand = first.replace('"word:Senior unless Junior | Jr', '"word:Senior unless Jr');
   assert.equal(keeps(noLongerNew(byHand, { years: 3 }))('Senior Data Engineer'), false, 'a line of their own stays');
+  assert.deepEqual([3, 8, 12].map((years) => ['Lead Data Engineer - Vice President', 'VP, Data Engineer', 'Vice President, Data Engineering'].map(keeps(noLongerNew(first, { years })))), [[false, false, false], [true, true, false], [true, true, true]], 'and a line that has other exceptions today gets those');
 });
 
 test('a title I have no list for is looked for in every order of its words', () => {

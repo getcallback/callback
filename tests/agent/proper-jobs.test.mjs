@@ -277,6 +277,17 @@ test('a vice president or a director is not shown before ten years of work, and 
   assert.deepEqual(['VP, Software Engineering', 'Vice President - Software Engineer', 'Associate Vice President - Software Engineer'].map((name) => [some.title(name), many.title(name)]), [[false, true], [false, true], [true, true]]);
 });
 
+test('from seven years on, a vice president who is an engineer by title is shown, because at a bank that is a grade', () => {
+  const [some, more] = [6, 8].map((years) => at('India', ['Pune'], 'backend', years, '').title);
+  assert.deepEqual(['Lead Software Engineer : Vice President', 'Senior Software Engineer, VP', 'Vice President, Software Engineering'].map((name) => [some(name), more(name)]), [[false, true], [false, true], [false, false]]);
+});
+
+test('someone who leads engineers finds directors and vice presidents of each kind of engineering, and none of another trade', () => {
+  const { title } = at('India', ['Pune'], 'leading', 14, '');
+  assert.deepEqual(['VP, Engineering', 'Vice President, Software Engineering', 'Director - AI Engineering', 'Director, Back-end Engineering', 'Manager, SW Engineering'].filter((name) => !title(name)), []);
+  assert.deepEqual(['Director, Legal Engineering', 'Director, Field Engineering', 'VP, Business Development', 'Director, Product Management'].filter(title), []);
+});
+
 test('a software job stays in when its team or its office has the name of another trade, and that trade stays out unless their CV has it', () => {
   const [java, process] = ['Java', 'Java, Process Engineer at Vellum'].map((cv) => at('Germany', ['Berlin'], 'backend', 6, cv).title);
   assert.deepEqual(['Software Engineer, Manufacturing Engineering', 'Software Engineer, Data Center Engineering', 'Software Engineer, Poland Development Center', 'Website Engineer II'].filter((name) => !java(name)), []);
