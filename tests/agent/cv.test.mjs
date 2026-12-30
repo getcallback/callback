@@ -765,3 +765,12 @@ test('a job inside a remark is out of use, and no CV brings it back', () => {
   assert.deepEqual(firstCv(cv).awards, []);
   assert.equal(firstCv(cv).skills.length, 1);
 });
+
+test('a promotion written under one company heading is two jobs, and a dated project inside a job is none', () => {
+  const cv = '## Experience\n\n### Kite -- Pune\n\n**Senior Engineer**\nMar 2024 - Now\n\n- Led search\n\n**Engineer**\nJul 2021 - Feb 2024\n\n- Built the index\n';
+  const jobs = (text) => jobsOf(text).map(({ company, location, role, dates, bullets }) => [company, location, role, dates, bullets]);
+  assert.deepEqual(jobs(cv), [['Kite', 'Pune', 'Senior Engineer', 'Mar 2024 - Now', ['Led search']], ['Kite', 'Pune', 'Engineer', 'Jul 2021 - Feb 2024', ['Built the index']]]);
+  assert.equal(jobs(cv.replace('Mar 2024 - Now', '2022 - 2024').replace('Jul 2021 - Feb 2024', '2020 - 2022')).length, 2, 'years alone, and one year in both');
+  assert.deepEqual(jobs(cv.replace('**Engineer**\nJul 2021 - Feb 2024', '**Search rewrite**\nMay 2024 - Aug 2024')), [['Kite', 'Pune', 'Senior Engineer', 'Mar 2024 - Now', ['Led search', 'Built the index']]]);
+  assert.equal(datedJob(cv, { company: 'Kite', role: 'Engineer' }, 'Aug 2021 - Feb 2024', 'Jul 2021 - Feb 2024'), cv.replace('Jul 2021', 'Aug 2021'), 'the dates of the earlier title can be put right');
+});

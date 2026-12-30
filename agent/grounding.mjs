@@ -624,11 +624,15 @@ function standsAlone(before, said, after) {
 /** Each figure in a text that stands alone, so that it can only be pay. @param {string} text */
 export const aloneIn = (text) => moneyIn(inDigits(text)).filter(({ at, said }) => standsAlone(inDigits(text).slice(0, at), said, inDigits(text).slice(at + said.length)));
 
+/** What a CV counts, behind the figure: "42 lakh daily active users" says how many, and in India a lakh alone is money. */
+const NO_KIND = 'a|an|the|of|in|on|at|to|for|from|by|per|as|with|and|or|plus|but|so|if|when|while|because|than|is|are|was|were|be|i|we|my|our|your|their|this|that|base|basic|fixed|gross|net|ctc|salary|pay|rupees?|total|only|annually|yearly|monthly|minimum';
+const COUNTED = new RegExp(`^(?:\\s+(?!(?:${NO_KIND})\\b)[a-z][a-z-]*){0,2}\\s+(?:users?|customers?|clients?|people|members?|subscribers?|visitors?|viewers?|readers?|players?|students?|patients?|farmers?|drivers?|riders?|sellers?|merchants?|borrowers?|policyholders?|employees|households?|accounts?|rows?|records?|requests?|queries|events?|messages?|emails?|calls?|orders?|transactions?|payments?|claims?|invoices?|documents?|pages?|views?|images?|photos?|videos?|files?|products?|listings?|tickets?|deliveries|shipments?|parcels?|rides?|trips?|bookings?|downloads?|installs?|sessions?|devices?|lines|questions?|answers?|reviews?|searches|clicks?|impressions?|vehicles?|policies|loans?|leads?|hits)\\b`, 'i');
 /** Each amount in a text that can be somebody's pay, with where it stands and all it could mean (`could`). `from`: a figure of this size or more is pay whatever stands beside it. */
 function payMentions(text, from = Infinity) {
   const all = String(text);
-  return moneyIn(all).filter(({ at, said, low, currency }) => {
+  return moneyIn(all).filter(({ at, said, low, currency, sign }) => {
     const [before, after] = [all.slice(Math.max(0, at - 80), at), all.slice(at + said.length, at + said.length + 80)];
+    if (!sign && COUNTED.test(after)) return false;
     const near = before.slice(-40) + after.slice(0, 25);
     // "120K records" is not pay. A lakh, a crore, a currency sign or a word about pay makes it pay.
     return currency || standsAlone(before, said, after) || (PAY_WORDS.test(near) && (PAY_IS.test(before) || !/^ (?:of (?:the|these|those|our|my)|ms)\b/.test(after))) || /^\W*fixed\b/i.test(after) || (low >= 100_000 && MAYBE_PAY.test(near)) || ((low >= 1000 || LIMIT_ALONE.test(before)) && isLimit(before, after))

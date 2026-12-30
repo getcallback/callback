@@ -7,8 +7,21 @@ const ONES = "zero one two three four five six seven eight nine ten eleven twelv
 const TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split(" ");
 const SPELLED = new RegExp(`\\b(?:(${TENS.join("|")})(?:[ -](${ONES.slice(1, 10).join("|")}))?|(${ONES.join("|")}))(?: point (${ONES.slice(0, 10).join("|")}))?\\b`, "gi");
 const at = (/** @type {string[]} */ words, /** @type {string | undefined} */ word) => words.indexOf(word?.toLowerCase() ?? "");
-/** The same text with its number words as figures: "fifty two" is 52, "one point two" is 1.2, and "two and a half thousand" is 2.5 thousand. @param {string} text */
-export const inDigits = (text) => String(text).replace(/\ba hundred\b/gi, "one hundred")
+const counted = (/** @type {string} */ words, from = 0, step = 1) => words.split(" ").map((word, n) => /** @type {[string, number]} */ ([word, from + n * step]));
+/** The number words of German and French, for what has a thousand in it: an amount can be written out there, and a smaller word is no figure of theirs. */
+const GERMAN = new Map([...counted("null ein zwei drei vier fünf sechs sieben acht neun zehn elf zwölf dreizehn vierzehn fünfzehn sechzehn siebzehn achtzehn neunzehn"), ...counted("zwanzig dreißig vierzig fünfzig sechzig siebzig achtzig neunzig", 20, 10), ["dreissig", 30], ["hundert", 100]]);
+const FRENCH = new Map([...counted("zéro un deux trois quatre cinq six sept huit neuf dix onze douze treize quatorze quinze seize"), ...counted("vingt trente quarante cinquante soixante septante huitante nonante", 20, 10), ["vingts", 20], ["cent", 100], ["cents", 100]]);
+const anyOf = (/** @type {Map<string, number>} */ words) => [...words.keys()].sort((a, b) => b.length - a.length).join("|");
+const TAUSEND = new RegExp(`(?<!\\p{L})((?:(?:${anyOf(GERMAN)})(?:und)?){1,5}) ?tausend((?:(?:und)?(?:${anyOf(GERMAN)})){0,5})(?!\\p{L})`, "giu");
+const MILLE = new RegExp(`(?<!\\p{L})((?:(?:${anyOf(FRENCH)})(?:[ -]et)?[ -]){1,6})mille((?:[ -](?:et[ -])?(?:${anyOf(FRENCH)})){0,6})(?!-?\\p{L})`, "giu");
+/** Under a thousand: "zweihundertfünfzig" is 250 and "quatre-vingt-dix" is 90. @param {string} said @param {Map<string, number>} words */
+const small = (said, words) => (said.toLowerCase().match(new RegExp(anyOf(words), "gu")) ?? []).map((word) => words.get(word) ?? 0)
+  .reduce((sum, n) => (n === 100 ? Math.max(1, sum) * n : words === FRENCH && n === 20 && sum % 100 === 4 ? sum + 76 : sum + n), 0);
+const thousands = (/** @type {Map<string, number>} */ words) => (/** @type {string} */ _, /** @type {string} */ many, /** @type {string} */ rest) => String(small(many, words) * 1000 + small(rest, words));
+/** The same text with its number words as figures: "fifty two" is 52, "one point two" is 1.2, and "two and a half thousand" is 2.5 thousand. In German and French only what has a thousand in it: "siebzigtausend" is 70000. @param {string} text */
+export const inDigits = (text) => String(text)
+  .replace(TAUSEND, thousands(GERMAN)).replace(MILLE, thousands(FRENCH))
+  .replace(/\ba hundred\b/gi, "one hundred")
   .replace(SPELLED, (_, ten, one, alone, tenth) => `${ten ? (at(TENS, ten) + 2) * 10 + Math.max(0, at(ONES, one)) : at(ONES, alone)}${tenth ? `.${at(ONES, tenth)}` : ""}`)
   .replace(/\b(\d+) hundred(?: and)?(?: (\d+))?\b/gi, (_, hundreds, rest) => String(hundreds * 100 + Number(rest ?? 0)))
   .replace(/\b(\d+)[ -]and[ -]a[ -]half(?=[ -]?(?:k|thousand|lakhs?|crores?|million|billion)\b)/gi, "$1.5")
