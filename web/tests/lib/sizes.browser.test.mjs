@@ -78,10 +78,12 @@ test("every page at every size", { skip: liveServerSkip("SIZES_TEST_URL", "SIZES
   const first = await browser.newPage();
   await first.goto(new URL("/jobs", url).href, { waitUntil: "load" });
   const job = await first.locator('a[href*="?job="]').first().getAttribute("href");
+  const known = await first.locator('a[href*="?job="]', { hasText: "Quillstack" }).first().getAttribute("href"); // they know two people there, and have an application
   await first.goto(new URL("/companies", url).href, { waitUntil: "load" });
   const company = await first.locator('a[href*="?company="]').first().getAttribute("href");
+  const applied = await first.locator('a[href*="?company="]', { hasText: "Quillstack" }).first().getAttribute("href");
   await first.close();
-  const pages = ["/", "/jobs", job, "/jobs/links", "/companies", company, "/applications", "/applications/call", "/applications/messages", ...applications.map((n) => `/applications/${n}`), `/applications/${applications[0]}/cv`,
+  const pages = ["/", "/jobs", job, known, "/jobs/links", "/companies", company, applied, "/applications", "/applications/call", "/applications/messages", ...applications.map((n) => `/applications/${n}`), `/applications/${applications[0]}/cv`,
     "/interviews", "/interviews?open=round-dsa", "/interviews?view=stories", `/interviews/${code}`, `/interviews/${talk}`, "/you", "/you/cv", "/you/work", "/you/talk", "/settings", "/start", "/activity"];
 
   const goTo = async (page, address) => {
@@ -127,15 +129,14 @@ test("every page at every size", { skip: liveServerSkip("SIZES_TEST_URL", "SIZES
   await t.test("what somebody reads stays in view when a pane goes and comes back", async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 860 } });
     await goTo(page, job);
-    const heading = await page.locator("article h3:visible").last().elementHandle(); // "The next job" below it is there only with one pane
-    await heading.evaluate((el) => el.scrollIntoView({ block: "start" }));
-    await page.mouse.wheel(0, -120);
+    const heading = page.getByRole("heading", { name: "What you have" });
+    await heading.evaluate((el) => el.scrollIntoView({ block: "start" })); // just under the lines of the score, which are folded away
     await page.waitForTimeout(250);
     for (const width of [700, 1440, 390, 1440]) {
       await page.setViewportSize({ width, height: 860 });
       await page.waitForTimeout(250);
       const top = await heading.evaluate((el) => el.getBoundingClientRect().top);
-      assert.ok(top >= 0 && top < 860, `at ${width} it is at ${Math.round(top)}`);
+      assert.ok(top > -2 && top < 200, `at ${width} it is at ${Math.round(top)}`);
     }
     await page.close();
   });

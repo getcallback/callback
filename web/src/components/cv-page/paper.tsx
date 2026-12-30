@@ -159,7 +159,7 @@ function glide(doc: Document, was: ReturnType<typeof thingsOn>, lead: string | n
     const [alongX, alongY] = by.get(el.parentElement!.closest("[data-item]"))!; // what it stands in takes it along
     if (Math.abs(x - alongX) < 0.5 && Math.abs(y - alongY) < 0.5) continue;
     if (el.dataset.item === lead) el.dataset.lift = "";
-    el.animate([{ transform: `translate(${x - alongX}px, ${y - alongY}px)` }, { transform: "none" }], { duration: 200, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" }).onfinish = () => el.removeAttribute("data-lift");
+    el.animate([{ transform: `translate(${x - alongX}px, ${y - alongY}px)` }, { transform: "none" }], { duration: 200, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" }).onfinish = () => { if (!el.dataset.lift) el.removeAttribute("data-lift"); }; // unless they hold it again by now
   }
 }
 const CLIP = "application/x-callback-lines"; // what they copied here, with its bold and its looks
@@ -222,9 +222,9 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
   /** The page that did not fit, however tight. */
   const [stuck, setStuck] = useState<Cv | null>(null);
   /** What they drag by its grip: where it lands if they let go now, and how far it is from its place. */
-  const [drag, setDrag] = useState<{ item: string; to: number; by: number } | null>(null);
+  const [drag, setDrag] = useState<{ item: string; by: number } | null>(null);
   /** The things it can go between, as they stood when they took it, where on the screen the hand is, and the line that shows its new place. */
-  const taken = useRef<{ boxes: Box[]; from: number; hand: number; line?: HTMLElement }>({ boxes: [], from: 0, hand: 0 });
+  const taken = useRef<{ boxes: Box[]; from: number; start: number; hand: number; to: number; line?: HTMLElement }>({ boxes: [], from: 0, start: 0, hand: 0, to: 0 });
 
   const sheet = SHEETS[cv.page_format ?? "a4"];
   const scale = !room ? 0 : zoom === "fit" ? Math.min(1.5, room / sheet.width) : zoom;
@@ -916,11 +916,12 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
   const onSheet = (clientY: number) => (clientY - frame.current!.getBoundingClientRect().top) / scale;
   const take = (item: string, clientY: number) => {
     const { list } = placeOf(item);
+    for (const one of doc!.getAnimations()) one.finish(); // one they take again at once is measured in its place, and follows the hand
     const boxes = [...doc!.querySelectorAll<HTMLElement>("[data-item]")].filter((el) => placeOf(el.dataset.item!).list === list).map(boxOf);
     const line = doc!.createElement("div");
     line.dataset.drop = "";
     doc!.body.append(line);
-    taken.current = { boxes, from: onSheet(clientY), hand: clientY, line };
+    taken.current = { boxes, from: onSheet(clientY), start: clientY, hand: clientY, to: 0, line };
     clearTimeout(calm.current);
     itemAt(item)!.dataset.lift = "held";
     dragTo(item, clientY);
@@ -931,18 +932,19 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
     const y = onSheet(clientY);
     taken.current.hand = clientY;
     const to = boxes.filter((box, n) => n !== at && box.top + box.height / 2 < y).length;
+    taken.current.to = to; // a quick hand lets go before the last move is drawn
     const edge = boxes[to];
     const el = itemAt(item);
     if (el) el.style.transform = `translateY(${y - from}px)`;
     line!.style.top = `${to > at ? edge.top + edge.height : edge.top - 2}px`;
-    setDrag({ item, to, by: y - from });
+    setDrag({ item, by: y - from });
   };
   /** It goes to its new place from the hand, or back to its old one. */
   const letGo = (stays: boolean) => {
     if (!drag) return;
     setDrag(null);
     taken.current.line?.remove();
-    if (stays && move(drag.item, drag.to)) return;
+    if (stays && move(drag.item, taken.current.to)) return;
     const [was, el] = [thingsOn(doc!), itemAt(drag.item)];
     el?.style.removeProperty("transform");
     el?.removeAttribute("data-lift");
@@ -951,10 +953,10 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
   const hold = useEffectEvent((event?: KeyboardEvent) => {
     if (!drag) return;
     if (event) { if (event.key === "Escape") { event.preventDefault(); event.stopImmediatePropagation(); letGo(false); } return; }
-    // Near an edge the page comes along.
+    // Near an edge the page comes along, once the hand goes further that way than where it took the line.
     const { top, bottom } = scroller.current!.getBoundingClientRect();
-    const { hand } = taken.current;
-    const past = Math.min(0, hand - top - 48) + Math.max(0, hand - bottom + 48);
+    const { hand, start } = taken.current;
+    const past = Math.min(0, hand - Math.min(top + 48, start)) + Math.max(0, hand - Math.max(bottom - 48, start));
     const before = scroller.current!.scrollTop;
     if (past) scroller.current!.scrollTop += Math.max(-14, Math.min(14, past / 4));
     if (scroller.current!.scrollTop !== before) dragTo(drag.item, hand);

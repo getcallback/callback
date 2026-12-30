@@ -80,10 +80,14 @@ function knower(root) {
   const mine = currentEmployers(root).map(companyTokens);
   // Somebody who was only named to them is nobody they know yet.
   const friends = loadCircle(root).filter(({ company, how }) => company && how).map((friend) => ({ ...friend, tokens: companyTokens(friend.company) }));
+  const worksNow = new Map(friends.flatMap(({ name, was = [], tokens }) => [name, ...was].map((one) => [personKey(one), tokens])));
+  const asked = friends.length ? loadAsks(root) : {};
   return ({ name, also = [], client, people = [] }) => {
     const names = [name, ...also].map(companyTokens);
     if (client || names.some((tokens) => mine.some((other) => same(tokens, other)))) return [];
-    const connected = [...new Set(names.flatMap((tokens) => keysOf(tokens).flatMap((key) => at.get(key) ?? []).map(({ person }) => person).filter((person) => same(tokens, person.tokens))))]
+    // They told me where this friend works now, and an old export still has the company before it. Whoever has a message from them there stays.
+    const left = (person) => { const now = worksNow.get(personKey(person.name)); return now && !names.some((tokens) => same(tokens, now)) && !asked[idOf(person.name, name, root)]; };
+    const connected = [...new Set(names.flatMap((tokens) => keysOf(tokens).flatMap((key) => at.get(key) ?? []).map(({ person }) => person).filter((person) => same(tokens, person.tokens) && !left(person))))]
       .sort((a, b) => String(b.connectedOn ?? '').localeCompare(String(a.connectedOn ?? '')) || a.name.localeCompare(b.name));
     const known = new Map();
     const add = (person) => { const key = personKey(person.name); if (!known.has(key)) known.set(key, person); };

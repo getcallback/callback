@@ -5,7 +5,7 @@ const VERY_OLD_DAYS = 180;
 const FRESH_DAYS = 7;
 const COMPANY_THEY_WANT = 4;
 /** Put up in the last week. One without a date is not. */
-export const isFresh = ({ ageDays }) => ageDays !== null && ageDays <= FRESH_DAYS;
+const isFresh = ({ ageDays }) => ageDays !== null && ageDays <= FRESH_DAYS;
 
 const has = (kind) => ({ signs }) => signs?.some((sign) => sign.kind === kind);
 /** Against a job: how much it weighs, the words on its row, and whether it leaves the best matches. */

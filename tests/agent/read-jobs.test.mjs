@@ -6,7 +6,7 @@ import path from 'node:path';
 import { bestToRead, checkRead, choose, describes, fetchPost, firstPosted, leftFor, leftToRead, noteLook, noteWhatIKnow, oneEach, openPost, oraclePost, placesAbroad, profileNotes, readAgain, readerPrompt, readPost, saysClosed, toReadAgain, trackedJobs, waitingJobs, worthAnotherTry, sortTitles } from '../../agent/read-jobs.mjs';
 import { jobId, loadReads, savePost, saveRead } from '../../agent/job-reads.mjs';
 import { writeWhole } from '../../agent/kits.mjs';
-import { fitScore, fitWords, mostAgainst, scoreChange, scoreWords } from '../../agent/score.mjs';
+import { fitScore, fitWords, mostAgainst, scoreChange, scoreParts } from '../../agent/score.mjs';
 import { closingWords, pastClosing } from '../../agent/trust.mjs';
 
 const fit = (n) => ({ work: n, skills: n, level: n, place: n, company: n });
@@ -21,14 +21,26 @@ test('the score is the weighted ratings, and a dealbreaker caps it', () => {
   assert.throws(() => fitScore({ fit: { ...fit(4), work: 9 }, dealbreakers: [] }), /work/);
 });
 
-test('a score says which parts made it, and nothing when they do not make it', () => {
-  const read = { fit: { work: 4, skills: 4.5, place: 3, level: 4, company: 3.5 }, dealbreakers: [], pay_below_floor: false };
-  const words = (over = {}) => scoreWords({ score: fitScore({ ...read, ...over }), read: { ...read, ...over } });
-  assert.equal(words(), 'I give five things a mark from 1 to 5, and each counts for a part of the score: the work 4 (30%), your skills 4.5 (25%), the place 3 (20%), the level 4 (15%), and the company 3.5 (10%).');
-  assert.match(words({ pay_below_floor: true }), /The pay is lower than you want, which takes off 0\.5\.$/);
-  assert.match(words({ dealbreakers: [{ what: 'PhD' }] }), /It breaks one of your limits, so it cannot be above 2\.5\.$/);
-  assert.equal(scoreWords({ score: 4.4, read }), null, 'the tracker says another score than these parts make');
-  assert.equal(scoreWords({ score: 4.4, read: null }), null);
+test('a score opens as five lines, each with a word and the sentence there is for it, then what took something off', () => {
+  const read = { fit: { work: 4, skills: 3.5, place: 2.5, level: 4, company: 4 }, must_have: ['Python', 'Search'], missing: ['Kafka', 'Go'], min_years: 4, dealbreakers: [], pay_below_floor: false };
+  const parts = (over = {}, about = { years: 5, missing: ['Go'] }) => scoreParts({ score: fitScore({ ...read, ...over }), place: 'Pune, in the office', read: { ...read, ...over } }, about);
+  const lines = (...given) => parts(...given).parts.map(({ name, word, says }) => [name, word, says]);
+  assert.deepEqual(lines(), [
+    ['The work', 'strong', null], ['Your skills', 'fair', 'You have 3 of the 4 things I checked. I did not find this: Go.'], ['The level', 'strong', 'It asks for 4 years, and you have 5.'],
+    ['The place', 'weak', 'Pune, in the office.'], ['The company', 'strong', null],
+  ], 'what they told me since I read it counts');
+  assert.deepEqual(lines({ min_years: null, missing: [] }, { years: 5, missing: [] }).slice(1, 3).map(([, , says]) => says), ['You have both things I checked.', 'It does not say how many years it asks for.']);
+  assert.deepEqual(lines({ must_have: [], missing: ['Go'], min_years: 0 }, { years: 5, missing: ['Go'] }).slice(1, 3).map(([, , says]) => says), ['I did not find this: Go.', 'It asks for no years of experience.']);
+  const fit_why = { work: 'You would build agents.', skills: 'They want Go.', level: null, place: 'You would have to move.', company: 'It is a bank.' };
+  assert.deepEqual(lines({ fit_why }).map(([, , says]) => says), ['You would build agents.', 'They want Go.', 'It asks for 4 years, and you have 5.', 'You would have to move.', 'It is a bank.'], 'a close study says it better');
+  assert.deepEqual(lines({ fit_why, top_reason: 'You would build agents all day.', top_worry: 'They want Go.' }).map(([, , says]) => says), [null, null, 'It asks for 4 years, and you have 5.', 'You would have to move.', 'It is a bank.'], 'what stands above it as a reason is not said again');
+  assert.deepEqual(lines({ min_years: 8, top_worry: 'They ask for 8 years. You have 5.' })[2], ['The level', 'strong', null]);
+  assert.deepEqual(lines({ top_worry: 'You have not shown Go: I did not find it.' })[1][2], 'You have 3 of the 4 things I checked.');
+  assert.equal(scoreParts({ score: fitScore(read), read, musts: { proven: 1, partly: 1, of: 2, lacks: ['Go'] } }, {}).parts[1].says, null, 'a study has its own count, and the page says that one');
+  assert.deepEqual(parts().off, []);
+  assert.deepEqual(parts({ pay_below_floor: true, ends: 'after 26 weeks', dealbreakers: [{ what: 'PhD' }] }).off, ['The pay is lower than you want, which takes 0.5 off.', 'It ends after 26 weeks, which takes 0.5 off.', 'It breaks one of your limits, so the score cannot be above 2.5.']);
+  assert.equal(scoreParts({ score: 4.6, read }, {}), null, 'the tracker says another score than these parts make');
+  assert.equal(scoreParts({ score: 4.4, read: null }, {}), null);
 });
 
 test('one very low mark keeps a job out of the good matches, however good the rest is', () => {
@@ -38,8 +50,8 @@ test('one very low mark keeps a job out of the good matches, however good the re
   assert.deepEqual([at({ level: 2 }, { stretch: true }), at({ level: 2, work: 2 }, { stretch: true })], [4.6, 3.7], 'a job for more years has its own list, so its level does not count against it twice');
   assert.equal(at({ level: 1, work: 2, skills: 2 }), 2.8, 'a lower sum stays as it is');
   const read = { fit: { ...fit(5), level: 1 }, dealbreakers: [], pay_below_floor: false };
-  assert.match(scoreWords({ score: 3.9, read }), / A mark of 2 or less for the level keeps the score at 3\.9 or under\.$/);
-  assert.match(scoreWords({ score: 4.4, read }), /the level 1 \(15%\), and the company 5 \(10%\)\.$/, 'an application scored before this rule still says where its score comes from');
+  assert.deepEqual(scoreParts({ score: 3.9, read }, {}).off, ['With a weak mark for the level, the score stays under 4.0.']);
+  assert.deepEqual(scoreParts({ score: 4.4, read }, {}).off, [], 'an application scored before this rule still says where its score comes from');
   const fit_why = { work: 'w', skills: 's', level: 'It is two levels below yours.', place: 'p', company: 'c' };
   assert.equal(mostAgainst({ fit: { ...fit(5), level: 2, skills: 3 }, fit_why }), fit_why.level, 'what holds the score back is the catch');
 });
@@ -47,7 +59,7 @@ test('one very low mark keeps a job out of the good matches, however good the re
 test('a company the post says nothing about gets no mark, and the other parts share its weight', () => {
   const read = { fit: { work: 5, skills: 4, place: 5, level: 4, company: null }, dealbreakers: [], pay_below_floor: false };
   assert.equal(fitScore(read), 4.6);
-  assert.equal(scoreWords({ score: 4.6, read }), 'I give each part of a job a mark from 1 to 5, and each counts for a part of the score: the work 5 (33%), your skills 4 (28%), the place 5 (22%), and the level 4 (17%). I found nothing that shows what the company is like, so it has no mark.');
+  assert.deepEqual(scoreParts({ score: 4.6, read }, {}).parts.at(-1), { name: 'The company', word: 'not known yet', says: 'The post does not show what it is like. Check what it makes, who pays for it, and what people who work there say.' });
   assert.throws(() => fitScore({ ...read, fit: { ...read.fit, skills: null } }), /skills/, 'only the company can be missing');
   const fit_why = { work: 'w', skills: 's', level: 'l', place: 'p', company: 'People who work there warn about it.' };
   assert.equal(scoreChange({ ...read, score: 4.6 }, { score: 4.3, fit: { ...read.fit, company: 1.5 }, dealbreakers: [], fit_why }).why, fit_why.company, 'the study rates it, and that is what moved');

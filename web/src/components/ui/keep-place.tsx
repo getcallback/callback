@@ -38,7 +38,7 @@ export function useSamePlace(pane: React.RefObject<HTMLElement | null>, open: ()
     let timer: ReturnType<typeof setTimeout> | undefined;
     const look = () => {
       const top = Math.max(0, pane.current!.getBoundingClientRect().top);
-      seen = [...pane.current!.querySelectorAll(LINES)].find((line) => line.getBoundingClientRect().bottom > top + 8);
+      seen = [...pane.current!.querySelectorAll(LINES)].find((line) => line.getBoundingClientRect().bottom > top + 8 && line.checkVisibility()); // what is folded away has a place too
       off = seen ? seen.getBoundingClientRect().top - top : 0;
     };
     const moved = (event: Event) => {

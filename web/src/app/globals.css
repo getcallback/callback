@@ -251,7 +251,7 @@ p, li, dt, dd, label, summary, .row { text-wrap-style: pretty; } /* no word stan
   @variant low { position: static; }
 }
 /* On a phone, those of a job stay there for as long as there is something to say no to: one row above the menu, with the two lines I say about
-   work under way. The rest come at the end, a way out of the app last of all. The button the keyboard is on always shows. */
+   work under way. The rest come at the end. The button the keyboard is on always shows. */
 @media (width < 40rem) and (height >= 30rem) {
   .buttons:has(> .text-quiet) {
     @apply foot;
@@ -262,7 +262,6 @@ p, li, dt, dd, label, summary, .row { text-wrap-style: pretty; } /* no word stan
     &:has(> p) { height: 7.75rem; }
     &:has(> :focus-visible) { height: auto; }
     & > p { order: 1; }
-    & > [target="_blank"] { order: 2; }
   }
   :has(> .buttons > .text-quiet) { padding-bottom: 10rem; }
 }

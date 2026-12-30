@@ -18,7 +18,7 @@ import { KeepPlace } from "@/components/ui/keep-place";
 import { Note } from "@/components/ui/note";
 import { Tile } from "@/components/ui/tile";
 import { claudeNow } from "@/lib/agent/claude-account";
-import { agent, kits, readToday, work } from "@/lib/agent/server";
+import { agent, kits, readToday, type ReasonsModule, work } from "@/lib/agent/server";
 import { callbackRoot } from "@/lib/callback";
 import { cn } from "@/lib/cn";
 import { longDay } from "@/lib/interviews/words.mjs";
@@ -65,7 +65,7 @@ async function lastDone() {
 export default async function TodayPage() {
   // Someone new starts with the first meeting. There is nothing to show them here before it.
   if (readUser() === null) redirect("/start");
-  const [{ next: first, waiting: others, list, list_is: kind, ready, open, fresh, closest, sent, questions, away, aside, stuck, written, unread, signed, pause, permit, exercise, newer, copy, naukri }, { listWork, cannotSave }, claude, done] = await Promise.all([readToday(), work(), claudeNow(), lastDone()]);
+  const [{ reasonsOf }, { next: first, waiting: others, list, list_is: kind, ready, open, fresh, closest, sent, questions, away, aside, stuck, written, unread, signed, pause, permit, exercise, newer, copy, naukri }, { listWork, cannotSave }, claude, done] = await Promise.all([agent<ReasonsModule>("why-here"), readToday(), work(), claudeNow(), lastDone()]);
   const now = new Date();
   const today = dayOf(now);
   const none = first.href === "/start";
@@ -159,7 +159,7 @@ export default async function TodayPage() {
                     </div>
                     {kind === "near" && <p className="mt-1 text-pretty text-sm text-quiet">{list.length === 1 ? "This one scores" : "These score"} a little under 4.0. Have a look if the reason is fine for you.</p>}
                     <ul role="list" className="-mx-3 mt-1">
-                      {jobs.map(({ job, href, todo }) => (
+                      {jobs.map(({ job, href, todo }) => { const says = job.read && reasonsOf(job, { short: true }); return (
                         <li key={href}>
                           <Link href={href} className="row flex items-start gap-3">
                             <Tile name={job.company} />
@@ -172,15 +172,16 @@ export default async function TodayPage() {
                                 <span className="min-w-0 flex-1 basis-40 truncate">{job.company}, {job.place}</span>
                                 {job.closing ? <span className="font-medium text-careful">{job.closing}</span> : job.trust.verdict === "check" ? <Trust verdict="check" /> : <span>{job.words}</span>}
                               </span>
-                              {job.read && kind !== "near" && <Reason name="Why it fits" why={job.read.top_reason} />}
-                              {job.read && <Reason name="Why it may not fit" why={job.read.top_worry} />}
+                              {says?.why && <span className="mt-1 block max-w-reading text-pretty text-sm">{says.why}</span>}
+                              {says?.fits && kind !== "near" && <Reason name="Why it fits" why={says.fits} />}
+                              {says?.worry && <Reason name="Why it may not fit" why={says.worry} />}
                               {offersVisa(job) && <span className="mt-1 block text-sm">{offersVisa(job)}</span>}
-                              {job.known.length > 0 && <span className="mt-1 block text-sm">{youKnow(job.known)}</span>}
+                              {job.known.length > 0 && !job.known.some((name) => says?.why?.includes(name)) && <span className="mt-1 block text-sm">{youKnow(job.known)}</span>}
                               {todo && <span className={buttonVariants({ size: "sm", variant: "secondary", className: "mt-2" })}>{todo}</span>}
                             </span>
                           </Link>
                         </li>
-                      ))}
+                      ); })}
                     </ul>
                   </section>
                 )}
@@ -202,4 +203,4 @@ export default async function TodayPage() {
   );
 }
 
-const Reason = ({ name, why }: { name: string; why: string }) => why && <span className="mt-1 block max-w-reading text-pretty text-sm text-quiet"><span className="text-ink">{name}:</span> {why}</span>;
+const Reason = ({ name, why }: { name: string; why: string }) => <span className="mt-1 block max-w-reading text-pretty text-sm text-quiet"><span className="text-ink">{name}:</span> {why}</span>;

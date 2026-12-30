@@ -7,7 +7,7 @@ import { waitsIn } from "@/lib/waits.mjs";
 import { isNew } from "@/components/job-list/job-row";
 import type { Exercise } from "@/lib/interviews/types";
 import type { FormChanged } from "@/lib/you/types";
-import type { AgentJob, Application, JobView, Kit, Looked, Question, Told, Work } from "./types";
+import type { AgentJob, Application, JobView, Kit, Looked, Question, Reasons, Told, Work } from "./types";
 
 // The agent and the engine live beside the app, and are loaded at run time.
 // One at a time: two first loads that overlap and share a module with a top-level await can get it before it has run, and the page fails.
@@ -93,6 +93,8 @@ export async function readSigned(): Promise<{ n: string; company: string; keeps:
 
 type KitsModule = { loadKit(n: string, root: string): Kit | null; holdsUp(kit: Kit): boolean; studyDoubt(kit: Kit): { what: string } | null; saveKit(n: string, changes: Partial<Kit> | ((kit: Partial<Kit>) => Partial<Kit>), root: string): Kit; shareAnswer(n: string, question: string, answer: string, root: string): void };
 export const kits = () => agent<KitsModule>("kits");
+
+export type ReasonsModule = { reasonsOf(job: AgentJob, options?: { short: boolean }): Reasons };
 
 type NextStep = { kind: string; title: string; why: string; button: string | null; href: string; company: string; about: string; closing: string | null; /** The day it is for, "now" when somebody waits for it, or null when it can wait. */ day: string | null };
 type Schedule = { installed: boolean; time: string; last: { at: string; problems: string[] } | null };

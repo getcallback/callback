@@ -4,14 +4,19 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { writeAsk } from '../../agent/ask.mjs';
 import { jobId, loadReads, savePost, saveRead } from '../../agent/job-reads.mjs';
 import { bestFirst, byRank, groupOf, loadJobs, viewOf } from '../../agent/jobs.mjs';
 import { saveKit, writeWhole } from '../../agent/kits.mjs';
+import { keepForLater } from '../../agent/later.mjs';
 import { morning } from '../../agent/morning.mjs';
 import { prepareBest } from '../../agent/prepare-best.mjs';
 import { noteWhatIKnow, toReadAgain } from '../../agent/read-jobs.mjs';
 import { makeShortlist, toCompare } from '../../agent/shortlist.mjs';
+import { today } from '../../agent/today.mjs';
+import { reasonsOf } from '../../agent/why-here.mjs';
 import { addWork, listWork, runQueue } from '../../agent/work.mjs';
+import { arrange, toRow } from '../../web/src/components/job-list/job-row.ts';
 
 const PROFILE = `## Your Target Roles
 
@@ -69,6 +74,60 @@ test('the best jobs stand in the order of the comparison, each with its reason, 
   assert.deepEqual(names(root), ['Cedar', 'Alder', 'Damson', 'Birch'], 'a new one has the place of its score, and stands before none that has a better one');
   writeWhole(path.join(root, 'data', 'shortlist.json'), '{"jobs": 7}');
   assert.deepEqual(names(root), ['Alder', 'Damson', 'Birch', 'Cedar'], 'a file that says nothing leaves the order of the scores');
+});
+
+test('the first five, Today and what I write for next follow one order, with a job that closes soon before the others', async (t) => {
+  const root = folder(t);
+  for (const [company, score, days] of [['Alder', 4.8, 12], ['Birch', 4.6, 12], ['Cedar', 4.4, 1], ['Damson', 4.5, 12]]) job(root, company, score, { days });
+  const inAll = () => {
+    const jobs = list(root).map((one) => ({ ...one, view: viewOf(one) }));
+    const { next, list: rows } = today({ jobs, applications: [] });
+    return [arrange(jobs.map((one) => toRow(one, new Map()))).few, [next, ...rows.map((row) => row.job)], prepareBest({ root, start: () => {} })].map((some) => some.map(({ company, title }) => company || title.split(' ')[0]).join(' '));
+  };
+  const same = (order) => { assert.deepEqual(inAll(), [order, order, order]); rmSync(path.join(root, 'data', 'work'), { recursive: true, force: true }); };
+  same('Alder Birch Damson Cedar');
+  await makeShortlist(root, { ask: answers('Cedar', 'Damson', 'Alder', 'Birch') });
+  same('Cedar Damson Alder Birch');
+  job(root, 'Birch', 4.6, { days: 12, closes_on: new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10) });
+  same('Birch Cedar Damson Alder');
+});
+
+test('a job they keep for later takes no place in the comparison, until its post is about to close', async (t) => {
+  const root = folder(t);
+  const [, , , damson] = ['Alder', 'Birch', 'Cedar', 'Damson'].map((company, i) => job(root, company, 4.8 - i / 10));
+  const compared = () => { rmSync(path.join(root, 'data', 'shortlist.json'), { force: true }); return makeShortlist(root, { ask: answers('Alder') }); };
+  assert.deepEqual(await compared(), { compared: 4 });
+  keepForLater([damson], true, root, new Date(Date.now() - 86_400_000));
+  assert.deepEqual(await compared(), { compared: 3 });
+  job(root, 'Damson', 4.5, { closes_on: new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10) });
+  assert.deepEqual(await compared(), { compared: 4 });
+});
+
+test('a job says each thing about itself once: its place in the comparison, what fits and what may not', () => {
+  const [fits, worry] = ['Your reranker is what the first project needs.', 'They ask for five days a week in the office.'];
+  const says = (why, short) => Object.values(reasonsOf({ why_here: why, read: { top_reason: fits, top_worry: worry } }, { short }));
+  assert.deepEqual(says(null), [null, fits, worry]);
+  assert.deepEqual(says('You would own search in a small team, but it is five days a week in the office.'), ['You would own search in a small team.', fits, worry], 'the catch has a line of its own');
+  assert.deepEqual(says('You would own search in a small team, but the contract ends in June.'), ['You would own search in a small team, but the contract ends in June.', fits, worry], 'and another catch stays');
+  assert.deepEqual(says('Your reranker is what their first project needs, but it is five days in the office.'), [null, fits, worry]);
+  assert.deepEqual(says('Your reranker is what the first project needs, and Noor Ashby leads the evaluation team there.'), ['Your reranker is what the first project needs, and Noor Ashby leads the evaluation team there.', null, worry], 'the longer one says both');
+  assert.deepEqual(says('They ask for five days in the office.'), [null, fits, worry], 'a sentence that is only the catch');
+  const whole = 'You would own search in a small team, but it is five days a week in the office.';
+  assert.deepEqual([says(whole, true), says('You would own search in a small team.', true)], [[whole, null, null], ['You would own search in a small team.', null, worry]], 'where there is little room, one sentence says it');
+});
+
+test('what is left of a sentence is whole and true, and nothing goes that no other line says', () => {
+  const says = (why, worry, fits = 'You built search before.') => { const { why: first, worry: against } = reasonsOf({ why_here: why, read: { top_reason: fits, top_worry: worry } }); return [first, against]; };
+  for (const [why, worry] of [
+    ['You would own search, but it asks for Go.', 'They ask for Kafka.'], ['You would own search, but the contract is for 6 months.', 'The contract is for a client, for 12 months.'], ['You would own search, but they do not sponsor a visa.', 'They sponsor a visa only after a year.'],
+    ['You would own search, but it is five days in the office and asks for frontend work.', 'Five days in the office in Pune.'], ['It is not research, but it is slides for clients.', 'It is slides for clients more than research.'], ['The work is nothing but evaluation of speech, which is new to you.', 'It is all evaluation of speech, which is new to you.'],
+  ]) assert.deepEqual(says(why, worry), [why, worry]);
+  for (const [why, worry] of [
+    ['You would choose everything but the model, which is fixed.', 'The model is fixed.'], ['You would choose everything, but the model is fixed.', 'The model is fixed.'], ['It is not remote, but two days a week in the office.', 'Two days a week in the office.'],
+    ['You would own search (in a team of four, but it is five days in the office).', 'It is five days in the office.'], ['You would own search, but it is five days in the office and asks for frontend work.', 'Five days in the office.'],
+  ]) assert.deepEqual(says(why, worry), [why, null], 'the whole sentence says it');
+  assert.deepEqual(says('It decides without a person, so you would test it daily, but they want one week in four on call.', 'They want one week in four on call.'), ['It decides without a person, so you would test it daily.', 'They want one week in four on call.']);
+  assert.deepEqual(says('You would own search. It is a small team, but they want one week in four on call.', 'They want one week in four on call.'), ['You would own search. It is a small team.', 'They want one week in four on call.']);
 });
 
 test('a study that moves a score a little leaves the job in its place, and one that drops it or takes it under 4.0 does not', async (t) => {
@@ -271,7 +330,7 @@ test('a job that its study says no to gives its place to the next one the same m
   assert.deepEqual(await after(['Alder', 'Birch', 'Cedar', 'Damson', 'Elder', 'Fig', 'Gorse', 'Hazel']), ['Alder', 'Birch', 'Cedar', 'Damson', 'Elder', 'Fig']);
 });
 
-test('a near miss says whom to ask there, or the one thing that would lift it', (t) => {
+test('a near miss says whom to ask there, or the one thing that would lift it', async (t) => {
   const root = folder(t);
   const fit = { ...FIT, work: 3.5, skills: 3 };
   job(root, 'Alder', 3.8, { fit, missing: ['Kubernetes'] });
@@ -283,6 +342,10 @@ test('a near miss says whom to ask there, or the one thing that would lift it', 
   const of = (key) => Object.fromEntries(list(root).map((one) => [one.company, one[key]]));
   assert.deepEqual(of('would_lift'), { Alder: { part: 'skills', what: 'Kubernetes' }, Birch: null, Cedar: null, Damson: null, Elder: null });
   assert.deepEqual(of('ask_first_person'), { Alder: false, Birch: true, Cedar: false, Damson: false, Elder: false });
+  const about = async (company) => { let asked; await writeAsk({ company, name: 'Asha Rao' }, root, async ({ prompt }) => { asked = prompt; return { message: 'Hi Asha, how is the work there?', forward: null, over: false }; }); return /The job: .*|There is no open job.*/.exec(asked)[0]; };
+  assert.deepEqual([await about('Birch'), await about('Damson')], ['The job: Engineer at Birch. They have not applied yet.', 'There is no open job there right now.'], 'the message to them speaks of that job');
+  const closes = (days) => { job(root, 'Birch', 3.8, { fit, closes_on: new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10) }); return of('ask_first_person').Birch; };
+  assert.deepEqual([closes(-2), closes(2)], [false, true], 'its last day has passed, so nobody is asked about it');
   const birch = list(root).find(({ company }) => company === 'Birch');
   writeFileSync(path.join(root, 'data', 'pipeline.md'), `- [x] ${birch.url} | Birch | Engineer\n`);
   assert.equal(of('ask_first_person').Birch, false, 'they passed on it');

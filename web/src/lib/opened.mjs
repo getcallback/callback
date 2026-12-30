@@ -1,5 +1,5 @@
-/** What a list can open: a job, a company, or something on Interviews. The rest of an address says how the list is filtered. */
-const ITEMS = ["job", "company", "application", "round", "story", "past", "open"];
+/** What a list can open: a job, some jobs side by side, a company, or something on Interviews. The rest of an address says how the list is filtered. */
+const ITEMS = ["job", "compare", "company", "application", "round", "story", "past", "open"];
 
 /** The part of the page an address names after its "#", or "". A "%" that stands for no letter is only a "%". @param {string} hash */
 export function partNamed(hash) {

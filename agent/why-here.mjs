@@ -7,6 +7,7 @@ import { whoHires } from './companies.mjs';
 import { guessedPronoun, inventedNumber, nameIn, problems, sentences, sharedWords } from './grounding.mjs';
 import { currentEmployers } from './network.mjs';
 import { PROFILE_SECTIONS, profileSections, WHY_THEY_LEAVE } from './person.mjs';
+import { saidIn } from './said-in.mjs';
 import { theirWords } from './told.mjs';
 
 /** One line on a card. */
@@ -132,6 +133,21 @@ export function wrongWhy(why, facts, { others = [], theirs, n = 'this job' }) {
     !other && !person && stranger && `${about} uses the name "${stranger}", which does not stand with this job.`,
     (why.length > LINE || /\n/.test(why.trim())) && `${about} is too long. One sentence of at most ${LINE} characters.`,
   );
+}
+/** A catch that is a sentence of its own. In "everything, but not the model" it is none, and what stands before it would be untrue alone. */
+const CATCH = /^(.+?), (but (?:it|its|they|their|you|your|this|there|the|half|most)\b[^.()“”"]+)\.?$/;
+/** Before the catch, these need what comes after it: "not research, but slides", "everything, but the model". */
+const NEEDS_IT = /\b(?:but|no(?:t|body|ne|thing)?|never|only|all|any\w*|every\w*)\b/i;
+/**
+ * What speaks for a job and against it, each said once. On the job itself the catch has a line of its own, so the sentence of its place ends before it. `short`: there is room for one sentence, so that one may say both.
+ * @returns {{ why: string | null, fits: string | null, worry: string | null }}
+ */
+export function reasonsOf({ why_here: why, read: { top_reason: fits, top_worry: worry } }, { short = false } = {}) {
+  if (!why) return { why: null, fits, worry };
+  if (short) return { why, fits: null, worry: saidIn(worry, why) ? null : worry };
+  const [, before, caught] = why.match(CATCH) ?? [];
+  const first = caught && !NEEDS_IT.test(before) && saidIn(caught, worry) ? `${before}.` : why;
+  return saidIn(first, fits) || saidIn(first, worry) ? { why: null, fits, worry } : { why: first, fits: saidIn(fits, first) ? null : fits, worry: saidIn(worry, first) ? null : worry };
 }
 /** What of theirs a sentence is held to: the words of what they want, which it may use, and where they work now, which it may not name. */
 export const theirsOf = (root) => ({ wishes: theirWords(profileSections(PROFILE_SECTIONS.filter((title) => title !== WHY_THEY_LEAVE), root)), employers: currentEmployers(root) });

@@ -69,6 +69,16 @@ test('every job says who they know there, by the same rule as the page of its co
   }
 });
 
+test('a friend who works somewhere else now is not known at the company an old export still has, unless a message to them there is under way', () => {
+  put('data/circle.json', JSON.stringify([{ name: 'Omar Finch', company: 'Lumen Labs', how: 'We shared an office.' }]));
+  const names = () => ['Quillstack', 'Lumen Labs'].map((name) => at(name).map((person) => person.name.slice(0, 10)));
+  assert.deepEqual(names(), [['Noor Ashby'], ['Omar Finch']]);
+  assert.deepEqual(knownByJob([{ id: 'j', company: 'Quillstack', read: null }], root).get('j').length, 1);
+  keepAsk(idOf('Omar Finch', 'Quillstack', root), { company: 'Quillstack', name: 'Omar Finch', message: 'Hi Omar.', sent: '2026-01-02' }, root);
+  assert.deepEqual(names(), [['Noor Ashby', 'Omar Finch'], ['Omar Finch']]);
+  for (const file of ['circle.json', 'referrals.json']) rmSync(path.join(root, 'data', file));
+});
+
 test('asks for a referral only when they really know each other, and marks it sent when told', async () => {
   let wrong;
   let told;

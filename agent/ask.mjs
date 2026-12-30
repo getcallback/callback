@@ -29,7 +29,7 @@ async function jobAt(company, n, root) {
   const applications = await applicationsNow(root);
   const jobs = loadJobs(root, { years: yearsOfExperience() });
   const known = companyNamed(loadCompanies(jobs, root), company) ?? emptyCompany(company);
-  const best = jobs.filter((job) => known.jobs.includes(job.id) && ['best', 'stretch', 'applied'].includes(viewOf(job))).sort((a, b) => (b.score ?? 0) - (a.score ?? 0))[0];
+  const best = jobs.filter((job) => known.jobs.includes(job.id) && (['best', 'stretch', 'applied'].includes(viewOf(job)) || job.ask_first_person)).sort((a, b) => (b.score ?? 0) - (a.score ?? 0))[0];
   const row = applications.find((entry) => (n ? entry.n === String(Number(n)) : entry.job_id === best?.id));
   if (!row) return best ? { ...best, applied: null } : null;
   return { n: row.n, id: row.job_id, url: row.url, title: row.title, applied: ['ready', 'looked'].includes(row.stage) ? null : row.unsent ? '' : row.applied === row.date ? 'They have applied.' : `They applied on ${dayWords(row.applied)}.` }; // `date` is the day of the study

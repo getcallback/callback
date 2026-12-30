@@ -20,9 +20,9 @@ export const isReading = (skill: string) => reading.has(boxOf(skill));
 
 /**
  * What they did, in their words, behind a link or in a file. I work out what it is, and only their press writes a line. `start`: the line a project was to end in, with its blanks, or without a line, what a job asks for and they say they have done. `unnamed`: that is several things or a sentence, so only their words can name what they did.
- * `quiet`: something else on the page is the main thing now. `onPlace`: what they gave is a folder or a file on this computer. `onChange`: there is something new on their CV, or a new story waits. `onCancel`: it opened in place, and this closes it again.
+ * `quiet`: something else on the page is the main thing now. `onPlace`: what they gave is a folder or a file on this computer. `onChange`: there is something new on their CV, or a new story waits. `onAdded`: they said yes to a line. `onCancel`: it opened in place, and this closes it again.
  */
-export function Add({ start, quiet = false, onPlace, onChange, onCancel }: { start?: { skill: string; line?: string; unnamed?: boolean }; quiet?: boolean; onPlace?: (place: string) => void; onChange?: () => void; onCancel?: () => void }) {
+export function Add({ start, quiet = false, onPlace, onChange, onAdded, onCancel }: { start?: { skill: string; line?: string; unnamed?: boolean }; quiet?: boolean; onPlace?: (place: string) => void; onChange?: () => void; onAdded?: () => void; onCancel?: () => void }) {
   const did = start && start.line === undefined ? start.skill : null;
   const box = did ? boxOf(did) : start ? `built-${start.skill}` : "whats-new";
   const [text, setText] = useDraft(box, undefined, start?.line);
@@ -84,7 +84,7 @@ export function Add({ start, quiet = false, onPlace, onChange, onCancel }: { sta
     return (
       <div ref={result} tabIndex={-1} className="max-w-reading focus-visible:outline-none!">
         {problem && <Note kind="problem" title={problem} className="mb-4" />}
-        <Lines entries={found.entries} quiet={did !== null} onNone={() => { reading.delete(box); setFound({ ...found, entries: [], left: true }); }} onAdded={(now) => { reading.delete(box); setAdded(now); setFound({ ...found, entries: [] }); setText(""); setFile(null); onChange?.(); }}>{asks > 0 && <p className="mt-4 text-sm text-quiet">After this I have {some} for you about it.</p>}{tale && <div className="mt-4 text-sm text-quiet">{tale}</div>}</Lines>
+        <Lines entries={found.entries} quiet={did !== null} onNone={() => { reading.delete(box); setFound({ ...found, entries: [], left: true }); }} onAdded={(now) => { reading.delete(box); setAdded(now); setFound({ ...found, entries: [] }); setText(""); setFile(null); onChange?.(); onAdded?.(); }}>{asks > 0 && <p className="mt-4 text-sm text-quiet">After this I have {some} for you about it.</p>}{tale && <div className="mt-4 text-sm text-quiet">{tale}</div>}</Lines>
         {found.page && <FirstScreen page={found.page} />}
       </div>
     );

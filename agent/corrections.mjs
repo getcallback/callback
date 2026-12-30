@@ -103,7 +103,7 @@ const PUT_RIGHT = {
     const below = years === null ? line === LEVEL.junior : known && theirs >= NO_BEGINNER + 3 * years;
     // Too high or too low never makes a job better than it was. Without their own years, a number speaks for nothing: 3 is neither for nor against it.
     const level = known && !above && !below ? 5 : Math.min(known ? 2 : 3, job.read.fit.level);
-    return { ...reread(job, { min_years: years ?? job.read.min_years, fit: { ...job.read.fit, level } }), stretch: known ? above : job.stretch };
+    return { ...reread(job, { min_years: years ?? job.read.min_years, fit: { ...job.read.fit, level }, fit_why: { ...job.read.fit_why, level: years === null ? `You told me: “${line}”.` : null } }), stretch: known ? above : job.stretch };
   },
   // shortcut: a place they never named scores 2, whatever their notes say about moving, until the post is read again.
   place(job, { line }, root) {
@@ -114,7 +114,7 @@ const PUT_RIGHT = {
     const place = days ? [city, `${days} ${days === 1 ? 'day' : 'days'} in the office`].filter(Boolean).join(', ') : city ?? line; // "Hybrid", for a remote job, names no city
     const remote = /\bremote\b/i.test(city ?? '');
     const suits = remote || placeFilters(root).some(({ words }) => words.some((word) => place.toLowerCase().includes(word)));
-    return { ...(job.read ? reread(job, { city, workplace: remote ? 'remote' : days ? 'hybrid' : 'unstated', office_days: days, fit: { ...job.read.fit, place: suits ? 5 : 2 } }) : job), place, city, cities: [], listed_in: '', countries: [] };
+    return { ...(job.read ? reread(job, { city, workplace: remote ? 'remote' : days ? 'hybrid' : 'unstated', office_days: days, fit: { ...job.read.fit, place: suits ? 5 : 2 }, fit_why: { ...job.read.fit_why, place: null } }) : job), place, city, cities: [], listed_in: '', countries: [] };
   },
 };
 

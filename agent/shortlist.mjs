@@ -9,6 +9,7 @@ import { fullWords } from './full-words.mjs';
 import { problems, within } from './grounding.mjs';
 import { bestFirst, groupOf, loadJobs, viewOf } from './jobs.mjs';
 import { readJson, writeWhole } from './kits.mjs';
+import { laterOn } from './later.mjs';
 import { yearsOfExperience } from './person.mjs';
 import { saidOfJobs } from './read-jobs.mjs';
 import { list, shape } from './schema.mjs';
@@ -26,9 +27,10 @@ const fileOf = (root) => path.join(root, 'data', 'shortlist.json');
 
 const SCHEMA = shape({ order: list(MOST, shape({ n: { type: 'integer', description: 'The number of the job' }, why_here: { type: 'string', description: `What this job is to them, in one sentence of at most ${LINE} characters` } })) });
 
-/** The jobs to compare, by the rule alone: an order from before must not decide who is in the next one. */
+/** The jobs to compare, by the rule alone: an order from before must not decide who is in the next one. What they keep for later is decided on later. */
 function candidates(root) {
-  const jobs = loadJobs(root, { years: yearsOfExperience(root) }).map((job) => ({ ...job, view: viewOf(job) })).filter(({ read }) => read?.fit).sort(bestFirst);
+  const later = laterOn(root);
+  const jobs = loadJobs(root, { years: yearsOfExperience(root) }).map((job) => ({ ...job, view: viewOf(job) })).filter((job) => job.read?.fit && later(job) !== 'aside').sort(bestFirst);
   const near = jobs.filter(comesClose).slice(0, NEAR_MISSES);
   return [...jobs.filter(({ view }) => view === 'best').slice(0, MOST - near.length), ...near];
 }
