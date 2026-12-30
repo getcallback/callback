@@ -136,12 +136,12 @@ const LETTER = "[a-zà-öø-ɏ]";
 const alone = (/** @type {string} */ name) => `${/^[a-z]/i.test(name) ? `(?<!${LETTER})` : ""}${name.replace(/[$.]/g, "\\$&").replaceAll(" ", "[\\s-]")}${/[a-zà-öø-ɏ]$/i.test(name) ? `(?!${LETTER})` : ""}`;
 const SIGN = [...[...BY_NAME.keys()].sort((a, b) => b.length - a.length).map(alone), "\\$", `(?<!${LETTER})(?:dollars?|kr|pesos?)(?!${LETTER})`, `(?<!${LETTER})R(?=\\s?(?:\\d{1,3}[ ,.\\u00a0]\\d{3}|\\d{4}|\\d[\\d.,]*\\s?[km]))`, `(?<!${LETTER})N(?=\\d{1,3}(?:[,.]\\d{3}|[\\d.,]*[km](?!${LETTER})))`].join("|");
 const NUMBER = "\\d{1,3}(?:[ \\u00a0\\u202f\\u2009'’]\\d{3})+(?:[.,]\\d{1,2})?(?!\\d)|\\d(?:[\\d.,]*\\d)?";
-const UNIT = "k|thousand|tsd\\.?|teur|tys\\.?|[万萬만億亿억]|t(?=\\s?€)|mil(?:le)?|lp[am]|l(?:akhs?|acs?)?|cr(?:ores?)?|m(?:n|io|ln|illions?)?|b(?:n|illions?)?";
+const UNIT = "k|thousand|tsd\\.?|tausend|tusen|duizend|mila|teur|tys\\.?|[万萬만億亿억]|t(?=\\s?€)|mil(?:le)?|lp[am]|l(?:akhs?|acs?)?|cr(?:ores?)?|m(?:n|io|ln|illions?)?|b(?:n|illions?)?";
 const AMOUNT = new RegExp(`(?:(${SIGN})\\s?|(?<!${LETTER}|[\\d.,]))(${NUMBER})(?:,-|/-|\\+(?=\\s?(?:${UNIT})(?!${LETTER})))*\\s?(?:(${UNIT})(?!${LETTER}|\\d))?(?:\\s?(${SIGN})(?!\\s?\\d))?`, "gi");
 const ANY_SIGN = new RegExp(SIGN, "gi");
 // Letters that are also a word, a road or a job: "OMR, Chennai", "pen testing", "mad about code". They name a currency only beside an amount.
 const ALSO_A_WORD = /^(?:omr|pen|mad|cop|ron|lei|ars|sar|nis|dh|rm|rp|clp|try|real|taka|naira|sol|gel|tl)$/i;
-const TIMES = /** @type {Record<string, number>} */ ({ k: 1e3, t: 1e3, l: 1e5, c: 1e7, m: 1e6, b: 1e9, 万: 1e4, 萬: 1e4, 만: 1e4, 億: 1e8, 亿: 1e8, 억: 1e8 });
+const TIMES = /** @type {Record<string, number>} */ ({ k: 1e3, t: 1e3, d: 1e3, l: 1e5, c: 1e7, m: 1e6, b: 1e9, 万: 1e4, 萬: 1e4, 만: 1e4, 億: 1e8, 亿: 1e8, 억: 1e8 });
 
 /** "28.000", "28 000", "28'000" and "28,000" are all twenty eight thousand. "1.2" is not, nor is "1.125" beside a unit. NaN for a shape nobody writes. @param {string} said @param {boolean} unit */
 function plainNumber(said, unit) {
@@ -166,7 +166,8 @@ const PER = /** @type {[string, string][]} */ ([
 /** What each is worth in a year. Hours and days are what one full job holds. */
 const IN_A_YEAR = /** @type {Record<string, number>} */ ({ year: 1, month: 12, half: 24, fortnight: 26, week: 52, day: 260, hour: 2080 });
 const PERIOD = new RegExp(`(?<!${LETTER})(?:${PER.map(([name, words]) => `(?<${name}>${words})`).join("|")})(?!${LETTER})(?!\\s*(?:bonus|leave|review|raise|increment|appraisal|allowance|performance|variable|holiday|hike|budget|stipend|payroll|off|one))`, "i");
-const FILLER = `(?:gross|brut[a-zà-öø-ɏ]*|before tax|tax[- ]free|fixed|base|basic|ctc|salary|per|a|an|/)`;
+/** Each can be read in one way only. With a stroke in here too, or half a word, a row of thirty of them after a pay was tried in every way there is, and that never ended. */
+const FILLER = `(?:gross|brut[a-zà-öø-ɏ]*(?![a-zà-öø-ɏ])|before tax|tax[- ]free|fixed|base|basic|ctc|salary|per|a|an)`;
 const NEXT_IS_PERIOD = new RegExp(`^[\\s,;(\\[/–-]*(?:${FILLER}[\\s,/]*)*(?=${PERIOD.source.replace(/\?<\w+>/g, "?:")})`, "i");
 const BEFORE_IS_PERIOD = new RegExp(`(?:${PERIOD.source.replace(/\?<\w+>/g, "?:")})[\\s)\\]:]*(?:\\(?(?:${SIGN})\\)?)?[\\s:)–-]*$`, "i");
 const MONTHS = new RegExp(`(?<!${LETTER})(?:${PER[1][1]})(?!${LETTER})`, "i");
@@ -195,7 +196,7 @@ const COUNTS = [
   /(?<![a-zà-öø-ɏ])(?<n13>thirteenth)(?:\s*and\s*(?<n14>fourteenth))?\s+months?(?![a-zà-öø-ɏ])/gi,
   /(?<![a-zà-öø-ɏ])(?<paid>paid|payable|credited|disbursed|processed|reviewed|payouts?|payroll|billed)\s+(?:out\s+)?(?:bi-?)?(?:monthly|weekly|fortnightly|quarterly|every (?:month|week|(?:two|2|other) weeks?)|each month)(?![a-zà-öø-ɏ])/gi,
   /(?:\b(?:pre|post|after)[- ]tax )?(?<!\d)40[13]\s?\(?[kb]\)?(?![a-zà-öø-ɏ])/gi,
-  /[\d.,]+(?:\s*(?:[-–—]|to)\s*[\d.,]+)?\s*(?:%|per ?cent|percent|prozent|pct)/gi,
+  /(?<![\d.,])[\d.,]+(?:\s*(?:[-–—]|to)\s*[\d.,]+)?\s*(?:%|per ?cent|percent|prozent|pct)/gi,
   /\b\d{4}-\d\d-\d\d\b|\b\d{1,2}[./]\d{1,2}[./](?:\d{4}|\d\d)\b(?![.,]\d)|\b\d{1,2}:\d\d\b(?:\s?[ap]m)?|\b\d{1,2}\s?[ap]m\b|\b\d+\/\d+\b/gi,
   new RegExp(`(?<!${LETTER})(?:sde|swe|level|grade|band|tier|step|stage|class|phase|round|series|page|section|group|fy|q)[\\s#-]*\\d+(?:\\s*[-–/]\\s*\\d+)?`, "gi"),
   new RegExp(`${NOT_AFTER_MONEY}(?<!${LETTER})(?<!\\bevery (?=(?:two|2) weeks))${SEVERAL}\\+?(?:\\s*(?:[-–—]|to|or)\\s*${SEVERAL}\\+?)?[\\s-]*(?:(?:half|full|working|business|calendar)[\\s-]*)?(?:days?|hours?|hrs?|h|weeks?|months?|mn?ths?|years?|yrs?|times?|tagen?|stunden|wochen|monaten?|jahren?|jours|heures|semaines|mois|ans|días|dias|horas|semanas|meses|años|anos|giorni|ore|mesi|anni|dni|dagen|uur|weken)?(?<=[a-zà-öø-ɏ])(?!${LETTER})(?:\\s*(?:a|an|per|/|each|in the|every|pro|par|por|al|alla)\\s*(?:week|month|day|year|woche|monat|semaine|semana|settimana|mois|mes)(?!${LETTER}))?`, "gi"),
@@ -244,6 +245,10 @@ export const currencyIn = (text, home = null) => { const all = [...namedIn(text,
 export const namesPay = (text) => moneyIn(text).some(({ bare }) => !bare);
 /** Whether a message is the offer itself: a letter often lists its amounts in a table, with the currency once or not at all. @param {string} text */
 export const holdsOffer = (text) => namesPay(text) || (text.match(/\b\d{1,3}(?:,\d{2,3})+\b/g)?.length ?? 0) > 2;
+/** What says that the letter is there all the same: attached, or on a page where it is signed. In the languages I write. */
+const WITH_LETTER = /\battach(?:ed|ment)|\benclosed\b|\bportal\b|docusign|adobe ?(?:acrobat )?sign|pandadoc|dropbox ?sign|\banbei\b|\banhang\b|beigef[üu]gt|\bci-joint|pi[èe]ces? jointe|\badjunt|\banexo|\ballegat[oaie]\b|\bbijlage|bijgevoegd/i;
+/** Whether an email about an offer only says that it is coming, so there is nothing to paste yet. @param {string | undefined} text */
+export const onlyPromises = (text) => Boolean(text) && !holdsOffer(text) && !WITH_LETTER.test(text);
 
 const STILL = "The offer before this message. It still holds, except for what the message changes:";
 /** The parts of an offer that a message changed: the message, and under it the offer it is about. @param {string} text */

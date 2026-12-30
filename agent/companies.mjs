@@ -125,8 +125,8 @@ export function loadNameBook(root, names) {
 /** How much the person wants to work at each company, from 1 to 5, where the notes say. */
 export const companyRatings = (root, keyOf) => new Map(loadNotes(root).filter((c) => c.fit).map((c) => [keyOf(c.name), c.fit]));
 
-/** What each company they asked me to research does, by the name of its file. */
-function loadStudied(root) {
+/** All I read about each company, by the name of its file. */
+export function allResearch(root) {
   const folder = path.join(root, 'data', 'research');
   let files = [];
   try {
@@ -136,7 +136,7 @@ function loadStudied(root) {
   }
   return new Map(files.flatMap((file) => {
     const found = file.endsWith('.json') && readShared(path.join(folder, file));
-    return found ? [[file, { at: found.at, what: found.what_they_do?.[0]?.fact ?? '' }]] : [];
+    return found ? [[file, found]] : [];
   }));
 }
 
@@ -176,8 +176,11 @@ export function loadCompanies(jobs, root = getCallbackRoot()) {
     company.signals.push(signal);
     company.website ||= signal.website;
   }
-  const studied = loadStudied(root);
-  for (const company of byKey.values()) company.studied = studied.get(companyFile(company.name)) ?? null;
+  const research = allResearch(root);
+  for (const company of byKey.values()) {
+    const found = research.get(companyFile(company.name));
+    company.studied = found ? { at: found.at, what: found.what_they_do?.[0]?.fact ?? '' } : null;
+  }
   return [...byKey.values()].sort((a, b) => (b.fit ?? 0) - (a.fit ?? 0) || b.jobs.length - a.jobs.length || a.name.localeCompare(b.name));
 }
 

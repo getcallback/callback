@@ -23,17 +23,20 @@ export function BeforePart({ application, kit, ready, mine, known, client, step,
   const router = useRouter();
   const open = (title: string, href: string) => ({ id: "open", title, run: () => router.push(href) });
   const write = (title: string) => ({ id: "prepare", title, run: onPrepare });
-  const command = { form: open("Open their form", `/applications/${n}/apply`), first: open("Open that one", `/applications/${after?.n}`), prepare: write("Get my application ready"), choose: write("Get my application ready"), again: write("Try again"), cv: write("Write a new CV") }[act as string];
+  // Somebody inside comes before the form, and one of the two is the thing to do now.
+  const inside = act === "form" && !client ? application.write_first : null;
+  const toThem = inside && { title: inside.say, href: inside.written ? "#note" : "#follow-up" };
+  const command = { form: toThem ? { id: "open", title: toThem.title, run: () => { location.hash = toThem.href; } } : open("Open their form", `/applications/${n}/apply`), first: open("Open that one", `/applications/${after?.n}`), prepare: write("Get my application ready"), choose: write("Get my application ready"), again: write("Try again"), cv: write("Write a new CV") }[act as string];
   const keys = useCommand(command && { ...command, main: true });
   const offered = /^(choose|doubt|skip|stuck)$/.test(act);
   const quietly = mine && !offered && !application.signed_with;
   const leave = useCommand((offered || quietly) && !saving && { id: "pass", title: "Not for me", key: "mod+backspace", main: act === "skip", run: onSkip });
   const toWrite = kit?.people?.found.find((person) => person.message && !person.message.sent);
-  const form = <Link href={`/applications/${n}/apply`} aria-keyshortcuts={act === "form" ? keys : undefined} className={buttonVariants({ variant: act === "form" ? "primary" : "secondary" })}>Open their form</Link>;
+  const form = <Link href={`/applications/${n}/apply`} aria-keyshortcuts={act === "form" && !toThem ? keys : undefined} className={buttonVariants({ variant: act === "form" && !toThem ? "primary" : "secondary" })}>Open their form</Link>;
   const prepare = <Button variant={/^(prepare|choose)$/.test(act) ? "primary" : "secondary"} aria-keyshortcuts={/^(prepare|choose)$/.test(act) ? keys : undefined} onClick={onPrepare}>Get my application ready</Button>;
   const post = /^https?:/.test(url) && <a href={url} target="_blank" rel="noreferrer" className={buttonVariants()}>See the post <ArrowUpRight aria-hidden className="size-4" /></a>;
   const main = {
-    form: null, none: null,
+    form: toThem && <a href={toThem.href} aria-keyshortcuts={keys} className={buttonVariants()}>{toThem.title}</a>, none: null,
     first: <Link href={`/applications/${after?.n}`} aria-keyshortcuts={keys} className={buttonVariants()}>Open that one</Link>,
     post,
     back: <a href="#follow-up" className={buttonVariants()}>Read your reply</a>,
@@ -52,9 +55,10 @@ export function BeforePart({ application, kit, ready, mine, known, client, step,
     : ready && away ? <>{away} I write the new version {whenBack(away)}.</>
     : asked?.back && act !== "back" ? <>{asked.name ?? "The one you wrote to there"} answered. <a href="#follow-up" className="link">Read your reply</a></>
     : asked?.when && !/^(none|doubt)$/.test(act) ? <>You wrote to {asked.name ?? "someone there"} {asked.when}. {asked.wait ? `Give them until ${asked.until} before you apply.` : "This job closes before they may answer, so apply now."}</>
-    : known.length > 0 && !client && /^(form|prepare)$/.test(act) ? <>{youKnow(known)}. <a href="#follow-up" className="link">Ask before you apply</a>, because many companies only count a referral that comes first.</>
-    : toWrite && !client && act === "form" ? <>{application.write_first ? "First write to" : "Then write to"} {toWrite.name}{toWrite.role === "lead" ? ", who leads the team" : toWrite.role === "recruiter" ? ", who hires for them" : ""}. <a href="#follow-up" className="link">Your message is ready</a>.</>
-    : application.write_first && !client && act === "form" ? <>First write to {application.write_first.name}. <a href="#follow-up" className="link">I write the note</a> when you ask.</> : null;
+    : inside?.known ? <>{youKnow(known)}. Some companies only count a referral that comes first.</>
+    : known.length > 0 && !client && act === "prepare" ? <>{youKnow(known)}. <a href="#follow-up" className="link">Ask before you apply</a>, because some companies only count a referral that comes first.</>
+    : toWrite && !client && act === "form" ? <>{inside ? "First write to" : "Then write to"} {toWrite.name}{toWrite.role === "lead" ? ", who leads the team" : toWrite.role === "recruiter" ? ", who hires for them" : ""}. <a href="#note" className="link">Your message is ready</a>.</>
+    : inside ? <>I write the note to {inside.name} when you ask.</> : null;
   return (
     <div className="panel bg-canvas">
       <div role="status">

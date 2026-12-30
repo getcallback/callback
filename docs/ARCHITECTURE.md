@@ -1,6 +1,6 @@
 # Architecture
 
-How Callback is put together. [DATA_CONTRACT.md](DATA_CONTRACT.md) says which files belong to the person who uses it, and [DESIGN.md](DESIGN.md) how it looks and speaks.
+How Callback is put together. [DATA_CONTRACT.md](DATA_CONTRACT.md) says which files belong to the person who uses it, [DESIGN.md](DESIGN.md) how it looks and speaks, and [WHY.md](WHY.md) what studies say about its rules.
 
 ## What never bends
 

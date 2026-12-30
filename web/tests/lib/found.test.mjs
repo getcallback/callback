@@ -13,8 +13,8 @@ test("their own work is ticked, and work that belongs to somebody else waits for
     ["northwind", [["orders", false]]],
     ["Documents", [["thesis.pdf", true], ["rent.pdf", false]]],
   ]);
-  assert.equal(groups[0].items[0].about, "20 changes by you · last today");
-  assert.equal(groups[0].items[3].about, "1 change by you · last today");
+  assert.equal(groups[0].items[0].about, "20 changes by you, last today");
+  assert.equal(groups[0].items[3].about, "1 change by you, last today");
   assert.match(groups[1].items[0].about, /private/);
   assert.equal(groups[2].items[0].about, "changed yesterday");
 });

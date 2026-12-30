@@ -1,4 +1,4 @@
-import { newClaim, PLACES, whatIsIt, whyNot } from './rules.mjs';
+import { inOrder, newClaim, PLACES, whatIsIt, whyNot } from './rules.mjs';
 
 const { clipboard, platform = '' } = navigator;
 const part = (id) => document.getElementById(id);
@@ -119,6 +119,21 @@ wish.reset(); // a browser that comes back to the page keeps what was chosen
 weigh();
 others.hidden = false; // style.css hides it where all of them have room
 others.addEventListener('click', () => { list.classList.add('all'); others.hidden = true; });
+
+// Five of them, by what matters most. Each brings the sentence for its new place along.
+const ranks = document.querySelector('.ranks');
+const best = [...ranks.children];
+for (const most of all('[name="most"]')) {
+  most.checked = most.defaultChecked;
+  most.addEventListener('change', () => {
+    move(best, () => {
+      for (const says of ranks.querySelectorAll('[data-for]')) says.hidden = says.dataset.for !== most.value;
+      ranks.append(...inOrder(best, most.value));
+    });
+    if (!calm.matches) for (const says of ranks.querySelectorAll('[data-for]:not([hidden])')) says.animate({ opacity: [0, 1] }, { duration: 420, easing: 'ease-out' });
+    part('said').textContent = `First now: ${ranks.querySelector('h3').textContent}`;
+  });
+}
 
 // One line of a CV that they write in, against what Tara told me: every line of her page, and two that are longer or on neither of them.
 const field = part('line');

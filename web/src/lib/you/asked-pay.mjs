@@ -9,10 +9,18 @@ const A_TIME = /\d\s*(?:k\s*)?(?:\/|\b(?:an?|per|each|every|im|pro|par|al|por)\b
 /** With one of these, any number can be what they earn or would take. */
 const EARNS = /\b(?:earn(?:s|ed|ing)?|go(?:ing)? (?:down|as low)|down to|even (?:for|at)|settle (?:for|at)|as (?:low|little) as|verdien\w*|gagn\w*)\b/iu;
 const LEAST = /\b(?:at least|minimum|no less than|(?:not|never|nothing) (?:go )?(?:below|under|less)|lowest|my (?:ctc|pay|salary|package)|(?:go|come|work|join|move|do it|take it)\b.{0,30}\bfor|(?:am|was|get|getting) paid|i(?: am|['’]m)? (?:now |currently )?(?:on|make|making|get|getting))\b/iu;
+/** Beside one of these a number that counts nothing is pay too: "They pay me 24", "underpaid at 24", "22 is enough for me". */
+const ABOUT_PAY = /\b(?:ctc|salary|package|pays?|paying|(?:under)?paid|hike|in[- ]?hand|take[- ]?home|min|mindestens|gehalt|brutto|netto|aktuell|currently|stuck (?:at|on)|live with|fine with|enough for me|would (?:do|take)|what i (?:have|get|make|draw)|(?:get|got|getting|gives?|gave) (?:me )?(?:only|just|barely)|(?:took|taken?|taking|accept\w*) (?:a |the )?(?:\w+ )?cut to|(?:double|twice|above|more than) my|now\b.*\d.*\bwant \d+)\b/iu;
+const BARE = /(?<![\p{L}\d.,/-]|\b(?:of|top|level|version|grade)\s)(?:\d{2,3}|\d[.,]\d{1,2})(?=\s*(?:$|[.,;:!?)]|(?:ctc|fixed|gross|net|brutto|netto|base|now|today|already|after|since|for|and|but|is|would|figures)\b))/iu;
+/** "140 base", "CTC-24" and "I need 22 to live" are pay whatever stands around them. */
+const PAY_ITSELF = /\bctc\W{0,3}\d|\bneed \d+ to (?:pay|live)\b|\b\d{2,3}k? base(?=\s*(?:$|[.,;:!?)+]|(?:salary|pay|plus|and|now|today)\b))/iu;
+/** As figures, with "one forty" as the 140 thousand it is where it is no time of the day, "140ish" as 140, and "six figures" as a number of its own. @param {string} sentence */
+const asSpoken = (sentence) => inDigits(sentence).replace(/(\d)-?ish\b/gi, "$1").replace(/\b[5-7][- ]figures?\b/gi, "100 figures")
+  .replace(new RegExp(String.raw`(?<!(?:[\d.:,]|\b(?:at|by|until|till?|from|before|after|around|the|that|this|only|no|any|each))\s?)\b1 ([1-9]0)\b(?!-|\s?[ap]\.?m\b)${COUNTED}`, "giu"), "1$1k");
 /** Can this sentence give away what they earn or would take? One too many is better than one too few, because these notes are read by whoever writes for them. @param {string} sentence @param {string} country */
 const namesTheirs = (sentence, country) => {
-  const said = inDigits(sentence);
-  return moneyIn(said, homeCurrency(country)).some((one) => one.sign || one.unit) || THOUSANDS.test(said) || A_TIME.test(said) || (EARNS.test(said) && /\d/.test(said)) || (LEAST.test(said) && new RegExp(String.raw`\b\d{2,}\b${COUNTED}`, "iu").test(said));
+  const said = asSpoken(sentence);
+  return moneyIn(said, homeCurrency(country)).some((one) => one.sign || one.unit) || THOUSANDS.test(said) || A_TIME.test(said) || (EARNS.test(said) && /\d/.test(said)) || (LEAST.test(said) && new RegExp(String.raw`\b\d{2,}\b${COUNTED}`, "iu").test(said)) || (ABOUT_PAY.test(said) && BARE.test(said)) || PAY_ITSELF.test(said);
 };
 /** What they said without the sentences that can name a pay, for notes that every reader sees. @param {string} words @param {string} country */
 export const noPay = (words, country) => words.split(/(?<=[.!?])\s+|\n+/).filter((part) => !namesTheirs(part, country)).join(" ");
@@ -25,6 +33,8 @@ export const under = (pay, other, country) => { const [a, b] = [pay, other].map(
 const figure = (amount, currency, covers) => `${sayMoney(amount, currency)}${covers === "fixed" ? " fixed" : ""}`;
 /** They wrote something else where I need an amount, and it is no question to me either. @param {string} said */
 export const noFigure = (said) => said.trim() !== "" && !/\d/.test(inDigits(said)) && !/[?\uff1f]|^\s*(?:what|how|which|is|are|do|does)\b/i.test(said);
+/** Is this a pay I can go by, tapped or typed? @param {string[]} picked @param {string} said */
+export const namesPay = (picked, said) => picked.length > 0 || (said.trim() !== "" && !noFigure(said));
 export const NO_FIGURE = "I need a figure here, such as 45 LPA or 95,000. Leave it empty if you do not know yet.";
 /** Their pay as they gave it for the share of 1, and round figures for the others: never above it when they are to be less, and never under it when they are to be more. @param {{ low: number, currency: string, covers?: string | null }} pay @param {number[]} parts */
 export const shares = ({ low: amount, currency, covers }, parts) => {

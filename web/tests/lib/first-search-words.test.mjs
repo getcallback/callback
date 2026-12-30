@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { behind, count, doing, here, holdOpen, kept, notADay, place, progress, stepAt } from "../../src/components/start/looking.ts";
+import { behind, count, doing, here, holdOpen, isAhead, kept, notADay, place, progress, stepAt } from "../../src/components/start/looking.ts";
 
 test("the line about the first search never says I am looking once it has stopped", () => {
   const look = { stage: "search", found: 0, missed: false, chosen: 0, read: 0, good: 0, best: [], boards: null, now: null, quiet: 0, preparing: [], stopped: null };
@@ -85,4 +85,10 @@ test("the step before is still there to go back to, and one that is gone leads t
   assert.equal(here({ ...set, door: { kind: "interview", n: null, problem: null } }), "introduction", "one I cannot set up without a country waits");
   assert.equal(stepAt({ ...talk, moment: "introduction" }, "work"), "introduction", "a new CV has to be agreed to first");
   assert.equal(stepAt({ ...plan, moment: "job" }, "file"), "job", "with the first job the meeting is over");
+});
+
+test("an interview is ahead until its hour is over, and without an hour until its day is", () => {
+  const now = new Date("2026-12-29T15:10:00");
+  assert.deepEqual([["2026-12-29", "16:00"], ["2026-12-29", "15:00"], ["2026-12-29", null], ["2026-12-30", "09:00"]].map(([on, time]) => isAhead({ on, time }, now)), [true, true, true, true], "one that goes on now is not over");
+  assert.deepEqual([["2026-12-29", "00:05"], ["2026-12-28", null], [null, null]].map(([on, time]) => isAhead({ on, time }, now)), [false, false, false]);
 });

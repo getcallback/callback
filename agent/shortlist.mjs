@@ -7,11 +7,12 @@ import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { askClaude } from './claude.mjs';
 import { fullWords } from './full-words.mjs';
 import { problems, within } from './grounding.mjs';
-import { bestFirst, groupOf, loadJobs, viewOf } from './jobs.mjs';
-import { readJson, writeWhole } from './kits.mjs';
+import { bestFirst, groupOf, lastOrder, loadJobs, viewOf } from './jobs.mjs';
+import { writeWhole } from './kits.mjs';
 import { laterOn } from './later.mjs';
 import { yearsOfExperience } from './person.mjs';
 import { saidOfJobs } from './read-jobs.mjs';
+import { loadResearch } from './research.mjs';
 import { list, shape } from './schema.mjs';
 import { comesClose, isAway } from './today.mjs';
 import { factsOf, LINE, named, theirsOf, wrongWhy } from './why-here.mjs';
@@ -37,13 +38,13 @@ function candidates(root) {
 /** All of what an order is made from: the jobs, what is known of each, and what they told me. `made_from`: the same again needs no new one. */
 function toWeigh(root) {
   const [jobs, isNamed, said] = [candidates(root), named(root), saidOfJobs(root)];
-  const facts = jobs.map((job) => factsOf(job, isNamed(job)));
+  const facts = jobs.map((job) => factsOf(job, isNamed(job), loadResearch(job.company, root)));
   return { jobs, facts, said, made_from: createHash('sha256').update(JSON.stringify([facts, said])).digest('hex') };
 }
 
 /** Is there a new order to make? By myself I make one a day, and none while they are away. `again`: they pressed the button, so once more is fine. */
 export function toCompare(root = getCallbackRoot(), { again = false } = {}) {
-  const last = readJson(fileOf(root));
+  const last = lastOrder(root);
   const isToday = (at) => Boolean(at) && localToday(new Date(at)) === localToday();
   if (!again && (isAway(root) || isToday(last?.at) || listWork(root).some((item) => item.kind === 'shortlist' && item.status === 'done' && isToday(item.endedAt)))) return false;
   const { jobs, made_from } = toWeigh(root);
@@ -54,7 +55,7 @@ export function toCompare(root = getCallbackRoot(), { again = false } = {}) {
 export async function makeShortlist(root = getCallbackRoot(), { ask = askClaude } = {}) {
   const at = new Date().toISOString(); // a job read again while I compare is not the one I compare
   const { jobs, facts, said, made_from } = toWeigh(root);
-  if (jobs.length < LEAST || readJson(fileOf(root))?.made_from === made_from) return null;
+  if (jobs.length < LEAST || lastOrder(root)?.made_from === made_from) return null;
   const about = { others: jobs.map(({ company }) => company), theirs: theirsOf(root) };
   const wrong = ({ n, why_here: why }) => wrongWhy(why, facts[n - 1], { ...about, n });
   const { order } = await ask({

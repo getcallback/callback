@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useBlocked, useGone, useNews, useWork } from "@/components/job-list/use-work";
 import { cn } from "@/lib/cn";
 import { STOPPED } from "@/lib/stopped";
@@ -14,7 +15,8 @@ type Says = { key: string; href: string; title?: string; line: string; /** I am 
 /** What the agent is doing right now, in one line, and what I finished that they have not opened. Nothing when it is idle. The menu says it here, and the window of the Mac in its sidebar. */
 export function useWorkSays(): Says[] {
   const work = worthSaying(useWork());
-  const [news] = useNews();
+  const [finished] = useNews();
+  const news = usePathname() === "/" ? null : finished; // Today has it in its own list
   const blocked = useBlocked();
   const running = work.filter((item) => item.status === "running");
   const queued = work.filter((item) => item.status === "queued").length;

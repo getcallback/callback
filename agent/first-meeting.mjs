@@ -24,7 +24,7 @@ import { changeHistory } from '../web/src/lib/you/history.mjs';
 import { readPasted, shortName } from '../web/src/lib/pasted.mjs';
 import { hasLeft, noSuchDay, setField, startInFull, startWhen } from '../web/src/lib/you/notes.mjs';
 import { typeset } from '../web/src/lib/typeset.mjs';
-import { answersFor, contactFrom, isDay, isEmail, isNew, longDate, notesFor, officeWords, placeName, readForm, rightHint, RIGHTS, rightWords, rulesFor, TOLD, TRACKS, WHY_NOW } from '../web/src/lib/you/start.mjs';
+import { answersFor, BACK_AT_WORK, contactFrom, isDay, isEmail, isNew, longDate, notesFor, officeWords, placeName, readForm, rightHint, RIGHTS, rightWords, rulesFor, TOLD, TRACKS, WHY_NOW } from '../web/src/lib/you/start.mjs';
 import { fableAway } from './account.mjs';
 import { avoidCompany } from './companies.mjs';
 import { inHistory } from './contact.mjs';
@@ -118,17 +118,19 @@ const personalOf = ({ intro, plan }) => [
 const planOf = (m) => (m.plan && (m.plan.for === wishOf(m) || Object.keys(m.answers ?? {}).some(isPersonal)) ? m.plan : null);
 
 /** What everybody is asked of their next job, on one page of taps and without Claude. What they leave open is not kept. */
-const NEXT = { id: 'next', title: 'Your next job', why: 'Tap what you know. What you leave open stays open.' };
+const NEXT = { id: 'next', title: 'Your next job', why: 'Tap what you know. The rest can stay open.' };
+/** What each size often brings and what it costs, always one beside the other. */
+const SIZE_MEANS = ['More of the work is yours. Pay is often lower, and the company can close.', 'Some of both.', 'Pay is often higher, and most things are decided already. Your part is smaller.'];
 const [SIZES, MATTERS] = [['Up to 50 people', '50 to 1,000 people', 'More than 1,000 people'], ['Pay', 'Learning', 'The people', 'Hours and family', 'The product', 'A safe job']];
 function nextOf({ intro, details }) {
   const worked = intro?.jobs?.length || intro?.employer; // nobody leaves a first job to find it
   const first = !intro?.jobs?.length && isNew({ years: details?.years ?? intro?.years ?? null });
-  const levels = first ? [['A job at once', 'A job'], ['An internship that can become a job'], ['Either a job at once or an internship that can become one', 'Either is fine']] : [['A step up'], ['The same level'], ['Either a step up or the same level', 'Either is fine']];
+  const levels = first ? [['A job at once', 'A job'], ['An internship that can become a job'], ['Either a job at once or an internship that can become one', 'Either']] : [['A step up'], ['The same level'], ['Either a step up or the same level', 'Either']];
   return [
-    ...(worked ? [{ id: 'next:leaving', kind: 'leaving', name: 'Why you look', ask: 'What makes you look now?', hint: 'This is for me. You read every letter before it goes out.', many: true, box: 'In your own words', options: Object.keys(WHY_NOW).map((one) => pick(one)) }] : []),
+    ...(worked ? [{ id: 'next:leaving', kind: 'leaving', name: 'Why you look', ask: 'What makes you look now?', hint: 'An employer sees this only in what you read and send yourself.', many: true, box: 'In your own words', options: Object.keys(WHY_NOW).filter((one) => one !== BACK_AT_WORK || !intro.employer).map((one) => pick(one)) }] : []),
     { id: 'next:level', kind: 'level', name: 'Level', ask: first ? 'A job, or an internship first?' : 'A step up, or the same level?', options: levels.map(([value, name]) => pick(value, name)) },
-    { id: 'next:size', kind: 'size', name: 'Company size', ask: 'How big may the company be?', many: true, options: SIZES.map((size, i) => pick(size, i ? size.replace(' people', '') : size)) },
-    { id: 'next:matters', kind: 'trade', name: 'Matters most', ask: 'What matters most to you?', hint: 'Choose two. For these you would take a little less of the others.', many: true, most: 2, options: MATTERS.map((one) => pick(one)) },
+    { id: 'next:size', kind: 'size', name: 'Company size', ask: 'How big may the company be?', many: true, options: SIZES.map((size, i) => pick(size, i ? size.replace(' people', '') : size, SIZE_MEANS[i])) },
+    { id: 'next:matters', kind: 'trade', name: 'Matters most', ask: 'What matters most to you?', hint: 'Choose two, and take a little less of the others.', many: true, most: 2, options: MATTERS.map((one) => pick(one)) },
     { id: 'next:companies', kind: 'companies', name: 'Companies', ask: 'Is there a company you dream of?', box: 'Its name, or what it makes', options: [] },
   ];
 }
@@ -312,7 +314,7 @@ export function questionsOf(m) {
     { id: 'work', name: 'Work', many: true, ask: 'What work should I look for?', why: `I ticked what I see in ${m.file === TOLD ? TOLD : 'your CV'}.`, box: 'Something else, or more exactly',
       options: [...(intro.own ? [pick(`own:${intro.own.role}`, intro.own.role)] : []), ...[...TRACKS].sort((a, b) => rank(intro.tracks, a.id) - rank(intro.tracks, b.id)).map((t) => pick(t.id, t.name, t.about))],
       suggested: [...(intro.own ? [`own:${intro.own.role}`] : []), ...intro.tracks.slice(0, intro.own ? 1 : 2)], needed: !intro.tracks.length && !intro.own },
-    { id: 'where', name: 'Where', many: true, ask: 'Where do you want to work?', why: `${abroad ? `${whoSaid(m, abroad.quote)} “${abroad.quote}”, so I ticked that. ` : ''}Pick all you would say yes to. Then I start to look, and each search downloads about 110 MB.`, box: 'Another place, or more exactly',
+    { id: 'where', name: 'Where', many: true, ask: 'Where do you want to work?', why: `${abroad ? `${whoSaid(m, abroad.quote)} “${abroad.quote}”, so I ticked that. ` : ''}Pick all you would say yes to${home ? '' : ', and write which country you live in'}. Then I start to look, and each search downloads about 110 MB.`, box: home ? 'Another place, or more exactly' : 'The country you live in, and any other place',
       options: [...goals, ...[...new Set([abroad?.country, ...facts.from, home])].filter((name) => name !== undefined).map((name) => pick(remoteTick(name, home), name ? `Remote, from ${placeName(name)}` : 'Remote')), ...cities.map((city) => pick(`city:${city}`, placeName(city))).filter(({ value }) => !goals.some((goal) => goal.value === value)), ...(home && !cities.includes(home) ? [anywhere(home)] : [])],
       suggested: abroad ? [`city:${abroad.country}`] : ['remote', ...(intro.city ? [`city:${intro.city}`] : [])], needed: !home },
     ...Object.keys(facts.permits).map((country) => {
@@ -328,7 +330,7 @@ export function questionsOf(m) {
     { id: 'never', name: 'Never', many: true, optional: true, ask: 'Which jobs should I never show you?', why: intro.employer ? `I ticked ${intro.employer}, because it is the newest job on your CV.` : '', box: 'Anything else you do not want',
       options: [...(intro.employer ? [pick(`avoid:${intro.employer}`, `Jobs at ${intro.employer}`)] : []), ...limitsFor(m, home).map((rule) => pick(rule, capital(ruledOut(rule))))], suggested: intro.employer ? [`avoid:${intro.employer}`] : [], needed: false },
     ...(intro.employer ? [{ ...start, why: `Counted from the day you sign. If you still work at ${intro.employer}, that is your notice period.`, options: [pick(LEFT, `I have already left ${intro.employer}`), ...STARTS.map(inDays)] }] : []),
-    ...[...nextOf(m), ...(intro.employer ? [] : [{ ...start, options: STARTS.filter((days) => days !== 60).map(inDays) }])].map(({ kind: _, ...row }) => ({ box: '', ...row, why: '', page: NEXT, optional: true, suggested: [], needed: false })),
+    ...[...nextOf(m), ...(intro.employer ? [] : [{ ...start, options: STARTS.filter((days) => days !== 60).map(inDays) }])].map(({ kind: _, ...row }) => ({ box: '', ...row, why: '', page: NEXT, suggested: [], needed: false })),
     ...personal.map(({ id, name, ask, why, options, many }) => ({ id, name, ask, why, box: 'In your own words', options: options.map((o) => pick(o)), ...(many && { many }), suggested: [], needed: false })),
   ];
   const known = { 'next:leaving': facts.told.leaving.length > 0, where: facts.remote || facts.cities.length > 0, pay: Boolean(facts.goal), lowest: Boolean(facts.floor) && !crossed, start: facts.notice !== null || Boolean(facts.start), ...Object.fromEntries(Object.keys(facts.permits).map((country) => [`permit:${country}`, rightIn(intro, country) !== null])),
@@ -374,6 +376,8 @@ export const placeWords = ({ remote, from, cities, country, office }) => [[remot
 
 /** With only the lowest they take, or what they earn now. Their own words hold that figure, and the page says of this row that I write it when an application asks. */
 const NO_GOAL = 'Not decided yet';
+/** One word for every question they went past, so the last page can put them together. */
+const LEFT_OPEN = 'Left open';
 
 /** What I understood from one answer, for the notes above the question. */
 function rowWords(m, id, facts = factsOf(m)) {
@@ -383,9 +387,9 @@ function rowWords(m, id, facts = factsOf(m)) {
   if (id.startsWith('lead:')) { const { options } = questionsOf(m).find((q) => q.id === id); const right = options.filter(({ value }) => answer?.picked.includes(value)).length; return right ? `${right} of ${options.length} right` : 'Nothing right'; }
   if (id.startsWith('next:')) {
     const said = answer ? [id === 'next:matters' ? answer.picked.map((one, i) => (i ? small(one) : one)).join(' and ') : tappedWords(id, answer.picked), noPay(answer.said, facts.country)].filter(Boolean).join('. ') : facts.told[nextOf(m).find((row) => row.id === id).kind].map(({ words }) => words).join('. ') || (id === 'next:level' ? 'From the job titles you gave me' : 'From what you told me');
-    return said || 'Left open';
+    return said || LEFT_OPEN;
   }
-  if (answer?.skipped) return { work: workWords(facts) || 'From your CV', pay: NO_GOAL, lowest: 'Not given', never: 'Nothing', start: 'Not decided yet' }[id] ?? 'Skipped';
+  if (answer?.skipped) return { work: workWords(facts) || 'From your CV', pay: facts.floor || facts.current ? NO_GOAL : LEFT_OPEN, never: 'Nothing' }[id] ?? LEFT_OPEN;
   // Not understood yet, so their own words stand beside what they ticked.
   if (answer?.said && !answer.read) return [...questionsOf(m).find((q) => q.id === id).options.filter(({ value }) => answer.picked.includes(value)).map(({ name }) => name), answer.said].join(', ');
   const words = { work: [workWords(facts), !answer?.skipped && answer?.read?.note].filter(Boolean).join('. '), where: [placeWords(facts), !answer?.skipped && answer?.read?.note].filter(Boolean).join('. '), pay: facts.payWords ? `${facts.goal}. You said: “${facts.payWords}”` : facts.goal || (answer && (facts.floor || facts.current) ? NO_GOAL : ''), lowest: facts.floor && answer?.said && needsReading('lowest', answer.said, facts.base) ? `${facts.floor}. You said: “${answer.said}”` : facts.floor, never: capital([...facts.avoid.map((name) => `jobs at ${name}`), ...facts.rules.map(ruledOut)].join(', ')), start: capital(facts.start) || (facts.notice === null ? '' : startWords(facts.notice)) }[id];
@@ -560,9 +564,9 @@ export function viewMeeting(root = getCallbackRoot()) {
   const { working, problems } = viewSession(m);
   const facts = factsOf(m);
   const questions = questionsOf(m).map((q) => {
-    const answer = m.answers[q.id];
+    const [answer, words] = [m.answers[q.id], rowWords(m, q.id, facts)];
     const known = { where: { picked: [...facts.from.map((from) => remoteTick(from, facts.country)), ...facts.cities.map((city) => `city:${city}`)] }, pay: { said: facts.goal }, lowest: { said: facts.floor }, start: facts.start ? { said: facts.start } : { picked: [String(facts.notice)] } }[q.known && q.id] ?? (q.known && { picked: q.suggested });
-    return { ...q, answered: Boolean(answer) || q.known, at: answer?.at ?? null, picked: [], said: '', ...known, ...(answer && { picked: ticksOf(answer, facts.country), said: answer.said }), words: rowWords(m, q.id, facts), pending: Boolean(working[`answer:${q.id}`]), problem: problems[`answer:${q.id}`]?.message ?? null, limit: Boolean(problems[`answer:${q.id}`]?.limit), final: Boolean(problems[`answer:${q.id}`]?.final) };
+    return { ...q, answered: Boolean(answer) || q.known, at: answer?.at ?? null, picked: [], said: '', ...known, ...(answer && { picked: ticksOf(answer, facts.country), said: answer.said }), words, open: words === LEFT_OPEN, pending: Boolean(working[`answer:${q.id}`]), problem: problems[`answer:${q.id}`]?.message ?? null, limit: Boolean(problems[`answer:${q.id}`]?.limit), final: Boolean(problems[`answer:${q.id}`]?.final) };
   });
   const open = questions.some((q) => !q.answered);
   const reading = COPY.some((step) => working[step]);
@@ -737,6 +741,7 @@ const theirCv = (m) => Object.entries({ location: factsOf(m).contact.location, g
 
 /** They agree with the last page: hand everything to the files the engine reads, and go and find the job. `without`: they go on without a correction that is not in their CV. */
 export async function settle({ start = startWorker, without = false } = {}, root = getCallbackRoot()) {
+  await oneCv(root); // what they changed under You since this page was drawn stays
   const said = loadMeeting(root);
   if (!said?.cv || !said.agreed) throw new Error('Give me your CV first.');
   if (said.done) return said;

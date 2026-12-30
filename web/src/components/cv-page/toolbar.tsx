@@ -83,7 +83,7 @@ function LinkSheet({ href, onSet }: { href: string | null; onSet: (href: string 
   return (
     <form onSubmit={(event) => { event.preventDefault(); set(); }} className="flex w-64 max-w-full flex-wrap gap-2 p-1">
       <Input aria-label="Address of the link" aria-invalid={wrong} placeholder="tara.dev/work" value={address} onChange={(event) => { setAddress(event.target.value); setWrong(false); }} />
-      {wrong && <p role="alert" className="w-full text-sm text-problem">This is not the address of a page. One looks like tara.dev/work.</p>}
+      {wrong && <p role="alert" className="w-full text-sm font-medium text-problem">This is not the address of a page. One looks like tara.dev/work.</p>}
       <Button type="submit" size="sm" variant="secondary">Set the link</Button>
       {href && <Button size="sm" variant="ghost" onClick={() => onSet(null)}>Remove the link</Button>}
     </form>

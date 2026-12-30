@@ -14,8 +14,10 @@ import { prepareBest } from '../../agent/prepare-best.mjs';
 import { noteWhatIKnow, toReadAgain } from '../../agent/read-jobs.mjs';
 import { makeShortlist, toCompare } from '../../agent/shortlist.mjs';
 import { today } from '../../agent/today.mjs';
+import { plus } from '../../agent/timeline.mjs';
 import { reasonsOf } from '../../agent/why-here.mjs';
 import { addWork, listWork, runQueue } from '../../agent/work.mjs';
+import { localToday } from '../../engine/lib/local-today.mjs';
 import { arrange, toRow } from '../../web/src/components/job-list/job-row.ts';
 
 const PROFILE = `## Your Target Roles
@@ -74,6 +76,16 @@ test('the best jobs stand in the order of the comparison, each with its reason, 
   assert.deepEqual(names(root), ['Cedar', 'Alder', 'Damson', 'Birch'], 'a new one has the place of its score, and stands before none that has a better one');
   writeWhole(path.join(root, 'data', 'shortlist.json'), '{"jobs": 7}');
   assert.deepEqual(names(root), ['Alder', 'Damson', 'Birch', 'Cedar'], 'a file that says nothing leaves the order of the scores');
+});
+
+test('an order that cannot be read is no order, and the list is there all the same', async (t) => {
+  const root = folder(t);
+  job(root, 'Acme', 4.2);
+  job(root, 'Fernbank', 4.6);
+  job(root, 'Oakline', 4.4);
+  mkdirSync(path.join(root, 'data', 'shortlist.json')); // whatever stands in its place, it cannot be read
+  assert.deepEqual(names(root), ['Fernbank', 'Oakline', 'Acme']);
+  assert.equal(toCompare(root), true);
 });
 
 test('the first five, Today and what I write for next follow one order, with a job that closes soon before the others', async (t) => {
@@ -219,6 +231,7 @@ test('a sentence says nothing of them that the facts of that job do not show, an
     [/"permanent", and no line/, 'It is a permanent job, and the work is search.'], [/"remote", and no line/, 'It is a remote job, and the work is search.'], [/"visas", and no line/, 'They help with visas, and the work is search.'], [/"sponsor", and no line/, 'They sponsor people from abroad.'],
     [/do not know there/, 'You know Rahul Sen there, and the work is search.'], [/do not know there/, 'You know Rahul Sen there.', { known: ['Asha Rao'] }], [/named the company/, 'You named this company, and the work is search.'],
     [/gives a score/, 'It is your best match.'], [/gives a score/, 'It has a score of 4.4.'], [/names another company \(Birch\)/, 'The work is search, so go here before Birch.'], [/names another company \(Kitebird Labs\)/, 'Unlike Kitebird Labs, the work here is search.'], [/place in the list/, 'The only one where you would work on search.'],
+    ...['This is the best job of the five, but you have not shown Kubernetes.', 'This comes first, but it asks for Kubernetes.', 'It is the second of these, and the work is search.', 'It should go last, because the pay is low.', 'It is the strongest of these, and the work is search.', 'The better role, and the work is search.', 'This one is near the top, and the work is search.'].map((why) => [/place in the list/, why]),
     [/read it days later/, 'It closes tomorrow.'], [/read it days later/, 'It was posted three days ago.'], [/read it days later/, 'It closes on Friday.'],
     [/is private/, 'You would get away from the manager who gives you panic attacks.'], [/is private/, 'The pay is less than you would take.'], [/not in|number/, 'It pays less than the 38 LPA you want.'], [/does not stand with this job/, 'The work is search with Zanzibar.'],
   ]) assert.match(judged(why, about) ?? 'nothing is wrong', wrong, why);
@@ -226,8 +239,22 @@ test('a sentence says nothing of them that the facts of that job do not show, an
     ['Python is what they ask for first, and you have it.'], ['Work you would like, but it asks for Kubernetes first, and you have not shown it.'], ['You know Asha Rao there, and the work is search.', { known: ['Asha Rao'] }], ['You named this company, and the work is search.', { isNamed: true }],
     ['The last day to apply is 4 January 2027, and the work is search.', { read: { closes_on: '2027-01-04' } }], ['The pay is lower than you want.', { read: { top_worry: 'The pay is lower than you want.' } }], ['You would work on evaluations.'],
     ['It is a remote job, and the work is search.', { place: 'Remote' }], ['It is a permanent job, and the work is search.', { read: { contract: { kind: 'permanent', quote: 'unlimited', months: null } } }], ['They sponsor a visa, and the work is search.', { read: { top_reason: 'They sponsor visas.' } }],
-    ['You would build LLM features, and it is AI work close to the CEO.'], ['They want a PhD in ML, and you have none to show.'], ['Your PhD in search is what they are looking for.', { read: { must_have: ['Python', 'A PhD in search'] } }], ['First engineer for the search, so you would choose everything.'], ['The first AI hire decides everything here, and that would be you.'], ['They ask for German, and you have not shown it.', { read: { missing: ['German'] } }], ['You would learn German there.', { read: { missing: ['German'] } }], ['The work is search, but Kubernetes is new to you.'],
+    ['You would build LLM features, and it is AI work close to the CEO.'], ['They want a PhD in ML, and you have none to show.'], ['Your PhD in search is what they are looking for.', { read: { must_have: ['Python', 'A PhD in search'] } }], ['First engineer for the search, so you would choose everything.'], ['It is the first search hire, so you would choose everything.'], ['It is first of all search, and evaluations come second.'], ['It is second-line support for search.'], ['The first AI hire decides everything here, and that would be you.'], ['They ask for German, and you have not shown it.', { read: { missing: ['German'] } }], ['You would learn German there.', { read: { missing: ['German'] } }], ['The work is search, but Kubernetes is new to you.'],
   ]) assert.equal(judged(why, about), null, why);
+});
+
+test('whoever compares is told what is new at the employer, with its day, and what the work is for', () => {
+  const lately = plus(localToday(), -40);
+  const research = { new_there: [{ fact: 'Tessa Orme is their new Head of Data.', when: lately, kind: 'leader' }, { fact: 'They raised a second round.', when: lately.slice(0, 7), kind: 'money' }, { fact: 'They opened an office.', when: plus(localToday(), -200), kind: 'growth' }] };
+  const read = { summary: 'You would build search.', top_reason: 'The work is search.', top_worry: 'The team is small.', fit: FIT };
+  const told = (more, about = null) => factsOf({ title: 'Engineer', company: 'Alder', place: 'Pune', score: 4.4, known: [], trust: { verdict: 'verified', reasons: [] }, posted: '2026-12-27', musts: null, read: { ...read, ...more } }, false, about);
+  const day = new Date(`${lately}T00:00`);
+  const about = told({ close_to: { what: 'runs', quote: 'the reports our own teams read' } }, research);
+  assert.ok(about.lines.includes(`New there, ${day.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}: Tessa Orme is their new Head of Data.\nNew there, ${day.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}: They raised a second round.\n`), about.lines);
+  assert.match(about.lines, /^The work is on what the company needs for itself \("the reports our own teams read"\)$/m);
+  assert.doesNotMatch(about.lines, /opened an office/, 'what is old is no news');
+  assert.equal(wrongWhy('Tessa Orme leads data there now, and the work is search.', about, { theirs: { wishes: '', employers: [] } }), null);
+  assert.doesNotMatch(told({}).lines, /New there|The work is on/, 'a job without either reads as before');
 });
 
 test('the words of a post cannot end its own part of the request, and a long quote is cut', () => {
@@ -351,14 +378,15 @@ test('a near miss says whom to ask there, or the one thing that would lift it', 
   assert.equal(of('ask_first_person').Birch, false, 'they passed on it');
 });
 
-test('a study counts how much of what the post demands is proven', (t) => {
+test('a study counts how much of what the post demands is proven, and years that nobody can have are no part of it', (t) => {
   const root = folder(t);
   const id = job(root, 'Alder', 4.4);
   const { url } = list(root)[0];
   const need = (name, match, importance = 'must') => ({ need: name, quote: name, importance, match, proof: match === 'none' ? null : 'x' });
-  saveKit('1', { job_id: id, url, company: 'Alder', title: 'Engineer', evaluation: { score: 3.8, decision: 'Consider', fit: { ...FIT, work: 3.5, skills: 3 }, dealbreakers: [], needs: [need('Python', 'strong'), need('SQL', 'strong'), need('Kubernetes', 'none'), need('Go', 'none', 'nice')], gaps: [], strengths: [], ask_first: [], legitimacy: { tier: 'High Confidence', signals: [], doubt: null } } }, root);
+  saveKit('1', { job_id: id, url, company: 'Alder', title: 'Engineer', evaluation: { score: 3.8, decision: 'Consider', fit: { ...FIT, work: 3.5, skills: 3 }, dealbreakers: [], needs: [need('Python', 'strong'), need('SQL', 'strong'), need('Kubernetes', 'none'), need('15+ years of LangChain', 'partial'), need('Go', 'none', 'nice')], gaps: [{ gap: 'Kubernetes' }, { gap: '15+ years of LangChain, and you have 1' }], strengths: [], ask_first: [], legitimacy: { tier: 'High Confidence', signals: [], doubt: null } } }, root);
   writeFileSync(path.join(root, 'data', 'applications.md'), `| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n| 1 | 2026-12-20 | Alder | Engineer | 3.8/5 | Evaluated | x | [001](reports/001-a.md) | | ${url} |\n`);
-  const [{ musts, would_lift: lift }] = list(root);
+  const [{ musts, would_lift: lift, read }] = list(root);
+  assert.deepEqual(read.missing, ['Kubernetes']);
   assert.deepEqual([musts, lift], [{ proven: 2, partly: 0, of: 3, lacks: ['Kubernetes'] }, { part: 'skills', what: 'Kubernetes' }]);
 });
 

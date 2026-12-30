@@ -123,8 +123,8 @@ export function TestReply({ application, kit, people, writing }: { application: 
 function Plan({ plan }: { plan: NonNullable<NonNullable<Kit["test"]>["plan"]> }) {
   return (
     <div className="max-w-reading space-y-10">
-      <section><h3 className="text-lg font-semibold">What wins it</h3><p className="mt-3">{plan.win}</p></section>
       {plan.ask_first.length > 0 && <div><Points title="Ask them before you start" items={plan.ask_first} /><Copy text={plan.ask_first.join("\n")} what="the questions" /></div>}
+      <section><h3 className="text-lg font-semibold">What wins it</h3><p className="mt-3">{plan.win}</p></section>
       <section>
         <h3 className="text-lg font-semibold">Your plan</h3>
         <ol role="list" className="rows">{plan.steps.map((step) => <li key={step.do} className="flex items-baseline justify-between gap-6"><span>{step.do}</span><span className="shrink-0 text-sm tabular-nums text-quiet">{hours(step.minutes)}</span></li>)}</ol>

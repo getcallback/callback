@@ -21,7 +21,7 @@ import { forbiddenPhrases, neverSay, noticeWords, privatePay, readProfile, their
 import { tellable } from './research.mjs';
 import { shape } from './schema.mjs';
 import { letterWithPermit, permitTold, permitWords } from './sponsor.mjs';
-import { aboutThem, theirWords, wishes } from './told.mjs';
+import { aboutThem, didThere, theirWords, wishes } from './told.mjs';
 import { AI_IS_THEIRS, isAboutAiHere, isAiDirectedField } from '../web/src/lib/apply/ai-directed-field.mjs';
 import { rightToWork } from '../web/src/lib/apply/match-answers.mjs';
 import { aboutPay, asksAddress, asksPresentPay, sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
@@ -203,7 +203,7 @@ async function asSaved(answers, questions, { evaluation, company, said }, about)
  */
 export async function writeAnswers({ kit, post, questions, ask = askClaude }) {
   const page = pageText(cvOf(kit));
-  const about = aboutThem();
+  const about = [aboutThem(), didThere(kit)].filter(Boolean).join('\n\n');
   const facts = theirWords(about);
   const used = alreadyUsed(kit);
   const own = questions.map((question) => mine(question, kit));
@@ -226,12 +226,12 @@ export function questionsFor(usual, asked = [], post = '') {
   return [...inPost, ...usual.filter((q) => !inPost.some((own) => (asksWish(own.question) && asksWish(q.question)) || (sameQuestion(own.question) !== null && sameQuestion(own.question) === sameQuestion(q.question))))];
 }
 
-/** @param {{ job: object, post: string, evaluation: object, research: object, page?: string, wish?: string | null }} input `page`: the words of the CV that goes with it. */
-export async function writeApplication({ job, post, evaluation, research, page = '', wish = null, now: live = null, ask = askClaude }) {
+/** @param {{ job: object, post: string, evaluation: object, research: object, did_first?: object, page?: string, wish?: string | null }} input `page`: the words of the CV that goes with it. */
+export async function writeApplication({ job, post, evaluation, research, did_first, page = '', wish = null, now: live = null, ask = askClaude }) {
   const now = live && { ...live, answers: live.answers?.filter((a) => !asksPresentPay(a.question) && !asksAddress(a.question)) };
   const { real, no_letter: noLetter, questions: usual } = await formQuestions(job.url);
   const questions = real ? usual : questionsFor(usual, evaluation.to_answer, post);
-  const about = aboutThem();
+  const about = [aboutThem(), didThere({ did_first })].filter(Boolean).join('\n\n');
   const facts = theirWords(about);
   const used = alreadyUsed(job);
   const said = JSON.stringify([wish, now]);
@@ -245,7 +245,7 @@ export async function writeApplication({ job, post, evaluation, research, page =
     system: systemWith(about),
     check: (data, attempt) => problems(!noLetter && notALetter(data.letter, now?.letter ?? '', post, wish ?? ''), attempt < 3 && leftOutStart(data), checks(data, attempt)),
   });
-  const known = { kit: { ...job, research, evaluation }, post, said: wish ?? '' };
+  const known = { kit: { ...job, research, evaluation, did_first }, post, said: wish ?? '' };
   const letter = plainPauses(written.letter);
   // A letter that is only changed keeps what it says of this, or that it says nothing.
   const { line } = permit();

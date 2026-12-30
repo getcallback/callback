@@ -59,7 +59,7 @@ export function Emails({ mail, at, mornings }: { mail: MailFolder; at: string; m
     <div className="space-y-4">
       {folder ? <p>I look in <span className="break-words font-medium">{folder}</span> when you open Callback{mornings && ", and every morning"}.</p>
         : <p>Choose a folder, and I read the job alerts and the answers from companies that you save in it. Until you choose one, I look in none.</p>}
-      <p className="text-sm text-quiet">I read each new .eml, .txt, .html and .pdf file there once, and nothing in the folders inside it. I never change, move or delete a file. Only two things go to Claude to be read: a job alert, and an email from a company where you applied or from somebody who wrote to you about that application before. Everything else stays on this computer until you say what it is.</p>
+      <p className="text-sm text-quiet">I never change, move or delete a file. Only job alerts and emails about your applications go to Claude.</p>
       {folder && lost && <Note kind="problem" title="I cannot open this folder now.">If it is on another disk, connect that disk. If you moved it, choose it again. If it is where it was, this computer does not let me look in it: allow that in its privacy settings.</Note>}
       {folder && tomorrow > 0 && <p className="text-sm">{tomorrow === 1 ? "One more file waits" : `${tomorrow} more files wait`} for tomorrow. I read 25 in a day, so that a full folder does not use up your Claude plan.</p>}
       {folder && left > 0 && !lost && <Note inText title={left === 1 ? "One file was there already." : `${left} files were there already.`} action={<Button size="sm" variant="secondary" disabled={busy} onClick={() => save({ earlier: true }, "I am reading them.")}>{left === 1 ? "Read it too" : "Read them too"}</Button>}>I read only what you save there from now on.</Note>}
@@ -71,15 +71,15 @@ export function Emails({ mail, at, mornings }: { mail: MailFolder; at: string; m
         </form>
       )}
       {problem && <Note kind="problem" title={problem} />}
-      <p role="status" className="text-sm text-quiet empty:hidden">{folder && reading ? "I am reading what is new there." : ""}</p>
+      <p role="status" className="text-sm text-quiet empty:hidden">{folder && reading && <span className="at-work">I am reading what is new there.</span>}</p>
       {folder && asks.length > 0 && (
         <section aria-labelledby="waiting-emails">
           <h4 id="waiting-emails" className="text-sm font-medium">{asks.length === 1 ? "One waits for you to say what it is" : `${asks.length} wait for you to say what they are`}</h4>
-          <ul role="list" className="mt-1 divide-y divide-line border-y border-line">
+          <ul role="list" className="mt-1 divide-y divide-line">
             {asks.map((one) => (
               <li key={one.id} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 py-3 text-sm">
                 <About {...one} />
-                <span className="flex gap-2"><Button size="sm" variant="secondary" aria-label={`Say what ${one.name} is`} onClick={() => open(one)}>Say what it is</Button><Button size="sm" variant="ghost" disabled={busy} aria-label={`Leave ${one.name}`} onClick={() => save({ done: one.id }, "I leave it.")}>Leave it</Button></span>
+                <span className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" aria-label={`Say what ${one.name} is`} onClick={() => open(one)}>Say what it is</Button><Button size="sm" variant="ghost" disabled={busy} aria-label={`Leave ${one.name}`} onClick={() => save({ done: one.id }, "I leave it.")}>Leave it</Button></span>
               </li>
             ))}
           </ul>
@@ -88,7 +88,7 @@ export function Emails({ mail, at, mornings }: { mail: MailFolder; at: string; m
       {folder && read.length > 0 && (
         <section aria-labelledby="saved-emails">
           <h4 id="saved-emails" className="text-sm font-medium">What I read there last</h4>
-          <ul role="list" className="mt-1 divide-y divide-line border-y border-line">
+          <ul role="list" className="mt-1 divide-y divide-line">
             {read.map((one) => (
               <li key={one.id} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 py-3 text-sm">
                 <About {...one} />
@@ -100,8 +100,9 @@ export function Emails({ mail, at, mornings }: { mail: MailFolder; at: string; m
         </section>
       )}
       <details className="text-sm">
-        <summary className="font-medium">How to save an email there</summary>
-        <dl className="space-y-2 pt-1">{HOW.map(([name, how]) => <div key={name}><dt className="inline font-medium">{name}: </dt><dd className="inline text-quiet">{how}</dd></div>)}</dl>
+        <summary className="font-medium">How to save an email there, and what I read</summary>
+        <p className="pt-1 text-pretty text-quiet">I read each new .eml, .txt, .html and .pdf file there once, and nothing in the folders inside it. Only two things go to Claude to be read: a job alert, and an email from a company where you applied or from somebody who wrote to you about that application before. Everything else stays on this computer until you say what it is.</p>
+        <dl className="space-y-2 pt-3">{HOW.map(([name, how]) => <div key={name}><dt className="inline font-medium">{name}: </dt><dd className="inline text-quiet">{how}</dd></div>)}</dl>
       </details>
       {folder && !choosing && <div className="flex flex-wrap gap-2"><Button variant="secondary" disabled={busy} onClick={() => setChoosing(true)}>Choose another folder</Button><Button variant="ghost" disabled={busy} onClick={() => save({ folder: null }, "I look in no folder now.")}>Stop looking there</Button></div>}
     </div>

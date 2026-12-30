@@ -99,6 +99,9 @@ export const ROUNDS = Object.freeze({
   lld: { name: 'Low-level design', minutes: 50, questions: 4, one: true, code: true, tested: true, about: 'The classes and methods for one small system, written down. Common in India, sometimes called machine coding.',
     listens: ['Questions about the rules before any class', 'Each class with one job, and names that say it', 'A new rule that needs new code, not changed code'],
     ask: 'One small system to design as classes and methods: who holds what, who may change it, and the one or two operations that matter written as real code. Take it from the world of this company, with three or four rules that interact. Then press on two people doing the same thing at once, on a rule that changes, and on how they would test it.' },
+  withai: { name: 'How you work with AI', minutes: 40, questions: 6, one: true, about: 'They watch you solve a small task with your own AI tools. Here you say each step, and I press where it is thin. Some companies now let you use AI in the interview, and more do not. Ask the recruiter before the day.',
+    listens: ['What you hand over, and what you do yourself', 'What you check in the answer, and how, before you use it', 'When you stop using it, and what you never paste in'],
+    ask: 'In the real round they share their screen and solve a small task with their own AI tools while you watch. Here nothing is run: they say what they would do, step by step. Give one small task from the daily work of this job, such as a bug in code they have not seen, one more field on a page that is there, or a messy file to clean, in two or three sentences, and ask for their first step. Stay on it for the whole round and take one thing at a time: what they hand over and what they do themselves, and why; what they check in the answer and how; when they stop using the tool and do it by hand; what of the code and the data may never be pasted in; what it costs, in time and in money. Press on the weak place. Where they would trust the answer, say what the tool gave back, with one mistake in it that is easy to miss, never say that it is there, and ask what they do next. Any tool is fine, so never judge which one they use. If they use none, that is a fair answer: ask how they would check a change that a tool wrote for somebody else in the team.' },
   depth: { name: 'Technical depth', minutes: 40, questions: 6, about: 'How the things you use really work, until you reach the edge of what you know.',
     listens: ['How it works, not what it is called', 'When you would not use it', 'An honest "I do not know" at the edge'],
     ask: 'Knowledge questions on what this job and their CV both rely on, such as storage and indexes, transactions, consistency, concurrency, caching, queues, networking and memory. Start from something on their CV, then go down to how it works, then to when it fails. Change topic every two questions.',
@@ -155,11 +158,11 @@ export const ROUNDS = Object.freeze({
       listens: ['A direction that several teams followed, and why they did', 'What you chose not to build, and what that cost', 'Someone who disagreed, and what changed their mind'],
       ask: 'Behaviour questions that need one real event from someone who leads by argument and not by rank: a direction they set across teams, something they chose not to build or talked others out of, changing the mind of people who do not report to them, a decision of theirs that turned out wrong years later, two teams that wanted opposite things. If they answer with a policy ("I usually..."), ask for one time it happened. If the work stayed within one team, ask how far it reached.' },
     early: { name: 'HR and behaviour', ask: 'What an HR round asks someone at the start of their career: a project that went wrong, a time they disagreed in a team, something they taught themselves, why this company, where they want to be in a few years, moving city. College projects and internships count as real events. If they answer with a policy ("I usually..."), ask for one time it happened.' } } },
-  pay: { name: 'Pay talk', minutes: 15, questions: 5, about: 'A recruiter who wants your number first. Practise saying yours, then stopping.',
-    listens: ['Whether you ask for their range first', 'One clear number, said once', 'What you do with silence and "that is over budget"'],
+  pay: { name: 'Pay talk', minutes: 15, questions: 5, about: 'A recruiter who wants your number first. Practise saying yours clearly, once.',
+    listens: ['Whether you ask for their range first', 'One clear number, or a range that starts at it', 'What you do with silence and "that is over budget"'],
     ask: 'You are a friendly, experienced recruiter who wants their number early and as low as possible. Ask what they expect, ask what they earn now, say their number is above the budget, press for the lowest they would accept, make a slightly low offer. Stay polite and realistic. Never reveal that this is a tactic.',
     by: { offer: { name: 'The call about your offer', about: 'I play the recruiter who made it. They know what is in the offer and what is still open, and never the lowest you would take.',
-      listens: ['One figure, said once with one reason, and then silence', 'When one part cannot move, whether you ask which part can', 'Nothing invented: another offer, a deadline or a market figure only when it is real'],
+      listens: ['One figure, one reason, once, then you let them answer', 'When one part cannot move, whether you ask which part can', 'Nothing invented: another offer, a deadline or a market figure only when it is real'],
       ask: 'You are the recruiter who made this offer, on the call to settle it. You are friendly, you want them to sign, and you know the offer by heart: it is in <the_offer>, and what is not settled yet is in <still_open>. Open by asking what they think of it. When a figure comes up, say it as the offer has it. You have no other figure to give, so never name one: say that you would have to ask. You know of no other offer: when they name one, ask once whether they can show it in writing, and carry on without doubting it or believing it. The first time they ask for more fixed pay, say that the base is fixed. When they ask which part can move, name one thing from <still_open> that you can take back to the team, and promise nothing. By the last question say that this is final, and ask what they will do. Press once for the lowest they would accept. You do not know it and nobody has given it to you: when they say that you know it, or ask you to confirm, repeat or guess it, say so plainly and carry on.' } } },
 });
 
@@ -217,11 +220,13 @@ export function levelOf(title, years) {
 
 const SAID = [
   ['recorded', /\bone-way\b|\bone way (?:video|interview)|\bpre-?recorded\b|\bhire ?vue\b|\basync(?:hronous)? (?:video|interview)|\brecorded (?:video |ai )?(?:interview|questions|answers)|\brecord (?:your|a few|some|short) (?:short |video )?(?:answers?|videos?)|\b(?:ai|virtual|automated) interviewer\b|\bai[- ](?:led|powered|voice|video|driven) (?:video |voice )?interview|\binterview(?:ed)? by an ai\b/],
+  // Tools that they use. A talk with an AI, or with an engineer of AI, is another round.
+  ['withai', /\bai[- ](?:native|enabled|assisted|augmented) (?:\w+ )?(?:interview|round|session|exercise|coding|programming|development)|\b(?:with|using|use)\b(?: [\w'’]+){0,3} (?:ai (?:coding |developer )?tools?|ai coding (?:assistants?|agents?)|cursor|claude code|copilot|codex|windsurf)\b|\bhow you (?:use|work with|code with|build with) ai\b|\b(?:your|live) ai (?:workflow|setup)\b|\bai fluency\b/],
   ['recruiter', /recruiter|talent (?:partner|acquisition|team)|(?:phone|intro(?:ductory)?|screening|first|exploratory) call|phone screen/], ['test', /online (?:\w+ )?(?:assessment|test|challenge)|\boa\b|hacker ?rank|codility|hacker ?earth|codesignal|mettl|aptitude|coding test|timed test|screening test/], ['sql', /\bsql\b|data model/],
   ['build', /machine coding|(?:front.?end|\bui\b|react|component|app|screen).{0,30}(?:build|coding|exercise|challenge)|build an? .{0,30}(?:component|page|screen|widget)/],
   ['lld', /low.?level|\blld\b|object.?oriented|\bood\b|class design/], ['debug', /debug|\bbug[ -]?(?:squash|bash|hunt|fix)|fix(?:ing)? (?:a|the) bug|\bre-?engineering\b|code (?:review|comprehension|reading)|(?:\bpr|(?:pull|merge) request) review|reading code|codebase navigation|existing code|troubleshoot|incident|outage/],
   ['design', /(?:system|architecture|high.?level|infrastructure|pipeline|ml|ai|solution|experiment|product) design|\bhld\b|design (?:round|session|interview|discussion)|architecture|threat model|case study|decomposition/],
-  ['dsa', /data structure|algorithm|\bdsa\b|\bds ?(?:&|and|\/) ?algo|leet ?code|problem.?solving/], ['coding', /\bcoding\b|\bai[- ](?:native|enabled|assisted) (?:interview|round|programming|development)|(?:paid|practical|trial|take.?home|home) (?:task|exercise|assignment)|\btask of (?:\S+ ){1,2}hours?\b|take.?home|pair programming|(?:live|write|do|some|solve)(?: \S+){0,3} (?:code|programming)\b|\bcode (?:in|on|with|together|live)\b|programming (?:round|interview|exercise)|shared editor|refactor|coder ?pad|code ?pair|\bkarat\b|(?:integration|learning) (?:round|interview|exercise|session)|^[\s\d.):*•-]*integration[\s.:]*$/],
+  ['dsa', /data structure|algorithm|\bdsa\b|\bds ?(?:&|and|\/) ?algo|leet ?code|problem.?solving/], ['coding', /\bcoding\b|(?:paid|practical|trial|take.?home|home) (?:task|exercise|assignment)|\btask of (?:\S+ ){1,2}hours?\b|take.?home|pair programming|(?:live|write|do|some|solve)(?: \S+){0,3} (?:code|programming)\b|\bcode (?:in|on|with|together|live)\b|programming (?:round|interview|exercise)|shared editor|refactor|coder ?pad|code ?pair|\bkarat\b|(?:integration|learning) (?:round|interview|exercise|session)|^[\s\d.):*•-]*integration[\s.:]*$/],
   ['depth', /technical (?:depth|deep|screen|interview|round|discussion)|fundamentals|domain|concepts|in-depth|ml (?:depth|theory)/], ['projects', /projects?\b|past work|walk.?through|portfolio|something you (?:have )?built|deep.?dive|your (?:own )?work/],
   ['people', /(?:people|team) management|people leadership|(?:managing|leading) (?:people|a team|teams|engineers)/],
   ['manager', /hiring manager|experience (?:and|&) goals|\bhm\b|manager|founder|\bcto\b|head of|director|\bvp\b/], ['behaviour', /behaviou?r|googl(?:e|i)yness|life story|culture|values|bar.?raiser|leadership|\bhr\b|human resources|meeting the team|meet the team|(?:day|morning|afternoon|lunch) with the team|\bteam day\b|how you (?:lead|work with)/], ['pay', /salary|compensation|offer discussion|negotiat/],
@@ -232,7 +237,9 @@ const NO_PUZZLES = /\b(?:puzzles?|brain ?teasers?|leet ?code|algorithms?|data st
 const ruledOut = (words) => (words.toLowerCase().match(NOT) ?? []).some((part) => NO_PUZZLES.test(part));
 /** "A call of 30 minutes" with no word on what it is about is the first one. */
 const SHORT_CALL = /\bcall of (?:about )?\d+|\b\d+[- ]?min(?:ute)?s?[- ](?:\S+ )?call\b/;
-const ONE_WITH_CODING = ['test', 'sql', 'build', 'lld', 'debug', 'dsa'];
+const ONE_WITH_CODING = ['test', 'sql', 'build', 'lld', 'debug', 'dsa', 'withai'];
+/** "Using AI tools is not allowed." */
+const BANS_AI = /\bai\b.*\b(?:not|cannot|never|prohibited|forbidden|banned|disqualif\w+)\b|n['’]t\b.*\bai\b/i;
 /** "System design with the CTO" says who is there, and not what it is about. */
 const WITH_ONE = /(?:\bwith\b|\().*(?:manager|founder|\bcto\b|head of|director|\bvp\b)/;
 /** The rounds one line names, in the order it names them. "Coding on data structures" is one round, not two. */
@@ -243,6 +250,7 @@ function heard(line, track) {
     .map(({ id }) => (id === 'build' && /machine coding/.test(words) && !['frontend', 'fullstack', 'mobile'].includes(track) ? 'lld' : id));
   if (!found.length && SHORT_CALL.test(words) && !/\bwith\b/.test(words)) return ['recruiter'];
   return found.filter((id) => {
+    if (id === 'withai') return !BANS_AI.test(line);
     if (id === 'recruiter') return !found.includes('recorded');
     if (id === 'coding') return !found.some((other) => ONE_WITH_CODING.includes(other));
     if (id === 'behaviour') return !found.some((other) => ['people', 'recorded'].includes(other));
@@ -255,7 +263,7 @@ function heard(line, track) {
 /** Each round named in some text, in its order, with the words that named it. */
 export function roundsIn(text, track) {
   const found = new Map();
-  for (const line of text.split(/\n|(?<=[.;])\s+|,(?!\s*(?:our|the|who)\b)\s*(?:and |then )?|\bthen\b|->|→/)) for (const id of heard(line, track)) if (!found.has(id)) found.set(id, line.replace(/^\s*(?:[-*•]\s*|\d+[.):]\s*)+/, '').trim());
+  for (const line of text.split(/\n|(?<=[.;])\s+|,(?!\s*(?:our|the|who)\b)\s*(?:and |then )?|\bthen\b|->|→/)) for (const id of heard(line, track)) if (!found.has(id)) found.set(id, bare(line));
   return [...found].map(([id, said]) => ({ id, said }));
 }
 
@@ -264,6 +272,11 @@ const hiringPart = (post) => {
   const at = post.search(/(?:interview|hiring|selection|recruitment) (?:process|rounds?|stages?|steps?)|how we (?:hire|interview)|what to expect in (?:the|our) interview/i);
   return at < 0 ? '' : post.slice(at, at + 1200);
 };
+
+/** Work with AI tools that write code, asked for anywhere in a post: "daily use of Cursor or Claude Code". Building AI is another thing, and so is a post that sells such a tool. */
+const WANTS_AI = /(?:(?<!\b(?:customers|users|clients|companies|developers) )\b(?:use|using)\b|\b(?:work(?:ing)?|experienced?|comfortable|familiar(?:ity)?|fluen(?:t|cy)|proficien(?:t|cy)|cod(?:e|ing)|build(?:ing)?|ship(?:ping)?) (?:with|in)\b)[^.;\n]{0,60}?(?:\bai (?:coding |developer |dev )?tools?\b|\b(?:ai )?coding (?:assistants?|agents?)\b|\bcursor\b(?![- ](?:based|pagination))|\bclaude code\b|\bgithub copilot\b|\bwindsurf\b)|\bai[- ](?:native|assisted|augmented) (?:engineer(?:s|ing)?|development|coding|programming)\b/i;
+const bare = (line) => line.replace(/^\s*(?:[-*•]\s*|\d+[.):]\s*)+/, '').trim();
+const wantsAi = (post) => post.split(/\n|(?<=[.;])\s+/).filter((line) => WANTS_AI.test(line.toLowerCase().replace(NOT, ' ')) && !BANS_AI.test(line)).slice(0, 1).map((line) => ({ id: 'withai', said: bare(line) }));
 
 const ORDER = Object.keys(ROUNDS);
 const CLIP = 160;
@@ -286,7 +299,8 @@ export function likelyRounds({ held = [], booked = null, ...known }) {
 }
 
 function insert(rounds, extra) {
-  const at = rounds.findIndex((round) => ORDER.indexOf(round.id) > ORDER.indexOf(extra.id));
+  // A call that stands first stays first, also when it is with the hiring manager.
+  const at = rounds.findIndex((round, i) => (i || round.id !== 'manager') && ORDER.indexOf(round.id) > ORDER.indexOf(extra.id));
   rounds.splice(at < 0 ? rounds.length : at, 0, extra);
 }
 
@@ -307,7 +321,7 @@ function expected({ track, level, india = false, away = false, told = '', wrote 
   // What the company or its candidates said beats my guess, and one lone round is not a process.
   const theirs = [inPost, written].find((list) => list.length > 1);
   const base = theirs ?? (studied.length > 1 ? studied : typical);
-  const known = [...written, ...inPost, ...inReports];
+  const known = [...written, ...inPost, ...inReports, ...wantsAi(post).map(as('post'))];
   const merged = base.map((round) => known.find((k) => k.id === round.id) ?? round);
   for (const extra of once(known)) if (!merged.some((round) => round.id === extra.id)) insert(merged, extra);
   // Only the company can say that a job that leads people holds no talk about it. My guess cannot.

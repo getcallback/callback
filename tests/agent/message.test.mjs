@@ -263,6 +263,9 @@ test('what they earn now goes to nobody they did not tell it to, also from what 
   assert.equal(await leaves('Kindly send payslips of last 3 months.').then((left) => left.includes('what you earn now')), false, 'the reply does answer that');
   assert.doesNotMatch((await write(gap, { note: 'Say what I earn, I will fill it in.' }))[1], /Leave that question out/, 'they asked for it this time');
 
+  // They want them, and the offer has not come: the note thanks them and asks for it, and says no yes.
+  assert.match((await papers('Hello,', { ask_letter: true })).join(''), /the offer itself has not come\. Thank it for that, say neither yes nor no, and ask for the offer in writing/);
+
   // Nobody writes an answer to such a question, and a rewrite does not read what they typed there.
   const questions = ['What is your current package?', 'How much do you earn?', 'Why us?'];
   const answers = await writeAnswers({ kit: { company: 'Sol', title: 'AI Engineer' }, post: '', questions: questions.map((question) => ({ question, options: [] })), ask: async () => ({ answers: questions.map((question) => ({ question, answer: '18 LPA', needs_you: false })) }) });

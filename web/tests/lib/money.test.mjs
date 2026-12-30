@@ -238,6 +238,7 @@ test("pay by two weeks, in 万 and in tys. is read, and pay after tax is never t
   assert.deepEqual(read("年収800万円〜1200万円", "JPY"), [8e6, 12e6, 12e6]);
   assert.deepEqual(read("연봉 6,000만원 ~ 8,000만원", "KRW"), [6e7, 8e7, 8e7]);
   assert.deepEqual(read("18 tys. zł miesięcznie", "PLN")?.slice(0, 2), [216_000, 216_000]);
+  for (const said of ["85 tausend Euro", "85 duizend euro", "85 mila euro", "85mila €"]) assert.deepEqual(read(said, "EUR")?.slice(0, 2), [85_000, 85_000], said);
   for (const net of ["€60,000 p.a. net", "60.000 € p.a. (netto)", "2.500 € líquidos mensais"]) assert.equal(readPay(net, { home: "EUR" })?.low, null, net);
   assert.equal(readPay("Serving 800万 users", { home: "JPY" }), null);
 });
@@ -279,4 +280,18 @@ test("thousands written out in German and French are figures, and smaller words 
   const began = cpuMs();
   for (const word of ["fünfund", "quatre-vingt-", "un "]) inDigits(word.repeat(40_000));
   assert.ok(cpuMs() - began < 2_000, "a long text without spaces is read at once");
+});
+
+test("a pay with a row of strokes or of one word behind it is read at once, and not only when the computer has tried every way to cut the row", () => {
+  const began = cpuMs();
+  for (const row of ["/", "/ ", "a/", "brut"]) assert.equal(readPay(`₹24,00,000 ${row.repeat(22)} for you`, { home: "INR" })?.low, 2_400_000, row);
+  assert.ok(cpuMs() - began < 1_000);
+  assert.equal(readPay("₹2,00,000 (gross / fixed / per month)", { home: "INR" }).low, 2_400_000);
+});
+
+test("a page that is one long number holds no pay, and says so at once", () => {
+  const began = cpuMs();
+  for (const row of ["1", "1.", "1,"]) moneyIn(row.repeat(40_000 / row.length));
+  assert.ok(cpuMs() - began < 1_000);
+  assert.deepEqual(moneyIn("€60,000 and 10 to 12.5% on top").map(({ low }) => low), [60_000]);
 });

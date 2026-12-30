@@ -34,7 +34,7 @@ import { askClaude, claudeIsAway, inParallel } from './claude.mjs';
 import { boardReader, employerFinder } from './confirm.mjs';
 import { endsSoon, forContracts, runsFor, unsaidEmployer } from './contract.mjs';
 import { passedBecause, whatHappened } from './corrections.mjs';
-import { inventedNumber, inventedQuote } from './grounding.mjs';
+import { inventedNumber, inventedQuote, yearsIn } from './grounding.mjs';
 import { jobId, loadPost, loadReads, savePost, saveRead } from './job-reads.mjs';
 import { loadNameBook } from './companies.mjs';
 import { avoider, ENDED, loadJobs, viewOf } from './jobs.mjs';
@@ -43,7 +43,7 @@ import { secondLook } from './left-out.mjs';
 import { marketRules } from './market.mjs';
 import { findOwners } from './owners.mjs';
 import { contactFrom, isDay, isNew, yearsWords } from '../web/src/lib/you/start.mjs';
-import { paysByDay } from '../web/src/lib/money.mjs';
+import { inDigits, paysByDay } from '../web/src/lib/money.mjs';
 import { codesOf, experienceOf, hidePrivatePay, history, noticeWords, PROFILE_SECTIONS, profileSections, readProfile, underMinimum, wherePerson, WHY_THEY_LEAVE, yearsOfExperience } from './person.mjs';
 import { knownOf, theirWords } from './told.mjs';
 import { isOnline } from './online.mjs';
@@ -53,6 +53,7 @@ import { fitScore } from './score.mjs';
 import { postSigns, saysPosted } from './signs.mjs';
 import { boardFacts } from './sources.mjs';
 import { workRights } from './sponsor.mjs';
+import { nobodyHas, noteOn } from './too-new.mjs';
 import { isJobBoard, judge, loadKnown, ownPage } from './trust.mjs';
 import { isAtHome } from './wishes.mjs';
 import { sayWhy } from './work.mjs';
@@ -414,8 +415,11 @@ export async function readPost(job, text, { country = wherePerson().country, sys
   const clean = text.slice(0, POST_CAP);
   const read = await ask({
     task: 'read_job', system: `${system}\n${engineer(notes)}`, schema: READ_SCHEMA, check: (data, attempt = 0) => checkRead(data, clean, notes, job) ?? (attempt ? null : unsaidEmployer(data, clean)), // the last one is asked once: a worry can have a better reason
-    prompt: `Company: ${job.company || 'not given'}\nTitle: ${job.title || 'not given'}\nPlace on the listing: ${job.place || 'not given'}\nPosted: ${job.posted ?? 'not given'}\nToday: ${localToday()}\n\n<post>\n${clean}\n</post>`,
+    prompt: `Company: ${job.company || 'not given'}\nTitle: ${job.title || 'not given'}\nPlace on the listing: ${job.place || 'not given'}\nPosted: ${job.posted ?? 'not given'}\nToday: ${localToday()}${noteOn(clean)}\n\n<post>\n${clean}\n</post>`,
   });
+  // The only years it asks for can be ones that nobody has, and then it asks for none.
+  const tooMany = nobodyHas(clean);
+  if (tooMany.some(({ years }) => years === read.min_years) && !yearsIn(tooMany.reduce((rest, { words }) => rest.replaceAll(words, ' '), inDigits(clean))).includes(read.min_years)) read.min_years = null;
   if (read.pay && paysByDay(`${job.title}\n${clean}`)) read.pays_by_day = true;
   read.pay_below_floor = underMinimum(read.pay, undefined, undefined, read.pays_by_day);
   if (read.legal_name && inventedQuote([read.legal_name], clean)) read.legal_name = null; // the name on the listing, or one it knew: not worth a second reading

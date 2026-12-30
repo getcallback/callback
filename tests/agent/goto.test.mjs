@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { looksLikeAlert } from '../../agent/alert.mjs';
+import { mailWords } from '../../agent/email.mjs';
 import { whatIsIt } from '../../agent/goto.mjs';
 import { jobId } from '../../agent/job-reads.mjs';
 import { cpuMs } from '../helpers/cpu-ms.mjs';
@@ -141,6 +142,15 @@ test('an email of empty lines or signs is read at once, and does not hold every 
     is(`Hello${line.repeat(12_000)}x`);
     assert.ok(cpuMs() - began < 500, JSON.stringify(line));
   }
+});
+
+test('a page of nothing but signs of an address is read at once, and an address in it stays', () => {
+  for (const html of [`<p>${'‹a@b'.repeat(1500)}</p>`, `&lt;${'@'.repeat(40_000)}`]) {
+    const began = cpuMs();
+    is('Hello', { html });
+    assert.ok(cpuMs() - began < 500, html.slice(0, 20));
+  }
+  assert.match(mailWords({ html: '<p>From: Dev Rao &lt;<a href="mailto:dev@oakline.example">dev@oakline.example</a>&gt;</p>' }).text, /Dev Rao <dev@oakline\.example>/);
 });
 
 test('a Notion page can be anything, so its link alone makes no job and no job alert', () => {

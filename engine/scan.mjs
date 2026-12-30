@@ -85,7 +85,7 @@ import { resolveTrackerPath } from './path-resolver.mjs';
 import { applyEntryResponseCap } from './lib/entry-response-cap.mjs';
 import { aroundCity, locationNameVariants, localizedTitleSignalsRemote, placeName } from './providers/_location-names.mjs';
 import { applyEntryTimeout } from './lib/entry-timeout.mjs';
-import { boardTruncation } from './lib/board-truncation.mjs';
+import { boardTruncation, cutFields } from './lib/board-truncation.mjs';
 import { LOCAL_JD_REF, entryLocalRef, entryPosting, entryUrl, pipelineEntries } from './lib/pipeline-md.mjs';
 
 export const PORTALS_PATH = process.env.CALLBACK_PORTALS || path.join(DATA_ROOT, 'portals.yml');
@@ -2291,7 +2291,7 @@ async function main() {
       const processJobs = async () => {
       const companyTitleFilter = titleFilterOf(company);
       for (const job of jobs) {
-        refreshListingKey(job);
+        refreshListingKey(cutFields(job));
         // First, because it is the person's own decision about the company.
         if (blacklist.size > 0 && findBlacklistEntry(blacklist, job.company || company.name || '', job.url)) {
           totalFilteredBlacklist++;

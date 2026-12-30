@@ -233,7 +233,7 @@ const HARD_EXPIRED_PATTERNS = [
 ];
 
 const LISTING_PAGE_PATTERNS = [
-  /\d+\s+jobs?\s+found/i,
+  /\d\s+jobs?\s+found/i, // not \d+: a page that is one long number would be read again from each digit
   /search for jobs page is loaded/i,
 ];
 

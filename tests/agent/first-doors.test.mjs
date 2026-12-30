@@ -94,6 +94,18 @@ test('with an interview they land on its preparation, and everything else waits 
   assert.equal(loadApplications(root).length, 1);
 });
 
+test('what they changed in their CV on another page a moment ago is in it when we are done', async (t) => {
+  const root = folder(t);
+  await setDoor(talk, root);
+  await begin({ text: CV }, root, nobody);
+  await read(root, { agreed: '2026-12-24T10:01:00Z' });
+  await openDoor(root, nobody);
+  await answerAll(root);
+  writeWhole(path.join(root, 'cv.md'), `${text(root, 'cv.md').trim()}\n- Added under You\n`); // no page of the meeting was opened since
+  await settle({ start: nobody }, root);
+  assert.match(text(root, 'cv.md'), /Added under You/);
+});
+
 test('without a country I ask first, and the interview is there when we are done', async (t) => {
   const root = folder(t);
   await setDoor(talk, root);

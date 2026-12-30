@@ -118,7 +118,7 @@ async function study(id, step, { again = false, of = null } = {}) {
 async function tracked(n) {
   const row = (await applicationsNow()).find((entry) => entry.n === String(Number(n)));
   if (!row) throw final('This application is no longer in your list.');
-  return { job_id: row.job_id, url: row.url, company: row.company, title: row.title, ...loadKit(n), applied: ['ready', 'looked'].includes(row.stage) ? null : row.unsent ? undefined : row.applied, gone: row.sent.length, offered: row.stage === 'offer', clash: row.clash, answer_by: row.answer_by, in_hand: row.in_hand, staying: row.staying, asks: payToAsk(loadKit(n), row.row) };
+  return { job_id: row.job_id, url: row.url, company: row.company, title: row.title, ...loadKit(n), applied: ['ready', 'looked'].includes(row.stage) ? null : row.unsent ? undefined : row.applied, gone: row.sent.length, offered: row.stage === 'offer', leaves: /^hired$/i.test(row.status) && Boolean(row.signed_with), ask_letter: row.ask_letter, clash: row.clash, answer_by: row.answer_by, in_hand: row.in_hand, staying: row.staying, asks: payToAsk(loadKit(n), row.row) };
 }
 
 const historyNow = () => readText(path.join(getCallbackRoot(), 'cv.md'));
@@ -220,7 +220,7 @@ async function application({ n, job, post, evaluation, research, letter, answers
   step('Writing the letter and answers');
   const history = historyNow();
   const page = made ? readJson(path.join(getCallbackRoot(), made.json)) : null;
-  const { left_out, ...written } = await writeApplication({ job, post, evaluation, research, page: made ? pageText(page) : '', wish, now: wish && letter != null ? { letter, answers } : null });
+  const { left_out, ...written } = await writeApplication({ job, post, evaluation, research, did_first: loadKit(n).did_first, page: made ? pageText(page) : '', wish, now: wish && letter != null ? { letter, answers } : null });
   const live = loadKit(n);
   if (wish && letter) keepEdit({ key: `${n}:letter:asked`, what: `a cover letter, written again after they asked: ${wish.replace(/["\s]+/g, ' ').slice(0, 300)}`, company: job.company, before: letter, after: written.letter });
   saveKit(n, { ...written, ...(wish && letter != null && { letter_before: { ...beforeRewrite(live), left_out } }), ...(live.letter === letter ? {} : { letter: live.letter, letter_doubts: live.letter_doubts }), answers: answeredBefore(fromLastTime(whereFound(keepTyped(written.answers, live.answers, wish && answers), job)), { kit: live, profile: readProfile() }) });
@@ -373,7 +373,7 @@ const WORK = {
     await writeProfiles();
   },
   async reply(n, step, input) {
-    await answerReply(n, await tracked(n), step, input);
+    return answerReply(n, await tracked(n), step, input);
   },
   /** The days before their interview. */
   async plan(n, step) {
@@ -448,7 +448,7 @@ const WORK = {
     const research = await researchCompany({ company: name });
     if (!company.people.length) {
       step('Looking for who to write to');
-      await lookAt({ company: name, title: `none is open. The note proposes one in engineering, to whoever could create it` });
+      await lookAt({ company: name, title: `none is open. The note proposes one in engineering, to whoever could create it`, research });
       company = find();
     }
     step('Finding the job they need');

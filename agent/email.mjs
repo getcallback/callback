@@ -1,6 +1,9 @@
 /** The words of an email saved as a file (.eml), with the invite inside it. Read as bytes, so no letter is lost. */
+import { createHash } from 'node:crypto';
 import { linkedInCanonicalKey } from '../engine/lib/linkedin-url.mjs';
+import { parseFileInput } from '../engine/paste-reply.mjs';
 import { guardPosting } from '../engine/posting-guard.mjs';
+import { parseFromHeader } from '../engine/reply-matcher.mjs';
 import { jdHtmlToText } from '../engine/browser-extract.mjs';
 import { decodeEntities } from '../engine/providers/_html-entities.mjs';
 import { stripTrackingParams } from '../engine/url-key.mjs';
@@ -46,7 +49,8 @@ function plainLink(url) {
 }
 
 /** The address in "Dev <dev@site.com>" looks like a tag once its signs are read, so it would go with the tags. */
-const ADDRESS = /&lt;(?:<[^<>]*>)*([^\s<>&]+@[^\s<>&]+)(?:<[^<>]*>)*&gt;/gi;
+// It has one "@" and no second beginning, so that a page of nothing but these signs is read at once.
+const ADDRESS = /&lt;(?:<[^<>]*>)*([^\s<>&@]+@[^\s<>&@]+)(?:<[^<>]*>)*&gt;/gi;
 
 /** An email as a person sees it, with a number where each link stands: "[link 3] Data Engineer". `links` holds their addresses, so Claude reads none of them. */
 export function mailWords({ html = '', text = '' }) {
@@ -57,7 +61,7 @@ export function mailWords({ html = '', text = '' }) {
     return LINK(links.includes(url) ? links.indexOf(url) + 1 : links.push(url));
   };
   const words = html
-    ? jdHtmlToText(html.replace(ADDRESS, '‹$1›').replace(/<a\b[^<>]*?\bhref\s*=\s*(?:"([^"<>]*)"|'([^'<>]*)')[^<>]*>/gi, (tag, one, two) => tag + mark(decodeEntities(one ?? two)))).replace(/‹(\S+@\S+?)›/g, '<$1>')
+    ? jdHtmlToText(html.replace(ADDRESS, '‹$1›').replace(/<a\b[^<>]*?\bhref\s*=\s*(?:"([^"<>]*)"|'([^'<>]*)')[^<>]*>/gi, (tag, one, two) => tag + mark(decodeEntities(one ?? two)))).replace(/‹([^\s‹›@]+@[^\s‹›@]+)›/g, '<$1>')
     : text.replace(/https?:\/\/[^\s<>"')\]]*[^\s<>"')\].,;]/gi, mark);
   return { text: guardPosting(words).clean.trim(), links };
 }
@@ -73,3 +77,14 @@ export function emailText(bytes) {
   const top = ['From', 'Date', 'Subject'].map((name) => [name, words(headerOf(head, name))]).filter(([, value]) => value).map(([name, value]) => `${name}: ${value}`);
   return [top.join('\n'), plain, ...of('text/calendar')].filter(Boolean).join('\n\n');
 }
+
+export const idOf = (bytes) => createHash('sha256').update(bytes).digest('hex').slice(0, 16);
+/** When it was written, as the lines over the email say, or null. */
+export const writtenAt = (text) => Date.parse(text.split(/\n\s*\n/)[0].match(/^\W*(?:Date|Sent):\W*(.+)$/m)?.[1]) || null;
+/** What tells an email from others, however it was saved: its words without the lines over them, and who sent it at which minute, where those lines say so. `words`: as `mailWords` gives them */
+export function marksOf(text, words = mailWords({ text }).text) {
+  const [body, sender, at] = [parseFileInput(withoutLinks(words)).body.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''), parseFromHeader(parseFileInput(text).from).email, writtenAt(text)];
+  return { words: body && idOf(body), head: sender && at && idOf(`${sender} ${Math.floor(at / 60_000)}`) };
+}
+/** Two sets of marks from one email. Without who sent it and when, the words alone say so. */
+export const isSame = (one, other) => Boolean(one.words) && one.words === other.words && !(one.head && other.head && one.head !== other.head);

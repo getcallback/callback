@@ -137,7 +137,7 @@ function letters({ country, now, company, name, dates: { last_day: last, gap }, 
     },
     !resigned && {
       id: 'resign', to: now.company, name: 'Your resignation', subject: german ? null : `Resignation, ${name}`,
-      note: german ? `Print it and sign it by hand. German law does not accept a resignation by email. It says you resign on time, asks them to confirm the date, and asks for a full reference. ${IF_THEY_ASK}` : `It does not say where you are going or why. You do not owe them either. ${IF_THEY_ASK}`,
+      note: `${last ? 'The last day in it counts from today, so copy it on the day you send it. ' : ''}${german ? `Print it and sign it by hand. German law does not accept a resignation by email. It says you resign on time, asks them to confirm the date, and asks for a full reference. ${IF_THEY_ASK}` : `It does not say where you are going or why. You do not owe them either. ${IF_THEY_ASK}`}`,
       body: german
         ? `${name}\n[Ihre Adresse]\n\n${now.company}\n[Adresse der Firma]\n\n[Ort], [Datum]\n\nKündigung meines Arbeitsverhältnisses\n\nSehr geehrte Damen und Herren,\n\nhiermit kündige ich mein Arbeitsverhältnis fristgerecht zum ${last ? fullDay(last, 'de-DE') : '[Datum]'}, hilfsweise zum nächstmöglichen Termin.\n\nBitte bestätigen Sie mir den Erhalt dieses Schreibens und das Datum meines letzten Arbeitstags schriftlich. Außerdem bitte ich um ein qualifiziertes Arbeitszeugnis.\n\nVielen Dank für die gute Zusammenarbeit.\n\nMit freundlichen Grüßen\n\n\n${name}`
         : `Hi ${manager},\n\nI am resigning from my role as ${now.role}. ${last ? `Going by my notice period, my last working day is ${fullDay(last)}.` : 'Please tell me what my last working day will be, going by my notice period.'}\n\nI will hand my work over properly before then. Tell me who should take over what, and I will start with that.\n\nCould you ask HR to confirm the date in writing, and to tell me how and when I will get ${papers}?\n\nThank you for the time here.\n\n${name}`,
@@ -266,15 +266,30 @@ export function leavesAnyway({ n, company, status }, root = getCallbackRoot(), t
   return s.now && s.last_day ? { ...s, off: true, stage: 'notice', agreed: Boolean(settle.last_day), start_on: null, gap: null, probation_ends: null, plan: null, letters: [], papers: s.papers.filter(({ when }) => when !== 'new') } : null;
 }
 
-/** The job they signed for. The search rests from then on, until they say they are looking again. */
-export const signedFor = (applications, root = getCallbackRoot()) => applications.find((a) => /^hired$/i.test(a.status) && !seeKit(a.n, root)?.settle?.looking) ?? null;
+/** The job they signed for, the newest when there are two. The search rests from then on, until they say they are looking again. */
+export const signedFor = (applications, root = getCallbackRoot()) => applications.find((a) => /^hired$/i.test(a.status) && !a.signed_with && !seeKit(a.n, root)?.settle?.looking) ?? null;
 
+/** Of what a new company asks for, the papers that are the person's own, whoever asks: a degree, payslips, a passport, a tax number. */
+const THEIR_OWN = /^(?:check|ids|work|payroll|exit)$/;
 /** Bring the work under way in line with that: it rests, or it goes on. `row`: the tracker row they have just changed. Returns whether the search rests now. Null: they have signed, and I could not stop what is running. */
 export async function followSigning(root = getCallbackRoot(), { row = null, ...how } = {}) {
   const applications = loadApplications(root);
   // Signing anew ends a search they had started again before.
   const fresh = applications.find((a) => String(a.row) === String(row) && /^hired$/i.test(a.status));
   if (fresh && loadKit(fresh.n, root)?.settle?.looking) saveSettle(fresh.n, { looking: false }, root);
+  // What they told me when they signed for another one before this, about the job they leave and about their own papers, holds here too.
+  const kit = fresh && seeKit(fresh.n, root);
+  if (fresh && !kit?.keeps && !kit?.settle?.resigned_on && !kit?.settle?.done) {
+    const here = settling(fresh.n, fresh.company, root);
+    const settled = (a) => { const { resigned_on: resigned, done } = seeKit(a.n, root)?.settle ?? {}; return resigned || done?.length; };
+    const before = applications.find((a) => a.n && a.n !== fresh.n && !a.keeps && settled(a) && settling(a.n, a.company, root).now?.company === here.now?.company);
+    if (before) {
+      const { resigned_on, last_day, done = [] } = seeKit(before.n, root).settle;
+      if (here.now) saveSettle(fresh.n, { resigned_on, last_day }, root);
+      const same = settling(before.n, before.company, root).papers.filter(({ id, when, what }) => (when !== 'new' || THEIR_OWN.test(id)) && here.papers.some((one) => one.id === id && one.what === what)).map(({ id }) => id);
+      for (const id of done.filter((id) => same.includes(id))) saveSettle(fresh.n, { done: { id, on: true } }, root);
+    }
+  }
   if (signedFor(applications, root)) return await restWork(root, how) || null;
   wakeWork(root, how);
   return false;

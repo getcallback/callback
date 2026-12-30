@@ -14,7 +14,7 @@ import { loadKit } from './kits.mjs';
 import { approvedCv, paperFor, privatePay, readProfile } from './person.mjs';
 import { printPdf } from './printer.mjs';
 import { permitWords } from './sponsor.mjs';
-import { aboutThem, theirWords } from './told.mjs';
+import { aboutThem, didThere, theirWords } from './told.mjs';
 import { tellable } from './research.mjs';
 import { classifyApplyQuestion, holdsYears } from '../web/src/lib/apply/blank-unknown.mjs';
 import { aroundLetter } from '../web/src/lib/apply/around-letter.mjs';
@@ -53,7 +53,7 @@ export function givesAway(question, answer, root = getCallbackRoot()) {
 
 /** Claims about themselves that their history does not hold, for them to check: what `toSettle` finds, and for numbers the CV's own fact check, which here may also lean on the post, the research and what else they told me for this one (`said`). */
 export async function claimsWithoutProof(text, { kit, post = '', said = '' }, root = getCallbackRoot()) {
-  const own = [theirWords(aboutThem(root)), said, ...(kit.answers ?? []).filter((a) => a.from_you).map((a) => a.answer)].join('\n');
+  const own = [theirWords(aboutThem(root)), theirWords(didThere(kit, root)), said, ...(kit.answers ?? []).filter((a) => a.from_you).map((a) => a.answer)].join('\n');
   const { compensation, location } = readProfile(root);
   const wanted = compensation?.target_range ?? '';
   const given = [kit.company, kit.title, kit.place, post, permitWords(kit.evaluation?.where, location).line, ...Object.values(kit.research ?? {}).flatMap((facts) => (Array.isArray(facts) ? facts.filter(tellable).map(({ fact }) => fact) : [])), ...(kit.answers ?? []).map((a) => a.question)].join('\n');

@@ -23,12 +23,13 @@ import type { Correction, Person } from "@/lib/agent/types";
 import { midSentence, onDay } from "@/lib/interviews/words.mjs";
 import { ended } from "@/lib/typeset.mjs";
 import { whenBack } from "@/lib/when-back.mjs";
+import { NewThere } from "./new-there";
 import { PitchPart } from "./pitch-part";
 import { dateWords, keptOut, noWarning, siteName, type Avoided, type CompanyDetailData, type CompanyJob, type CompanyRow, type Fact, type Research, type Signal } from "./company-row";
 
 const JOBS_AT_FIRST = 6;
 const ROLES: Record<string, string> = { "hiring-manager": "Hiring manager", recruiter: "Recruiter", peer: "Would be a colleague" };
-const FOUND: [Exclude<keyof Research, "at">, string][] = [
+const FOUND: [Exclude<keyof Research, "at" | "new_there">, string][] = [
   ["what_they_do", "What they do"], ["warnings", "What to be careful about"], ["good_signs", "Good signs"], ["ai_work", "Their AI work"], ["india", "Where you live"],
   ["stage", "Money and size"], ["pay", "Pay"], ["interviews", "How they interview"], ["role_seen_elsewhere", "Their jobs, seen elsewhere"],
 ];
@@ -101,7 +102,7 @@ export function CompanyDetail({ row, country, onAvoid, onStudied }: { row: Compa
             {row.segment && <span className="first-letter:uppercase">{row.segment}</span>}
             {inTheTop(row.stage) && <span className="first-letter:uppercase">{row.stage}</span>}
             {row.hiresHere && <span>{country ? `Hires in ${country}` : "Hires where you live"}</span>}
-            {row.application && <Link href={`/applications/${row.application}`} className="link -my-3 inline-flex min-h-8 items-center finger:min-h-11">Your application there</Link>}
+            {row.application && <Link href={`/applications/${row.application}`} className="link -my-1 inline-flex min-h-8 items-center finger:-my-3 finger:min-h-11">Your application there</Link>}
             {!row.segment && !row.hiresHere && <span>{studied ? `Researched ${onDay(studied.at)}` : "Not researched yet"}</span>}
           </>}
         />
@@ -124,7 +125,7 @@ export function CompanyDetail({ row, country, onAvoid, onStudied }: { row: Compa
       {row.avoid && <Note title="You asked me to avoid this company." action={<Button size="sm" variant="secondary" disabled={saving} onClick={() => setAvoid(false)}>Stop avoiding it</Button>}>{[row.avoid.reason && ended(row.avoid.reason), row.avoid.since && `On your list since ${midSentence(dateWords(row.avoid.since))}.`, "I skip it when I look for jobs."].filter(Boolean).join(" ")}</Note>}
       {!detail && !problem && <div className="late space-y-4" aria-label="Loading the company"><Skeleton className="h-6 w-4/5" /><Skeleton className="h-6 w-3/5" /><Skeleton className="h-40 w-full" /></div>}
       {detail && !detail.research && !research && <p className="text-sm text-quiet">I look for funding news, reviews, pay and interview reports. It takes about a minute.</p>}
-      {detail && <Reading detail={detail} country={country} avoided={Boolean(row.avoid)} failed={failed} onAgain={busy || failed || research?.status === "waiting" ? undefined : lookUp} />}
+      {detail && <Reading onChange={reload} detail={detail} country={country} avoided={Boolean(row.avoid)} failed={failed} onAgain={busy || failed || research?.status === "waiting" ? undefined : lookUp} />}
       {detail && (right ? <PutRight key={right.id} about={{ company: row.name }} kind={right.kind as Wrong} entry={right} title="Saved." onLine={(entry) => { setRight(entry); reload(); }} onUndo={unsay} /> : (
         <div className="-ml-4 flex flex-wrap gap-x-1">
           {!row.avoid && <Button variant="ghost" disabled={saving} onClick={() => setAvoid(true)}>Avoid this company</Button>}
@@ -135,9 +136,10 @@ export function CompanyDetail({ row, country, onAvoid, onStudied }: { row: Compa
   );
 }
 
-function Reading({ detail: { company, jobs, fake, passed, people, known, visa, research, pitch, watched, closed, application }, country, avoided, failed, onAgain }: { detail: CompanyDetailData; country: string; avoided: boolean; failed: boolean; onAgain?: () => void }) {
+function Reading({ detail: { company, jobs, fake, passed, people, known, visa, research, pitch, watched, closed, application }, country, avoided, failed, onAgain, onChange }: { detail: CompanyDetailData; country: string; avoided: boolean; failed: boolean; onAgain?: () => void; onChange: () => void }) {
   const why = company.why || company.signals.find((signal) => signal.why)?.why;
   const warning = research?.warnings?.[0];
+  const careful = company.watch || (warning && <>{warning.fact} <Source href={warning.source} /></>);
   const facts = ([[country ? `In ${country}` : "Where you live", company.india], ["Stage", inTheTop(company.stage) ? "" : company.stage]] as [string, string][]).filter(([, text]) => text && text !== "unknown");
   return (
     <>
@@ -146,15 +148,22 @@ function Reading({ detail: { company, jobs, fake, passed, people, known, visa, r
           {fake.map((job) => <span key={job.id} className="block">{job.title}. <Link href={`/jobs?job=${job.id}`} className="link">See why</Link></span>)}
         </Note>
       )}
-      {(why || company.watch || research) && <Verdict good={why ? ["Why it fits", why] : undefined} catch={["What to be careful about", company.watch || (warning ? <>{warning.fact} <Source href={warning.source} /></> : noWarning(research, failed))]} />}
+      {/* Before the research its button says that I have not looked. */}
+      {(why || careful || research || failed) && (
+        <div className="space-y-3">
+          {(why || careful) && <Verdict good={why ? ["Why it fits", why] : undefined} catch={careful ? ["What to be careful about", careful] : undefined} />}
+          {!careful && (research || failed) && <p className="text-sm text-quiet">{noWarning(research, failed)}</p>}
+        </div>
+      )}
       {company.signals.length > 0 && <Signals signals={company.signals} client={company.client} />}
       {facts.length > 0 && <Facts facts={facts} className="@sentence:grid-cols-2" />}
       <Jobs jobs={jobs} fake={fake.length > 0} passed={passed} company={company.name} watched={watched} closed={closed} avoided={avoided} />
-      {!company.client && !avoided && !fake.length && (pitch || !jobs.some((job) => job.view === "best" || job.view === "applied")) && <PitchPart company={company.name} pitch={pitch} />}
+      <NewThere research={research} write={!company.client && !avoided && !fake.length} hiring={jobs.length > 0} className="text-lg" />
+      {!company.client && !avoided && !fake.length && (pitch || !jobs.some((job) => job.view === "best" || job.view === "applied")) && <PitchPart company={company.name} pitch={pitch} onChange={onChange} />}
       {!company.client && !avoided && visa && <VisaPart key={`visa-${company.name}`} company={company.name} need={visa} />}
       {!company.client && !avoided && <KnownPeople key={company.name} company={company.name} n={application} known={known} />}
       {people.length > 0 && <People people={people} company={company.name} application={company.client ? null : application} />}
-      {research && <Found research={research} onAgain={onAgain} />}
+      {research && <Found research={warning && !company.watch ? { ...research, warnings: research.warnings!.slice(1) } : research} onAgain={onAgain} />}
     </>
   );
 }

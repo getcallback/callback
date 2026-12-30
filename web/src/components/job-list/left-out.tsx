@@ -34,7 +34,7 @@ export function LeftOut({ query, searched, none, onPick }: { query: string; sear
     <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)} className="mt-6 border-t border-line pt-2">
       <summary className="text-sm font-semibold">Jobs I left out by their title</summary>
       <p className="text-sm text-quiet">I did not read these. When you change what you want, I look again at the last 30 days.</p>
-      {failed ? <p role="alert" className="mt-3 text-sm text-problem">That did not load. <button type="button" onClick={() => { setFailed(false); setAgain(again + 1); }} className="link finger:min-h-11">Try again</button></p>
+      {failed ? <p role="alert" className="mt-3 text-sm font-medium text-problem">That did not load. <button type="button" onClick={() => { setFailed(false); setAgain(again + 1); }} className="link finger:min-h-11">Try again</button></p>
         : !left ? <p className="mt-3 text-sm text-quiet">One moment.</p>
         : <>
           {/* No status: the list above has said what the search found. */}
@@ -55,7 +55,7 @@ function OneLeft({ job: { id, title, company, place, why }, onPick }: { job: Lef
       <p className="font-medium">{title}</p>
       <p className="text-xs text-quiet">{[company, place].filter(Boolean).join(", ")}</p>
       {why && <p className="mt-1">{ended(capital(why))}</p>}
-      {wrong && <p role="alert" className="mt-1 text-problem">{wrong}</p>}
+      {wrong && <p role="alert" className="mt-1 font-medium text-problem">{wrong}</p>}
       {item?.status === "done" ? <button type="button" onClick={() => onPick(String(item.result?.job ?? id))} className="link mt-1 finger:min-h-11">See the job</button>
         : item && item.status !== "failed" ? <p data-said className="mt-1 text-quiet">{item.status === "waiting" ? `${item.error} I read it ${whenBack(item.error)}.` : `${item.step ?? "I read it next"}.`}</p>
         : <Button size="sm" variant="secondary" className="mt-2" aria-label={`Read it: ${name}`} onClick={async () => setProblem(await askAgent("reread", id, `Reading ${name}`))}>Read it for me</Button>}

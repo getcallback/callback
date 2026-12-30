@@ -200,7 +200,7 @@ function Searches() {
     setFailed(!res?.ok);
     if (res?.ok) setSites(((await res.json()) as { sites: ReadySearches }).sites);
   };
-  if (!sites) return <p className="text-sm"><Press type="button" onClick={load} className="link finger:min-h-11">Look on LinkedIn and other sites yourself</Press>{failed && <span role="alert" className="ml-3 text-problem">That did not load. Try again.</span>}</p>;
+  if (!sites) return <p className="text-sm"><Press type="button" onClick={load} className="link finger:min-h-11">Look on LinkedIn and other sites yourself</Press>{failed && <span role="alert" className="ml-3 font-medium text-problem">That did not load. Try again.</span>}</p>;
   return (
     <section aria-label="Searches to open yourself" className="space-y-3 border-t border-line pt-4 text-sm">
       <p className="text-quiet">{sites.length ? "These sites do not let me read them. Open a search and paste a job you like, or give me the job alerts they email you." : "Tell me which jobs you want on the You page, and I will make searches for them here."}</p>

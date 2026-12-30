@@ -23,6 +23,7 @@ const ways = async (own, ...versions) => (await waysToSay({ page: cv, line: own,
 test('of the other ways to say a line only those are offered that the page could be saved with', async () => {
   const good = 'Moved all 2.4 million claims to a new search index **with no downtime**, by filling it beside the old one';
   assert.deepEqual(await ways(line, good, good.replace('2.4', '4.8'), 'Led a team that moved 2.4 million claims to a new search index with no downtime', `${good}, for at least 30 LPA`), [good]);
+  assert.deepEqual(await ways(line, 'Responsible for moving all 2.4 million claims to a new search index **with no downtime**', good), [good], 'none opens with a duty');
   assert.deepEqual(await ways(cv.candidate.title, '**Senior AI Engineer**: search, evaluation', 'Principal AI Engineer: search', 'Senior AI Engineer: search and ranking and evaluation of answers over many claims'), ['Senior AI Engineer: search, evaluation']);
 });
 

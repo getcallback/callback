@@ -26,5 +26,6 @@ test("a very full day folds what only waits, and never what has its day", () => 
 test("what can wait is said in words before it is opened", () => {
   const says = (what) => waitsWords(what);
   assert.deepEqual([says({ send: 1, read: 3, others: ["Quill"] }), says({ send: 1200 }), says({ send: 1, others: ["Quill", "Quill"] })], ["1 application to send, 3 jobs to read, 1 other thing", "1,200 applications to send", "1 application to send, 2 other things"]);
+  assert.deepEqual([says({ read: 3, others: ["Quill", "Fern", "Harrow"], write: 2 }), says({ read: 3, others: ["Quill"], write: 1 })], ["3 jobs to read, 2 messages to send, 1 other thing", "3 jobs to read, 1 message to send"], "a thing that has a name gets it");
   assert.deepEqual([["Quill"], ["Quill", "Fern"], ["Quill", "Fern", "Harrow"], ["Quill", "Fern", "Harrow", "Brindle"], []].map((others) => says({ others })), ["Quill", "Quill and Fern", "Quill, Fern and Harrow", "Quill, Fern and 2 more", ""]);
 });

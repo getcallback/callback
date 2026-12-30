@@ -35,7 +35,7 @@ function Doors({ door, onDoor }: { door: Door | null; onDoor: (kind: DoorKind) =
   if (door) return <p className="mt-6 flex flex-wrap items-center gap-x-2">{door.kind === "interview" ? `Your interview with ${door.company} is ${onDay(door.on!)}.` : "I have the job you want."} <Press type="button" className="link finger:min-h-11" onClick={() => onDoor(door.kind)}>Change it</Press></p>;
   return (
     <div className="mt-8">
-      <p className="text-sm text-quiet">Does something come first?</p>
+      <p className="text-sm text-quiet">If you already have one of these, I start with it.</p>
       <div className="mt-3 flex flex-wrap gap-2"><Button variant="secondary" onClick={() => onDoor("interview")}>I have an interview</Button><Button variant="secondary" onClick={() => onDoor("job")}>I have a job I want</Button></div>
     </div>
   );
@@ -91,7 +91,7 @@ export function GiveCv({ found, more, extra, act, onExtra, door, onDoor, way, ow
     <>
       <More file={more} extra={extra} busy={busy} error={about ? error : null} act={(body) => { setBeside(true); setWrong(null); return act(body); }} onExtra={onExtra} />
       {/* Last, because I hear of their plan a moment after the page is there. */}
-      {fable && !fable.on && <p className="mt-6 text-pretty text-sm text-quiet">Your plan includes Fable, which is stronger than Opus and uses more of your weekly limit. You can choose it for this talk in <Link href="/settings#claude" className="link">Settings</Link>.</p>}
+      {fable && !fable.on && <p className="mt-6 text-pretty text-sm text-quiet">Your Claude plan has a stronger model, Fable. It uses more of your weekly limit, so it is off. <Link href="/settings#claude" className="link">Turn it on in Settings</Link></p>}
     </>
   );
   const keep = onCancel && <Button variant="ghost" disabled={busy} onClick={onCancel}>Keep the one you gave me</Button>;

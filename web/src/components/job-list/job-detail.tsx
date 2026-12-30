@@ -32,14 +32,14 @@ import { KnownPeople } from "@/components/you/known-people";
 import { VisaLine } from "@/components/you/visa";
 import { youKnow } from "@/lib/you/known-words.mjs";
 import type { Known } from "@/lib/you/types";
-import { postedWords, trustOf, type JobRow, viewIn } from "./job-row";
+import { isOnlyYears, postedWords, trustOf, type JobRow, viewIn } from "./job-row";
 import { MissedLine } from "./missed-line";
 import { SomethingWrong, type Wrong } from "@/components/corrections/wrong";
 import { SwitchAccount } from "@/components/settings/claude";
 import { askAgent, useWork } from "./use-work";
 
 /** `people`: the others saved for the company, beside the ones they know (`known`). `ask`: what only they can tell me, and it can change what I think of this job. `how`: where its score comes from. `lifted`: they have told me since that they have the one thing that kept it under the line. */
-type Detail = { job: AgentJob; says: Reasons | null; how: ScoreParts | null; lifted: boolean; ask: Question | null; post: string | null; client: boolean | "maybe"; known: Known[]; people: Person[]; /** What they already had with this company, and the application it was. */ before: { n: string; says: string } | null; /** Why they may not want it, as they would say it. */ whyNot: string[]; /** What is missing that names no single skill. */ unnamed: string[]; /** Why no search showed them a job that they brought. */ missed: Missed | null };
+type Detail = { job: AgentJob; says: Reasons | null; how: ScoreParts | null; lifted: boolean; ask: Question | null; post: string | null; client: boolean | "maybe"; known: Known[]; people: Person[]; /** What they already had with this company, and the application it was. */ before: { n: string; says: string } | null; /** Why they may not want it, as they would say it. */ whyNot: string[]; /** What is missing that names no single skill. */ unnamed: string[]; /** Why no search showed them a job that they brought. */ missed: Missed | null; /** Years it asks for that nobody can have. */ tooMany: string[]; /** How many years they have worked. */ years: number | null };
 
 /** Where all about one job is. */
 export const detailOf = (id: string) => `/api/jobs/${id}`;
@@ -61,11 +61,11 @@ const EMPLOYERS: Record<string, string> = {
   ai_lab: "AI lab", startup: "Startup", product_company: "Product company", health_or_biotech: "Health or biotech", services_or_consulting: "Services or consulting", staffing_firm: "Staffing firm",
 };
 
-function facts(job: AgentJob, country: string): [string, string][] {
+function facts(job: AgentJob, country: string, years: number | null): [string, string][] {
   const { read } = job;
   if (!read) return [];
   return ([
-    ["Experience", typeof read.min_years === "number" ? `${read.min_years}+ years` : "Not stated"],
+    ["Experience", typeof read.min_years !== "number" ? "Not stated" : read.min_years ? `${read.min_years}+ years${years ? `, and you have ${years}` : ""}` : "None asked for"],
     ["Office", read.office_days || read.workplace === "remote" ? "" : "Days not stated"], // the top says the place and the days
     [country ? `Open to people in ${placeName(country)}` : "Open to people where you live", read.open_to_them === "yes" && read.permit_says === "refuses" && job.visa ? "Only some, its words are below" : { yes: "Yes", no: "No", unclear: "Not clear, ask" }[read.open_to_them]],
     ["Closes", read.closes_on && !job.closing ? dayWords(read.closes_on) : ""], // the top says one that is near
@@ -148,7 +148,7 @@ export function JobDetail({ row, country, onPass, onKeep, onApplied, unsaved, on
   /** Somebody they know there can say more than the post, and they have not written to them yet. */
   const asks = start && row.asks && !worth && row.view !== "passed" && !wroteTo(detail?.known);
   /** Why I would leave it, or null. One word from somebody, or one thing I did not find, can still change my mind. */
-  const advice = !undecided || passedOn || row.score === null || row.asks || row.lifts ? null : row.aside && good ? ASIDE[row.note ?? ""] ?? null : worth || (ready && !row.held) || (row.held && !row.skip && !fake) ? null : `I would skip this one.${good ? (row.skip ? " Its application says why." : "") : " A job under 4.0 usually takes more time than it is worth."}`;
+  const advice = !undecided || passedOn || row.score === null || row.asks || row.lifts ? null : row.aside && good ? ASIDE[row.note ?? ""] ?? null : worth || (ready && !row.held) || (row.held && !row.skip && !fake) ? null : `I would skip this one.${good ? (row.skip ? " Its application says why." : "") : " Under 4.0 I would pick one that fits better. You decide."}`;
   /** I advise against it, so the way out has more weight than the way in. */
   const leave = start && !again && advice !== null;
   /** It looks fake and I have not started on it, so the way out is the main button. */
@@ -190,7 +190,7 @@ export function JobDetail({ row, country, onPass, onKeep, onApplied, unsaved, on
             <span>{postedWords(row.ageDays)}</span>
             {row.closing && <span className="font-medium text-careful">{row.closing}</span>}
             {row.trust && <Trust verdict={row.trust} className="text-sm" />}
-            {post && <a href={post} aria-keyshortcuts={keys.post} target="_blank" rel="noreferrer" className="dims -my-3 inline-flex min-h-8 items-center gap-1 font-medium hover:text-ink finger:min-h-11">See the post <ArrowUpRight aria-hidden className="size-4" /></a>}
+            {post && <a href={post} aria-keyshortcuts={keys.post} target="_blank" rel="noreferrer" className="dims -my-1 inline-flex min-h-8 items-center gap-1 font-medium hover:text-ink finger:-my-3 finger:min-h-11">See the post <ArrowUpRight aria-hidden className="size-4" /></a>}
           </>}
         />
       }
@@ -242,7 +242,7 @@ export function JobDetail({ row, country, onPass, onKeep, onApplied, unsaved, on
 }
 
 /** `asks`: somebody they know there comes before anything else. `skip`: my advice against it. `onAdded`: there is something new on their CV. `children`: what they can say about this job once they have read whether it is real. */
-function Reading({ detail: { job, says, how, lifted, ask, post, known, people, before, unnamed, missed }, n, country, undecided, asks, skip, onAdded, children }: { detail: Detail; n: string | null; country: string; undecided: boolean; asks: boolean; skip: string | null; onAdded: () => void; children: React.ReactNode }) {
+function Reading({ detail: { job, says, how, lifted, ask, post, known, people, before, unnamed, missed, tooMany, years }, n, country, undecided, asks, skip, onAdded, children }: { detail: Detail; n: string | null; country: string; undecided: boolean; asks: boolean; skip: string | null; onAdded: () => void; children: React.ReactNode }) {
   const { read, trust, visa } = job;
   const list = (reasons: string[], className?: string) => <ul role="list" className={className}>{reasons.map((reason) => <li key={reason} className="letters">{ended(reason)}</li>)}</ul>;
   const others = people.length > 0 && (
@@ -284,7 +284,9 @@ function Reading({ detail: { job, says, how, lifted, ask, post, known, people, b
   </>;
   const doubted = trustOf(trust) === "check";
   const lift = undecided ? job.would_lift?.what : undefined;
-  const missing = read.missing.filter((item) => item !== lift);
+  /** The facts say how many years it asks for and how many they have, and nobody can have done more years than they did. */
+  const told = (item: string) => Boolean(years) && isOnlyYears(item, read.min_years);
+  const [has, missing] = [read.must_have, read.missing].map((items) => items.filter((item) => item !== lift && !told(item)));
   /** The first sentence says already whom they know there. */
   const named = known.some(({ name }) => says?.why?.includes(name));
   const rescored = job.rescored && <p className="text-pretty text-sm text-quiet">{job.rescored.why && !read.top_worry.includes(job.rescored.why) && `${ended(job.rescored.why)} `}{job.rescored.words}</p>;
@@ -320,13 +322,14 @@ function Reading({ detail: { job, says, how, lifted, ask, post, known, people, b
 
       <section className="space-y-6">
         <p>{read.summary}{job.called && ` The post itself calls the job “${job.called}”.`}{job.cut && " The post is very long, so I read only its first part. Look through the rest yourself."}</p>
-        <Facts facts={facts(job, country)} />
+        <Facts facts={facts(job, country, years)} />
+        {tooMany.map((line) => <p key={line} className="text-pretty text-sm">{line}</p>)}
         {read.permit && !(visa && undecided) && <p className="text-sm">On who may work there, the post says: {ended(`“${read.permit}”`)}</p>}
       </section>
 
-      {(read.must_have.length > 0 || missing.length > 0) && (
+      {(has.length > 0 || missing.length > 0) && (
         <div className="grid gap-10 @sentence:grid-cols-2">
-          {read.must_have.length > 0 && <Points title="What you have" says={job.musts && provenWords(job.musts)} items={read.must_have} />}
+          {has.length > 0 && <Points title="What you have" says={job.musts && provenWords(job.musts)} items={has} />}
           {missing.length > 0 && <Points title="What is missing" items={missing} row={undecided ? (item) => <Missing item={item} unnamed={unnamed.includes(item)} /> : undefined} />}
         </div>
       )}
@@ -354,7 +357,7 @@ const Why = ({ how: { parts, off }, studied }: { how: ScoreParts; studied: boole
 );
 
 /** How much of what the post demands they can prove, counted in the study. */
-const provenWords = ({ proven, of }: { proven: number; of: number }) => (proven < of ? `${proven || "None"} of the ${of} things it demands ${proven === 1 ? "is" : "are"} proven.` : of === 1 ? "The one thing it demands is proven." : of === 2 ? "Both things it demands are proven." : `All ${of} things it demands are proven.`);
+const provenWords = ({ proven, of }: { proven: number; of: number }) => (proven < of ? `${proven || "None"} of the ${of} things it demands ${proven === 1 ? "is" : "are"} proven.` : "Everything it demands is proven.");
 
 const WholePost = ({ post }: { post: string | null }) => post && (
   <div className="@three/page:hidden"><Fold title="Read the whole post"><PostText>{post}</PostText></Fold></div>

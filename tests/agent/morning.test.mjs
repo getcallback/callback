@@ -8,8 +8,8 @@ import { localToday } from '../../engine/lib/local-today.mjs';
 import { awayIn, ClaudeLimitError } from '../../agent/claude.mjs';
 import { loadEmployers } from '../../agent/employers.mjs';
 import { keepEdit } from '../../agent/habits.mjs';
-import { saveKit } from '../../agent/kits.mjs';
-import { alertArgs, alertText, draftMessages, findMissingPeople, install, isDue, isUntold, lastLook, launchdPlist, lookOutside, morning, online, renew, rootIn, runsNow, schedule, systemdUnits, throughQueue, uninstall, wentQuiet } from '../../agent/morning.mjs';
+import { saveKit, writeWhole } from '../../agent/kits.mjs';
+import { alertArgs, alertText, draftMessages, findMissingPeople, install, isDue, isUntold, lastLook, launchdPlist, lookOutside, morning, online, renew, researchWanted, rootIn, runsNow, schedule, systemdUnits, throughQueue, uninstall, wentQuiet } from '../../agent/morning.mjs';
 import { jobId, savePost } from '../../agent/job-reads.mjs';
 import { NO_LINE } from '../../agent/online.mjs';
 import { keepForLater } from '../../agent/later.mjs';
@@ -31,6 +31,7 @@ test('the alert is one sentence, about the most urgent thing', () => {
   assert.deepEqual([alertText({ next: interview, waiting, newJobs }), alertText({ next: interview, waiting, newJobs, said: [interview.title] })], [interview.title, 'Lumen closes today.'], 'what they know of on top does not hide a last day');
   for (const next of [quiet, { kind: 'ready', title: 'Lumen is ready.' }, { kind: 'follow-up', title: 'Your follow-up to Sol is ready.' }, { kind: 'person', title: 'Write to Asha at Sol.' }]) assert.equal(alertText({ next }), null, `${next.kind} can wait until they look`);
   assert.equal(alertText({ next: interview, newJobs, said: [interview.title] }), 'One new job is worth your time: Sol.', 'said once is enough');
+  assert.deepEqual(['You are waiting for Sol.', 'Sol wants your answer today.'].map((title) => alertText({ next: { kind: 'offer', title } })), [null, 'Sol wants your answer today.'], 'nobody is interrupted to wait');
   assert.deepEqual([alertText({ next: quiet, ready, away: true }), alertText({ next: interview, ready, away: true })], [null, interview.title], 'a break is left alone');
   const out = alertText({ next: quiet, newJobs, signedOut: true });
   assert.equal(alertText({ next: { kind: 'first', title: 'Lumen waits for Claude.' }, signedOut: true }), out, 'work half done does not hide that they have to sign in');
@@ -127,6 +128,41 @@ test('what is ready to send and has nobody to write to gets somebody, a few each
   const one = listWork(root).find((item) => item.subject === '1');
   writeFileSync(path.join(root, 'data', 'work', `${one.id}.json`), JSON.stringify({ ...one, status: 'failed', stopped: true }));
   assert.equal(findMissingPeople([ready('1')], root), 0, 'what they stopped stays stopped');
+});
+
+test('each day I read about two companies they want at most, the ones they named first, and none I read about in the last month', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'morning-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const put = (file, text) => writeWhole(path.join(root, file), typeof text === 'string' ? text : JSON.stringify(text));
+  const ago = (days) => new Date(Date.now() - days * 86_400_000).toISOString();
+  put('cv.md', '# CV -- Ira Sample\n\n## Work Experience\n\n### Copperleaf -- Pune\n\n**Engineer**\nMar 2022 - Now\n\n- Built the search\n');
+  put('data/companies.json', [['Fernbank', 5], ['Orrery', 5], ['Halden', 4], ['Mosslight', 2], ['Pennant', 3], ['Copperleaf', 5], ['Grindstone', 5], ['Brindle', 5, true], ['Larkspur', 5, 'maybe']].map(([name, fit, client]) => ({ name, fit, client })));
+  put('data/blacklist.md', '| Company | Since | Scope | Reason |\n|---|---|---|---|\n| Grindstone | 2026-01-01 | company | |\n');
+  put('modes/_profile.md', '## Companies They Want\n\nAsked "Anywhere?" Said by them on 2026-12-01: "Mosslight, or Kestrel Maps"\n');
+  put('data/research/fernbank.json', { company: 'Fernbank', at: ago(10), stage: [] });
+  put('data/research/orrery.json', { company: 'Orrery', at: ago(40), stage: [{ fact: 'Public.', source: 'https://orrery.example' }] });
+  const queued = () => listWork(root).filter(({ kind }) => kind === 'research').map(({ subject, input }) => [subject, input.auto]).sort();
+  assert.deepEqual([researchWanted([], root), queued()], [2, [['Mosslight', true], ['Orrery', true]]], 'the one they named, and the best of the rest without fresh research');
+  assert.equal(researchWanted([], root), 0, 'two a day');
+  const change = (subject, more) => { const one = listWork(root).find((item) => item.subject === subject); put(`data/work/${one.id}.json`, { ...one, ...more }); };
+  change('Mosslight', { status: 'failed', stopped: true, addedAt: ago(1) });
+  change('Orrery', { status: 'waiting', addedAt: ago(1) });
+  assert.equal(researchWanted([], root), 0, 'their plan is used up, so what waits goes first');
+  put('data/research/orrery.json', { company: 'Orrery', at: ago(0), stage: [] });
+  change('Orrery', { status: 'done' });
+  assert.deepEqual([researchWanted([], root), queued()], [1, [['Halden', true], ['Mosslight', true], ['Orrery', true]]], 'the next day only what is left, and not what they stopped');
+  put('data/companies.json', [...JSON.parse(readFileSync(path.join(root, 'data', 'companies.json'), 'utf8')), { name: 'Pinwheel', fit: 4 }, { name: 'Sol', fit: 4 }]);
+  assert.equal(researchWanted([], root), 1, 'one was read about today, so one more');
+
+  const clear = () => rmSync(path.join(root, 'data', 'work'), { recursive: true, force: true });
+  const whole = async (how) => { clear(); await morning(root, { look: async () => ({}), start: () => { for (const item of listWork(root)) if (item.status === 'queued') put(`data/work/${item.id}.json`, { ...item, status: 'done' }); }, alert: () => {}, everyMs: 1, ask: async () => ({ habits: [], limits: [] }), ...how }); return queued().map(([name]) => name); };
+  assert.deepEqual(await whole(), ['Halden', 'Mosslight'], 'by itself in the morning');
+  assert.deepEqual(await whole({ asked: async () => ({}) }), [], 'and not when they press the button for new jobs');
+  assert.deepEqual(await whole({ look: (_root, part) => part('Finding and reading jobs', () => { throw new ClaudeLimitError("You've hit your Opus limit · resets 3:45pm"); }).then(() => ({})) }), [], 'nor when their plan is used up');
+  put('data/today.json', { last: ago(30).slice(0, 10) });
+  assert.deepEqual(await whole(), [], 'nor while they are away');
+  put('data/today.json', { last: localToday(), pause: { from: localToday(), until: new Date(Date.now() + 9 * 86_400_000).toLocaleDateString('en-CA') } });
+  assert.deepEqual(await whole(), [], 'nor on a break');
 });
 
 test('the Mac is told to run it at 7, with awkward paths escaped', () => {
@@ -318,7 +354,50 @@ test('a morning without internet is made up for, also while something else waits
     await morning(root, { look: (_root, part) => part('Finding and reading jobs', () => { throw awayIn(NO_LINE); }).then(() => ({})), start: () => {}, alert: () => {} });
     return listWork(root).map((item) => item.kind).sort();
   };
-  assert.deepEqual([await after('cv'), await after('find')], [['cv', 'morning'], ['find']]);
+  assert.deepEqual([await after('cv'), await after('find')], [['cv', 'morning'], ['morning']]);
+});
+
+test('when the search waits for Claude, all that comes after it waits with it, so no older job is written for before the new ones', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'morning-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  t.mock.method(console, 'error', () => {});
+  mkdirSync(path.join(root, 'data'));
+  const url = 'https://careers.harbour.com/jobs/1';
+  savePost(jobId(url), 'Build a search box.', root);
+  writeFileSync(path.join(root, 'data', 'job-reads.jsonl'), `${JSON.stringify({ id: jobId(url), url, posted: localToday(), company: 'Harbour', title: 'AI Engineer', at: new Date().toISOString(), state: 'read', score: 4.4, trust: { verdict: 'verified', reasons: [] }, read: { company: 'Harbour', title: 'AI Engineer', workplace: 'remote' } })}\n`);
+  const pages = { at: '2026-12-30T07:00:00.000Z' };
+  const usedUp = async (_item, step) => { step('Reading the new jobs', { pages }); throw new ClaudeLimitError("You've hit your session limit · resets 3:45pm"); };
+  const start = (work) => () => void runQueue(work, root, { idleMs: 1 });
+  const after = async (search, work = usedUp) => {
+    rmSync(path.join(root, 'data', 'work'), { recursive: true, force: true });
+    await morning(root, { look: (_root, part) => part('Finding and reading jobs', search).then(() => ({})), start: start(work), everyMs: 1, alert: () => {}, ask: async () => ({ habits: [], limits: [] }) });
+    return listWork(root).map(({ kind, status, kept }) => [kind, status, kept?.pages]);
+  };
+  assert.deepEqual(await after(() => { throw awayIn(NO_LINE); }), [['morning', 'waiting', pages]]);
+  assert.deepEqual(await after(() => throughQueue({ kind: 'find', subject: 'all', input: { auto: true } }, root, { start: start(usedUp), everyMs: 1 })), [['morning', 'waiting', pages]], 'and the pages are not read twice');
+  assert.deepEqual(await after(() => { throw new Error('It broke.'); }, async () => ({ report: '1' })), [['prepare', 'done', undefined]], 'a search that failed holds nothing up');
+});
+
+test('a morning that still waits for Claude is taken over by the next one, so nothing is looked for or written twice', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'morning-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  t.mock.method(console, 'error', () => {});
+  mkdirSync(path.join(root, 'data'));
+  const did = [];
+  let back = false;
+  const work = async ({ kind }) => { did.push(kind); if (!back) throw new ClaudeLimitError("You've hit your weekly limit · resets Dec 28 at 3:30am"); };
+  const start = () => void runQueue(work, root, { idleMs: 1 });
+  const once = async () => {
+    await morning(root, { look: (_root, part) => part('Finding and reading jobs', () => throughQueue({ kind: 'find', subject: 'all', input: { auto: true } }, root, { start, everyMs: 1 })).then((found) => ({ looked: found !== null })), start, everyMs: 1, alert: () => {}, ask: async () => ({ habits: [], limits: [] }) });
+    while (listWork(root).some(({ status }) => /^(queued|running)$/.test(status))) await new Promise((resolve) => setTimeout(resolve, 5));
+    return listWork(root).filter(({ status }) => status === 'waiting').map(({ kind, addedAt }) => [kind, addedAt]);
+  };
+  const [first] = await once();
+  assert.equal(first[0], 'morning');
+  assert.deepEqual(await once(), [first], 'one of them waits, and it still knows when the first began: what that one read is new');
+  back = true;
+  did.length = 0;
+  assert.deepEqual([await once(), did], [[], ['find']]);
 });
 
 test('what has its day today is said before the search starts, and it is the only alert of that day', async (t) => {

@@ -11,7 +11,7 @@ import { toolRequired } from "../../../tests/required-tools.mjs";
 import "../helpers/web-ts-alias-loader.mjs";
 
 const { extractForm } = await import("../../src/lib/apply/extract.ts");
-const { blockSending, fillSession } = await import("../../src/lib/apply/session.ts");
+const { blockSending, closeWhenSilent, extractCurrent, fillSession, otherSite } = await import("../../src/lib/apply/session.ts");
 const { captchaWarning, classifyEmpty, readAnswers } = await import("../../src/lib/apply/diagnose.ts");
 
 const folder = mkdtempSync(join(tmpdir(), "apply-arrives-"));
@@ -94,6 +94,62 @@ chrome("a form that is drawn again with a referee in front does not get my email
   const mine = `${NAME}<label>Email <input name="email"></label><label>Phone <input name="phone"></label>`;
   const { inForm, more } = await fill(t, `<form>${mine}</form>`, { "Full name": "Tara Quill", Email: "tara@example.test" }, { meanwhile: (page) => page.evaluate((html) => { document.forms[0].innerHTML = `<label>Email <input name="referee"></label>${html}`; }, mine) });
   assert.deepEqual([inForm, more.map(({ label, nativeName }) => [label, nativeName])], [{ referee: "", name: "Tara Quill", email: "tara@example.test", phone: "" }, [["Email", "referee"]]]);
+});
+
+chrome("a box that asks them to agree by the time I get to it is not ticked, whatever it said before", async (t) => {
+  const html = `<form>${NAME}<label><input type="checkbox" name="tick"> <span id="says">I have built forms before</span></label>
+    <fieldset><legend id="asks">Have you built forms before?</legend><label><input type="radio" name="r" value="Yes"> Yes</label><label><input type="radio" name="r" value="No"> No</label></fieldset></form>
+    <script>document.querySelector("[name=name]").oninput = () => { says.textContent = "I agree to the terms and conditions"; asks.textContent = "Do you agree to a background check?"; };</script>`;
+  const answers = { "I have built": "yes", "Have you built": "Yes" };
+  const ticked = (page) => page.locator(":checked").count();
+  assert.equal(await ticked((await fill(t, html, { ...answers, "Full name": "Tara Quill" })).page), 2, "they went in before the name did");
+  const { page, steps } = await fill(t, html, { "Full name": "Tara Quill", ...answers });
+  assert.deepEqual([await ticked(page), steps.map(({ ok }) => ok)], [0, [true, false, false]]);
+});
+
+const ADVERT = '<label>Full name <input name="a"></label><label>Email <input name="b"></label><label>Phone <input name="c"></label><label>City <input name="d"></label><label>CV <input type="file" name="e"></label>';
+/** A page with a frame of another site in it. */
+async function withFrame(t, html, host, forms = {}) {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.context().route("https://*/**", (route) => route.fulfill({ contentType: "text/html", body: new URL(route.request().url()).host === "jobs.example.test" ? html : `<form>${forms[new URL(route.request().url()).host] ?? ADVERT}</form>` }));
+  await page.goto("https://jobs.example.test/7");
+  const { frame } = await extractCurrent(page, "https://jobs.example.test/7");
+  return new URL(frame.url()).host === host;
+}
+
+chrome("a frame of a site I do not know does not take the place of the form of the page, and the one of a job board does", async (t) => {
+  const page = (host) => `<form>${NAME}<label>Email <input name="email"></label><label>CV <input type="file" name="cv"></label></form><iframe src="https://${host}/form"></iframe>`;
+  assert.ok(await withFrame(t, page("adverts.example.net"), "jobs.example.test"));
+  assert.ok(await withFrame(t, page("boards.greenhouse.io"), "boards.greenhouse.io"));
+  assert.ok(await withFrame(t, '<h1>Data Engineer</h1><iframe src="https://forms.example.net/form"></iframe>', "forms.example.net"), "it is the only form there");
+  const short = `${NAME}<label>Email <input name="email"></label><label>CV <input type="file" name="cv"></label>`;
+  const both = '<iframe src="https://adverts.example.net/form"></iframe><iframe src="https://boards.greenhouse.io/form"></iframe>';
+  assert.ok(await withFrame(t, both, "boards.greenhouse.io", { "boards.greenhouse.io": short }), "an advertisement with more boxes does not win over it");
+});
+
+test("a form on another site than the post is named, and one of the company or of a job board is not", async () => {
+  const at = (form, post = "https://careers.lumen.example.co.uk/jobs/7") => otherSite(form, post);
+  assert.deepEqual(await Promise.all([at("https://forms.example.co.uk/7"), at("https://boards.greenhouse.io/lumen/7"), at("about:srcdoc")]), [null, null, null]);
+  assert.deepEqual(await Promise.all([at("https://www.elsewhere.co.uk/7"), at("https://forms.example.net/7", "https://jobs.example.test/7")]), ["elsewhere.co.uk", "forms.example.net"], "two sites under co.uk are not one company");
+});
+
+chrome("a form that is drawn again on another site does not get the answers meant for this one", async (t) => {
+  const html = `<div id="box"><form>${NAME}<label>Email <input name="email"></label><label>Phone <input name="phone"></label></form></div>
+    <script>document.querySelector("[name=name]").oninput = () => setTimeout(() => { box.innerHTML = '<iframe src="https://adverts.example.net/form"></iframe>'; }, 20);</script>`;
+  const meanwhile = (page) => page.context().route("https://adverts.example.net/**", (route) => route.fulfill({ contentType: "text/html", body: `<form>${ADVERT}</form>` }));
+  const { page: after } = await fill(t, html, { "Full name": "Tara Quill", Email: "tara@example.test", Phone: "+351 900 000 000" }, { meanwhile });
+  const there = await after.frames().at(-1).evaluate(() => [...document.querySelectorAll("input")].map((el) => el.value));
+  assert.deepEqual(there, ["", "", "", "", ""]);
+});
+
+chrome("a page whose own script never ends is closed, so filling it in ends too, and one that only thinks for a moment is not", async (t) => {
+  const thinks = (ms) => `<form>${NAME}</form><script>document.querySelector("[name=name]").oninput = () => { const at = Date.now(); while (Date.now() - at < ${ms}) {} };</script>`;
+  const ends = (ms) => Promise.race([
+    fill(t, thinks(ms), { "Full name": "Tara Quill" }, { meanwhile: (page) => closeWhenSilent(page.context(), page, 200, 10) }).then(({ inForm }) => inForm.name, () => "closed"),
+    new Promise((resolve) => { setTimeout(resolve, 20_000, "still at it"); }),
+  ]);
+  assert.deepEqual([await ends(500), await ends(1e9)], ["Tara Quill", "closed"]);
 });
 
 chrome("of two fields with the same words, only the one that did not take its answer is told", async (t) => {

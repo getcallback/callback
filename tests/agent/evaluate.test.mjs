@@ -123,6 +123,38 @@ test('a need that is still not in the words of the post after the last try is le
   assert.deepEqual(needs.map((one) => one.need), ['Go']);
 });
 
+test('what the work is for needs the words of the post, and something small to try needs a page they published and a job worth applying to', async () => {
+  const docs = 'https://docs.sol.example/api';
+  const [lately, old] = [30, 200].map((days) => new Date(Date.now() - days * 86_400_000).toLocaleDateString('en-CA'));
+  const research = { at: lately, ai_work: [{ fact: 'Their search has a public API.', source: docs }, { fact: 'They sell search.', source: 'https://sol.example/' }], new_there: [{ fact: 'Tessa Orme leads data now.', source: 'https://sol.example/news', when: lately, kind: 'leader' }, { fact: 'They opened an office.', source: 'https://sol.example/news', when: old, kind: 'growth' }] };
+  const base = { fit: { work: 5, skills: 5, level: 5, place: 5, company: 5 }, fit_why: { work: 'w', skills: 's', level: 'l', place: 'p', company: `Tessa Orme leads data since ${new Date(`${lately}T00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}.` }, needs: [], dealbreakers: [], decision: 'Apply', verdict: 'Apply.', closes_on: null, where: { quote: null, permission_quote: null, countries: [] }, legitimacy: { tier: 'High Confidence', signals: [], doubt: null }, pay: { stated: null, market: '', found: null, more: null } };
+  const [near, first] = [{ what: 'sells', quote: 'the search our customers pay for' }, { what: 'Send ten of your own questions to it, and see where it ranks badly.', where: docs }];
+  const study = async (more) => {
+    const said = [];
+    const made = await evaluateJob({ job: { company: 'Sol', title: 'Engineer', url: 'https://sol.example', place: 'Leeds' }, post: 'You build the search our customers pay for.', research, ask: async ({ check, prompt }) => {
+      assert.ok(prompt.includes(`- Tessa Orme leads data now. (${lately}, https://sol.example/news)`) && !prompt.includes('They opened an office'), 'with its day, and only while it is new');
+      const answer = { ...structuredClone(base), ...more };
+      said.push(check(answer, 0), check(answer, 2));
+      return answer;
+    } });
+    return { said, kept: [made.close_to, made.try_first], decision: made.decision };
+  };
+  assert.deepEqual(await study({ close_to: near, try_first: first }), { said: [null, null], kept: [near, first], decision: 'Apply' });
+  assert.deepEqual(await study({}), { said: [null, null], kept: [null, null], decision: 'Apply' }, 'a study without them is whole');
+  for (const [wrong, why, kept] of [
+    [{ close_to: { what: 'runs', quote: 'our internal tools' }, try_first: first }, /"our internal tools" is not in the post/, [null, first]],
+    [{ close_to: near, try_first: { ...first, where: 'https://docs.sol.example/other' } }, /not public code, documentation or an API/, [near, null]],
+    [{ close_to: near, try_first: { ...first, where: 'https://sol.example/' } }, /not public code, documentation or an API/, [near, null]],
+    [{ close_to: near, try_first: { ...first, what: 'Beat its 71% on their test.' } }, /`try_first` uses the number 71/, [near, null]],
+  ]) {
+    const made = await study(wrong);
+    assert.match(made.said[0], why);
+    assert.deepEqual([made.said[1], made.kept], [null, kept], 'after the last try only the wrong one goes');
+  }
+  for (const [decision, kept] of [['Research first', first], ['Consider', null], ['Skip', null]]) assert.deepEqual((await study({ decision, close_to: near, try_first: first })).kept, [near, kept], decision);
+  assert.deepEqual([(await study({ fit: { ...base.fit, skills: 1 }, try_first: first })).kept[1]], [null], 'nor for one whose marks say no');
+});
+
 test('a suspicious employer without a reason is asked about twice, and the study is not lost for it', async () => {
   const made = { fit: { work: 4, skills: 4, level: 4, place: 4, company: 4 }, fit_why: { work: 'w', skills: 's', level: 'l', place: 'p', company: 'c' }, needs: [], dealbreakers: [], decision: 'Skip', closes_on: null, where: { quote: null, permission_quote: null, countries: [] }, legitimacy: { tier: 'Suspicious', signals: ['It asks for money.'], doubt: null }, pay: { stated: null, market: '', found: null, more: null } };
   await evaluateJob({ job: { company: 'Sol', title: 'Engineer', url: 'https://sol.example', place: 'Leeds' }, post: 'We build search.', research: {}, ask: async ({ check }) => {

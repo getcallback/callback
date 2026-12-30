@@ -28,6 +28,13 @@ test("a job says why it is here once, where its score comes from, and that it is
   assert.deepEqual(job.how.parts.map(({ name, word }) => `${name}: ${word}`), ["The work: fair", "Your skills: fair", "The level: strong", "The place: strong", "The company: not known yet"]);
   assert.match(job.how.parts[1].says, /I did not find this: Kubernetes\./);
   assert.deepEqual([job.job.would_lift.what, job.lifted], ["Kubernetes", false]);
+  assert.deepEqual([job.job.new_there, job.job.size], [[], null], "I have not read about this employer yet");
+  put("data/companies.json", JSON.stringify([{ name: "Fernhill", fit: 3, stage: "Series A, about 90 people" }]));
+  assert.equal((await open()).job.size, "About 90 people", "what the page of the company says, as long as research says nothing");
+  const [lately, old] = [30, 200].map((days) => new Date(Date.now() - days * 86_400_000).toLocaleDateString("en-CA"));
+  put("data/research/fernhill.json", JSON.stringify({ company: "Fernhill", at: new Date().toISOString(), stage: [{ fact: "They hired 40 people in May." }, { fact: "Series B. It has about 1,200 people in three cities, and two owners." }], new_there: [{ fact: "They opened an office.", when: old, kind: "growth" }, { fact: "Tessa Orme leads data now.", when: lately, kind: "leader" }] }));
+  const known = (await open()).job;
+  assert.deepEqual([known.new_there.map(({ fact }) => fact), known.size], [["Tessa Orme leads data now."], "About 1,200 people in three cities"], "only what is still new, and how many people work there");
   put("cv.md", "# CV -- Noor Vale\n\n## Work Experience\n\n### Marrow Works -- Pune\n\n**Engineer**\nMar 2022 - Now\n\n- Built the search in Python, and ran it on Kubernetes\n");
   const now = await open();
   assert.deepEqual([now.lifted, now.job.read.missing], [true, []]);

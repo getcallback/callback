@@ -1,5 +1,6 @@
+import { talkNow } from "../../lib/interviews/words.mjs";
 import { moneyIn } from "../../lib/money.mjs";
-import type { Look, Question, Stopped, View } from "./types";
+import type { Door, Look, Question, Stopped, View } from "./types";
 
 export const some = (n: number, one: string, more: string) => `${n.toLocaleString("en-IN")} ${n === 1 ? one : more}`;
 
@@ -86,6 +87,8 @@ export const isWay = (step: string): step is Way => WAYS.includes(step);
 /** What they can come with in place of a CV: these are asked before it. */
 export type DoorKind = "interview" | "job";
 export const isDoor = (step: string): step is DoorKind => step === "interview" || step === "job";
+/** Is their interview still to come, by its day and its hour? */
+export const isAhead = ({ on, time }: Pick<Door, "on" | "time">, now = new Date()) => on !== null && on >= now.toLocaleDateString("en-CA") && talkNow({ day: on, starts: time && `${on}T${time}` }, now) !== "over";
 /** They have an interview set up, and the rest of the meeting has not begun. */
 const atDoor = (view: View) => "questions" in view && view.moment === "introduction" && view.door?.kind === "interview" && Boolean(view.door.n || view.door.problem);
 /** Where the meeting is by itself: a way to give the CV, the next question, or the page of the moment. */

@@ -126,12 +126,12 @@ export async function patch(n: string, body: object) {
 }
 
 /** It keeps saying "Copied", so a list of these shows which ones went in already, until the text changes. */
-export function Copy({ text, label = "Copy", what }: { text: string; label?: string; /** What it copies, for whoever hears the button and does not see what stands above it. */ what?: string }) {
+export function Copy({ text, label = "Copy", what, className = "link-alone text-left text-sm" }: { text: string; label?: string; /** What it copies, for whoever hears the button and does not see what stands above it. */ what?: string; className?: string }) {
   const [copied, setCopied] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const copy = async () => { const wrong = await copyText(text); setProblem(wrong); if (!wrong) setCopied(text); };
   return (
-    <button type="button" className="link-alone text-sm" onClick={copy}>
+    <button type="button" className={className} onClick={copy}>
       <span aria-live="polite">{problem ?? <AsWide most={label.length > 6 ? label : "Copied"}>{copied === text ? "Copied" : label}</AsWide>}</span>{what && <span className="sr-only">: {what}</span>}
     </button>
   );

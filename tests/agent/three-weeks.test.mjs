@@ -187,7 +187,7 @@ test('three weeks: she decides what is hers, I do the rest, and most days need l
       }
       const kit = loadKit(a.n, root);
       if (edited < 4) { const letter = kit.letter.replace(OPENING, ''); keepEdit({ key: `${a.n}:letter`, what: 'a letter', company: a.company, before: kit.letter, after: letter }, root); saveKit(a.n, { letter }, root); edited += 1; taps += 1; }
-      assert.equal(a.next, 'Check it and apply', `${a.company} has nothing left to fill in`);
+      assert.equal(a.next, a.write_first?.say ?? 'Check it and apply', `${a.company} has nothing left to fill in`);
       await setStatus(a.n, 'Applied');
       said.push(`applied to ${a.company}`);
       taps += 3; // open it, open the form, "I sent it in"

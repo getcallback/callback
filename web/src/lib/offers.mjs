@@ -55,6 +55,9 @@ export function leftOut(figures) {
 }
 
 const NOT_SALARY = /** @type {Record<string, string>} */ ({ employer_pf: "PF", gratuity: "gratuity", insurance: "insurance" });
+/** Before they answer an offer with points still open. What to do about it stands right under it. @param {number} open */
+export const notYet = (open) => `Do not say yes yet: ${open === 1 ? "one thing is" : `${open} things are`} still open. Send the reply below first.`;
+
 /** What the sum for a full year has in it that is never paid as salary, as a sentence, or null. @param {OfferFigures} figures */
 export function notSalary({ kept, currency }) {
   const lines = kept.filter(({ yearly }) => yearly);
@@ -86,8 +89,9 @@ export const FIRST_DAY = "Your first day";
 /** The day an offer wants them, and whether their notice lets them make it. Nothing on that while I do not know their notice. @param {OfferFigures} figures */
 function firstDay({ start_on: on, leaving: left }) {
   if (!on) return null;
-  const late = left?.short_by ? `You cannot make it. If you resign today, your last day is ${left.short_by === 1 ? "that same day" : `${longDay(left.last_day)}, ${left.short_by - 1} ${left.short_by === 2 ? "day" : "days"} after it`}` : null;
-  return { main: longDay(on), notes: [late ?? (left?.resign_by && `You can make it if you resign by ${longDay(left.resign_by)}`)] };
+  const last = left?.resigned ? "Your last day where you work now is" : "If you resign today, your last day is";
+  const late = left?.short_by ? `You cannot make it. ${last} ${left.short_by === 1 ? "that same day" : `${longDay(left.last_day)}, ${left.short_by - 1} ${left.short_by === 2 ? "day" : "days"} after it`}` : null;
+  return { main: longDay(on), notes: [late ?? (left?.resigned ? `You can make it. ${last} ${longDay(left.last_day)}` : left?.resign_by && `You can make it if you resign by ${longDay(left.resign_by)}`)] };
 }
 
 /** @typedef {{ main: string, notes?: (string | null | false)[] } | null} Cell */
@@ -101,7 +105,7 @@ export function offerRows(offers, today = new Date()) {
   const rows = /** @type {[string, (entry: (typeof offers)[number]) => Cell, string?][]} */ ([
     ["In your bank, a month", ({ offer: { figures: f } }) => say(f.month && monthly(f.month)), "Not clear yet"],
     ["Fixed pay, a year", ({ offer: { figures: f, now } }) => say(f.fixed && money(f.fixed, f.currency), insideFixed(f), now?.pay && `You earn ${now.pay} now`)],
-    ["In a full year", ({ offer: { figures: f } }) => !f.sure && f.total?.amount ? say(money(f.total.amount, f.currency), "They do not say how much of it is certain") : say(f.sure && money(f.sure, f.currency), Boolean(f.variable) && (f.unsure ? `${money(f.unsure, f.currency)} more is variable, and not certain` : `${money(f.variable, f.currency)} of it is variable, and guaranteed`), paidOnce(f), f.stock_terms && !sharesCount(f) && "Without the shares")],
+    ["In a full year", ({ offer: { figures: f } }) => !f.sure && f.total?.amount ? say(money(f.total.amount, f.currency), "They do not say how much of it is certain") : say(f.sure && money(f.sure, f.currency), notSalary(f)?.slice(0, -1), Boolean(f.variable) && (f.unsure ? `${money(f.unsure, f.currency)} more is variable, and not certain` : `${money(f.variable, f.currency)} of it is variable, and guaranteed`), paidOnce(f), f.stock_terms && !sharesCount(f) && "Without the shares")],
     ["Shares", ({ offer: { figures: f } }) => say(sharesWorth(f.stock_terms) ?? f.stock_terms?.what, Boolean(f.stock_terms?.value && f.stock_terms.first_months) && `The first part after ${months(/** @type {number} */ (f.stock_terms?.first_months))}`, Boolean(f.stock_terms?.options) && "They bring you money only when a share is worth more than the price in the offer", f.stock_terms?.leaving ?? null), "None named"],
     ["Answer by", ({ answer_by: by, signed_with: signed, keeps }) => (signed && keeps ? say("You do not have to answer") : say(by && capital(lastDay(by, today))))],
     [FIRST_DAY, ({ keeps, offer: { figures: f } }) => (keeps ? say("You work there already", f.start_on && `What they offer starts on ${longDay(f.start_on)}`) : firstDay(f))],
@@ -111,8 +115,8 @@ export function offerRows(offers, today = new Date()) {
     ["Work of your own", ({ offer: { figures: f } }) => say(f.terms.own_work), "Nothing named"],
     ["Working for a competitor afterwards", ({ offer: { figures: f } }) => say(f.terms.compete), "Nothing named"],
     ["What you would pay back", ({ offer: { figures: f } }) => say(...payBack(f)), "Nothing named"],
-    ["Promised, but missing or different", ({ offer: { not_written: n } }) => say(n ? `${n} ${n === 1 ? "thing" : "things"}` : null), "Nothing"],
-    ["How well it fits you", ({ score }) => say(score?.toFixed(1)), "Not scored"],
+    ["Promised, but missing or different", ({ offer: { not_written: [first, ...more] } }) => say(first && capital(first), ...more.map(capital)), "Nothing"],
+    ["How well it fits you", ({ score }) => say(score && `${score.toFixed(1)} out of 5`), "Not scored"],
   ]);
   return rows.flatMap(([name, value, nothing = "Not stated"]) => {
     const cells = offers.map(value);
@@ -130,6 +134,13 @@ export function againstNow({ title, offer: { figures: f, now } }) {
   ];
 }
 
+const ENDS = /(?<!privacy )\bnotice\b|\bterminat|\bresign|\bbond\b|\b(?:not|before you|before your|before the) (?:join|start|first day)|kündig|préavis|preaviso|aviso prévio|opzeg/i;
+/** Its own words on leaving, for somebody who will not start there after all: each once, and none that stands inside another. @param {{ about: string, quote: string }[]} clauses @param {OfferFigures} figures */
+export function onLeaving(clauses, { notice, probation, bond }) {
+  const all = [...clauses.filter(({ about, quote }) => ENDS.test(`${about} ${quote}`)), notice, probation && ENDS.test(probation.quote) && probation, bond].flatMap((one) => (one && one.quote ? [one.quote] : []));
+  return all.filter((quote, at) => !all.some((other, i) => i !== at && other.includes(quote) && (other !== quote || i < at)));
+}
+
 /** @typedef {import("./their-language.mjs").Lang} Lang */
 /** How to say no to an offer, for them to copy, in the language the offer is in. @param {boolean} keeps it is from where they work now @param {Lang} [lang] */
 export function sayNo(keeps, lang = "en") {
@@ -145,7 +156,7 @@ export function sayNo(keeps, lang = "en") {
 export function sayYes({ keeps, answer_by: by, offer: { figures: { start_on: on, leaving: left } } }, lang = "en") {
   const says = saysIn(lang);
   if (keeps) return says ? `${says.wanted} ${says.yes}. ${says.stay}` : "Thank you for the offer. I have thought about it, and I say yes to it as you wrote it. I am staying. Please confirm it to me in writing.";
-  const makes = on && left?.resign_by && !left.short_by && !(by && left.resign_by < by);
+  const makes = on && left && !left.short_by && (left.resigned || (left.resign_by && !(by && left.resign_by < by)));
   if (says) return `${says.thanks} ${says.yes}${makes ? says.first(dayIn(on, lang, { ...(lang !== "it" && { weekday: undefined }), year: "numeric" })) : ""}. ${says.sign}`;
   return `Thank you for the offer, and for the time you all gave me. I say yes to it as you wrote it${makes ? `, with ${longDay(on)} as my first day` : ""}. Please send me what I have to sign.`;
 }

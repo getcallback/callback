@@ -2,6 +2,9 @@ import { NextResponse } from "next/server";
 import { callbackRoot } from "@/lib/callback";
 import { applicationIn, type CompanyDetailData } from "@/components/companies/company-row";
 import { network, readLocation, readPortals, sponsor } from "@/lib/you/server";
+import { agent, didOf } from "@/lib/agent/server";
+import type { DidFirst } from "@/lib/agent/types";
+import { readJsonObject } from "@/lib/json-body";
 import { companiesModule, findCompany, readDesk, readPitch, readResearch } from "./load";
 
 export const runtime = "nodejs";
@@ -41,4 +44,15 @@ export async function GET(req: Request) {
     ...(await onTheirList((entry) => companyKey(entry.name) === company.key)),
     application: applicationIn(here),
   } satisfies CompanyDetailData);
+}
+
+/** What they did before they send the note that proposes a job, or null to take it back. */
+export async function PATCH(req: Request) {
+  const body = await readJsonObject<{ company?: unknown; did_first?: unknown }>(req);
+  const pitch = typeof body?.company === "string" ? await readPitch(body.company) : null;
+  if (!pitch || body?.did_first === undefined) return NextResponse.json({ error: "There is no note to this company any more." }, { status: 404 });
+  const { did, error } = await didOf(body.did_first, pitch.try_first?.what);
+  if (error) return NextResponse.json({ error }, { status: 400 });
+  (await agent<{ didBefore(company: string, did: DidFirst | null, root: string): unknown }>("pitch")).didBefore(body.company as string, did ?? null, callbackRoot());
+  return NextResponse.json({ ok: true });
 }

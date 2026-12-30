@@ -6,9 +6,11 @@ import test, { after } from 'node:test';
 import { makeDemo } from '../../agent/demo.mjs';
 import { whatIsIt as appSays } from '../../agent/goto.mjs';
 import { historyLines, inventedNumber, ledNobody, unknownName } from '../../agent/grounding.mjs';
+import { loadJobs } from '../../agent/jobs.mjs';
 import { refusesSoftware } from '../../agent/refused.mjs';
+import { factsOf, named, theirsOf, wrongWhy } from '../../agent/why-here.mjs';
 import { kebab } from '../../engine/lib/output-names.mjs';
-import { newClaim, PLACES, whatIsIt, whyNot } from '../../site/rules.mjs';
+import { inOrder, newClaim, PLACES, whatIsIt, whyNot } from '../../site/rules.mjs';
 import { unsupportedInAppAts } from '../../web/src/lib/apply/unsupported-ats.mjs';
 import { LEAVES, LEAVES_NOTES } from '../../web/src/lib/leaves.mjs';
 
@@ -41,6 +43,30 @@ test('without a script the twenty-four posts stand as three wishes leave them, a
     assert.ok(stay(usual).length >= 5, place);
     assert.ok(stay(all).every(({ pay }) => !pay || pay >= all * PLACES[place].worth), place);
     assert.equal(posts.filter((post) => !whyNot(post, { home: place, remote: false, least: 0 })).some((post) => post.place !== place), false, place);
+  }
+});
+
+test('each thing that matters most puts another job first, and each reason is one that the app would let through', () => {
+  const [jobs, isNamed, posts] = [loadJobs(demo), named(demo), page.split('<ul class="posts"')[1].split('</ul>')[0]];
+  const facts = { others: jobs.map(({ company }) => company), theirs: theirsOf(demo) };
+  const best = [...page.split('<ol class="ranks"')[1].split('</ol>')[0].matchAll(/<li([^>]*)>(.+?)<\/li>/gs)].map(([, given, row]) => {
+    const [, title, company, pay] = row.match(/<h3>(.+?) <span>(.+?), .+?, (.+?)<\/span>/);
+    return { title, company, pay, dataset: Object.fromEntries([...given.matchAll(/data-(\w+)="([^"]+)"/g)].map(([, key, value]) => [key, value])), says: [...row.matchAll(/<p data-for="(\w+)"( hidden)?>(.+?)<\/p>/g)].map(([, most, hidden, line]) => ({ most, hidden: Boolean(hidden), line: text(line) })) };
+  });
+  const mosts = [...page.matchAll(/name="most" value="(\w+)"/g)].map(([, most]) => most);
+  assert.equal(mosts.length, 4);
+  const { jobs: shortlist } = JSON.parse(saved('data/shortlist.json'));
+  const place = ({ company }) => shortlist.findIndex(({ id }) => id === jobs.find((job) => job.company === company).id);
+  assert.deepEqual(best.map(place), best.map(place).sort((a, b) => a - b), 'without a script they stand as in the app');
+  assert.deepEqual(inOrder(best, mosts[0]), best, 'and the script finds them so');
+  assert.equal(new Set(mosts.map((most) => inOrder(best, most)[0])).size, mosts.length);
+  for (const { title, company, pay, dataset, says } of best) {
+    const post = posts.split('<li').find((row) => row.includes(company));
+    assert.ok(post.includes(title) && text(post).toLowerCase().includes(pay.toLowerCase()), `${company}: the same job as above`);
+    assert.equal(dataset.pay, post.match(/data-pay="(\d+)"/)?.[1], company);
+    assert.deepEqual(says.map(({ most, hidden }) => [most, hidden]), mosts.map((most, at) => [most, at > 0]), company);
+    const job = jobs.find((one) => one.company === company);
+    for (const { line } of says) assert.equal(wrongWhy(line, factsOf(job, isNamed(job)), facts), null, `${company}: ${line}`);
   }
 });
 

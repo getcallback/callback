@@ -9,8 +9,8 @@ Ask what they would choose if they could see all of these at once, as you do. We
 1. **What they said they want.** The work they want more of, the work they want less of, the size and kind of company, the hours, a company they named. A job that gives them what they asked for goes before one with a score a little higher that does not. When they gave a reason for passing on a job and one of these has it too, it goes down.
 2. **Whether they can get it.** One thing the job is about and they have not shown weighs more than three small things. A score from a close study is surer than one from a post alone.
 3. **What they would regret.** A contract that ends soon, a contract with another company than the employer, shifts or weekends, work below their level.
-4. **Somebody they know there.** A word from inside counts most before others have applied, so of jobs that are otherwise close, that one goes first.
-5. **Time.** Of jobs that are still equal, first one with a last day that is near, then the one posted last.
+4. **Somebody they know there.** Some companies only count a referral that comes first, so of jobs that are otherwise close, that one goes first.
+5. **Time.** Of jobs that are still equal, first one with a last day that is near, then one where somebody new leads or that raised money lately, then the one posted last.
 
 A famous name is no reason. A small company that does the work they want goes before a famous one with other work. Do not repeat the order of the scores when these reasons say otherwise, and keep it when they do not.
 

@@ -9,7 +9,8 @@ const SAY = "callback:say";
 const SETTLE_MS = 50;
 
 const shows = (el: Element) => el.isConnected && el.checkVisibility();
-const nowhere = () => !document.activeElement || document.activeElement === document.body;
+/** Also what was hidden just now: the browser takes the focus from it only with the next picture. */
+export const nowhere = () => !document.activeElement || document.activeElement === document.body || !shows(document.activeElement);
 
 /** Where a page begins: the part their link names, or what it opened beside a list, or the title. */
 function startOf(page: HTMLElement) {

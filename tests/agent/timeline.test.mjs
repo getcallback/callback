@@ -3,14 +3,21 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { cadence, calledOff, dueWords, isDayOff, mayBeNoShow, nextMessage, standing, whoWaits, workingDayAfter, workingDayBy } from '../../agent/timeline.mjs';
+import { cadence, calledOff, dueWords, isDayOff, mayBeNoShow, nextMessage, standing, wantsNoNotes, whoWaits, workingDayAfter, workingDayBy } from '../../agent/timeline.mjs';
 
 const ask = (status, over = {}) => nextMessage({ status, today: '2027-01-08', ...over });
 
 test('after applying there are two follow-ups, then it is left alone', () => {
   assert.equal(ask('Applied', { entry: { nextFollowupDate: '2027-01-09', followups: [] } }).purpose, 'follow_up');
   assert.match(ask('Applied', { entry: { nextFollowupDate: '2027-01-15', followups: [{ date: '2027-01-08' }] } }).why, /last one/);
-  assert.match(ask('Applied', { entry: { nextFollowupDate: null, followups: [{ date: '2027-01-01' }, { date: '2027-01-08' }] } }).stop, /2 times/);
+  assert.match(ask('Applied', { entry: { nextFollowupDate: null, followups: [{ date: '2027-01-01' }, { date: '2027-01-08' }] } }).stop, /twice.+silent for a month.+comes back if they write/, 'the end says what happens to it by itself');
+});
+
+test('a post says plainly that it wants no notes, in English or in German, and a line for agencies or about the phone does not count', () => {
+  for (const said of ['Please do not contact us about the status of your application.', 'We read every application. Please don’t follow up.', 'Please do not call or email our office.', 'No calls or emails, please.', 'Kindly refrain from contacting the hiring manager directly',
+    'Bitte sehen Sie von Rückfragen zum Stand der Bewerbung ab.', 'Von Nachfragen bitten wir abzusehen.', 'Bitte verzichten Sie auf Rückfragen.', 'Bitte kontaktieren Sie uns nicht.']) assert.ok(wantsNoNotes(`You will build search.\n${said}\nWe look forward to it.`), said);
+  for (const said of [null, 'Please do not hesitate to contact us.', 'Recruitment agencies: please do not contact us.', 'We do not work with agencies. Please do not contact us with candidates.', 'No phone calls, please.', 'Please do not contact us before 1 March.', 'Do not contact customers without a ticket.', 'Our services do not message each other.',
+    'Bitte sehen Sie von telefonischen Rückfragen ab.', 'Zögern Sie nicht, uns zu kontaktieren.', 'Bei Rückfragen melden Sie sich bei Noor Haddad.']) assert.equal(wantsNoNotes(said), false, said);
 });
 
 test('a day on which nobody works is no day for a note: the fixed holidays where the job is, and the US ones by their rule', () => {

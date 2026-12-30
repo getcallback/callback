@@ -39,7 +39,7 @@ export function CompareJobs({ jobs, among, onChange, onPick }: { jobs: JobRow[];
       <div className="page-edge pt-6 @two/page:pb-24"><div className="max-w-page">
         {all.length > 2 && (
           <div role="group" aria-label="Which jobs, two or three" className="flex flex-wrap gap-2">
-            {all.map(({ id, company }) => { const on = ids.includes(id); return <Button key={id} size="sm" variant="secondary" aria-pressed={on} disabled={on && ids.length < 3} className="disabled:opacity-100 aria-pressed:bg-wash aria-pressed:text-link" onClick={() => press(id)}>{company}</Button>; })}
+            {all.map(({ id, company }) => { const on = ids.includes(id); return <Button key={id} size="sm" variant="secondary" aria-pressed={on} disabled={on && ids.length < 3} className="aria-disabled:opacity-100 aria-pressed:bg-wash aria-pressed:text-link" onClick={() => press(id)}>{company}</Button>; })}
           </div>
         )}
         {problem ? <Note className="mt-6" kind="problem" title={problem} action={<Button size="sm" variant="secondary" onClick={() => setTries((n) => n + 1)}>Try again</Button>} />

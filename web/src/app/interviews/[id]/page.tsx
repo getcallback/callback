@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
+import { readApplications } from "@/lib/agent/server";
 import { callbackRoot } from "@/lib/callback";
 import { interviews, openSession, roundOf } from "@/lib/interviews/server";
 import { PracticeScreen } from "@/components/interviews/practice";
@@ -19,7 +20,10 @@ export default async function InterviewPage({ params }: Props) {
   if (!session) notFound();
   const held = await roundOf(session);
   if (session.kind === "plan") redirect(`/interviews?application=${session.job?.n}`);
-  if (session.kind === "real") return <RealScreen initial={session} roundName={held?.round.name ?? null} />;
+  if (session.kind === "real") {
+    const message = (await readApplications()).find(({ n }) => n === session.job?.n)?.message;
+    return <RealScreen initial={session} roundName={held?.round.name ?? null} thank={Boolean(message && "purpose" in message && message.purpose === "thank_you")} />;
+  }
   if (!held) notFound();
   const day = session.job?.n ? (await interviews()).loadTarget(session.job.n, callbackRoot())?.day ?? null : null;
   return <PracticeScreen initial={session} {...held} day={day} />;

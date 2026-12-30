@@ -1,5 +1,6 @@
-import type { AgentJob, Company, Doubt, Person } from "@/lib/agent/types";
+import type { AgentJob, Company, DidFirst, Doubt, Person } from "@/lib/agent/types";
 import { dayWords } from "../../lib/interviews/words.mjs";
+import type { News } from "../../lib/new-there.mjs";
 import type { Known, Visa } from "@/lib/you/types";
 
 export type Signal = { signal: string; date: string | null; url: string; why: string; who: string | null; whoUrl: string };
@@ -8,7 +9,7 @@ export type Avoided = { company: string; since: string; scope: "company" | "doma
 export type CompanyRecord = Company & { website: string; client: boolean | "maybe"; hiresHere: boolean; avoid: Avoided | null; studied: { at: string; what: string } | null; signals: Signal[] };
 
 export type Fact = { fact: string; source: string; /** Whose each number in it is, when that is not the company's own. */ figures?: { quote: string; whose: string | null }[] };
-export type Research = { at: string } & Partial<Record<"what_they_do" | "stage" | "india" | "ai_work" | "pay" | "interviews" | "good_signs" | "warnings" | "role_seen_elsewhere", Fact[]>>;
+export type Research = { at: string; /** What changed there in the half year before. Not on one from before I looked for it. */ new_there?: News[] } & Partial<Record<"what_they_do" | "stage" | "india" | "ai_work" | "pay" | "interviews" | "good_signs" | "warnings" | "role_seen_elsewhere", Fact[]>>;
 
 /** What I say about warnings when I have none: I found none, I could not look, or I did not look. `failed`: the research stopped. */
 export const noWarning = (research: Research | null, failed: boolean) =>
@@ -17,7 +18,7 @@ export const noWarning = (research: Research | null, failed: boolean) =>
     : "I have not looked for warnings yet.";
 
 /** A job the company has not posted, proposed from what the web shows. */
-export type Pitch = { at: string; need: string; evidence: Fact[]; role: string; first_90_days: string[]; proof: string; who: string; risk: string; conviction: number; message: string; doubts?: Doubt[]; /** Something small to try on what they published. Not on one written before I looked for it. */ try_first?: { what: string; where: string } | null };
+export type Pitch = { at: string; need: string; evidence: Fact[]; role: string; first_90_days: string[]; proof: string; who: string; risk: string; conviction: number; message: string; doubts?: Doubt[]; /** Something small to try on what they published. Not on one written before I looked for it. */ try_first?: { what: string; where: string } | null; /** What they did of it. */ did_first?: DidFirst | null };
 
 export type CompanyJob = Pick<AgentJob, "id" | "title" | "place" | "score" | "words" | "view">;
 /** `passed`: a job there is on their Not for me list. `known`: who they know there, and `people` the others. `visa`: the country a job there would take them to. */

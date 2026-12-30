@@ -2,7 +2,7 @@
 import { askClaude } from './claude.mjs';
 import { otherWays, swapLine, wanted } from './cv-lines.mjs';
 import { buildCv, draftFiles, longHeadline, unproven, writerRules } from './cv.mjs';
-import { leakedPay } from './grounding.mjs';
+import { leakedPay, opensAsDuty } from './grounding.mjs';
 import { approvedCv, privatePay } from './person.mjs';
 import { ownPermit } from './sponsor.mjs';
 import { knownOf, theirWords } from './told.mjs';
@@ -29,7 +29,7 @@ export async function waysToSay({ page, line, how, row, post = '', ask = askClau
     const text = kind === 'headline' ? way.replaceAll('**', '') : way;
     const only = put(text);
     const { wrong, fresh } = unproven(only, approved, facts, post);
-    if (wrong || leakedPay(text, privatePay()) || ownPermit(text) || (kind === 'headline' && longHeadline(text, approved))) return null;
+    if (wrong || leakedPay(text, privatePay()) || ownPermit(text) || (kind === 'line' && opensAsDuty([text])) || (kind === 'headline' && longHeadline(text, approved))) return null;
     const draft = draftFiles();
     try {
       const built = await buildCv(only, draft, 0);

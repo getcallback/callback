@@ -14,7 +14,7 @@ export type Question = {
   guessed?: number[]; base?: string;
   /** I know it from an earlier answer or their CV, so I do not ask it. */
   known: boolean;
-  answered: boolean; /** When. */ at: string | null; picked: string[]; said: string; words: string; pending: boolean; problem: string | null; /** Claude is away, and I read it by myself when it is back. */ limit: boolean; /** Trying again cannot help. */ final: boolean;
+  answered: boolean; /** When. */ at: string | null; picked: string[]; said: string; words: string; /** They went past it, so there is nothing of theirs to check. */ open: boolean; pending: boolean; problem: string | null; /** Claude is away, and I read it by myself when it is back. */ limit: boolean; /** Trying again cannot help. */ final: boolean;
 };
 /** `more`: what they gave me is too little to work from, so trying again would not help. */
 export type Stopped = { limit: boolean; more?: boolean; /** Neither would it for another reason. */ final?: boolean; message: string };
@@ -27,7 +27,7 @@ export type Look = { stage: string | null; found: number; /** The biggest list o
 /** A real job on the last page. `want`: null until they say. `reasons`: what may put them off, to tap. */
 export type Post = { id: string; url: string; company: string; title: string; about: string; reasons: string[]; want: boolean | null; why: string };
 /** Neither `ready` nor `unfinished`: nothing was good enough, and this is only the closest one. */
-export type First = { id: string; /** It took the place of one they said no to. */ next: boolean; /** What their reason may be when they say no to this one too. */ whyNot: string[]; ready: boolean; /** Good, but its CV is not finished. */ unfinished: boolean; n: string | null; company: string; title: string; place: string; pay: string; /** What the post says of a permit, when they need a sponsor there. */ permit: string | null; why: string | null; worry: string | null; cv: string | null; url: string; /** The best list with other jobs on it, and how many it has. */ others: { view: "best" | "stretch" | "weak"; count: number };
+export type First = { id: string; /** They have applied for it, so nothing here is left to do. */ sent: boolean; /** It took the place of one they said no to. */ next: boolean; /** What their reason may be when they say no to this one too. */ whyNot: string[]; ready: boolean; /** Good, but its CV is not finished. */ unfinished: boolean; n: string | null; company: string; title: string; place: string; pay: string; /** What the post says of a permit, when they need a sponsor there. */ permit: string | null; why: string | null; worry: string | null; cv: string | null; url: string; /** The best list with other jobs on it, and how many it has. */ others: { view: "best" | "stretch" | "weak"; count: number };
   /** What is written for it, what I am on now, and what stopped me. `yours`: the answers only they can give. */
   letter: boolean; /** Their form has no place for one, so there is none. */ letter_unasked: boolean; answers: number; yours: number; /** I read the CV as they would, and they would say no. */ weak: boolean; doing: string | null; stopped: Stopped | null; study: Pick<Evaluation, "checked" | "legitimacy"> | null };
 

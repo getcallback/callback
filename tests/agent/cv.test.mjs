@@ -342,6 +342,13 @@ test('a result in another currency, a share, and work on "our" system open a lin
   assert.deepEqual(left('Cut failover time from 47 minutes to 6 minutes', own[2], 'cut'), ['cut']);
   assert.deepEqual(left('Cut failover time from 47 minutes to 6 minutes in the yearly exercise done with the SRE team', own[2], 'cut', 'done'), []);
   assert.deepEqual(left('Cut failover time from 47 minutes to 6 minutes in the yearly exercise done with the vendor', own[2], 'done'), ['done']);
+  // My own rule asks for "Contributed to" where they say "Worked on", so it cannot be refused. Whom they worked under has to stay, and no bigger verb comes in.
+  const part = (line, source) => unprovenVerbs({ line, sourceLine: source, added: [line.split(' ')[0].toLowerCase()] }, [`- ${source}`]);
+  assert.deepEqual(part('Contributed to REST APIs in Node.js under the guidance of a senior developer', 'Worked on REST APIs in Node.js under guidance of senior developer'), []);
+  assert.deepEqual(part('Contributed to the billing mediation system for 2 mobile operators', 'Worked on the billing mediation system in Java for 2 mobile operators'), []);
+  assert.deepEqual(part('Contributed to REST APIs in Node.js', 'Worked on REST APIs in Node.js under guidance of senior developer'), ['contributed']);
+  assert.deepEqual(part('Built the billing mediation system for 2 mobile operators', 'Worked on the billing mediation system in Java for 2 mobile operators'), ['built']);
+  assert.deepEqual(part('Contributed to the billing mediation system', 'Sold the billing mediation system'), ['contributed']);
   assert.deepEqual(unprovenVerbs({ line: 'Took part in the Oracle to PostgreSQL migration', sourceLine: 'Oracle to PostgreSQL migration of the rating database, participated', added: ['took'] }, ['- Oracle to PostgreSQL migration of the rating database, participated']), []);
 });
 
@@ -597,6 +604,10 @@ test('after the last try a line I cannot prove comes off the page, and without a
   const plead = await said(draft(plea));
   assert.match(plead.heard[0], new RegExp(`"${plea}" is about their own permit`));
   assert.deepEqual([plead.page.includes(plea), plead.page.includes('downtime'), plead.left], [false, true, []]);
+  // A line that opens with a duty goes back with the reason, and only that line leaves the page when nothing better came. One they typed so stays.
+  const duty = await said(draft('Responsible for the visa sponsorship portal for 300 employers'));
+  assert.match(duty.heard[0], /"Responsible for the visa sponsorship portal for 300 employers" opens with a duty/);
+  assert.deepEqual([duty.page.includes('sponsorship portal'), duty.page.includes('downtime')], [false, true]);
   assert.doesNotMatch((await said(draft('Built the visa sponsorship portal for 300 employers'))).heard[0] ?? '', /own permit/);
   assert.doesNotMatch((await said(draft(plea), { wish: 'Say on it that I need visa sponsorship' })).heard[0] ?? '', /own permit/);
   const answered = 'I will move to Lisbon as soon as I have the job and the visa, about 3 months';

@@ -68,7 +68,7 @@ export function PayPart({ n, company, talk, named }: { n: string; company: strin
           {total && <div><dt className="text-xs text-quiet">{figures.some(({ covers }) => covers === "total") ? "Everything together, a year" : "A year, and they do not say what it covers"}</dt><dd className="font-medium tabular-nums">{sayMoney(total.low, currency!, total.high)}</dd></div>}
         </dl>
       )}
-      {nowLine && <div><h3 className="font-semibold">If they ask what you earn now</h3><p className="mt-1">&ldquo;{nowLine}&rdquo;</p><Copy text={nowLine} what="what to say about what you earn now" /></div>}
+      {nowLine && <div><h3 className="font-semibold">If they ask what you earn now</h3><p className="mt-1">&ldquo;{nowLine}&rdquo;</p><Copy text={nowLine} what="what to say about what you earn now" /><p className="mt-3">If you earn well for this kind of work, saying it can raise the offer, and can also cost you the talk. That is yours to decide, and I never write it.</p></div>}
       {law && <p>{law.says} That is the {law.law}, so you can ask them for the range. <Site href={law.url}>Read the rule</Site></p>}
       {figures.length > 0 && (
         <details className="border-y border-line" open={talk.sure !== "post"}>

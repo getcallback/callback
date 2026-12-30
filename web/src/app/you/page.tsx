@@ -81,7 +81,7 @@ export default async function YouPage() {
               <Link href="/you/cv" aria-label="Open your CV" className="press block aspect-[210/297] w-[160px] shrink-0 overflow-hidden rounded-paper bg-white shadow-paper hover:ring-2 hover:ring-accent/40 @two/page:w-[256px]"><CvPicture /></Link>
               <div className="min-w-0 text-sm">
                 <Link href="/you/cv" className="link flex min-h-11 items-center">Edit your CV</Link>
-                <Link href="/you/talk" className="link flex min-h-11 items-center">{ourTalk.lines?.length ? "New lines wait for your yes" : /open/.test(states) && /answered/.test(states) ? "Continue our talk about your work" : "Make it stronger"}</Link>
+                <Link href="/you/talk" className="link flex min-h-11 items-center">{ourTalk.lines?.length ? "New lines wait for your yes" : /open/.test(states) && /answered/.test(states) ? "Continue our talk about your work" : "Make it stronger in a short talk"}</Link>
                 <Link href="/you/profiles" className="link flex min-h-11 items-center">{profiles?.behind ? "Your CV has changed. Update your profiles" : profiles?.again ? `Paste ${profiles.again === 1 ? "one text" : `${profiles.again} texts`} again on your profiles` : "Use it on LinkedIn"}</Link>
               </div>
             </div>

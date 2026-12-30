@@ -10,7 +10,7 @@ const IN_MONTHS = { day: 12 / 365, week: 12 / 52, month: 1, quarter: 3, year: 12
 const LENGTH = /(?<!\b(?:notice|probation|trial|within|every|experience|least|minimum|min|more than|mindestens)\b[^.;,]{0,15})(?:\b(\d+)(?: ?(?:-|–|to|or|bis) ?(\d+))?|(?<=\b(?:for|of|lasts?|about) )an?)[\s-]*(?:\(\d+\)\s*)?(day|week|month|quarter|year)s?\b(?!\+| or (?:more|longer)|['’]?[^.;,(]{0,12}\b(?:notice|probation|trial|experience)\b)/gi;
 const NO_END = /\blong[- ]term\b|\bopen[- ]ended\b|\bindefinite|\bunbefristet/i;
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
-const LAST_DAY = new RegExp(String.raw`(?:\b(?:until|till|through|to|by|ends?|ending|bis)|[-–])(?: on| in| at| zum)?(?: the)?( end of)? (?:(\d{1,2})(?:st|nd|rd|th)?(?: of)? )?(${MONTHS.join('|')})[a-z]*\.?(?: (\d{1,2})(?:st|nd|rd|th)?(?!\d))?,?(?: (20\d\d))?\b`, 'gi');
+const LAST_DAY = new RegExp(String.raw`(?:\b(?:until|till|through|to|by|ends?|ending|bis|endet)|[-–])(?: on| in| at| zum| am)?(?: the)?( end of)? (?:(\d{1,2})(?:st|nd|rd|th)?(?: of)? )?(${MONTHS.join('|')})[a-z]*\.?(?: (\d{1,2})(?:st|nd|rd|th)?(?!\d))?,?(?: (20\d\d))?\b`, 'gi');
 const GERMAN = ['ein', 'zwei', 'drei', 'vier', 'fünf', 'sechs', 'sieben', 'acht', 'neun', 'zehn', 'elf', 'zwölf'];
 /** Each unit as posts shorten it or say it in German. */
 const UNITS = { day: 'tagen?', week: 'wks?|wochen?', month: 'mos?|mths?|monat(?:en?|s)?', year: 'yrs?|jahr(?:en?|es)?' };
@@ -18,6 +18,8 @@ const UNITS = { day: 'tagen?', week: 'wks?|wochen?', month: 'mos?|mths?|monat(?:
 /** The words with every number, unit and date as plain English has them: "1 yr" is 1 year, "sechs Monate" 6 months and "31.03.2027" 31 mar 2027. */
 const plainly = (words) => Object.entries(UNITS).reduce((text, [unit, others]) => text.replace(new RegExp(String.raw`(\d[\s-]*(?:\(\d+\)\s*)?)(?:${others})\b`, 'gi'), `$1${unit}s`), inDigits(words)
   .replace(new RegExp(String.raw`\b(${GERMAN.join('|')})(?:e[mnrs]?)? (?=tag|woche|monat|jahr)`, 'gi'), (_, n) => `${GERMAN.indexOf(n.toLowerCase()) + 1} `)
+  .replace(/(\d)\. (?=(?:jan|feb|mär|apr|mai|jun|jul|aug|sep|okt|nov|dez))/gi, '$1 ').replace(/\bmärz\b/gi, 'mar').replace(/\bmai\b/gi, 'may').replace(/\bokt(?:ober|\b)/gi, 'oct').replace(/\bdez(?:ember|\b)/gi, 'dec').replace(/\bende (?=[a-z]{3,9} 20\d\d\b)/gi, 'end of ')
+  .replace(/\bQ([1-4])[ /-]*(?=20\d\d\b)/gi, (_, quarter) => `${MONTHS[quarter * 3 - 1]} `)
   .replace(/\bhalf[- ](?:an? )?year\b|\bhalbe[ns]? jahr\b/gi, '6 months')
   .replace(/\bend of (?:the year )?(?=20\d\d\b)/gi, 'end of december ')
   .replace(/\b(20\d\d)-(\d\d)-(\d\d)\b/g, '$3.$2.$1')

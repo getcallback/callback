@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { callbackRoot } from "@/lib/callback";
-import { agent, givesAway, habits, kits, questions, readApplications, readPost } from "@/lib/agent/server";
+import { agent, didOf, givesAway, habits, kits, questions, readApplications, readPost } from "@/lib/agent/server";
 import type { Doubt, Kit } from "@/lib/agent/types";
 import { stillStand } from "@/lib/applications.mjs";
 import { isDay } from "@/lib/you/start.mjs";
@@ -23,10 +23,10 @@ async function doubts(text: string, kit: Kit, before: Doubt[] = [], question = "
   }
 }
 
-/** Save what the user changed in the letter, one answer, a message not sent yet, or the day of the interview, or say that they wrote to `person`. `no_show`: nobody came to it, and `false` takes that back. `from`: the words their window started from. `swap`: bring back what was there before I wrote it again. `lever`: leave their other offer out of the reply. */
+/** Save what the user changed in the letter, one answer, a message not sent yet, or the day of the interview, or say that they wrote to `person`. `no_show`: nobody came to it, and `false` takes that back. `from`: the words their window started from. `swap`: bring back what was there before I wrote it again. `lever`: leave their other offer out of the reply. `did_first`: what came of the small thing they did before they wrote to somebody there, and null takes it back. */
 export async function PATCH(req: Request, { params }: { params: Promise<{ n: string }> }) {
   const { n } = await params;
-  const body = await readJsonObject<{ letter?: unknown; question?: unknown; answer?: unknown; interview_on?: unknown; interview_at?: unknown; no_show?: unknown; swap?: unknown; lever?: unknown; message?: unknown; body?: unknown; from?: unknown; person?: unknown; sent?: unknown; promised?: unknown; done?: unknown }>(req);
+  const body = await readJsonObject<{ letter?: unknown; question?: unknown; answer?: unknown; interview_on?: unknown; interview_at?: unknown; no_show?: unknown; swap?: unknown; lever?: unknown; message?: unknown; body?: unknown; from?: unknown; person?: unknown; sent?: unknown; did_first?: unknown; promised?: unknown; done?: unknown }>(req);
   // All of it is here before the kit is read, so two windows that save at once are looked at one after the other.
   const [{ loadKit, saveKit, shareAnswer }, { keepEdit }, { markAgain }] = await Promise.all([kits(), habits(), agent<{ markAgain(n: string, root: string): unknown }>("untrue")]);
   if (/^\d{1,6}$/.test(n) && body?.interview_on !== undefined) {
@@ -53,6 +53,14 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ n: str
     } catch (err) {
       return NextResponse.json({ error: (err as Error).message }, { status: 404 });
     }
+  } else if (body?.did_first !== undefined) {
+    const { did, error } = await didOf(body.did_first, kit.evaluation?.try_first?.what);
+    if (error) return NextResponse.json({ error }, { status: 400 });
+    const now = saveKit(n, { did_first: did }, callbackRoot());
+    // A letter that says so is true from now on, or not any more. What an answer said with it before they took it back is a doubt again.
+    const [letter, ...answers] = await Promise.all([now.letter ? doubts(now.letter, now, now.letter_doubts) : undefined, ...(did ? [] : now.answers ?? []).map((a) => (a.answer ? doubts(a.answer, now, a.doubts, a.question) : []))]);
+    const added = (before: Doubt[] = [], found: Doubt[] = []) => [...before, ...found.filter((one) => !before.some((old) => JSON.stringify(old) === JSON.stringify(one)))];
+    saveKit(n, (kept) => ({ ...(kept.letter === now.letter && { letter_doubts: letter }), ...(!did && { answers: kept.answers?.map((a, i) => (a.answer === now.answers?.[i]?.answer ? { ...a, doubts: added(a.doubts, answers[i]) } : a)) }) }), callbackRoot());
   } else if (typeof body?.promised === "string") (await agent<{ keptPromise(n: string, what: string, done: boolean, root: string): unknown }>("reply")).keptPromise(n, body.promised, body.done === true, callbackRoot());
   else if (body?.lever === null) saveKit(n, ({ offer }) => ({ offer: offer && { ...offer, lever: undefined } }), callbackRoot());
   else if (typeof body?.message === "string" && typeof body.body === "string") {

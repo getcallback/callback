@@ -7,6 +7,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Empty } from "@/components/ui/note";
 import { send } from "@/components/you/post";
 import type { JobLink, JobLinks } from "@/lib/agent/types";
+import { cn } from "@/lib/cn";
 import { onDay } from "@/lib/interviews/words.mjs";
 import { toPaste } from "./alerts-screen";
 
@@ -37,6 +38,7 @@ function OneLink({ job: { id, url, site, title, company, place, posted, seen }, 
   const [passed, setPassed] = useState(no);
   const [problem, setProblem] = useState<string | null>(null);
   const name = `${title} at ${company}`;
+  const says = !passed ? "Not for me" : no ? "Bring it back" : "Undo"; // as on Jobs
   const pass = async () => {
     setPassed(!passed);
     const { error } = await send("/api/jobs/links", { id, passed: !passed }, "PUT");
@@ -47,15 +49,16 @@ function OneLink({ job: { id, url, site, title, company, place, posted, seen }, 
     <li className="text-sm wrap-anywhere">
       <p className={passed ? "text-quiet" : "font-medium"}>{title}</p>
       <p className="text-xs text-quiet">{company}, {place}</p>
-      {passed !== no && <p data-said className="mt-1">{passed ? "Not for you, so it is off this list." : "It is back on your list."}</p>}
+      {no && !passed && <p data-said className="mt-1">It is back on your list.</p>}
       {!passed && <p className="mt-1 text-xs text-quiet" suppressHydrationWarning>Posted {onDay(posted)}.{seen && ` It was still open ${onDay(seen)}.`}</p>}
-      {problem && <p role="alert" className="mt-1 text-problem">{problem}</p>}
+      {problem && <p role="alert" className="mt-1 font-medium text-problem">{problem}</p>}
       <div className="mt-1 flex flex-wrap items-center gap-x-6 max-strip:gap-x-3 max-strip:text-xs">
         {!passed && <>
           <a href={url} target="_blank" rel="noreferrer" aria-label={`Open on ${site}: ${name}`} className="link-alone gap-1">Open on {site} <ArrowUpRight aria-hidden className="size-4 max-strip:hidden" /></a>
           <a href="#add-job=post" onClick={() => { toPaste.link = url; }} aria-label={`Paste the post: ${name}`} className="link-alone">Paste the post</a>
         </>}
-        <Button size="sm" variant="ghost" className="-mx-3 max-strip:text-xs" aria-label={`${passed ? "Undo Not for me" : "Not for me"}: ${name}`} onClick={pass}>{passed ? "Undo" : "Not for me"}</Button>
+        {passed && !no && <p data-said>Not for you, so it is off this list.</p>}
+        <Button size="sm" variant={passed ? "secondary" : "ghost"} className={cn(!passed && "-mx-3 max-strip:text-xs")} aria-label={`${says}: ${name}`} onClick={pass}>{says}</Button>
       </div>
     </li>
   );

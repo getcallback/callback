@@ -1,6 +1,7 @@
 import type { AgentJob, Application, JobView } from "@/lib/agent/types";
 import { dayWords } from "../../lib/interviews/words.mjs";
 import { moneyAt, readPay, sayPay } from "../../lib/money.mjs";
+import { whenWords, worksOn } from "../../lib/new-there.mjs";
 import { ended } from "../../lib/typeset.mjs";
 
 /** What the list needs from a job. The rest is fetched when the job is opened. */
@@ -115,6 +116,12 @@ export function countOf(rows: Pick<JobRow, "view">[]): Jobs["counts"] {
   return counts;
 }
 
+/** Does a job with a higher score stand under one with a lower? They would wonder, so the list says why. */
+export const byMoreThanScore = (rows: Pick<JobRow, "score">[]) => rows.some(({ score }, i) => i > 0 && (score ?? 0) > (rows[i - 1].score ?? 0));
+
+/** How many of one view stand on its own list, also while only the start of it is here. The ones to ask somebody about first (`ask`) are on the first page instead. */
+export const lengthIn = (counts: Jobs["counts"], view: JobView, ask: Pick<JobRow, "view">[]) => (counts[view] ?? 0) - ask.filter((row) => row.view === view).length;
+
 /** What the first page of thousands of jobs has to bring: the start of every view, in its own order, and the job the address asks for. */
 export function startOf(rows: JobRow[], asked = ""): Jobs {
   const views = [...(["best", "later", "stretch", "passed", "applied"] as const).map((view) => rows.filter((row) => row.view === view)), ...restOf(rows).map((part) => part.rows)];
@@ -139,20 +146,27 @@ const hoursWords = (read: AgentJob["read"]) => (read?.hours ? HOURS[read.hours.k
 /** What became of a job counts for more than how well it fits. One that is over or looks fake has no score anywhere. */
 const OVER: Partial<Record<JobView, string>> = { closed: "Closed", fake: "Likely fake" };
 const DECIDED: Partial<Record<JobView, string>> = { passed: "You said no to it", applied: "You applied to it" };
+/** What I do not know about a job is no difference to another one, so what I know of only one of them is left out. */
+const [UNKNOWN, NO_NEWS] = ["I do not know it", "Nothing that I know of"];
 /** Jobs beside each other, in the rows a person decides on. A row where no post says anything is left out. */
-export function compareRows(jobs: Pick<AgentJob, "read" | "estimate" | "place" | "score" | "words" | "view">[]) {
-  const row = (name: string, says: (job: (typeof jobs)[number]) => string | null | undefined, notes: (job: (typeof jobs)[number]) => (string | null)[] = () => []) => ({ name, said: jobs.map(says), notes: jobs.map((job) => notes(job).filter((note) => note !== null)) });
+export function compareRows(jobs: Pick<AgentJob, "read" | "estimate" | "place" | "score" | "words" | "view" | "new_there" | "size">[]) {
+  const row = (name: string, says: (job: (typeof jobs)[number]) => string | null | undefined, notes: (job: (typeof jobs)[number]) => (string | null)[] = () => [], none = "Not stated") => ({ name, none, said: jobs.map(says), notes: jobs.map((job) => notes(job).filter((note) => note !== null)) });
+  // One is enough beside another job, and somebody who took over a team says most about it.
+  const news = ({ new_there: all = [] }: (typeof jobs)[number]) => all.find(({ kind }) => kind === "leader") ?? all[0];
   return [
     row("Score", ({ view, score }) => OVER[view] ?? score?.toFixed(1) ?? "Not read yet", ({ view, words, score }) => [OVER[view] || score === null ? null : DECIDED[view] ?? words]),
     row("Pay", ({ read }) => read?.pay, ({ read, estimate }) => [!read?.pay && estimate ? `My estimate: ${estimate}` : null]),
     row("Place", ({ place }) => place),
-    row("Level", ({ read }) => (typeof read?.min_years === "number" ? `${read.min_years} ${read.min_years === 1 ? "year" : "years"} or more` : null)),
-    row("What fits", ({ read }) => read?.top_reason),
-    row("What may not", ({ read }) => read?.top_worry),
+    row("Experience", ({ read }) => (typeof read?.min_years === "number" ? `${read.min_years}+ years` : null)),
+    row("Why it fits", ({ read }) => read?.top_reason),
+    row("Why it may not fit", ({ read }) => read?.top_worry),
+    row("You would work on", ({ read }) => read?.close_to && worksOn(read.close_to).replace(/^./, (first) => first.toUpperCase()), undefined, UNKNOWN), // the post does not say, or I have not studied it yet
+    row("New there", (job) => news(job)?.fact, (job) => { const one = news(job); return [one ? whenWords(one.when) : null]; }, NO_NEWS),
+    row("Size", ({ size }) => size, undefined, UNKNOWN),
     row("Contract", ({ read }) => contractWords(read)),
     row("Hours", ({ read }) => hoursWords(read)),
     row("Last day to apply", ({ read }) => read?.closes_on && dayWords(read.closes_on)),
-  ].filter(({ said, notes }) => said.some(Boolean) || notes.flat().length).map(({ name, said, notes }) => ({ name, cells: said.map((main, i) => ({ main: main || "Not stated", notes: notes[i] })) }));
+  ].filter(({ none, said, notes }) => (none === UNKNOWN || none === NO_NEWS ? said.filter(Boolean).length > 1 : said.some(Boolean) || notes.flat().length)).map(({ name, none, said, notes }) => ({ name, cells: said.map((main, i) => ({ main: main || none, notes: notes[i] })) }));
 }
 
 /** That the work is over within a year, as its row says it. */
@@ -165,6 +179,11 @@ export function figureOf({ pay, view, place, terms }: Pick<JobRow, "pay" | "view
   const words = endOf({ terms }) && read.per !== "year" ? sayPay(read.said, read.currency, read.per) : read.words; // nobody is paid for a year of work that ends before
   return `${upTo ? "up to " : ""}${words}${read.open ? " or more" : ""}`;
 }
+
+/** What stands around a number of years and names nothing that they are in. */
+const AROUND_YEARS = /^(?:years?|yrs?|of|experience|professional|relevant|total|overall|industry|work|working|hands|on|at|least|over|more|than|minimum|min|or|plus|to|and|but|only|about|the|a|in|for|they|it|ask|asks|asked|want|wants|wanted|need|needs|needed|required|you|your|cv|history|have|has|had|show|shows|say|says|is|are|not|enough|against|vs)$/i;
+/** "8+ years of experience", where the job asks for 8 (`asks`): its facts say that beside their own years. "5 years of Kafka" is about Kafka, and stays. */
+export const isOnlyYears = (line: string, asks: number | null) => /\b(?:years?|yrs?)\b/i.test(line) && (line.match(/\d+(?:\.\d+)?/g) ?? []).some((figure) => Number(figure) === asks) && (line.match(/\p{L}+/gu) ?? []).every((word) => AROUND_YEARS.test(word));
 
 export function postedWords(ageDays: number | null): string {
   if (ageDays === null) return "No date given";

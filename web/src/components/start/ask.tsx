@@ -8,7 +8,7 @@ import { Press } from "@/components/ui/press";
 import { cn } from "@/lib/cn";
 import { useCommand } from "@/lib/use-command";
 import { useDraft } from "@/lib/use-draft";
-import { aboutGoal, LOWEST_WHY, lowestPicks, noFigure, payIn } from "@/lib/you/asked-pay.mjs";
+import { aboutGoal, LOWEST_WHY, lowestPicks, namesPay, noFigure, payIn } from "@/lib/you/asked-pay.mjs";
 import type { Act } from "./first-meeting";
 import { notADay } from "./looking";
 import { Foot, InView, once } from "./room";
@@ -40,7 +40,7 @@ export const Line = ({ onSend, ...props }: Omit<React.ComponentProps<typeof Text
 );
 
 /** The ways to answer one question: tap, type or speak. `alone`: it is all there is on the page, so its buttons stand at the foot. `notes`: what I have to say about the answers, above those. `lowest`: asked under the pay as soon as there is one, so both figures take one page. */
-export function Ask({ q, lowest, busy, button, alone, notes, onAnswer, children }: { q: Question; lowest?: Question; busy: boolean; button: string; alone?: boolean; notes?: React.ReactNode; onAnswer: (answer: Answer) => ReturnType<Act>; children?: React.ReactNode }) {
+export function Ask({ q, lowest, busy, button, alone, notes, onAnswer, onSkip, children }: { q: Question; lowest?: Question; busy: boolean; button: string; alone?: boolean; notes?: React.ReactNode; onAnswer: (answer: Answer) => ReturnType<Act>; /** The way past it, when there is one. */ onSkip?: () => void; children?: React.ReactNode }) {
   // Kept in this browser like their words. On the last page Cancel puts it back, so there it is not.
   const [taps, setTaps] = useDraft(`first-${q.id}-taps`);
   const [here, setHere] = useState<string[] | null>(null);
@@ -75,7 +75,7 @@ export function Ask({ q, lowest, busy, button, alone, notes, onAnswer, children 
   const isPay = q.id === "pay" || q.id === "lowest";
   const goal = picked[0] ?? heard;
   // Once something is in it, it stays, also while they change the pay above it.
-  const under = lowest && (picked.length || said.trim() || lowest.answered || least.length || leastSaid.trim()) ? lowestPicks(payIn(goal, q.base ?? ""), least[0]) : null;
+  const under = lowest && (namesPay(picked, said) || lowest.answered || least.length || leastSaid.trim()) ? lowestPicks(payIn(goal, q.base ?? ""), least[0]) : null;
   const leastPicked = least.filter((value) => under?.some((option) => option.value === value)); // one of another pay is no answer to this one
   const remark = lowest ? aboutGoal(goal, q.guessed ?? [], q.base ?? "") : "";
   const [empty, setEmpty] = useState(false);
@@ -91,7 +91,7 @@ export function Ask({ q, lowest, busy, button, alone, notes, onAnswer, children 
     if (saved && lowest) { setLeastSaid(lowest.said); setLeastTaps(""); }
     if (saved === undefined) { setFrom(undefined); setLeastFrom(undefined); } // they have seen the other answer now, so the next press is meant
   };
-  const give = (tapped = leastPicked) => {
+  const give = (tapped = leastPicked, typed = leastSaid) => {
     if (busy) return;
     const cut = hasDay(q, picked[0]) && Boolean(dayBox.current?.validity.badInput);
     setHalf(cut);
@@ -100,7 +100,7 @@ export function Ask({ q, lowest, busy, button, alone, notes, onAnswer, children 
     const loose = isPay && !picked.length && noFigure(said);
     setVague(loose);
     if (cut || pay || loose) return;
-    if (given) void send({ picked, said, ...(hasDay(q, picked[0]) && { ends }), ...(lowest && { lowest: { picked: tapped, said: leastSaid, asked: lowest.ask, from: leastFrom } }) });
+    if (given) void send({ picked, said, ...(hasDay(q, picked[0]) && { ends }), ...(lowest && { lowest: { picked: tapped, said: typed, asked: lowest.ask, from: leastFrom } }) });
     else setEmpty(true);
   };
   const tap = (value: string) => {
@@ -116,7 +116,9 @@ export function Ask({ q, lowest, busy, button, alone, notes, onAnswer, children 
     if (on && !said.trim() && !leastSaid.trim()) give([value]);
   };
   const keys = useCommand(!busy && { id: "open", title: button, main: true, run: () => give() });
-  const buttons = <><Button disabled={busy} aria-keyshortcuts={keys} onClick={() => give()}>{button}</Button>{children}</>;
+  // With a pay above it, the second question is the one they skip. The pay stays.
+  const skip = onSkip && (() => (under && namesPay(picked, said) ? give(leastPicked, lowest!.said) : onSkip()));
+  const buttons = <><Button disabled={busy} aria-keyshortcuts={keys} onClick={() => give()}>{button}</Button>{skip && <Button variant="ghost" disabled={busy} onClick={skip}>Skip</Button>}{children}</>;
   return (
     <div data-asks={q.id} className="contents">
       {options.length > 0 && (

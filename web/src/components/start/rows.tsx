@@ -48,7 +48,7 @@ export function Rows({ step, rows, busy, notes, onAnswer, children }: { step: st
             <section key={q.id} data-asks={q.id}>
               <h2 id={q.id} className="font-semibold">{q.row ?? q.ask}</h2>
               {q.hint && <p id={`${q.id}-hint`} className="mt-1 text-pretty text-sm text-quiet">{q.hint}</p>}
-              {q.options.length > 0 && <div role="group" aria-label={q.ask} aria-describedby={q.hint ? `${q.id}-hint` : undefined} className={cn("mt-3 gap-2", step === "leads" ? "grid" : "flex flex-wrap")}>{q.options.map((option) => <Choice key={option.value} on={picked.includes(option.value)} many={q.many} disabled={busy} onClick={() => tap(option.value)}>{option.name}</Choice>)}</div>}
+              {q.options.length > 0 && <div role="group" aria-label={q.ask} aria-describedby={q.hint ? `${q.id}-hint` : undefined} className={cn("mt-3 gap-2", step === "leads" || q.id === "next:size" ? "grid" : "flex flex-wrap")}>{q.options.map((option) => <Choice key={option.value} on={picked.includes(option.value)} many={q.many} disabled={busy} onClick={() => tap(option.value)}>{option.name}{q.id === "next:size" && <span className="ml-1 text-sm font-normal text-quiet"> {option.about}</span>}</Choice>)}</div>}
               {hasDay(q, picked[0]) && <div className="mt-4"><LastDay q={q} box={dayBox} value={ends} half={half} onDay={(day) => { write(q, { ends: day }); setHalf(false); }} /></div>}
               {q.box && <div className="mt-3"><Line aria-label={q.ask} placeholder={q.box} value={said} readOnly={busy} onChange={(event) => write(q, { said: event.target.value })} onSend={() => void give()} /></div>}
             </section>

@@ -99,7 +99,7 @@ export function Menu({ drawn }: { drawn: boolean }) {
     const link = (event.target as Element).closest("a");
     if (link && !event.metaKey && !event.ctrlKey && !event.shiftKey) press(link.pathname);
   };
-  const mark = blocked || gone || brokeOff(work).length ? MARKS.stopped : news.length ? MARKS.ready : work.some((item) => item.status === "running") ? MARKS.working : null;
+  const mark = blocked || gone || brokeOff(work).length ? MARKS.stopped : news.length && path !== "/" ? MARKS.ready : work.some((item) => item.status === "running") ? MARKS.working : null;
   const says = useAccountSays();
   const more = useRef<HTMLDialogElement>(null);
   const router = useRouter();

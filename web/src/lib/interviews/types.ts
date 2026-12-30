@@ -1,4 +1,4 @@
-export type RoundId = "full" | "recruiter" | "recorded" | "test" | "dsa" | "coding" | "sql" | "build" | "debug" | "lld" | "depth" | "design" | "projects" | "manager" | "people" | "behaviour" | "pay";
+export type RoundId = "full" | "recruiter" | "recorded" | "test" | "dsa" | "coding" | "sql" | "build" | "debug" | "lld" | "withai" | "depth" | "design" | "projects" | "manager" | "people" | "behaviour" | "pay";
 /** `code`: they get an editor, in one of `languages`, and `language` is my pick. `tested`: what they write is run on tests. `starts`: it opens with the code on the screen, ready to fix. */
 export type Round = { id: RoundId; name: string; minutes: number; questions: number; about: string; listens: string[]; code?: boolean; tested?: boolean; starts?: boolean; language?: string; languages?: string[]; /** The jobs of the people who will be there, when their message said so and this is the round it is about. */ panel?: string[]; turned_down?: TurnedDown[] };
 /** Why someone else was turned down: one person's account, `by` whom and where. */
@@ -94,5 +94,5 @@ export type Exercise = { id: string | null; n: string | null; round: RoundId; sp
 export type Start = (round: RoundId, n: string | null, more?: { story?: string; write?: string }) => Promise<void>;
 
 /** What the lists need. The rest is fetched when a row is opened. */
-export type JobRow = { n: string; company: string; title: string; status: string; booked: boolean; date: string | null; time: string | null; there: string | null; /** The day of the last one they had, and the kind of round. */ met: string | null; round: RoundId | null; closed: boolean };
+export type JobRow = { n: string; company: string; title: string; status: string; booked: boolean; date: string | null; time: string | null; there: string | null; /** What Today says of another one at the same hour. */ clash: string | null; /** The day of the last one they had, and the kind of round. */ met: string | null; round: RoundId | null; closed: boolean };
 export type PastRow = { id: string; kind: "practice" | "real"; round: RoundId | null; title: string; n: string | null; company: string | null; at: string; score: number | null; verdict: Verdict | null; /** The questions they have answered. */ answers: number; /** The day it was over. */ ended: string | null; /** Over, and I have read what they said. */ done: boolean };

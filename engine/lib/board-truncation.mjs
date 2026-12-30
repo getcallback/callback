@@ -1,6 +1,7 @@
 // @ts-check
 // Whether a job board was read to its end, so that scan.mjs never counts half a board as a whole one.
 // A provider says so on the array it returns: `jobs.truncated = { reason, fetched?, total? }`, or an older mark of its own.
+import { cutText } from './cut-text.mjs';
 
 /**
  * @typedef {{ reason: string, fetched?: number, total?: number, away?: string[], source: string }} BoardTruncation  `away`: the parts of the open index that had nothing of today
@@ -63,6 +64,21 @@ export function boardTruncation(jobs) {
 export function markTruncated(jobs, reason, counts = {}) {
   /** @type {any} */ (jobs).truncated = { ...counts, reason };
   return jobs;
+}
+
+const LONGEST_FIELD = 5_000; // a post open in a hundred places names them in less
+
+/**
+ * A job as its board gave it, with no title, place or company longer than a real one. A site can put a megabyte of
+ * spaces in a title, and the checks that read it again and again would stand still on that one job.
+ *
+ * @template {Record<string, any>} T
+ * @param {T} job
+ * @returns {T}
+ */
+export function cutFields(job) {
+  for (const key of ['title', 'location', 'company']) if (job?.[key]?.length > LONGEST_FIELD && typeof job[key] === 'string') /** @type {any} */ (job)[key] = cutText(job[key], LONGEST_FIELD);
+  return job;
 }
 
 /**

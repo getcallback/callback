@@ -10,7 +10,8 @@ import { Note } from "@/components/ui/note";
 import { sends } from "@/components/ui/press";
 import { Takes } from "@/components/ui/takes";
 import type { Application, Kit, Person } from "@/lib/agent/types";
-import { pasteAt, pasteName, toWhom } from "@/lib/applications.mjs";
+import { pasteAt, pasteName, toMove, toWhom } from "@/lib/applications.mjs";
+import { onLeaving } from "@/lib/offers.mjs";
 import { useCommand } from "@/lib/use-command";
 import { atWords, Band, onDay, send, today } from "./band";
 import { Done } from "./done";
@@ -99,10 +100,11 @@ function Promised({ application: { n, company, promised } }: { application: Appl
 }
 
 /** An interview that is coming: when, who, and getting ready for it. */
-function Coming({ application, kit, practice, planned, main }: { application: Application; kit: Kit | null; practice: string | null; planned: boolean; main: boolean }) {
+function Coming({ application, kit, people, practice, planned, main }: { application: Application; kit: Kit | null; people: Person[]; practice: string | null; planned: boolean; main: boolean }) {
   const { n, company, interview_on: day, clash } = application;
   const met = kit?.met;
   const call = kit?.interview?.on === day ? kit?.interview : null;
+  const invited = toMove(application, kit);
   const [changing, setChanging] = useState(!day);
   // On the day itself they read, and no longer practise.
   const now = day === today();
@@ -114,7 +116,9 @@ function Coming({ application, kit, practice, planned, main }: { application: Ap
   const practise = <Link href={href} aria-keyshortcuts={keys} className={buttonVariants({ variant: green ? "primary" : "secondary" })}>{words}</Link>;
   return (
     <Band title={day ? `You meet ${company} ${onDay(day)}${call?.at ? ` at ${atWords(call.at, call.there)}` : ""}.` : `You have an interview with ${company}.`} why={day ? undefined : "Give me the day and I will remind you, and tell you when to thank them."}>
-      {clash && <Overlap clash={clash} />}
+      {/* The reply that waits above says it already. */}
+      {clash && !(application.owes && application.drafted) && <Overlap clash={clash} />}
+      {invited && <Write n={n} company={company} purpose="reply" people={people} received={invited} main={false} />}
       {call && <Meeting interview={call} />}
       {met && <p className="text-sm text-quiet">You met {new Intl.ListFormat("en").format(met.with) || "them"} {onDay(met.on)}.{kit?.review?.on !== met.on && <> <Link href={`/interviews?open=real&job=${n}`} className="link">Go over what they asked</Link></>}</p>}
       {changing && <DayForm n={n} day={day ?? ""} at={call?.at ?? ""} onSaved={() => setChanging(false)} />}
@@ -170,7 +174,7 @@ export function NextPart({ application, kit, people, practice, planned, saving, 
   // I write the reply right after I have read their message.
   const writing = /^(queued|running)$/.test(reading?.status ?? "");
   const answer = application.owes && (
-    <Band title={application.called ? `Confirm what you agreed with ${company}.` : WRITE.reply(company)} why={writing ? <p className="at-work">I am writing it now. <Takes seconds={30} /></p> : draft && application.clash ? `${application.clash.say}${application.clash.asked ? "" : " This reply does not, so change it before you send it."}` : undefined}>
+    <Band title={application.ask_letter ? `Ask ${company} for the offer in writing.` : application.called ? `Confirm what you agreed with ${company}.` : WRITE.reply(company)} why={writing ? <p className="at-work">I am writing it now. <Takes seconds={30} /></p> : draft && application.clash ? `${application.clash.say}${application.clash.asked ? "" : " This reply does not, so change it before you send it."}` : undefined}>
       {application.drafted && draft ? <Send key={draft.at} application={application} replies={kit?.replies} message={draft} people={people} main={!meeting} name={application.called ? "Your note after the call" : undefined} />
         : !writing && <Write n={n} company={company} purpose="reply" people={people} received={kit?.replies?.find((reply) => reply.kept && reply.answer)?.text} main={!meeting} />}
     </Band>
@@ -180,10 +184,11 @@ export function NextPart({ application, kit, people, practice, planned, saving, 
   const went = !coming && day && day <= today() ? day : application.met?.on;
   const named = status === "Interview" && !coming && <NextDay n={n} />;
   // Before the note to them, because what they promised goes into it. And after it, because the day they promised to write by is only asked there.
-  const goOver = went && kit?.review?.on !== went && <p className="text-sm"><Link href={`/interviews?open=real&job=${n}`} className="link">Go over what they asked</Link> while you still remember it.{now?.purpose === "thank_you" && " What you promised them then goes into this note."}</p>;
+  const goOver = went && status !== "Offer" && now?.purpose !== "withdraw" && kit?.review?.on !== went && <p className="text-sm"><Link href={`/interviews?open=real&job=${n}`} className="link">Go over what they asked</Link> while you still remember it.{now?.purpose === "thank_you" && " What you promised them then goes into this note."}</p>;
   const absent = !coming && application.may_be_no_show && <div className="-ml-4"><NoShow n={n} /></div>;
   const note = now && (
-    <Band title={WRITE[now.purpose](company)} why={now.why}>
+    <Band title={status === "Hired" ? `Tell ${company} that you will not start there.` : WRITE[now.purpose](company)} why={now.why}>
+      {status === "Hired" && kit?.offer && application.offer && onLeaving(kit.offer.clauses, application.offer.figures).map((quote) => <p key={quote} className="text-sm text-quiet">Their offer says &ldquo;{quote}&rdquo;</p>)}
       {goOver}
       {words}
       {/^(thank_you|chase)$/.test(now.purpose) && absent}
@@ -194,7 +199,7 @@ export function NextPart({ application, kit, people, practice, planned, saving, 
   const refused = Boolean(kit?.no_test) && status === "Assessment" && !coming && !answer && !note;
   const owed = application.promised.length > 0 && <Promised application={application} />;
   const noteFirst = Boolean(answer || coming || test || (now && now.purpose !== "chase"));
-  const comes = coming && <Coming application={application} kit={kit} practice={practice} planned={planned} main={meeting || (!first && (!test || Boolean(later)))} />;
+  const comes = coming && <Coming application={application} kit={kit} people={people} practice={practice} planned={planned} main={meeting || (!first && (!test || Boolean(later)))} />;
 
   return (
     <div className="space-y-6">
@@ -208,9 +213,9 @@ export function NextPart({ application, kit, people, practice, planned, saving, 
         : answer ? null
         : note ? note
         : refused ? <Refused n={n} company={company} saving={saving} onClose={onClose} />
-        : message && "stop" in message ? <Band title={message.out ? `You are done with ${company}.` : `${company} has not answered.`} why={message.stop}>{goOver}{named}</Band>
-        : person ? <Band title={`Now ${company} has to answer.`} why={`Only ${person.written ? "the" : "a"} message to ${person.name} is left for you.`}><a href="#follow-up" className={buttonVariants()}>{person.written ? "Read your message and send it" : "See who it is"}</a></Band>
-        : <Band title={owed ? `After that, ${company} has to answer.` : waiting && !goOver ? waitFor(message.on, company) : `Now ${company} has to answer.`} why={waiting ? (kit?.hear_by ? message.why : `If they do not answer by ${goOver ? onDay(message.on).replace(/^on /, "") : "then"}, I will help you write a short note.`) : "I will tell you when it is time to write."}>{goOver}{absent}{named}<a href="#wrote" onClick={toPaste} className={buttonVariants({ variant: "secondary" })}>{pasteName(company)}</a></Band>}
+        : message && "stop" in message ? <Band title={message.out ? `You are done with ${company}.` : `${company} has not answered.`} why={message.stop}>{goOver}{named}{!message.out && <Link href="/jobs" className={buttonVariants({ variant: "secondary" })}>See your best jobs</Link>}</Band>
+        : person ? <Band title={`Now ${company} has to answer.`} why={`Only ${person.written ? "the" : "a"} message to ${person.name} is left for you.`}><a href="#note" className={buttonVariants()}>{person.written ? "Read your message and send it" : "See who it is"}</a></Band>
+        : <Band title={owed ? `After that, ${company} has to answer.` : waiting && !goOver ? waitFor(message.on, company) : `Now ${company} has to answer.`} why={waiting ? (kit?.hear_by ? message.why : `If they do not answer by ${goOver ? onDay(message.on).replace(/^on /, "") : "then"}, I will help you write a short note.`) : "I will tell you when it is time to write."}>{goOver}{absent}{named}{!application.spoken && <a href="#wrote" onClick={toPaste} className={buttonVariants({ variant: "secondary" })}>{pasteName(company)}</a>}</Band>}
       {meeting && first}
       {now?.purpose === "new_time" && <Done title="You said that they did not come." path={`/api/applications/${n}`} method="PATCH" body={{ no_show: false }} />}
       {noteFirst && owed}

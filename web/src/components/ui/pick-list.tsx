@@ -6,6 +6,7 @@ import Link from "next/link";
 import { ArrowLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { glide } from "@/lib/glide.mjs";
+import { nowhere } from "@/lib/keep-focus";
 import { PAUSE_MS, rowFor, rowNamed } from "@/lib/list-keys.mjs";
 import { useSaid } from "@/lib/use-said";
 import { Fit } from "./fit";
@@ -179,8 +180,9 @@ export function PickList<Row extends { id: string; name?: string; company?: stri
   const opened = open ? chosenId ?? null : null;
   const was = useRef(opened);
   useEffect(() => {
-    if (was.current && !opened && document.activeElement === document.body) backTo(list.current!, was.current);
+    const row = was.current;
     was.current = opened;
+    if (row && !opened && nowhere()) requestAnimationFrame(() => { if (nowhere() && list.current) rowIn(list.current, row)?.focus({ preventScroll: true }); }); // a second Back can have put it somewhere since
   }, [opened]);
   const near = useEffectEvent(() => { for (const next of [rows[at + 1], rows[at - 1]]) if (at >= 0 && next) onNear?.(next.id); });
   useEffect(() => {

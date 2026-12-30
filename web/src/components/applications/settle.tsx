@@ -103,7 +103,7 @@ function Now({ s, save, onNoJob, children }: { s: Settling; save: Save; onNoJob:
   if (s.stage === "resign") {
     return (
       <Band title={late ? `Agree on a later start with ${company} first.` : s.visa ? `Resign from ${now!.company} once your visa is settled.` : s.check ? `Resign from ${now!.company} once the background check is done.` : by ? (by <= today() ? `Resign from ${now!.company} today.` : `Resign from ${now!.company} by ${longDay(by)}.`) : `Resign from ${now!.company} once both of you have signed.`} why={<>
-        {late ? `If you resign today, your last day is ${longDay(last!)}, and they want you on ${longDay(start!)}. Both letters are below.` : s.visa ? null : last && !by ? `If you resign today, your last day is ${longDay(last)}.` : start && by && s.check ? unnamed(`To start at ${company} on ${longDay(start)} after your full notice, you have to resign by ${longDay(by)}.`) : start && by ? unnamed(`That leaves time for your full notice before you start at ${company} on ${longDay(start)}.`) : null}{unpaid && !s.visa && ` If you resign today, ${unpaid}`} {s.wait}
+        {late ? `If you resign today, your last day is ${longDay(last!)}, and they want you on ${longDay(start!)}. Both letters are below.` : s.visa ? null : last && !by ? `If you resign today, your last day is ${longDay(last)}.` : start && by && s.check ? unnamed(`To start at ${company} on ${longDay(start)} after your full notice, you have to resign by ${longDay(by)}.`) : start && by ? unnamed(`That leaves time for your full notice before you start at ${company} on ${longDay(start)}.`) : null} {s.wait}{unpaid && !s.visa && ` If you resign today, ${unpaid}`}
       </>}>
         {late && agreed}
         {telling ? resigned : <div className="flex flex-wrap gap-2">

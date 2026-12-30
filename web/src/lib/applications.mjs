@@ -23,7 +23,7 @@ export const PAY_NOW = "what you earn now";
 export const leftUnsaid = (left) => `They also asked for ${new Intl.ListFormat("en").format(left)}, and this reply does not say it. ${left.includes(PAY_NOW) ? "You keep your pay private. " : ""}Add it yourself if you want them to know, or they may ask again.`;
 
 /** The address in "Noor Haddad <noor@kite.example>", or null. One that nobody reads is no address to write to. @param {string | null | undefined} from */
-export const addressIn = (from) => from?.match(/[^\s<>,;:"'()]+@[^\s<>,;:"'()]+\.[a-z]{2,}/i)?.[0].toLowerCase().replace(/^.*(?:no-?reply|do-?not-?reply|mailer-daemon|notifications?)[^@]*@.*$/, "") || null;
+export const addressIn = (from) => from?.match(/(?<![^\s<>,;:"'()@])[^\s<>,;:"'()@]+@[^\s<>,;:"'()@]+\.[a-z]{2,}/i)?.[0].toLowerCase().replace(/^.*(?:no-?reply|do-?not-?reply|mailer-daemon|notifications?)[^@]*@.*$/, "") || null;
 
 /** Their message to ask about now: the oldest that waits for a yes, so that a note about parking hides no interview. One behind a message that is saved was passed over long ago. @param {Reply[] | undefined} replies newest first */
 export function unsaved(replies = []) {
@@ -270,26 +270,26 @@ export function beforeApplying({ application, kit, ready, step = null, weighing 
   if (late) return { title: `${company} may have closed.`, why: `${lateWhy} Open the post before you ${ready ? "send anything" : "spend time on it"}.`, act: "post" };
   if (!ready) {
     if (found) return { title: "Check this before you spend time on it.", why: found, act: "choose" };
-    if (doubt || (score !== null && score < WORTH_APPLYING)) return { title: asks ? "As it stands, I would skip this one." : "I would skip this one.", why: `${score !== null && score < WORTH_APPLYING ? `It scores ${score.toFixed(1)}, and I would not apply to anything under ${WORTH_APPLYING.toFixed(1)}.` : "“The job” below says why."} You decide.`, act: "choose" };
+    if (doubt || (score !== null && score < WORTH_APPLYING)) return { title: asks ? "As it stands, I would skip this one." : "I would skip this one.", why: `${score !== null && score < WORTH_APPLYING ? `It scores ${score.toFixed(1)}. Under ${WORTH_APPLYING.toFixed(1)} I would pick one that fits better.` : "“The job” below says why."} You decide.`, act: "choose" };
     if (check && question && !kit?.cv && !kit?.letter) return { title: `${company} fits you, with one thing to ask first.`, why: question, act: "prepare", ask: question };
     if (!application.job_id) return { title: "I cannot read this post again.", why: "I have no link to it. Add the job once more with the text of its post, and I can write your CV for it.", act: "add" };
     const next = kit?.cv ? "Your CV is written. The letter and the answers come next." : kit?.letter ? "Your letter and answers are written. The CV comes next." : "I write the CV, the letter and the answers. You check all of it before you send anything.";
     return { title: score === null ? `Do you want to apply to ${company}?` : `${company} is worth applying to.`, why: next, act: "prepare" };
   }
   if (after) {
-    const reason = after.sent ? "Wait for their answer. A second application now makes you look unsure of what you want." : `${after.chosen ? `That is “${after.title}”.` : `“${after.title}” fits you better.`} Several at once make you look unsure of what you want.`;
+    const reason = after.sent ? "Wait for an answer, or two weeks without one. Some companies limit how many you may send." : `${after.chosen ? `That is “${after.title}”.` : `“${after.title}” fits you better.`} Some companies limit how many you may send.`;
     return { title: after.sent ? `You already applied to ${company}.` : after.chosen ? `You chose another job at ${company} first.` : `Send your best one to ${company} first.`, why: reason, act: "first" };
   }
   if (found) return { title: "Check this before you send it.", why: found, act: "doubt" };
   if (doubt && (kit?.evaluation?.decision === "Skip" || (score !== null && score < WORTH_APPLYING))) return { title: asks ? "As it stands, I would skip this one." : "I would skip this one.", why: whySkip(kit), act: "skip" };
   if (doubt) return question ? { title: "I would ask this before you send it.", why: question, act: "none", ask: question } : { title: "I would not send this one yet.", why: kit?.evaluation?.verdict ?? "“The job” below says why.", act: "none" };
-  if (asked?.back) return { title: `${asked.name ?? "The one you wrote to there"} answered.`, why: "Send your reply before you apply. Many companies only count a referral that comes first.", act: "back" };
-  if (asked?.wait) return { title: `Give ${asked.name ?? "them"} until ${asked.until}, then apply.`, why: `You wrote to ${asked.name ?? "someone there"} ${asked.when}. Many companies only count a referral that comes first.`, act: "none" };
-  if (application.weak) return { title: `Your application to ${company} needs a little more from you.`, why: "As it is now, I think they would say no. “Your CV” below says what is missing. Tell me what you can, and I write it again. Or send it as it is.", act: "better" };
+  if (asked?.back) return { title: `${asked.name ?? "The one you wrote to there"} answered.`, why: "Send your reply before you apply. Some companies only count a referral that comes first.", act: "back" };
+  if (asked?.wait) return { title: `Give ${asked.name ?? "them"} until ${asked.until}, then apply.`, why: `You wrote to ${asked.name ?? "someone there"} ${asked.when}. Some companies only count a referral that comes first.`, act: "none" };
+  if (application.weak) return { title: `Your application to ${company} needs a little more from you.`, why: "As it is now, I think they would say no. See what is missing, tell me what you can, and I write it again. Or send it as it is.", act: "better" };
   return { title: `Your application to ${company} is ready.`, why: written(kit, unanswered), act: "form" };
 }
 
-/** The days in which a note to somebody there still helps, as the agent counts them (`GIVE_THEM` in agent/network.mjs). @param {string} applied @param {string} today */
+/** The days in which I still offer a first note to somebody there, as the agent counts them (`GIVE_THEM` in agent/network.mjs). @param {string} applied @param {string} today */
 export const stillNew = (applied, today) => Date.parse(today) - Date.parse(applied) <= 3 * 86_400_000;
 
 const inPlay = (/** @type {Application} */ { stage }) => /^(applied|interview|offer)$/.test(stage);
@@ -305,6 +305,12 @@ export function pasteAt({ status, message, test, owes, person, interview_on: day
   if ((test && !kit?.test) || (next?.purpose === "reply" && next.on <= today && !owes)) return "top";
   return test || owes || person || (next && next.on <= today) ? "folded" : "open";
 }
+
+/**
+ * Another company has them at the hour of this interview, and nobody has asked for another one: what this one wrote about it, for the answer that asks. Null when there is nothing to ask, or no message to answer.
+ * @param {Pick<Application, "clash" | "owes" | "interview_on">} application @param {Kit | null} kit
+ */
+export const toMove = ({ clash, owes, interview_on: day }, kit) => (clash && !clash.asked && !owes && kit?.replies?.find((reply) => reply.kept && reply.interview?.on === day)?.text) || null;
 
 /** The groups of the list, in order. `rests`: nothing is left to do there, so it stays behind one button, which says it in these words. @type {{ id: string, title: string, rests?: string }[]} */
 const GROUPS = [
@@ -324,7 +330,7 @@ const GROUPS = [
 /** @param {Application} entry */
 function groupOf(entry) {
   const { stage, score, doubt, found, late, after, wrote, yours } = entry;
-  if (signed(entry) && !wrote) return "signed";
+  if (signed(entry) && !wrote && !entry.signed_with) return "signed";
   if (entry.signed_with && !yours) return "unsent";
   if (wrote || inPlay(entry)) return yours ? "yours" : "theirs";
   if (entry.no_answer) return "silent";
@@ -387,7 +393,7 @@ export function rowOf(entry, today, work = null) {
   // Their day runs also while the company has the word.
   if (stage === "offer") return say(waits?.on === "them" && !yours ? by && by >= today && !signed(entry) ? `They want to hear by ${answerWords(entry, new Date(`${today}T12:00`))}` : waits.since : by && !signed(entry) ? by >= today ? `Answer by ${answerWords(entry, new Date(`${today}T12:00`))}` : `They wanted to hear by ${midSentence(dayWords(by, new Date(`${today}T12:00`)))}` : waits?.since ?? null);
   if (wrote) return say(since);
-  if (day && stage === "interview" && (!message || ((owes || test) && day >= today))) return say(callWords(day, time, there), clash ? unnamed(`Overlaps with ${clash.company}`) : closing);
+  if (day && stage === "interview" && (!message || ((owes || test) && day >= today))) return say([callWords(day, time, there), clash?.sent && unnamed(clash.sent)].filter(Boolean).join(". "), clash && !clash.sent ? unnamed(`Overlaps with ${clash.company}`) : closing);
   if (inPlay(entry) && !yours) return say([waits ? since : next, postNews(entry.post_now)?.title.slice(0, -1)].filter(Boolean).join(". ") || null);
   if (inPlay(entry)) return say(!owes && due && due < today && message && "purpose" in message && message.purpose !== "reply" ? `Due since ${midSentence(dayWords(due, new Date(`${today}T12:00`)))}` : since);
   if (stage === "closed") return say(entry.no_answer ? null : next); // the group says it already

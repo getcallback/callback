@@ -37,6 +37,7 @@ import { followByHand, openQuestions, printAgain } from './questions.mjs';
 import { askNewest } from './newest.mjs';
 import { isOnline, NO_LINE } from './online.mjs';
 import { KEEPS_FAILING, leftToRead, toReadAgain } from './read-jobs.mjs';
+import { loadResearch, readLately } from './research.mjs';
 import { askEmployers, findEmployers, recheck, recheckApplied } from './recheck.mjs';
 import { run } from './run.mjs';
 import { lookForMail } from './saved-mail.mjs';
@@ -47,8 +48,9 @@ import { givesLess, isOnFiles, isOnIndex, partOf } from './sources.mjs';
 import { plus } from './timeline.mjs';
 import { isAway, lastCall, lookedAt, pauseNow, screenNow } from './today.mjs';
 import { aboutRows, rowsLeftOut } from './unread.mjs';
+import { wantedCompanies } from './wanted.mjs';
 import { checkBoards } from './watching.mjs';
-import { addWork, listWork, reasonFor, startWorker } from './work.mjs';
+import { addWork, listWork, morningGoesOn, reasonFor, startWorker, takeOverMorning } from './work.mjs';
 import { argsIn, carriedEnv, stableNodePath, systemdQuote } from '../web/src/lib/web-service.mjs';
 import { waitWords } from '../web/src/lib/when-back.mjs';
 
@@ -80,7 +82,7 @@ const LAST_DAY = /^Your last day at .* is today\.$/;
 export function alertText({ next, waiting = [], ready = [], newJobs = [], said = [], ask = null, away = false, signedOut = false }) {
   const [names, what] = ready.length ? [ready, 'ready for you to send'] : [newJobs, 'worth your time'];
   return [
-    (!CAN_WAIT.test(next.kind) || LAST_DAY.test(next.title)) && next.title,
+    ((!CAN_WAIT.test(next.kind) && !next.title.startsWith('You are waiting for ')) || LAST_DAY.test(next.title)) && next.title,
     ask,
     next.kind === 'ready' && next.closing && next.title,
     waiting.find((step) => step.kind === 'ready' && lastCall(step))?.title,
@@ -298,6 +300,19 @@ export function findMissingPeople(applications, root, limit = PEOPLE_EACH_MORNIN
   return bare.length;
 }
 
+const RESEARCH_EACH_DAY = 2;
+/** Read about a few of the companies they want, so that a new leader or a new team there is known in time. Each costs a part of their Claude plan, so there are none while something waits for it, and one that failed or that they stopped is left alone. */
+export function researchWanted(jobs, root, limit = RESEARCH_EACH_DAY) {
+  const work = listWork(root);
+  if (work.some(({ status }) => status === 'waiting')) return 0;
+  const mine = work.filter(({ kind }) => kind === 'research');
+  const today = mine.filter(({ input, addedAt }) => input?.auto && localToday(new Date(addedAt)) === localToday()).length;
+  const left = new Set(mine.filter(({ status }) => status !== 'done').map(({ subject }) => subject));
+  const due = limit > today ? wantedCompanies(jobs, root).filter(({ name }) => !left.has(name) && !readLately(loadResearch(name, root))).slice(0, limit - today) : [];
+  for (const { name } of due) addWork({ kind: 'research', subject: name, label: `${name}: research the company`, input: { auto: true } }, root);
+  return due.length;
+}
+
 /** Wait for the queue to empty: what I say about a job this morning has to hold after I have studied it. */
 async function settled(root, everyMs, forMs = 2 * 60 * 60_000) {
   for (let waited = 0; waited < forMs && listWork(root).some((item) => /^(queued|running)$/.test(item.status)); waited += everyMs) await new Promise((resolve) => setTimeout(resolve, everyMs));
@@ -321,9 +336,11 @@ export function runsNow(root = getCallbackRoot()) {
  */
 export async function morning(root = getCallbackRoot(), { look = lookOutside, start = startWorker, alert = showAlert, ask, everyMs = 5_000, asked, auto = !asked, since, tellOnly = false, step = () => {} } = {}) {
   const last = readJson(morningFile(root));
-  since = last?.untold?.since ?? since; // what an alert never told is still news, and is older
+  since = last?.untold?.since ?? (asked || tellOnly ? null : takeOverMorning(root)) ?? since; // what an alert never told is still news, and is older
   const began = since ?? new Date().toISOString();
   const problems = [];
+  /** Then the queue does the rest when Claude is back, because all I could write for now is older than what it finds. */
+  let searchWaits = false;
   const part = async (name, work) => {
     step(name);
     try {
@@ -331,9 +348,8 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
     } catch (err) {
       if (asked && (name === FINDING || (claudeIsAway(err) && !name.startsWith(LEARNING)))) throw err; // the queue says why, and goes on when Claude is back
       console.error(new Date().toISOString(), name, err);
-      // The search goes on in the queue: it waits there for Claude already, and without a connection it has not begun.
       const waits = name === FINDING && claudeIsAway(err);
-      if (waits && !listWork(root).some((item) => item.status === 'waiting' && /^(find|morning)$/.test(item.kind))) addWork({ kind: 'morning', subject: 'all', input: { auto: true } }, root);
+      if (waits) { searchWaits = true; morningGoesOn(root, began); }
       problems.push(`${name}: ${waits ? waitWords(whyAway(err)) : reasonFor(err)}`);
       return null;
     }
@@ -393,7 +409,7 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
   };
   const refused = ({ ids }) => listWork(root).some((item) => item.kind === 'prepare' && ids.includes(item.subject) && item.result?.stopped === true);
   const prepare = async (name, { most = PREPARE_EACH_MORNING, only } = {}) => {
-    if (await resting() || problems.some((line) => line.endsWith(KEEPS_FAILING))) return;
+    if (searchWaits || await resting() || problems.some((line) => line.endsWith(KEEPS_FAILING))) return;
     prepared.push(...await part(name, async () => prepareBest({ limit: Math.min(most, await room()), root, start, only })) ?? []);
   };
   /** Wait for the queue to empty. A job that its study said no to gives its place to the next one, the same morning. */
@@ -407,7 +423,7 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
   /** The best jobs side by side, before I write for any of them. Without it the order of the scores holds, so nothing in the morning stops for it. Inside the queue it must not wait for the queue. */
   let compared = false;
   const compare = async () => {
-    if (compared || await resting()) return;
+    if (compared || searchWaits || await resting()) return;
     compared = true;
     try {
       if (!toCompare(root, { again: !auto })) return;
@@ -441,6 +457,7 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
   if (!rests && !problems.some((line) => line.startsWith(FINDING))) {
     await part(`${LEARNING} how you write`, () => lookForHabits(root, ask && { ask }));
     await part(`${LEARNING} what you pass on`, () => lookForLimits(root, ask && { ask }));
+    if (auto && !away()) await part('Reading about the companies you want', async () => researchWanted(jobsNow(), root));
   }
   if (listWork(root).some((item) => item.status === 'queued' || item.status === 'waiting')) start(root);
   const at = new Date().toISOString();

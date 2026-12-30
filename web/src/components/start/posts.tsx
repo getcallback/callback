@@ -19,7 +19,7 @@ function One({ post, error, say }: Say & { post: Post }) {
       <div className="@sentence:flex @sentence:items-center @sentence:gap-6">
         <div className="min-w-0 flex-1">
           <h3 className="text-pretty font-medium"><a href={url} target="_blank" rel="noreferrer" className="link">{title}</a></h3>
-          <p className="text-pretty text-sm text-quiet">{[company, about].filter(Boolean).join(" · ")}</p>
+          <p className="text-pretty text-sm text-quiet">{[company, about].filter(Boolean).join(", ")}</p>
         </div>
         <div role="group" aria-label={`${title} at ${company}`} className="flex shrink-0 gap-2 @max-sentence:mt-3">
           <Choice on={want === true} onClick={() => say(want === true ? null : true)}>I want this</Choice>
@@ -28,9 +28,9 @@ function One({ post, error, say }: Say & { post: Post }) {
       </div>
       {want === false && (
         <div className="mt-4 animate-settle">
-          <p id={`why-${id}`} className="mb-2 text-sm text-quiet">What puts you off?</p>
+          <p id={`why-${id}`} className="mb-2 text-sm text-quiet">Why not?</p>
           <div role="group" aria-labelledby={`why-${id}`} className="mb-3 flex flex-wrap gap-2">{reasons.map((reason) => <Choice key={reason} on={why === reason} onClick={() => { setWords(""); say(false, why === reason ? "" : reason); }}>{reason}</Choice>)}</div>
-          <Line name={`post-${id}`} aria-label={`What puts you off about ${title} at ${company}? In your own words`} placeholder="In your own words" value={words} onChange={(event) => setWords(event.target.value)} onBlur={keep} onSend={keep} />
+          <Line name={`post-${id}`} aria-label={`Why not ${title} at ${company}? In your own words`} placeholder="In your own words" value={words} onChange={(event) => setWords(event.target.value)} onBlur={keep} onSend={keep} />
         </div>
       )}
       {error && <p role="alert" className="mt-3 text-sm font-medium text-problem">{error}</p>}

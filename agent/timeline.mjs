@@ -8,6 +8,7 @@ import { localToday } from '../engine/lib/local-today.mjs';
 import { countryCodeOf } from '../engine/providers/_country.mjs';
 import { clockAt, TEST_REPLY, unsaved, YES_REPLY } from '../web/src/lib/applications.mjs';
 import { dayWords as shortDay, midSentence } from '../web/src/lib/interviews/words.mjs';
+import { onlyPromises } from '../web/src/lib/money.mjs';
 import { readText } from './kits.mjs';
 
 /** A thank-you later than this reads as an afterthought. */
@@ -69,7 +70,7 @@ export const workingDayAfter = (day, countries) => {
   while (isDayOff(after, countries)) after = plus(after, 1);
   return after;
 };
-/** The day itself, or the working day after when nobody works on it: nobody reads a note on a Saturday. */
+/** The day itself, or the working day after when nobody works on it: LinkedIn counted 8% fewer replies than usual to notes sent on a Saturday. */
 const onWorkingDay = (day, countries) => workingDayAfter(plus(day, -1), countries);
 /** The day itself, or the last working day before it. */
 export const workingDayBy = (day, countries) => (isDayOff(day, countries) ? workingDayBy(plus(day, -1), countries) : day);
@@ -137,6 +138,12 @@ export const offerAnswered = (kit, entry) => sentSince(standing(kit, entry).sent
 /** The day they said yes to the offer as it is now, or null. A new version of it asks again. */
 export const saidYes = (kit, entry) => sentSince(standing(kit, entry).sent, kit.offer).findLast(({ notes }) => notes === YES_REPLY)?.date ?? null;
 
+/** They said that they want them, on the phone or in an email without a figure, and the offer itself has not come. */
+export function onlySaid(kit) {
+  const said = !kit?.offer && kit?.replies?.find((reply) => reply.kept && !reply.scam && reply.kind === 'offer');
+  return Boolean(said) && (Boolean(said.call) || onlyPromises(said.text));
+}
+
 /**
  * Who waits for whom, and since when, in the same words on every screen. Null when nobody does, or when I cannot know.
  * @param {{ status: string, entry?: object, kit?: object | null, applied: string, owes: boolean, wrote: boolean, been: boolean, test: object | null, answer_by: string | null, today: string }} input `applied`: the day they applied. The rest is as `nextStep` has it.
@@ -153,7 +160,8 @@ export function whoWaits({ status, entry, kit, applied, owes, wrote, been, test,
   const theyWrote = (reply) => `${how(reply)} ${when(wroteOn(reply))}`;
   if (wrote) return unsaved(kit.replies).answer ? you(theyWrote(unsaved(kit.replies))) : null;
   const answered = word && sentSince(sent, word).length > 0;
-  if (at === 'offer') {
+  // An offer on the phone that asks for nothing comes in writing next, so that is their turn.
+  if (at === 'offer' && (owes || !onlySaid(kit))) {
     const { word: about } = besideOffer(kit, entry, false);
     const theirs = kit?.offer && !(kit.offer.at <= about?.at) ? kit.offer : about;
     const on = kit?.interview_on;
@@ -195,12 +203,27 @@ export function mayBeNoShow(kit, today, now = Date.now(), entry = undefined) {
 /** They took the interview off, or did not come, and have named no new day. */
 export const calledOff = (kit) => Boolean(noShow(kit) || (!kit?.interview_on && kit?.replies?.find(({ interview }) => interview)?.interview.off));
 
+/** The ways a post says that nobody should write about an application, in English and in German. */
+const NO_NOTES = [
+  /\b(?:do not|don['’]t|refrain from|avoid)\s+(?:directly\s+)?(?:(?:call|phone|visit)(?:ing)?(?:,|\s+or|\s+and)*\s+)*(?:contact|e-?mail|messag|writ|follow(?:ing)?[ -]up|reach(?:ing)? out|chas)\w*[^:]{0,50}?\b(?:us|hiring (?:manager|team)s?|our (?:team|office|staff|hr)|(?:about|regarding|concerning) (?:[\w']+ ){0,4}application)\b/i,
+  /\b(?:do not|don['’]t) follow up\b/i,
+  /\bno (?:(?:phone )?calls?(?:,|\s+or|\s+and)*\s+)?(?:e-?mails?|follow[ -]?ups?|(?:status )?(?:enquir|inquir)(?:y|ies))\b[^:]{0,40}\bplease\b|\bplease,? no (?:(?:phone )?calls?(?:,|\s+or|\s+and)*\s+)?(?:e-?mails?|follow[ -]?ups?|(?:status )?(?:enquir|inquir)(?:y|ies))\b/i,
+  /\bvon\s+(?:[\p{L}-]+\s+){0,3}(?:rück|nach)fragen\b.{0,80}?\b(?:abzusehen|ab)\s*$/iu,
+  /\bauf\s+(?:[\p{L}-]+\s+){0,3}(?:rück|nach)fragen\b.{0,60}?\bverzichten\b|\bverzichten\b.{0,30}\bauf\s+(?:[\p{L}-]+\s+){0,3}(?:rück|nach)fragen\b/iu,
+  /\bbitte keine\s+(?:[\p{L}-]+\s+){0,2}(?:rück|nach)fragen\b/iu,
+  /\b(?:kontaktier|schreib)(?:e|t|en)(?:\s+sie)?\s+uns\s+(?:bitte\s+)?nicht\s*$/iu,
+];
+/** It is said to agencies, only about the phone, or only for some time or some people. */
+const NOT_THEM = /\b(?:agenc|staffing|headhunt|third[- ]part|vendor|unsolicited|recruit(?:ment|ing) (?:firm|compan|partner|consult)|recruiters\s*[:,]|personal(?:vermittl|dienst|berat)|vermittl|agentur|dienstleist)|\b(?:telephone|telefonisch\w*|whatsapp|before|until|unless|bevor|bis)\b|\b(?:if you are|wenn sie)\b/i;
+/** Does the post say plainly that they want no notes about an application? A line about agencies can stand in the sentence before. */
+export const wantsNoNotes = (post) => String(post ?? '').split(/[.!?]+(?:\s|$)|\n+/).some((said, i, all) => NO_NOTES.some((way) => way.test(said.trim())) && !NOT_THEM.test(`${all[i - 1] ?? ''} ${said}`));
+
 /**
  * The next message to send, with the day for it, or why there is none.
- * @param {{ status: string, entry?: object, kit?: object | null, offer?: { by: string | null } | null, today: string }} input `entry` from `cadence`. `offer`: the one in their hand that they told me to mention to this company, with the day they have to answer it.
+ * @param {{ status: string, entry?: object, kit?: object | null, offer?: { by: string | null } | null, today: string, post?: () => string | null }} input `entry` from `cadence`. `post`: the text of the post I saved, read only when a follow-up would come next. `offer`: the one in their hand that they told me to mention to this company, with the day they have to answer it.
  * @returns {{ purpose: 'follow_up' | 'thank_you' | 'new_time' | 'chase' | 'reply' | 'withdraw' | 'sooner', on: string, why: string, by?: string } | { stop: string, out?: true } | null} `out`: they took another job.
  */
-export function nextMessage({ status, entry, kit, offer = null, today }) {
+export function nextMessage({ status, entry, kit, offer = null, today, post = () => null }) {
   const at = status.toLowerCase();
   const { sent, word, owes } = standing(kit, entry);
   const last = sent.at(-1)?.date ?? null;
@@ -220,8 +243,9 @@ export function nextMessage({ status, entry, kit, offer = null, today }) {
   if (missed && !sentSince(sent, missed).length && today < plus(dayOf(missed.at), 7)) return { purpose: 'new_time', on: dayOf(missed.at), why: 'Nobody came, and that can have many reasons. If there is no word from them in your mail, ask kindly for a new time.' };
   if (at === 'applied') {
     if (sooner ?? promise) return sooner ?? promise;
-    if (entry?.nextFollowupDate) return { purpose: 'follow_up', on: onWorkingDay(entry.nextFollowupDate, there), why: sent.length ? 'This is the second and last one. After it, stop there.' : 'A week is long enough to wait. Send a short note with something new in it.' };
-    return sent.length ? { stop: `You have written ${sent.length === 1 ? 'once' : `${sent.length} times`} with no answer. Stop there, and spend your time on the next one.` } : null;
+    if (entry?.nextFollowupDate && wantsNoNotes(post())) return { stop: 'Their post asks people not to write to them, so wait for their answer.' };
+    if (entry?.nextFollowupDate) return { purpose: 'follow_up', on: onWorkingDay(entry.nextFollowupDate, there), why: sent.length ? 'This is the second and last one. After it, stop there.' : 'If an answer comes, it mostly comes within two weeks. A short note with something new may help.' };
+    return sent.length ? { stop: `You have written ${sent.length === 1 ? 'once' : sent.length === 2 ? 'twice' : `${sent.length} times`} with no answer. Stop there. Once they have been silent for a month I put it under “No answer”, and it comes back if they write.` } : null;
   }
   // What they wrote last starts the count again: a week for them to act on it, then the engine's days, and an end.
   const heard = word ? wroteOn(word) : null;
@@ -247,8 +271,9 @@ export function nextMessage({ status, entry, kit, offer = null, today }) {
     // On the day itself, an answer about the time or the place is no thank-you.
     const after = sent.filter(({ date, notes }) => date > day || (date === day && (!notes || notes === THANKS || (notes === AFTER_CALL && round === 'recruiter'))));
     const alone = round === 'recorded'; // nobody was in the room to thank
-    if (!alone && !after.length && today <= plus(day, THANKS_WITHIN)) return { purpose: 'thank_you', on: day, why: `${today <= plus(day, 1) ? 'Send it within a day.' : 'A few days later is still fine.'} Name one thing you talked about.` };
+    if (!alone && !after.length && today <= plus(day, THANKS_WITHIN)) return { purpose: 'thank_you', on: day, why: today <= plus(day, 1) ? 'Send it within a day.' : 'A few days later is still fine.' };
     return sooner ?? promise ?? (kit.test?.sent > day ? askTest() : ask(day, after, 'You can ask for news after an interview.', week));
   }
+  if (at === 'offer' && onlySaid(kit) && !owes) return promise ?? ask(heard, sentSince(sent, word), 'They told you that they want to hire you, and the offer has not come in writing. Ask for it.', week);
   return null;
 }

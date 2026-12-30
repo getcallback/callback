@@ -89,6 +89,12 @@ test("a no to the very first job brings the next best one, and taking it back br
   assert.deepEqual((await first()).slice(1), [true, false, false], "what is left is only the closest there is");
   await say("Fernhill", false);
   assert.deepEqual(await first(), ["Fernhill", false, true, false]);
+  const sent = async () => (await (await GET()).json()).first.sent;
+  assert.equal(await sent(), false);
+  const tracker = path.join(root, "data", "applications.md");
+  writeWhole(tracker, `| # | Date | Company | Role | Score | Status | PDF | Report | Notes |\n|---|---|---|---|---|---|---|---|---|\n| 1 | ${now.slice(0, 10)} | Fernhill | Backend Engineer | 4.8/5 | Applied | | | |\n`);
+  assert.equal(await sent(), true, "once it has gone out, its page is over and Today says what comes next");
+  rmSync(tracker);
   for (const [, company] of jobs) await say(company, true);
   assert.equal(await first(), true, "with no job left the page says that, and not that I am still getting one ready");
 });

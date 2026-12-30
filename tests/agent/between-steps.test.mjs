@@ -57,7 +57,7 @@ async function company(name) {
     async wrote(kind, made = {}) {
       count += 1;
       mock.timers.setTime(Date.now() + 60_000); // no two at the same moment
-      await answerReply(n, loadKit(n, root), () => {}, { text: `Hello, here is the next step. ${count}` }, async ({ schema }) => (schema.properties.body ? { subject: null, body: 'Hello,\n\nThank you for writing.\n\nTara' } : { ...NOTHING, kind, ...made }));
+      await answerReply(n, loadKit(n, root), () => {}, { text: `Hello, here is ${kind === 'offer' ? 'your offer, attached' : 'the next step'}. ${count}` }, async ({ schema }) => (schema.properties.body ? { subject: null, body: 'Hello,\n\nThank you for writing.\n\nTara' } : { ...NOTHING, kind, ...made }));
       const [reply] = loadKit(n, root).replies;
       const { status } = await find();
       if (reply.kept) return;
@@ -78,7 +78,7 @@ async function company(name) {
       const says = [...[screen.next, ...screen.waiting].filter((step) => step.company === name).map((step) => step.title), ...asks].map((line) => line.replaceAll(name, 'X').replace(/ \d+ [A-Z][a-z]+(?= at)/g, ''));
       if (process.env.SHOW) console.log(`${new Date().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}  ${name.padEnd(14)} ${says.join(' | ') || 'Nothing.'}\n${' '.repeat(29)}${entry.next}. ${entry.waits?.line ?? ''}`);
       assert.deepEqual(says, expected, new Date().toDateString());
-      if (says[0] && !/^Ask/.test(says[0])) assert.equal(alertText(screen), screen.next.title, 'the alert says what Today says first');
+      if (says[0] && !/^(?:Ask|You are waiting for)/.test(says[0])) assert.equal(alertText(screen), screen.next.title, 'the alert says what Today says first');
       return entry;
     },
   };

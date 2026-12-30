@@ -18,7 +18,7 @@ import { isLetterLabel, isResumeLabel } from "./resume-label.mjs";
 import { cvUploadFile } from "./upload-name.mjs";
 import { assertSafeApplyUrl, installApplyEgressGuard, isUnsafeApplyUrlError, isBlockedNavigation, UnsafeApplyUrlError } from "./url-guard.mjs";
 import { rootFile } from "../core/code-root.mjs";
-import { unsupportedInAppAts } from "./unsupported-ats.mjs";
+import { isJobBoard, unsupportedInAppAts } from "./unsupported-ats.mjs";
 import { readHandoffHosts } from "./handoff-hosts.mjs";
 import { markSessionHandedOff, shouldPruneSession } from "./session-retention.mjs";
 
@@ -144,17 +144,29 @@ export function looksLikeApplicationForm(form: ExtractedForm): boolean {
   return true;
 }
 
+/** Whose page this is, without the part in front: "www.example.com" and "forms.example.com" are of one company. A frame that the page writes itself is its own. */
+function siteOf(url: string): string {
+  const parts = URL.canParse(url) ? new URL(url).hostname.split(".") : [];
+  // Everybody can have a name under "co.uk" and "com.au", so there the part before it counts too.
+  return parts.slice(/^(?:com?|net|org|ac|edu|gov|gob)$/.test(parts.at(-2) ?? "") && parts.at(-1)!.length === 2 ? -3 : -2).join(".");
+}
+const isOwn = (url: string, page: string) => !siteOf(url) || siteOf(url) === siteOf(page);
+/** The site a form is on, when it is neither the one of the post nor a job board I know: they decide whether it gets their details. */
+export const otherSite = async (form: string, post: string) => (isOwn(form, post) || (await isJobBoard(form)) ? null : new URL(form).hostname.replace(/^www\./, ""));
+
 /** Career sites often embed the form in an <iframe>, and the main frame then has 0 fields. Extract from EVERY frame and
- *  keep the richest one. */
+ *  keep the richest one. A form for the job on the page itself or on a job board comes before any frame of a site I do not know, such as an advertisement. */
 async function pickFormFrame(page: Page, known?: ApplyField[]): Promise<{ frame: Frame; form: ExtractedForm }> {
-  let best: { frame: Frame; form: ExtractedForm } = {
+  let best: { frame: Frame; form: ExtractedForm; trusted: boolean } = {
+    trusted: false,
     frame: page.mainFrame(),
     form: { title: "", url: page.url(), fields: [] },
   };
   for (const fr of page.frames()) {
     try {
       const form = await extractForm(fr, known);
-      if (form.fields.length > best.form.fields.length) best = { frame: fr, form };
+      const trusted = surelyApplicationForm(form) && (isOwn(fr.url(), page.url()) || (await isJobBoard(fr.url())));
+      if (trusted === best.trusted ? form.fields.length > best.form.fields.length : trusted) best = { frame: fr, form, trusted };
     } catch {
       /* detached frame, or closed to us: skip it */
     }
@@ -271,6 +283,18 @@ export const leaveDialogs = (context: BrowserContext, page: Page) => context.on(
   if (!theirs) void (dialog.type() === "beforeunload" ? dialog.accept() : dialog.dismiss()).catch(() => {});
 });
 
+/** A page, or an advertisement in it, whose own script never ends answers nothing, and many of my steps would wait for it for ever. So it is closed when it said
+ *  nothing for so many looks, and each step hears of that. A window that is theirs stays: they can close it themselves. */
+export function closeWhenSilent(context: BrowserContext, page: Page, every = 5_000, looks = 12): void {
+  let owed = 0;
+  const look = setInterval(() => {
+    if (page.isClosed() || [...SESSIONS.values()].some((s) => s.page === page && s.handedOff)) return clearInterval(look);
+    if (owed++) return void (owed > looks && context.close().catch(() => {}));
+    void Promise.all(page.frames().map((frame) => frame.evaluate("1").catch(() => {}))).then(() => { owed = 0; });
+  }, every);
+  look.unref();
+}
+
 export async function openSession(url: string, onPageOpen?: () => void): Promise<OpenedApplySession | UnsupportedApplySession> {
   // Read apply.handoff_hosts once, before any window opens: a broken profile throws here with nothing to clean up,
   // and every later check in this session uses the same list.
@@ -292,6 +316,7 @@ export async function openSession(url: string, onPageOpen?: () => void): Promise
   }));
   const page = await context.newPage();
   leaveDialogs(context, page);
+  closeWhenSilent(context, page);
   const abort = async (code: string): Promise<never> => {
     await context.close().catch(() => {});
     if (SESSIONS.size === 0) scheduleIdleClose();
@@ -608,7 +633,8 @@ async function findAgain(s: Session, fields: ApplyField[]): Promise<void> {
   const there = await s.frame.locator("[data-co-field]").evaluateAll((all) => all.map((el) => el.getAttribute("data-co-field"))).catch((): (string | null)[] => []);
   if (fields.every(({ id }) => there.includes(id))) return;
   const { frame } = await pickFormFrame(s.page, fields);
-  if (await unsupportedInAppAts(frame.url(), { handoffHosts: s.handoffHosts })) return;
+  // They have seen these answers for the site I read, and for no other.
+  if (!isOwn(frame.url(), s.frame.url()) || await unsupportedInAppAts(frame.url(), { handoffHosts: s.handoffHosts })) return;
   s.frame = frame;
   if (s.wall) await blockSending(s.id);
 }
@@ -756,8 +782,9 @@ export async function fillSession(
     if (meta.type === "file") continue; // handled above
     // NEVER agree for the person, by a tick, a choice or a press. The planner flags these too, this is the guarantee.
     // Among boxes to tick, the ones that agree are left out one by one below, and the others stay possible.
-    const asked = meta.type === "checkbox" ? { ...meta, options: meta.options?.filter((option) => !asksConsent(option)) } : meta;
-    if (/^(?:checkbox|radio|select)$/.test(meta.type) && asksToAgree(asked)) {
+    // A page can write other words at a box since I read it, so it is read once more.
+    const agrees = (one: ApplyField) => asksToAgree(one.type === "checkbox" ? { ...one, options: one.options?.filter((option) => !asksConsent(option)) } : one);
+    if (/^(?:checkbox|radio|select)$/.test(meta.type) && (agrees(meta) || (await extractForm(s.frame, fieldsMeta).catch(() => null))?.fields.some((now) => now.id === fid && agrees(now)))) {
       steps.push({ fieldId: fid, ok: false });
       continue;
     }

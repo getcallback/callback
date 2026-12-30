@@ -88,11 +88,11 @@ const makerOf = ({ userAgent, vendor = "" }) => (/Firefox\//.test(userAgent) ? n
 
 /** Where the sound goes, in a line. `way`: "mac", "computer", "getting" (the parts for that are not here yet) or "online". */
 export function whereWords(way, browser) {
-  if (way === "mac") return "The sound stays on this Mac.";
-  if (way === "computer") return "The sound stays on this computer.";
-  if (way === "getting") return "The sound stays on this computer. The first time, it has to get the parts for that, which takes about a minute.";
+  if (way === "mac") return "Your voice stays on this Mac.";
+  if (way === "computer") return "Your voice stays on this computer.";
+  if (way === "getting") return "Your voice stays on this computer. The first time you speak, I need about a minute to set that up.";
   const maker = makerOf(browser);
-  return maker === "Apple" ? "The sound stays on this computer if it knows your language. If not, it goes to Apple." : maker ? `The sound goes to ${maker}, which turns it into words.` : "";
+  return maker === "Apple" ? "Your voice stays on this computer if it knows your language. If not, it goes to Apple." : maker ? `Your voice goes to ${maker}, which turns it into words.` : "";
 }
 
 /** What went wrong, by the name browsers have for it. */

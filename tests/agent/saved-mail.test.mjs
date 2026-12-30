@@ -14,6 +14,12 @@ const { loadApplications } = await import('../../agent/applications.mjs');
 const { loadKit, saveKit, writeWhole } = await import('../../agent/kits.mjs');
 const { chooseFolder, leaveFolder, lookForMail, mailFolder, readEarlier, readSaved, savedFile, settleSaved } = await import('../../agent/saved-mail.mjs');
 const { morning } = await import('../../agent/morning.mjs');
+const { setStatus } = await import('../../agent/status.mjs');
+const { answerQuestion, takeBack } = await import('../../agent/questions.mjs');
+const { answerReply } = await import('../../agent/reply.mjs');
+const { isSurely } = await import('../../agent/goto.mjs');
+const { todayNow } = await import('../../agent/today.mjs');
+const { newsIn } = await import('../../web/src/lib/work-result.mjs');
 const { listWork, removeWork } = await import('../../agent/work.mjs');
 test.after(() => rmSync(base, { recursive: true, force: true }));
 
@@ -147,6 +153,57 @@ test('only an email that a company sent goes on by itself, not one that somebody
   assert.deepEqual([shown()['both.html'].asks, shown()['both.html'].alert], [true, undefined]);
 });
 
+const NO = 'Hi Tara,\nUnfortunately we will not be moving forward with your application.\nOakline Health';
+/** Save a no from this sender, let me read it, and look at Today. */
+const noFrom = async (save, name, from) => {
+  save(name, eml(from, 'Your application to Oakline Health', NO));
+  await readSaved(root);
+  const [work] = asked('reply').filter(({ input }) => input.text.includes(from));
+  const said = { interview: null, test: null, hear_by: null, asks: [], answer: false, kind: 'rejection', meaning: 'They said no.', quote: 'we will not be moving forward' };
+  const result = await answerReply(work.subject, loadKit(work.subject, root), () => {}, work.input, async () => said);
+  const now = () => { const applications = loadApplications(root); const { next, waiting, questions } = todayNow({ applications, jobs: [] }, root); const { status, heard, took_back } = applications.find(({ company }) => company === 'Oakline Health'); return { status, heard, took_back, steps: [next, ...waiting].filter(({ company }) => company === 'Oakline Health').map(({ kind }) => kind), asks: questions.filter(({ company }) => company === 'Oakline Health') }; };
+  return { now, news: newsIn([{ ...work, status: 'done', endedAt: new Date().toISOString(), result }]).map(({ say, href, label }) => [say, href, label]) };
+};
+
+test('a no from somebody who only has the name of the company changes nothing: Today says who it is, and one press answers', async () => {
+  const save = fresh('Stranger');
+  const { n } = loadApplications(root).find(({ company }) => company === 'Oakline Health');
+  saveKit(n, { replies: [], messages: [] }, root);
+  const { now, news } = await noFrom(save, 'evil.eml', 'Oakline Health Careers <no-reply@evil.example>');
+  const { status, steps, asks: [ask] } = now();
+  assert.deepEqual([status, steps.includes('wrote'), news], ['Interview', false, []], 'it is said once, as the question');
+  assert.equal(ask.what, '“Oakline Health Careers” says no from an address I do not know: no-reply@evil.example.');
+  assert.deepEqual(ask.choices.map(({ say }) => say), ['It is a no', 'Not from them']);
+  await answerQuestion(ask.id, { value: 'no' }, root);
+  assert.deepEqual([now().status, now().asks, now().steps.includes('wrote'), loadKit(n, root).replies[0].posed, now().heard], ['Interview', [], false, true, null], 'and the lists do not say that the company wrote');
+  await takeBack(ask.id, root);
+  await answerQuestion(ask.id, { value: 'yes' }, root);
+  assert.deepEqual([now().status, now().asks], ['Rejected', []]);
+  await takeBack(ask.id, root);
+  assert.deepEqual([now().status, now().asks.length], ['Interview', 1]);
+  await setStatus(root, '--report', n, 'Offer');
+  assert.equal(now().took_back, false, 'and nobody took an offer back');
+  await setStatus(root, '--report', n, 'Interview');
+  saveKit(n, { replies: [] }, root);
+});
+
+test('a no that surely comes from the company is saved as it comes, and Today says it in one line', async () => {
+  const save = fresh('Surely');
+  const { n } = loadApplications(root).find(({ company }) => company === 'Oakline Health');
+  const { now, news } = await noFrom(save, 'theirs.eml', 'Priya <priya@mail.oaklinehealth.com>');
+  assert.deepEqual([now().status, now().steps, now().asks], ['Rejected', [], []]);
+  assert.deepEqual(news, [['Oakline Health said no. It is with the closed ones now.', `/applications/${n}`, 'See what they wrote']]);
+
+  const surely = (from, url, replies = []) => { saveKit('990', { replies }, root); return isSurely({ from, subject: 'Your application to Oakline Health' }, { n: '990', company: 'Oakline Health', url }, { root, known: { checked: new Map(), owners: {} } }); };
+  const [greenhouse, wrote] = ['https://job-boards.greenhouse.io/oaklinehealth/jobs/4012345', { at: 'x', kept: 'x', from: 'Priya <priya@brighthire.example>' }];
+  assert.deepEqual([
+    surely('Oakline Health <no-reply@us.greenhouse-mail.io>', greenhouse), surely('Oakline Health <oakline@myworkday.com>', 'https://oakline.wd5.myworkdayjobs.com/en-US/careers/job/1'), surely('Oakline Health <noreply@candidates.workablemail.com>', 'https://apply.workable.com/oakline-health/j/AB12/'), surely('Oakline Health <jobs@oakline.example>', 'https://careers.oakline.example/7'), surely('Priya <priya@brighthire.example>', '', [wrote]),
+  ], [true, true, true, true, true], 'the system it went through, the site of the post, an address they know');
+  assert.deepEqual([
+    surely('Oakline Health <no-reply@hire.lever.co>', greenhouse), surely('Oakline Health <no-reply@greenhouse-mail.example>', greenhouse), surely('Oakline Health <jobs@evil.example>', greenhouse), surely('Oakline Health <x@linkedin.com>', 'https://www.linkedin.com/jobs/view/1'), surely('Priya <priya@brighthire.example>', '', [{ ...wrote, kept: null }]),
+  ], [false, false, false, false, false], 'another system, one that only sounds like it, another site, a job board, and one they have not said yes to');
+});
+
 test('a no that names other jobs is their answer, and one from before they applied does not go on by itself', async () => {
   const save = fresh('Answers');
   const { n, company } = loadApplications(root).find((one) => one.company === 'Kestrel Maps');
@@ -225,4 +282,15 @@ test('every morning run looks in the folder too', async () => {
   const begun = [];
   await morning(root, { look: async () => ({}), alert: () => {}, ask: async () => ({}), everyMs: 1, start: () => { for (const { id, kind } of listWork(root)) { begun.push(kind); removeWork(id, root); } } });
   assert.ok(begun.includes('mail'));
+});
+
+test('what I wrote down about the folder can be of another kind than I expect, and then it says nothing and stops nothing', async () => {
+  const kept = path.join(root, 'data', 'mail-folder.json');
+  const before = existsSync(kept) ? readFileSync(kept, 'utf8') : null;
+  for (const odd of ['{"folder":null,"left":null,"seen":null,"read":null}', '{"folder":5,"left":"x","seen":{},"read":{}}', '{"left":[null],"seen":[null],"read":[null]}', '[]', '5']) {
+    writeWhole(kept, odd);
+    assert.deepEqual([looks(), await readSaved(root), mailFolder(root)], [false, {}, { folder: null, left: 0, lost: false, tomorrow: 0, asks: [], read: [] }], odd);
+    assert.equal(savedFile('x', root), null, odd);
+  }
+  if (before === null) rmSync(kept); else writeWhole(kept, before);
 });

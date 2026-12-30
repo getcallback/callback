@@ -32,7 +32,8 @@ const INVITES = {
 const NAMES = ['Mina Rao', 'Ilse Brandt', 'Noor Ashby'];
 /** What a question of theirs is about. */
 const PANEL = {
-  'Engineering Manager': /\b(?:priorit|first|deadline|date|slip|late|disagree|team|decid|decision|said no|push|trade|choose|chose|plan|conflict|people)/i,
+  // The round lets a manager open with their background, as real ones do.
+  'Engineering Manager': /\b(?:background|priorit|first|deadline|date|slip|late|disagree|team|decid|decision|said no|push|trade|choose|chose|plan|conflict|people)/i,
   'Data Protection Officer': /\b(?:data|access|log|personal|patient|privacy|private|leak|consent|store|stored|keep|kept|delete|retention|secret|see|exposed?)\b/i,
   'Co-founder': /\b(?:why|first|customer|company|month|week|build|nobody|alone|own|users?|clinic|business)/i,
 };

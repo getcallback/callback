@@ -4,12 +4,13 @@
  * Everybody in it is made up. Nothing is sent, saved or fetched.
  */
 
-/** @typedef {{ co: string, title: string, place: string, pay?: string, when: string, old?: boolean, score: string, says: string, what: string, why: string, but: string, have: string[], miss: string, line: string, word: string, proof: string[], up: string, upSay: string, post: string }} Job */
+/** `here`: why it stands where it does among the best ones, as agent/shortlist.mjs asks for it. @typedef {{ here: string, co: string, title: string, place: string, pay?: string, when: string, old?: boolean, score: string, says: string, what: string, why: string, but: string, have: string[], miss: string, line: string, word: string, proof: string[], up: string, upSay: string, post: string }} Job */
 
 /** @type {Record<string, Job>} */
 export const JOBS = {
   lumen: {
     co: "Lumen Labs", title: "Senior AI Engineer, Claims", place: "Remote", pay: "₹55 to 70 lakh fixed", when: "Posted 2 days ago", score: "5.0", says: "Excellent match",
+    here: "An assistant for insurance claims, very close to your own work, but you are on call one quarter in three.",
     what: "Build the assistant that settles simple insurance claims without a person.", why: "You already built this kind of assistant, on 2.4 million claims.", but: "They want one quarter in three spent on call.",
     have: ["4+ years", "Python", "Language models or search"], miss: "Kafka or streaming data", line: "Built streaming pipelines with Kafka", word: "Kafka",
     proof: ["dates", "skills", "K1"], up: "K6", upSay: "They ask about being on call, so that line goes up.",
@@ -17,6 +18,7 @@ export const JOBS = {
   },
   quill: {
     co: "Quillstack", title: "AI Engineer, Search", place: "Bengaluru, 2 days in the office", when: "Posted 3 days ago", score: "4.8", says: "Excellent match",
+    here: "You know Noor Ashby there, and you would own search in a small team, but the post does not state the pay.",
     what: "Make answers over long documents that a person can check.", why: "Your reranker work is exactly what the first project needs.", but: "Pay is not stated. Ask before the first call.",
     have: ["3+ years", "Python", "Search and reranking"], miss: "Rust", line: "Wrote the search service in Rust", word: "Rust",
     proof: ["dates", "skills", "K2"], up: "K4", upSay: "They ask for fast answers, so that line goes up.",
@@ -24,6 +26,7 @@ export const JOBS = {
   },
   orrery: {
     co: "Orrery Science", title: "Research Engineer, Evaluation", place: "Remote", when: "Posted 8 days ago", score: "4.6", says: "Excellent match",
+    here: "Your tests would decide whether a model ships, but they would like published papers.",
     what: "Design the tests that decide whether a science model ships.", why: "You wrote a 1,800 question evaluation set from nothing.", but: "They would like published papers. You have one, from a workshop.",
     have: ["4+ years", "Python", "Evaluation"], miss: "Reinforcement learning", line: "Trained agents with reinforcement learning", word: "reinforcement learning",
     proof: ["dates", "skills", "K3"], up: "K3", upSay: "They ask for evaluation, so that line goes first.",
@@ -31,6 +34,7 @@ export const JOBS = {
   },
   hollis: {
     co: "Hollis Voice", title: "Applied AI Engineer", place: "Remote", when: "Posted yesterday", score: "4.5", says: "Excellent match",
+    here: "You would make notes that a clinic can trust, but it is all speech, which you have not worked on.",
     what: "Turn phone calls into notes a clinic can trust.", why: "Your evaluation work is what a clinic will ask about first.", but: "It is all speech, which you have not worked on.",
     have: ["3+ years", "Python", "Evaluation"], miss: "Voice or speech work", line: "Built speech recognition for call centres", word: "speech recognition",
     proof: ["dates", "skills", "K3"], up: "K3", upSay: "They ask how you test, so that line goes first.",
@@ -38,6 +42,7 @@ export const JOBS = {
   },
   pinwheel: {
     co: "Pinwheel Data", title: "LLM Engineer", place: "Remote", when: "Posted 6 days ago", score: "4.2", says: "Strong match",
+    here: "A small team that ships every week, but the post names no country, so ask if India is fine.",
     what: "Let people ask a warehouse questions in plain English.", why: "A small team that ships every week, like yours.", but: "“Remote” with no country given. Ask if India is fine.",
     have: ["3+ years", "Python", "Language models"], miss: "Snowflake or Databricks", line: "Moved every report to Snowflake", word: "Snowflake",
     proof: ["dates", "skills", "K1"], up: "K5", upSay: "They ask what an answer costs, so that line goes up.",
@@ -45,6 +50,7 @@ export const JOBS = {
   },
   larkspur: {
     co: "Larkspur Learning", title: "AI Engineer", place: "Bengaluru, 3 days in the office", when: "Posted 71 days ago", old: true, score: "4.1", says: "Strong match",
+    here: "You would see children use it in week one, but the post is old, so ask if the job is still open.",
     what: "Mark homework and explain the marks.", why: "You would see children use it in week one.", but: "It has been open for 71 days. Ask if it still is.",
     have: ["3+ years", "Python", "Language models"], miss: "React", line: "Built the teachers’ pages in React", word: "React",
     proof: ["dates", "skills", "K1"], up: "K3", upSay: "They ask how you know an answer is right, so that line goes first.",
@@ -52,6 +58,7 @@ export const JOBS = {
   },
   mosslight: {
     co: "Mosslight", title: "Founding AI Engineer", place: "Bengaluru, 5 days in the office", pay: "₹40 to 55 lakh and equity", when: "Posted 9 days ago", score: "4.0", says: "Strong match",
+    here: "You would choose everything as their first AI hire, but it is five days a week in the office.",
     what: "Build the first AI features of an app that plans gardens.", why: "You would choose everything, from the model to the tests.", but: "Five days a week in the office.",
     have: ["4+ years", "Python", "Language models"], miss: "Frontend work in TypeScript", line: "Built the first version of the app in TypeScript", word: "TypeScript",
     proof: ["dates", "skills", "K1"], up: "K5", upSay: "They are careful with money, so that line goes up.",
@@ -71,8 +78,9 @@ export const REST = {
     post: "Earn $180,000 from your home, no interview needed. <mark>A refundable fee of $150 confirms your seat.</mark> Write to us on WhatsApp today.",
   },
 };
-const FIRST = ["lumen", "quill", "orrery", "hollis", "pinwheel"];
-const MORE = ["larkspur", "mosslight"];
+/** In the order of the comparison, which is not the one of the scores. */
+const FIRST = ["lumen", "quill", "orrery", "hollis", "mosslight"];
+const MORE = ["pinwheel", "larkspur"];
 const anyJob = (id) => JOBS[id] ?? REST[id];
 
 /** The lines of the CV. `long` is how it stands in the files of the person, `short` how it can be said with less. A line has one row or two, and a second row is used at least to half: the test measures it. */
@@ -191,17 +199,17 @@ function todo(S) {
   if (S.form === FULL) return ["Your form is filled in, and not sent yet.", "Check it in the other window and press Submit there.", go("Show me the form", "see form")];
   if (S.m > 2 && S.prep === READY) return [`Your application to ${job.co} is ready.`, "Read the CV once before you send it.", go("Check it and apply", S.m === 3 ? "see cv" : "see form")];
   if (S.m > 2) return [`I am writing your CV for ${job.co}.`, "I tell you when it is ready.", go("See how far I am", "see cv")];
-  return [`${job.co} looks right for you.`, job.why, go("Read the job", `read ${id}`, "#live-jobs")];
+  return [`${job.co} looks right for you.`, job.here, go("Read the job", `read ${id}`, "#live-jobs")];
 }
 
 function today(S) {
   const [title, why, act = ""] = todo(S);
-  const first = FIRST.filter((id) => !S.no.includes(id) && !(S.m > 2 && id === S.mine));
+  const first = FIRST.filter((id) => !S.no.includes(id) && id !== (S.m > 2 ? S.mine : best(S))); // the panel above speaks of that one
   return `<div class="live-view live-today" data-k="today" data-g="today">
   <p class="live-date" data-m="date-${S.m > 4 ? S.m : 1}">${DAYS[S.m]}</p>
   <section class="live-panel" data-m="panel"><h3 tabindex="-1">${title}</h3><p>${why}</p>${act}</section>
   ${first.length ? `<div class="live-head" data-m="head-new"><h4>${S.m < 5 ? "New and worth your time" : "Best jobs you have not started"}</h4><a href="#live-jobs" data-do="see jobs">See all jobs</a></div>
-  <ul class="live-list" data-list>${first.map((id) => row(S, id, "", JOBS[id].why)).join("")}</ul>` : ""}
+  <ul class="live-list" data-list>${first.map((id) => row(S, id, "", JOBS[id].here)).join("")}</ul>` : ""}
 </div>`;
 }
 
@@ -395,7 +403,7 @@ const titles = {
 
 /** What I say above the window. @type {Record<string, (S: State) => string>} */
 const says = {
-  today: (S) => (S.ring ? "Thursday, and your phone rings." : S.m === 7 ? "I keep their words. Then it is quiet." : S.mail === 4 ? "It is in your calendar. Now we can practise." : S.m > 2 ? "Today shows the one thing that waits for you." : "It is 8:30 on a Monday. I have read the new jobs."),
+  today: (S) => (S.ring ? "Thursday, and your phone rings." : S.m === 7 ? "I keep their words. Then it is quiet." : S.mail === 4 ? "It is in your calendar. Now we can practise." : S.m > 2 ? "Today shows the one thing that waits for you." : "It is 8:30 on a Monday. I have put the new jobs in order."),
   jobs: (S) => (REST[S.job]?.fake ? "I read a post to its end, so that you do not pay for one like this." : "Press any job. I say why it fits, and what may be wrong with it."),
   cv: (S) => PREP[S.prep][1](JOBS[S.mine]),
   form: (S) => (S.form === 0 ? "Their form is open. One question in it is left to you." : S.form < FULL ? "Only what you told me goes in." : S.form === FULL ? "This is where I stop. The button is yours." : "You sent it. Now they have to answer."),

@@ -36,7 +36,7 @@ export const isWork = (kind, subject) => (item) => item.kind === kind && item.su
 
 /** What each kind of work does, in the words the app shows. */
 export const KINDS = Object.freeze({
-  look: 'Look for your first job',
+  look: 'Your first search',
   first: 'Your first application',
   morning: 'Look for new jobs',
   find: 'Find new jobs',
@@ -176,6 +176,21 @@ export function addWork({ kind, subject, label, input = null }, root) {
     return item;
   });
 }
+
+/** The search waits for Claude or for the internet, and what a morning does with new jobs waits with it: it goes on as a whole morning, with what was finished. `began`: when it did, because what it has read by then is still new. */
+export const morningGoesOn = (root, began) => inQueue(root, () => {
+  const all = listWork(root);
+  const search = all.find(({ kind, status }) => kind === 'find' && status === 'waiting');
+  if (!all.some(({ kind, status }) => kind === 'morning' && LIVE.test(status))) takePlace({ subject: 'all', input: { auto: true }, status: 'queued', step: null, ...search, id: workId('morning', 'all'), kind: 'morning', label: KINDS.morning, addedAt: began }, all, root);
+  if (search) rmSync(fileOf(search.id, root));
+});
+
+/** The next morning does what one that still waits would do, or I look twice and write for twice as many. @returns {string | undefined} when that one began */
+export const takeOverMorning = (root) => inQueue(root, () => {
+  const item = listWork(root).find(({ kind, status, input }) => kind === 'morning' && /^(queued|waiting)$/.test(status) && input?.auto);
+  if (item) rmSync(fileOf(item.id, root));
+  return item?.addedAt;
+});
 
 export const removeWork = (id, root) => inQueue(root, () => {
   const item = listWork(root).find((entry) => entry.id === id);

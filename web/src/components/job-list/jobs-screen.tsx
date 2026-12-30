@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { startTransition, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "@/lib/use-router";
 import { Trust } from "@/components/ui/fit";
@@ -9,11 +9,13 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { ListHead, ListLine, ListLines, PickList, PickRow } from "@/components/ui/pick-list";
 import { inTurn, send } from "@/components/you/post";
 import { readAhead } from "@/lib/ahead";
+import { nowhere } from "@/lib/keep-focus";
 import { askWhileSeen, oneAtATime } from "@/lib/once.mjs";
 import { searchable, searchFor } from "@/lib/search.mjs";
 import { useAddress } from "@/lib/use-address";
 import { useCommand } from "@/lib/use-command";
 import { useTitle } from "@/lib/use-title";
+import { waitsToLook } from "@/lib/work-result.mjs";
 import type { Correction, JobView, Looked } from "@/lib/agent/types";
 import { youKnow } from "@/lib/you/known-words.mjs";
 import { MOVES, PutRight, reasonNow, takeBack, tell, type Wrong } from "@/components/corrections/wrong";
@@ -21,11 +23,11 @@ import { Empty, Note } from "@/components/ui/note";
 import { Looking } from "@/components/today/looking";
 import { CompareJobs } from "./compare-jobs";
 import { detailOf, JobDetail } from "./job-detail";
-import { arrange, countOf, endOf, EVERY, figureOf, listIn, listOf, openOn, REST, restOf, type JobRow, type Jobs, type Show, viewIn } from "./job-row";
+import { arrange, byMoreThanScore, countOf, endOf, EVERY, figureOf, lengthIn, listIn, listOf, openOn, REST, restOf, type JobRow, type Jobs, type Show, viewIn } from "./job-row";
 import { LeftOut } from "./left-out";
 import { LOOK, LookLine } from "./look-line";
 import { markOpened, useOpened } from "./use-opened";
-import { askAgent, useAdding, useLooking, usePreparing } from "./use-work";
+import { askAgent, useAdding, useLooking, usePreparing, useWork } from "./use-work";
 
 /** The lists behind the first page, in the order their lines stand there. */
 const LISTS: { id: Exclude<Show, "first">; label: string; about: string }[] = [
@@ -109,10 +111,11 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed, a
   const lengthOf = (show: Show) => {
     if (whole || narrowed || show === "first" || show === "new") return lists[show].length;
     if (show === "more") return lists.more.length && (counts[lead] ?? 0) - few.length;
-    return (Object.keys(counts) as JobView[]).reduce((sum, id) => sum + (id !== lead && listOf(id) === show ? counts[id]! : 0), 0) - ask.filter((row) => listOf(row.view) === show).length;
+    return (Object.keys(counts) as JobView[]).reduce((sum, id) => sum + (id !== lead && listOf(id) === show ? lengthIn(counts, id, ask) : 0), 0);
   };
 
   const looking = useLooking();
+  const waits = useWork().some(waitsToLook);
   /** The job on show when the list last read itself again, so a better one arriving never replaces what they are reading. */
   const [held, setHeld] = useState<string | null>(null);
   // An address can ask for one part of the last list, by the name it had when it was a list of its own.
@@ -177,8 +180,8 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed, a
   };
   // Back on the list alone, the keyboard goes on from the button that led to the comparison.
   const wasComparing = useRef(compares);
-  useEffect(() => {
-    if (wasComparing.current && !compares && !asked && document.activeElement === document.body) document.getElementById("compare")?.focus({ preventScroll: true });
+  useLayoutEffect(() => { // before the page looks for a place itself
+    if (wasComparing.current && !compares && !asked && nowhere()) document.getElementById("compare")?.focus({ preventScroll: true });
     wasComparing.current = compares;
   }, [compares, asked]);
   useCommand(canCompare && !compares && { id: "compare", title: "Compare the best jobs", run: toCompare });
@@ -281,7 +284,7 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed, a
   const many = narrowed || rows.length > AT_FIRST;
   const sent = searches ? fitting.filter((row) => row.view === "applied" && row.application) : [];
   /** No list has what they search for. */
-  const nowhere = whole && searches && !shown.length && !sent.length;
+  const none = whole && searches && !shown.length && !sent.length;
   /** What the other lists have of it, when this one has nothing. */
   const elsewhere = view === "first" || shown.length ? 0 : fitting.length;
   const [all, setAll] = useState<JobView[]>([]);
@@ -293,16 +296,16 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed, a
   const groups = searches || view === "rest" ? restOf(shown, searches ? EVERY : REST) : null;
   const parts = groups ? groups.map((entry) => {
     const open = all.includes(entry.id) || groups.length === 1 || entry.rows.slice(AT_FIRST).some((row) => row.id === chosenId);
-    const count = narrowed ? entry.rows.length : counts[entry.id] ?? 0;
+    const count = narrowed ? entry.rows.length : lengthIn(counts, entry.id, ask);
     return {
       ...entry, count, rows: open ? entry.rows : entry.rows.slice(0, AT_FIRST),
       more: !open && entry.rows.length > AT_FIRST && <Button variant="ghost" size="sm" className="mt-1" onClick={() => showAll(entry.id, entry.rows[AT_FIRST].id)}>Show all {figure(count)}</Button>,
     };
   }) : view === "first" ? [
     { id: "soon", name: soon.length === 1 ? "You kept this one, and it closes soon" : "You kept these, and they close soon", rows: soon },
-    { id: "first", beside: canCompare && <Button id="compare" variant="ghost" size="sm" className="-my-1 -mr-3 ml-auto aria-pressed:bg-fill-strong aria-pressed:text-ink" aria-pressed={compares} onClick={compares ? () => pick(null) : toCompare}>Compare</Button>, name: lead === "best" ? `Look at ${few.length === 1 ? "this one" : "these"} first` : rows.some((row) => row.view === "later" && row.home === "best") ? "These come closest after those you kept" : "No good match yet. These come closest.", rows: few },
+    { id: "first", beside: canCompare && <Button id="compare" variant="ghost" size="sm" className="-my-1 -mr-3 ml-auto aria-pressed:bg-fill-strong aria-pressed:text-ink" aria-pressed={compares} onClick={compares ? () => pick(null) : toCompare}>Compare</Button>, name: lead === "best" ? `Look at ${few.length === 1 ? "this one" : "these"} first` : rows.some((row) => row.view === "later" && row.home === "best") ? "These come closest after those you kept" : "No good match yet. These come closest.", rows: few, more: lead === "best" && byMoreThanScore([...few, ...under]) && <p className="px-3 pt-2 text-pretty text-sm text-quiet">This is the order in which I would apply, so a lower score can come first.</p> },
     { id: "ask", name: "You know somebody there, so ask first", rows: ask },
-    { id: "more", name: LISTS[1].label, count: under.length, rows: under },
+    { id: "more", name: lead === "best" ? LISTS[1].label : "More that come close", count: under.length, rows: under },
   ] : [{ id: view, rows: shown }];
   /** The window counts the new ones beside "Jobs", so this page says which they are, unless they are all there is on it. */
   const lines = LISTS.map((entry) => ({ ...entry, count: lengthOf(entry.id) })).filter(({ id, count }) => count > 0 && (id !== "new" || lists.new.length !== few.length + under.length));
@@ -349,8 +352,8 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed, a
         </div>}
       </ListHead>}
       empty={!rows.length ? (
-        <Empty title={looking ? "I am reading the first posts now." : "No jobs yet."} action={<Link href={looking ? "/activity" : "/you#want"} className={buttonVariants({ variant: looking ? "secondary" : "primary" })}>{looking ? "See how far I am" : "Change what I look for"}</Link>}>
-          {looking ? "They show up here as I read them." : "Add a place or a kind of work, and I find more."}
+        <Empty title={looking ? "I am reading the first posts now." : waits ? "Your first jobs are not here yet." : "No jobs yet."} action={<Link href={looking || waits ? "/activity" : "/you#want"} className={buttonVariants({ variant: looking || waits ? "secondary" : "primary" })}>{looking || waits ? "See how far I am" : "Change what I look for"}</Link>}>
+          {looking ? "They show up here as I read them." : waits ? "My look for them is not finished. They show up here as I read them." : "Add a place or a kind of work, and I find more."}
         </Empty>
       ) : !whole ? !short && <p className="text-sm text-quiet">I am going through all of them.</p> : <>
         <p className="font-semibold">{query ? `Not found in ${list ? label : place === "any" ? "any of your lists" : `${place === "remote" ? "remote jobs" : place}`}.` : place !== "any" ? `No ${list ? "job" : "good match"} ${place === "remote" ? "is remote" : `in ${place}`}.` : view === "new" ? "Nothing new in the last day." : list ? "Nothing here now." : "No good match now."}</p>
@@ -365,7 +368,7 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed, a
           {links !== null && <ListLine away href="/jobs/links" label="On sites I may not read" count={links} />}
         </ListLines>}
         {!list && !searches && <div className="mt-6 space-y-2">{lookLine}{alerts && <Link href="/jobs/alerts" className="link-alone text-xs">What I found in your job alerts</Link>}</div>}
-        {(searches || view === "rest") && <LeftOut query={search.trim()} searched={many} none={nowhere} onPick={(id) => change({ view: null, job: id })} />}
+        {(searches || view === "rest") && <LeftOut query={search.trim()} searched={many} none={none} onPick={(id) => change({ view: null, job: id })} />}
       </>}
       said={said}
       stateOf={(row) => `${few.includes(row)} ${opened.has(row.id) && row.id !== picked?.id} ${mixed} ${row.ids.some((id) => preparing.includes(id))}`}

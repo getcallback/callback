@@ -61,7 +61,7 @@ function partsOf(view: View, { rounds, jobs: all, past, stories, plan, exercise 
   const jobs = all.filter((job) => !job.closed);
   const stopped = (n: string | null) => past.filter((entry) => entry.kind === "practice" && !entry.ended && entry.n === n);
   // Once they have applied, they know it by its company.
-  const jobRow = (job: JobRow, side?: string): Row => ({ id: `job-${job.n}`, company: job.company, title: job.company === "?" ? job.title : job.company, sub: job.company === "?" ? unnamed(job.company) : job.title, side: side ?? (job.date ? callWords(job.date, job.time, job.there) : job.booked ? statusName(job.status) : stopped(job.n).length ? "Continue" : undefined) });
+  const jobRow = (job: JobRow, side?: string): Row => ({ id: `job-${job.n}`, company: job.company, title: job.company === "?" ? job.title : job.company, sub: job.clash ? unnamed(job.clash) : job.company === "?" ? unnamed(job.company) : job.title, side: side ?? (job.date ? callWords(job.date, job.time, job.there) : job.booked ? statusName(job.status) : stopped(job.n).length ? "Continue" : undefined) });
   if (view === "past") {
     const row = (entry: PastRow): Row => ({
       id: `past-${entry.id}`, title: entry.title, sub: dayAndPlace(entry),
@@ -171,7 +171,7 @@ export function InterviewsScreen(data: InterviewsData) {
         <h1 className="text-2xl font-semibold finger:min-h-11 finger:content-center in-data-[window=mac]:sr-only">Interviews</h1>
         <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2">
           <Tabs label="Show" value={view} options={VIEWS} onChange={(id) => change({ ...NOTHING, view: id })} />
-          <a href={hrefOf(add.id)} aria-current={chosen === add.id ? "true" : undefined} onClick={(event) => { if (event.metaKey || event.ctrlKey || event.shiftKey) return; event.preventDefault(); pick(add.id); }} className={buttonVariants({ variant: "ghost", size: "sm", className: "-ml-3 aria-current:text-ink" })}>{add.title}</a>
+          <a href={hrefOf(add.id)} aria-current={chosen === add.id ? "true" : undefined} onClick={(event) => { if (event.metaKey || event.ctrlKey || event.shiftKey) return; event.preventDefault(); pick(add.id); }} className={buttonVariants({ variant: "secondary", size: "sm", className: "aria-current:bg-fill-strong" })}>{add.title}</a>
         </div>
       </>}
       empty={<p className="text-sm text-quiet">{NONE[view]}</p>}

@@ -1,6 +1,6 @@
 // Radios with no choice label must still check Yes or No. Labeled radios keep
 // the visible word, not the machine value. Radios without a name go by the box around them.
-// Served only on 127.0.0.1:3165.
+// Served only on 127.0.0.1, on whatever port is free.
 //
 // Run from web/: node --experimental-strip-types --test tests/lib/apply-unlabeled-radios.test.mjs
 
@@ -15,7 +15,6 @@ import "../helpers/web-ts-alias-loader.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const html = readFileSync(join(here, "../fixtures/apply-unlabeled-radios.html"));
-const PORT = 3165;
 
 test("unlabeled radios check Yes, and labeled radios keep their words", async (t) => {
   const server = createServer((req, res) => {
@@ -24,13 +23,13 @@ test("unlabeled radios check Yes, and labeled radios keep their words", async (t
   });
   await new Promise((resolve, reject) => {
     server.once("error", reject);
-    server.listen(PORT, "127.0.0.1", resolve);
+    server.listen(0, "127.0.0.1", resolve);
   });
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const browser = await chromium.launch({ channel: "chrome", headless: true });
   try {
     const page = await browser.newPage();
-    await page.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: "domcontentloaded" });
+    await page.goto(`http://127.0.0.1:${server.address().port}/`, { waitUntil: "domcontentloaded" });
     const { extractForm } = await import("../../src/lib/apply/extract.ts");
     const { fillSession } = await import("../../src/lib/apply/session.ts");
     const form = await extractForm(page.mainFrame());

@@ -706,7 +706,7 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     const [why, fits, against] = [await top(/^You know Noor Ashby and Omar Finch there/), await top("Why it fits"), await top("Why it may not fit")];
     assert.ok(why < fits && against < 400, "all three are in sight at once");
     assert.equal(await job.getByText(/^You know /).count(), 1, "whom they know is said once");
-    await job.getByText("Both things it demands are proven.").waitFor();
+    await job.getByText("Everything it demands is proven.").waitFor();
     await job.getByText("Why 4.8", { exact: true }).focus();
     await page.keyboard.press("Enter");
     assert.deepEqual(await job.locator("details[open] dt").allInnerTexts(), ["The work", "Your skills", "The level", "The place", "The company"]);
@@ -853,6 +853,10 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     assert.equal(await compare.getAttribute("aria-pressed"), "true");
     await compare.click();
     assert.equal(await page.getByRole("table").count(), 0, "a second press closes it");
+    // The page changes in the same moment, when the browser still calls what is hidden the one with the keyboard.
+    await compare.focus();
+    await page.evaluate(() => { const on = document.activeElement; on.style.display = "none"; on.parentElement.append(document.createElement("i")); });
+    await page.waitForFunction(() => document.activeElement.matches("h1, h2"), null, { timeout: 5_000 });
     await page.close();
   });
 
@@ -1042,7 +1046,7 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
       await page.goto(new URL("/start", url).href, { waitUntil: "networkidle" });
       const job = page.locator("h1");
       const first = await job.innerText();
-      await page.getByRole("button", { name: "Not this kind of job" }).click();
+      await page.getByRole("button", { name: "Not for me", exact: true }).click();
       await page.getByText("I could not load the job.").waitFor();
       fails = false;
       await page.getByRole("button", { name: "Try again" }).click();
@@ -1053,7 +1057,7 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
       await job.filter({ hasText: first }).waitFor();
       await page.waitForTimeout(500);
       assert.deepEqual(saves, ['{"passed":true}', '{"passed":false}']);
-      await page.getByRole("button", { name: "Not this kind of job" }).click();
+      await page.getByRole("button", { name: "Not for me", exact: true }).click();
       await job.filter({ hasNotText: first }).waitFor();
       await page.waitForTimeout(500);
       assert.deepEqual(heard, ["Quillstack is back in Jobs.", "Quillstack is in Not for me."]);
@@ -1076,6 +1080,34 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
       await page.getByText("Did you do that alone?").waitFor();
       await page.waitForTimeout(300);
       assert.deepEqual([await page.getByText("2 of 2").count(), await page.getByRole("button", { pressed: true }).count(), JSON.parse(fs.readFileSync(file, "utf8")).fixes], [1, 0, []]);
+    } finally {
+      if (before === null) fs.rmSync(file); else fs.writeFileSync(file, before);
+      await page.close();
+    }
+  });
+
+  await t.test("the last page of the first meeting asks for the phone alone, folds what was left open, and Next never passes a page without a tap", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const [file, at] = [path.join(root, "data", "first-meeting.json"), new Date().toISOString()];
+    const before = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
+    const said = (picked, skipped = false) => ({ picked, said: "", skipped, at, on: at.slice(0, 10) });
+    const intro = { text: "x", proof: "x", unsure: [], tracks: ["ai"], own: null, country: "India", city: "Pune", cities: ["Pune"], years: 5, employer: "Quillstack", jobs: [], pay: [3_000_000, 4_000_000], questions: [{ kind: "drains", name: "", ask: "Which of these do you want less of?", why: "", options: ["Night calls", "Old reports"] }] };
+    const answers = { work: said(["ai"]), where: said(["remote"]), pay: said([], true), never: said([]), start: said([], true), own1: said([], true) };
+    fs.writeFileSync(file, JSON.stringify({ at, source: "x", words: 40, cv: { markdown: "# Ira Sample\n\n**Email:** ira@example.com", check: [] }, intro, agreed: at, fixes: [], answers, details: {}, working: {}, problems: {}, done: null }));
+    const page7 = page.getByRole("heading", { name: "Your next job" });
+    try {
+      await page.goto(new URL("/start", url).href, { waitUntil: "networkidle" });
+      await page7.waitFor();
+      assert.equal(await page.evaluate(() => document.activeElement.tagName), "BODY", "no line stands beside the title of a page that just loaded");
+      await page.getByRole("button", { name: "Next", exact: true }).click();
+      await page.getByText("Pick at least one, or skip it.").waitFor();
+      await page.getByRole("button", { name: "Skip", exact: true }).click();
+      await page.getByRole("heading", { name: "Last: is all of this right?" }).waitFor();
+      assert.deepEqual([await page.getByLabel("Phone (optional)").isVisible(), await page.getByLabel("Name", { exact: true }).isVisible(), await page.getByText("Left open", { exact: true }).first().isVisible()], [true, false, false]);
+      await page.getByText("questions you left open").click();
+      await page.locator('[data-row="next:level"]').click();
+      await page.getByRole("button", { name: "A step up", exact: true }).click();
+      await page.waitForFunction(() => document.activeElement.dataset.row === "next:level" && document.activeElement.innerText.includes("A step up"));
     } finally {
       if (before === null) fs.rmSync(file); else fs.writeFileSync(file, before);
       await page.close();
