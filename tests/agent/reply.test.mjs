@@ -616,7 +616,8 @@ test('one message can hold a test and a talk, and what it only mentions is not s
 test('a message says itself when it was written, or I only know when I was shown it', () => {
   const day = (text) => writtenOn(text, '2027-01-12');
   assert.deepEqual(['From: ana@x.example\nDate: Tue, 5 Jan 2027 09:00:00 +0000\n\nHello', 'On Tue, Jan 5, 2027 at 10:12 AM Ana Ruiz <ana@x.example> wrote:\nHello', '5 January 2027\nHello'].map(day), Array(3).fill('2027-01-05'));
-  for (const line of ['Gesendet: Dienstag, 5. Januar 2027 10:12', 'Envoyé : mardi 5 janvier 2027 10:12', 'Enviado el: martes, 5 de enero de 2027 10:12', 'Enviada em: terça-feira, 5 de janeiro de 2027 10:12', 'Inviato: martedì 5 gennaio 2027 10:12', 'Verzonden: dinsdag 5 januari 2027 10:12', 'Sent: Tuesday, January 5, 2027 10:12 AM']) assert.equal(day(`Von: Ana Ruiz\n${line}\nBetreff: Gespräch\n\nHallo`), '2027-01-05', line);
+  for (const line of ['Gesendet: Dienstag, 5. Januar 2027 10:12', 'Datum: 05.01.2027, 10:12', 'Gesendet: Di 5.1.2027 10:12', 'Envoyé : mardi 5 janvier 2027 10:12', 'Enviado el: martes, 5 de enero de 2027 10:12', 'Enviada em: terça-feira, 5 de janeiro de 2027 10:12', 'Inviato: martedì 5 gennaio 2027 10:12', 'Verzonden: dinsdag 5 januari 2027 10:12', 'Sent: Tuesday, January 5, 2027 10:12 AM']) assert.equal(day(`Von: Ana Ruiz\n${line}\nBetreff: Gespräch\n\nHallo`), '2027-01-05', line);
+  assert.equal(day('De : Ana Ruiz\nEnvoyé : vendredi 1er janvier 2027 10:12\n\nBonjour'), '2027-01-01');
   assert.deepEqual(['Date: 05/01/2027\nHello', 'Interview on 5 January 2027', 'Hello,\nWe meet on 5 January 2027.', 'Date: Tue, 19 Jan 2027 09:00\nHello'].map(day), Array(4).fill(null), 'two days, the day of something else, and one still to come');
 });
 
