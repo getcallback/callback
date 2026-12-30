@@ -246,6 +246,7 @@ test('an API key left in the shell never bills someone who signed in with their 
   const work = claudeEnv({ PATH: '/bin', CLAUDE_CONFIG_DIR: '/x', ANTHROPIC_BASE_URL: 'https://proxy.example', CLAUDE_CODE_USE_BEDROCK: '1' });
   assert.equal('ANTHROPIC_BASE_URL' in work || 'CLAUDE_CODE_USE_BEDROCK' in work, false, 'and their CV does not go through what an employer set up');
   assert.deepEqual([env.DISABLE_TELEMETRY, env.DISABLE_ERROR_REPORTING], ['1', '1'], 'and Claude Code sends no usage log to anyone else');
+  assert.ok(claudeEnv().CLAUDE_CONFIG_DIR?.startsWith(tmpdir()), 'and a test that starts the real one finds nobody signed in there');
 });
 
 test('Claude Code is found where npm keeps it for another Node, although a program started at login does not have that in its PATH', { skip: process.platform === 'win32' && 'nvm keeps no folder like this there' }, (t) => {
