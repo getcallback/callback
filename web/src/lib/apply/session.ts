@@ -671,7 +671,7 @@ async function settle(page: Page): Promise<void> {
 
 /** Chooses in what the page draws itself, or takes the choice back. Pressed once and then waited for: a second press would undo the first. Null for a real box, which has ways of its own. */
 async function press(box: Locator, want: boolean): Promise<boolean | null> {
-  const is = async () => box.evaluate((el) => (el.tagName === "INPUT" ? null : (el.getAttribute("aria-checked") ?? el.getAttribute("aria-pressed")) === "true"), undefined, { timeout: 1000 });
+  const is = async () => box.evaluate((el) => (el.tagName === "INPUT" ? null : (el.getAttribute("aria-checked") ?? el.getAttribute("aria-pressed")) === "true"), undefined, { timeout: 3000 });
   const now = await is().catch(() => null);
   if (now === null || now === want) return now === null ? null : true;
   const facts = await box.evaluate(factsOf, null);

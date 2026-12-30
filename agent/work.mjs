@@ -145,6 +145,13 @@ function freeId(kind, subject, all) {
   return id;
 }
 
+/** Now, and never the same moment twice: what was asked for first is done first, also when I ask for three things at once. */
+function afterAll(all) {
+  let at = Date.now();
+  while (all.some(({ addedAt }) => Date.parse(addedAt) === at)) at += 1;
+  return new Date(at).toISOString();
+}
+
 export function addWork({ kind, subject, label, input = null }, root) {
   if (!KINDS[kind]) throw new Error(`Unknown work "${kind}"`);
   return inQueue(root, () => {
@@ -162,7 +169,7 @@ export function addWork({ kind, subject, label, input = null }, root) {
       save(updated, root);
       return updated;
     }
-    const item = { id: twin?.id ?? freeId(kind, subject, all), kind, subject: String(subject), label: label || KINDS[kind], input: twin?.status === 'waiting' && input?.auto ? twin.input : input, status: 'queued', step: null, addedAt: new Date().toISOString() };
+    const item = { id: twin?.id ?? freeId(kind, subject, all), kind, subject: String(subject), label: label || KINDS[kind], input: twin?.status === 'waiting' && input?.auto ? twin.input : input, status: 'queued', step: null, addedAt: afterAll(all) };
     // The same thing asked for again after a stop: what was finished then still is.
     if (twin?.kept && wordsOf(twin.input) === wordsOf(item.input)) item.kept = twin.kept;
     takePlace(item, all, root);

@@ -28,6 +28,14 @@ test('work is done, a failure is kept with its reason, and the same work is not 
   assert.equal(removeWork(byKind.cv.id, root), true);
 });
 
+test('what is asked for in the same moment is done in the order it was asked for', (t) => {
+  const root = scratch(t);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2027-01-05T07:00:00Z') });
+  const asked = ['f', 'b', 'e', 'a', 'd', 'c'];
+  for (const subject of asked) addWork({ kind: 'prepare', subject }, root);
+  assert.deepEqual(listWork(root).map(({ subject }) => subject), asked.toReversed(), 'the newest first');
+});
+
 test('a used-up account keeps the work waiting, and the next run finishes it', async (t) => {
   const root = scratch(t);
   for (const s of ['a', 'b', 'c', 'd', 'e', 'f', 'g']) addWork({ kind: 'cv', subject: s }, root);
@@ -74,6 +82,7 @@ test('while a search runs, what waits for Opus says so, is tried when they ask, 
   const run = runQueue(async ({ id, kind }) => {
     if (kind === 'find') return new Promise((done) => { endSearch = done; });
     asked.push(id);
+    t.mock.timers.tick(9); // an answer takes its time
     if (says) throw new ClaudeLimitError(says);
   }, root, { idleMs: 1 });
   addWork({ kind: 'find', subject: 'all' }, root);
