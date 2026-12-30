@@ -179,7 +179,19 @@ test("a title of no kind I know is looked for in every order, and never by the w
   assert.deepEqual(["Software Engineer", "Game Artist", "System Administrator", "Production Line Manager"].filter(shows), []);
   assert.deepEqual(["UX Researcher / UX Designer", "(WFH) UI Designer", "UX Writer", "Game Designer"].map(buildTitleFilter({ positive: looser("UI/UX Designer") })), [true, true, false, false]);
   for (const title of ["UI/UX Designer", "Product Designer"]) assert.deepEqual(["Senior Product Designer, Payments", "UX Designer", "UI Designer", "Production Designer", "Graphic Designer"].map(buildTitleFilter({ positive: looser(title) })), [true, true, true, false, false], `${title}: one job with several names`);
-  assert.deepEqual([looser("Engineer"), looser("Senior Engineer")], [["Engineer"], ["Senior Engineer"]]);
+  assert.deepEqual([looser("Engineer"), looser("Senior Engineer")], [["Engineer"], ["Senior Engineer", "Senior + Software + Engineer"]]);
+});
+
+test("one job that is posted under several names is looked for by all of them", () => {
+  const finds = (/** @type {string} */ typed) => buildTitleFilter({ positive: readForm({ ...form, tracks: [], titles: [typed] }).want.tracks.flatMap(({ titles }) => titles) });
+  const posted = {
+    "Solutions Architect": ["Senior Solution Architect", "AI Solutions Architect"], "Solution Architect": ["Solutions Architect, EMEA"], "Software Architect": ["Technical Architect", "Application Architect II"], "Enterprise Architect": ["Enterprise Data Architect"],
+    "Systems Administrator": ["Linux System Administrator"], "Systems Engineer": ["System Engineer II"], "Senior Tech Lead": ["Technical Lead, Payments", "Tech Leader"], "Technical Lead": ["Tech Lead - Backend"], "Staff Engineer": ["Staff Software Engineer, Search"],
+    "Product Manager": ["Senior Product Owner"], "Technical Product Manager": ["Product Owner, Technical"], "Business Analyst": ["Business Systems Analyst"], "Technical Support Engineer": ["Application Support Engineer", "Engineer, Technical Support"], "Developer Advocate": ["Developer Relations Engineer"],
+  };
+  for (const [typed, titles] of Object.entries(posted)) assert.deepEqual([typed, ...titles].filter((title) => !finds(typed)(title)), [], typed);
+  const other = { "Technical Product Manager": "Product Manager, Growth", "AI Tech Lead": "Technical Lead, Plant", "Tech Lead": "Martech Lead", "Business Analyst": "Business Consulting Risk Analyst", "Technical Support Engineer": "Tunnel Engineer, Construction Support", "Staff Engineer": "Staff Piping Engineer" };
+  for (const [typed, title] of Object.entries(other)) assert.equal(finds(typed)(title), false, `${typed} is not ${title}`);
 });
 
 test("ten figures of a phone number in a row get spaces, and any other number stays", () => {

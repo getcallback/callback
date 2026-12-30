@@ -249,7 +249,24 @@ test('a title that names no kind of work is offered to those it fits, and goes w
   const source = 'title_filter:\n  positive: ["Backend", "Senior Engineer", "MTS"]\n  negative: []\n';
   const after = (roles) => readSearch(loadYaml(followRoles(source, ['Backend Engineer'], roles))).titles;
   assert.deepEqual(after(['Data Engineer', 'Platform Engineer']).filter((word) => /Senior|MTS/.test(word)), ['Senior Engineer', 'MTS']);
-  assert.deepEqual(after(['Product Manager']), ['Product Manager']);
+  assert.deepEqual(after(['Product Manager']), ['Product Manager', 'Product Owner']);
+});
+
+test('the other names of a title they typed are offered to a search from before I knew them, and come and go with the title', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'callback-called-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const folder of ['config', 'data']) mkdirSync(path.join(root, folder));
+  const missed = (role, title) => {
+    writeFileSync(path.join(root, 'config', 'profile.yml'), JSON.stringify({ candidate: { years_of_experience: 6 }, target_roles: { primary: [role] }, location: { country: 'India', city: 'Bengaluru' } }));
+    writeFileSync(path.join(root, 'data', 'scan-history.tsv'), ['url\tfirst_seen\tportal\ttitle\tcompany\tstatus\tlocation', ...['A', 'B', 'C'].map((company) => ['https://x.example', '2026-12-20', 'x', title, company, 'skipped_title', 'Bengaluru'].join('\t'))].join('\n'));
+    return missedTitle({ title_filter: { positive: [role] }, location_filter: { allow: ['Bengaluru'] } }, root, '2026-12-14')?.name ?? null;
+  };
+  assert.deepEqual([missed('Software Architect', 'Technical Architect'), missed('Systems Administrator', 'Linux System Administrator'), missed('Systems Administrator', 'School Administrator')], ['Technical Architect', 'Linux System Administrator', null]);
+
+  const source = 'title_filter:\n  positive: ["Backend"]\n  negative: ["Junior"]\n';
+  const both = followRoles(source, ['Backend Engineer'], ['Backend Engineer', 'Technical Lead']);
+  assert.deepEqual(readSearch(loadYaml(both)).titles, ['Backend', 'Tech Lead', 'Technical Lead']);
+  assert.deepEqual(readSearch(loadYaml(followRoles(both, ['Backend Engineer', 'Technical Lead'], ['Backend Engineer']))).titles, ['Backend']);
 });
 
 test('a language counts however a CV writes it, and C# and .NET are one job', () => {
@@ -257,7 +274,7 @@ test('a language counts however a CV writes it, and C# and .NET are one job', ()
   const { want } = readForm({ name: 'Tara Quill', email: 'tara@example.com', country: 'India', cities: ['Pune'], tracks: ['backend'], years: 5 });
   const search = (cv) => keepKinds(buildPortals(first, normalizeAnswers({ ...answersFor(want), spend_tier: 'standard' })), cv);
   const cases = { 'JAVA, SQL': 'Senior Java Developer', 'python, sql': 'Python Developer', 'Javascript': 'JavaScript Developer', 'NodeJS': 'Node.js Developer', 'Node JS': 'Senior Node Developer', 'ReactJS': 'Développeur Python / React', 'React.js': 'ReactJS Developer', 'AngularJS': 'Angular Developer', 'GoLang': 'Golang Developer',
-    'C#, SQL Server': 'Senior .NET Developer', 'ASP.NET Core': 'C# Developer', 'Dot Net': '.NET Engineer', 'Cobol, JCL': 'COBOL Developer', 'SAP ABAP': 'SAP ABAP Developer', 'Apex, LWC': 'Salesforce Developer' };
+    'C#, SQL Server': 'Senior .NET Developer', 'ASP.NET Core': 'C# Developer', 'Dot Net': '.NET Engineer', 'Cobol, JCL': 'COBOL Developer', 'Spring Boot, Kafka': 'Senior Java Developer', 'Django REST': 'Python Developer', 'Laravel': 'PHP Developer', 'NestJS': 'Node.js Developer', 'SAP ABAP': 'SAP ABAP Developer', 'Apex, LWC': 'Salesforce Developer' };
   assert.deepEqual(Object.entries(cases).filter(([cv, title]) => !keeps(search(cv))(title)), []);
   const words = 'I go to work, react to incidents, take swift action and leave no rust. See example.net and index.php';
   assert.deepEqual(['Golang Developer', 'React Developer', 'Swift Developer', 'Rust Developer', '.NET Developer', 'PHP Developer', 'Senior Java Developer'].filter(keeps(search(words))), [], 'and a word is no language');
