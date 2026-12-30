@@ -3,6 +3,7 @@ import { NewThere } from "@/components/companies/new-there";
 import Link from "next/link";
 import { Prose } from "@/components/ui/prose";
 import { papersLine } from "@/lib/their-language.mjs";
+import { readable } from "@/lib/money.mjs";
 import { worksOn } from "@/lib/new-there.mjs";
 import { ended } from "@/lib/typeset.mjs";
 import { placeName } from "@/lib/you/start.mjs";
@@ -76,7 +77,7 @@ export function JobPart({ application, kit, people, post, study, pay }: { applic
       {language && <div><h3 className="font-semibold">Language</h3><p className="mt-3">{language}</p></div>}
       <div>
         <h3 className="font-semibold">Pay</h3>
-        <p className="mt-3">{evaluation.pay.stated ? `The post says ${evaluation.pay.stated.replace(/\.$/, "")}.` : "The post gives no pay."} {evaluation.pay.market}</p>
+        <p className="mt-3">{evaluation.pay.stated ? `The post says ${evaluation.pay.stated.replace(/\.$/, "")}.` : "The post gives no pay."} {readable(evaluation.pay.market)}</p>
         {evaluation.pay.more && <p className="mt-2">What I found is more than you planned to ask for, so I leave any question about pay on their form to you.</p>}
         {pay && <div className="mt-4">{pay}</div>}
       </div>

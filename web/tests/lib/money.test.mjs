@@ -157,7 +157,7 @@ test("each currency is written the way its own country writes it, and is read ba
 });
 
 test("bare figures are said the way the country writes them, and nothing else in the text changes", () => {
-  assert.deepEqual(["INR 66,21,800 to 96,56,800 for a Staff role", "EUR 85000 a year, from 12 reports", "₹35 to 60 LPA", "It has 1,200 people"].map(readable), ["₹66.22 to 96.57 lakh for a Staff role", "€85,000 a year, from 12 reports", "₹35 to 60 LPA", "It has 1,200 people"]);
+  assert.deepEqual(["INR 66,21,800 to 96,56,800 for a Staff role", "EUR 85000 a year, from 12 reports", "₹35 to 60 LPA", "It has 1,200 people", "Between USD 60000 and 80,000 a year"].map(readable), ["₹66.22 to 96.57 lakh for a Staff role", "€85,000 a year, from 12 reports", "₹35 to 60 LPA", "It has 1,200 people", "Between $60,000 and 80,000 a year"]);
 });
 
 test("a pay with no top is open, whichever side the words stand on", () => {

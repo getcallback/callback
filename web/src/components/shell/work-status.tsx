@@ -16,12 +16,13 @@ type Says = { key: string; href: string; title?: string; line: string; /** I am 
 export function useWorkSays(): Says[] {
   const work = worthSaying(useWork());
   const [finished] = useNews();
-  const news = usePathname() === "/" ? null : finished; // Today has it in its own list
+  const onToday = usePathname() === "/"; // which has what I finished and what stopped in its own list
+  const news = onToday ? null : finished;
   const blocked = useBlocked();
   const running = work.filter((item) => item.status === "running");
   const queued = work.filter((item) => item.status === "queued").length;
   const more = running.length + queued - 1;
-  const stopped = brokeOff(work);
+  const stopped = onToday ? [] : brokeOff(work);
   // It goes on by itself when their Claude account is back, so it asks nothing of them.
   const waiting = work.filter((item) => item.status === "waiting").length;
   const now = { key: "now", href: "/activity" };

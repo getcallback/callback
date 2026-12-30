@@ -132,8 +132,8 @@ export function checkReply(data, said, call = false) {
 /** The line of a mail with its day, as mail programs name it, and each month in those languages. */
 const DAY_LINE = /^(?:date|sent|datum|gesendet|envoyé|fecha|enviad[oa](?: el| em)?|data|inviato|verzonden)\s?:/i;
 const MONTH_OF = new Map(['de', 'fr', 'es', 'pt', 'it', 'nl'].flatMap((language) => { const name = new Intl.DateTimeFormat(language, { month: 'long', timeZone: 'UTC' }); return Array.from({ length: 12 }, (_, month) => [name.format(Date.UTC(2026, month, 1)).toLowerCase(), new Date(Date.UTC(2026, month, 1)).toLocaleDateString('en-GB', { month: 'long', timeZone: 'UTC' })]); }));
-/** "Gesendet: Dienstag, 29. Dezember 2026 10:12" as "Date: 29 December 2026 10:12". */
-const inEnglish = (line) => line.replace(/^[^:]+:\D*(\d{1,2})\.? (?:de )?(\p{L}+)(?: de)? (?=\d{4}\b)/u, (all, day, name) => (MONTH_OF.has(name.toLowerCase()) ? `Date: ${day} ${MONTH_OF.get(name.toLowerCase())} ` : all));
+/** "Gesendet: Dienstag, 29. Dezember 2026 10:12" as "Date: 29 December 2026 10:12". Between dots the day always stands first. */
+const inEnglish = (line) => line.replace(/^[^:]+:\D*(\d{1,2})\.(0?[1-9]|1[0-2])\.(?=\d{4}\b)/, (all, day, month) => `Date: ${day} ${MONTHS[month - 1]} `).replace(/^[^:]+:\D*(\d{1,2})(?:\.|er)? (?:de )?(\p{L}+)(?: de)? (?=\d{4}\b)/u, (all, day, name) => (MONTH_OF.has(name.toLowerCase()) ? `Date: ${day} ${MONTH_OF.get(name.toLowerCase())} ` : all));
 
 /** The day at the top of a mail: a "Date:" line, or a first line that says no more than when. Only a month in letters is clear, because 05/01 is two days. */
 export function writtenOn(said, today = localToday()) {

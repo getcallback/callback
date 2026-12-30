@@ -452,7 +452,7 @@ export function sayMoney(amount, currency, high = amount) {
 }
 
 /** A text with its bare figures as the country writes them: "INR 66,21,800 to 96,56,800" is "₹66.22 to 96.57 lakh". @param {string} text */
-export const readable = (text) => moneyIn(text).filter(({ currency, unit, wrong }) => currency && !unit && !wrong).toReversed().reduce((all, { at, said, low, high, currency }) => all.slice(0, at) + sayMoney(low, String(currency), high) + all.slice(at + said.length), text);
+export const readable = (text) => moneyIn(text).filter(({ currency, unit, wrong }) => currency && !unit && !wrong).toReversed().reduce((all, { at, said, low, high, currency }) => all.slice(0, at) + sayMoney(low, String(currency), high).replace(" to ", / and /i.test(said) ? " and " : " to ") + all.slice(at + said.length), text);
 
 /** "US dollars", "Indian rupees": a currency as a sentence says it, and one without a code the way they wrote it. @param {string} currency */
 export const moneyName = (currency) => (!/^[A-Z]{3}$/.test(currency) ? String(currency) : new Intl.NumberFormat("en", { style: "currency", currency, currencyDisplay: "name", maximumFractionDigits: 0 }).format(2).replace(/^[\d\s.,]+/, ""));
