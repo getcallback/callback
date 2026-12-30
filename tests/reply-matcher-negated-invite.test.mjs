@@ -2,6 +2,7 @@
 
 import { classifyReply } from '../engine/reply-matcher.mjs';
 import { pass, fail } from './helpers.mjs';
+import { cpuMs } from './helpers/cpu-ms.mjs';
 
 console.log('\nreply-matcher.mjs — classifyReply and refused invitations');
 
@@ -156,17 +157,17 @@ for (const [label, body] of [
 
 // These two long sentences guard against quadratic time.
 {
-  const started = Date.now();
+  const started = cpuMs();
   classifyReply({ from: FROM, subject: 'Votre candidature', body_snippet: 'nous ne pouvons pas vous rencontrer '.repeat(1600) });
-  const ms = Date.now() - started;
+  const ms = cpuMs() - started;
   if (ms < 3000) pass(`a 57 KB French sentence of refusals classifies in ${ms} ms`);
   else fail(`a 57 KB French sentence of refusals took ${ms} ms`);
 }
 
 {
-  const started = Date.now();
+  const started = cpuMs();
   classifyReply({ from: FROM, subject: 'Votre candidature', body_snippet: `Bonjour, ${'vous rencontrer '.repeat(6000)}` });
-  const ms = Date.now() - started;
+  const ms = cpuMs() - started;
   if (ms < 3000) pass(`a 90 KB French sentence of invitations classifies in ${ms} ms`);
   else fail(`a 90 KB French sentence of invitations took ${ms} ms`);
 }

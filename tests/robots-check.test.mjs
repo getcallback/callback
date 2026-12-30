@@ -17,6 +17,7 @@ import {
   ROBOTS_MAX_BYTES,
 } from '../engine/robots-check.mjs';
 import { DEFAULT_USER_AGENT } from '../engine/user-agent.mjs';
+import { cpuMs } from './helpers/cpu-ms.mjs';
 
 // Python's robotparser drops every rule after blank lines like these.
 const BLANK_LINES = 'User-agent: *\n\n\nAllow: /\n\nDisallow: /cs/\n\nSitemap: https://example.com/sitemap.xml\n';
@@ -87,9 +88,9 @@ test('repeated wildcards do not backtrack catastrophically', () => {
   const pattern = `/${'*a'.repeat(13)}*b$`;
   const body = `User-agent: *\nDisallow: ${pattern}\n`;
   const path = `/${'a'.repeat(28)}X`;
-  const started = performance.now();
+  const started = cpuMs();
   const allowed = isPathAllowed(body, '*', path);
-  const elapsed = performance.now() - started;
+  const elapsed = cpuMs() - started;
   assert.equal(allowed, true);
   assert.ok(elapsed < 500, `matcher took ${elapsed.toFixed(0)}ms (catastrophic backtracking)`);
 });

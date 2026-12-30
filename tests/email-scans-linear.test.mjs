@@ -9,10 +9,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { auditAts, readPage } from '../engine/verify-ats.mjs';
+import { cpuMs } from './helpers/cpu-ms.mjs';
 const timed = (fn) => {
-  const start = process.hrtime.bigint();
+  const start = cpuMs();
   const value = fn();
-  return { value, ms: Number(process.hrtime.bigint() - start) / 1e6 };
+  return { value, ms: cpuMs() - start };
 };
 
 test('the ATS audit reads a long unbroken token quickly and still finds an address', () => {

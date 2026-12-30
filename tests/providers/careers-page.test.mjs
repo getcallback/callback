@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { barePage, createCareersPageProvider } from '../../engine/providers/careers-page.mjs';
 import { loadProviders, resolveProvider } from '../../engine/providers/_registry.mjs';
+import { cpuMs } from '../helpers/cpu-ms.mjs';
 
 const card = (title, href, place = 'HYD/BLR') => `<div class="x1 card">\n  <h5 style="color: red">${title}</h5> <!-- open --> <svg><path d="M0 0"/></svg>\n <small>${place}</small><a class="b" href="${href}" target="_blank">View <b>job</b></a></div>`;
 const ENTRY = { name: 'Acme', provider: 'careers-page', careers_url: 'https://careers.acme.example/open/', job: '<h5>(?<title>[^<]+)</h5><small>(?<place>[^<]*)</small><a href="(?<url>[^"]+)">', places: { HYD: 'Hyderabad, India', BLR: 'Bengaluru, India' } };
@@ -44,7 +45,7 @@ test('only an entry that names it is read by it, and a page full of open tags ta
   const providers = await loadProviders(fileURLToPath(new URL('../../engine/providers', import.meta.url)));
   assert.equal(resolveProvider(ENTRY, providers)?.provider.id, 'careers-page');
   assert.notEqual(resolveProvider({ ...ENTRY, provider: undefined }, providers)?.provider?.id, 'careers-page');
-  const started = performance.now();
+  const started = cpuMs();
   barePage('<script '.repeat(100_000) + '<a href="'.repeat(50_000));
-  assert.ok(performance.now() - started < 2000);
+  assert.ok(cpuMs() - started < 2000);
 });

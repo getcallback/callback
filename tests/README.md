@@ -42,6 +42,7 @@ Several files run at the same time, each in a process of its own. So:
   checkout starts with `SCRATCH_PREFIX` from `engine/lib/walk-tree.mjs`, which git and the other tests skip.
 - Close each server and timer, or the file never ends.
 - Leave room in a time limit: with every processor busy, a script takes several times longer.
+- Hold a limit on pure computing against `cpuMs()` of `helpers/cpu-ms.mjs`, not against the clock: a busy computer cannot break it.
 
 ## The person's files stay untouched
 

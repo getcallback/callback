@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { inDigits, asChanged, currencyIn, holdsOffer, homeCurrency, isNewVersion, money, moneyAt, moneyIn, moneyOf, namesPay, partsOf, paysByDay, readPay, sayMoney, tellsOtherPay, tidyPay } from "../../src/lib/money.mjs";
+import { cpuMs } from "../../../tests/helpers/cpu-ms.mjs";
 
 const UNSURE = "not sure";
 const NONE = "no pay";
@@ -202,9 +203,9 @@ test("a pay figure typed in short is kept the way I write one, and more than a f
 });
 
 test("a text made to keep me busy does not", () => {
-  const began = Date.now();
+  const began = cpuMs();
   readPay(`₹20 lakh${" pa.".repeat(60)}x`);
-  assert.ok(Date.now() - began < 2000);
+  assert.ok(cpuMs() - began < 2000);
   assert.equal(readPay("₹20 lakh p.a. or more", { home: "INR" }).open, true);
 });
 
@@ -275,7 +276,7 @@ test("a month's pay in a Nordic language is a month's, and never taken for a yea
 test("thousands written out in German and French are figures, and smaller words stay words", () => {
   const said = { "siebzigtausend Euro": "70000 Euro", "fünfundsiebzigtausend": "75000", "zweihundertfünfzigtausend": "250000", "siebzigtausendfünfhundert": "70500", "soixante et onze mille": "71000", "quatre-vingt-dix mille euros": "90000 euros", "deux cent cinquante mille": "250000", "einige tausend Nutzer": "einige tausend Nutzer", "ein tausendstel": "ein tausendstel", "mille mercis": "mille mercis", "un mille-feuille": "un mille-feuille" };
   for (const [words, figures] of Object.entries(said)) assert.equal(inDigits(words), figures);
-  const began = Date.now();
+  const began = cpuMs();
   for (const word of ["fünfund", "quatre-vingt-", "un "]) inDigits(word.repeat(40_000));
-  assert.ok(Date.now() - began < 2_000, "a long text without spaces is read at once");
+  assert.ok(cpuMs() - began < 2_000, "a long text without spaces is read at once");
 });

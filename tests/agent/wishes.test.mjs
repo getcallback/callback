@@ -12,6 +12,7 @@ import { buildTitleFilter } from '../../engine/title-keywords.mjs';
 import { changeNote, readNotes } from '../../web/src/lib/you/notes.mjs';
 import { changeSearch, readSearch } from '../../web/src/lib/you/search.mjs';
 import { answersFor, localTitles, readForm, TRACKS } from '../../web/src/lib/you/start.mjs';
+import { cpuMs } from '../helpers/cpu-ms.mjs';
 
 // What the first meeting writes for somebody who picked AI and research, remote or in Bengaluru.
 const { target_roles: roles, portals: { positive, countries, cities, remote_regions }, compensation: { location_flexibility: places } } = answersFor(readForm({ name: 'Tara Quill', email: 'tara@example.com', country: 'India', cities: ['Bengaluru'], remote: true, tracks: ['ai', 'research'], years: 5 }).want);
@@ -161,9 +162,9 @@ test('a job is in a place they do not want only when their words and the place l
 
 test('the place of thousands of jobs is looked up in a moment', () => {
   areasOf('Delhi');
-  const start = performance.now();
+  const start = cpuMs();
   for (let i = 0; i < 5000; i++) assert.ok(areasOf(['Noida', 'Unterföhring', 'Bellevue, WA', 'Pune or Hinjewadi'][i % 4]).size);
-  assert.ok(performance.now() - start < 1500, 'a page waits for all of them after each change'); // it takes about 30 ms, and took 4 s without the index
+  assert.ok(cpuMs() - start < 1500, 'a page waits for all of them after each change'); // it takes about 30 ms, and took 4 s without the index
 });
 
 test('a search with no list of places takes any place, and still does', () => {

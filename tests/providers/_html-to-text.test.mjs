@@ -2,6 +2,7 @@
 import { pass, fail, ROOT } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
+import { cpuMs } from '../helpers/cpu-ms.mjs';
 
 console.log('\nShared — _html-to-text');
 
@@ -141,9 +142,9 @@ try {
     ['<a openers', '<a '.repeat(20000)],
     ['<p class="x" openers', '<p class="x" '.repeat(5000)],
   ]) {
-    const started = performance.now();
+    const started = cpuMs();
     const out = htmlToText(input);
-    const ms = performance.now() - started;
+    const ms = cpuMs() - started;
     if (ms < 500) pass(`htmlToText() stays linear on unclosed ${label} (${Math.round(ms)} ms)`);
     else fail(`htmlToText() took ${Math.round(ms)} ms on unclosed ${label}, expected < 500`);
     if (!out.includes('<')) pass(`htmlToText() leaves no '<' from unclosed ${label}`);
@@ -160,9 +161,9 @@ try {
   if (commentWithLt === 'Body a end') pass('htmlToText() strips comments that contain `<` or tags');
   else fail(`comment with '<' = ${JSON.stringify(commentWithLt)}`);
   const unclosedComments = '<!-- '.repeat(20000);
-  const commentStarted = performance.now();
+  const commentStarted = cpuMs();
   htmlToText(unclosedComments);
-  const commentMs = performance.now() - commentStarted;
+  const commentMs = cpuMs() - commentStarted;
   if (commentMs < 500) pass(`htmlToText() stays linear on unterminated comment openers (${Math.round(commentMs)} ms)`);
   else fail(`htmlToText() took ${Math.round(commentMs)} ms on unterminated comment openers, expected < 500`);
 
@@ -173,9 +174,9 @@ try {
     ['<style> openers', '<style>'.repeat(40000)],
     ['<script> openers and one </style>', `${'<script>'.repeat(40000)}</style>`],
   ]) {
-    const started = performance.now();
+    const started = cpuMs();
     htmlToText(input);
-    const ms = performance.now() - started;
+    const ms = cpuMs() - started;
     if (ms < 500) pass(`htmlToText() stays linear on ${label} with no closer of their kind (${Math.round(ms)} ms)`);
     else fail(`htmlToText() took ${Math.round(ms)} ms on ${label}, expected < 500`);
   }

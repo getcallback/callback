@@ -8,6 +8,7 @@ import { listTree } from "../../../engine/lib/walk-tree.mjs";
 import { find, isPaste, toFind } from "../../src/components/goto/find.mjs";
 import { keyWords, keysHere } from "../../src/components/goto/keys.mjs";
 import { PLACES } from "../../src/components/goto/places.mjs";
+import { cpuMs } from "../../../tests/helpers/cpu-ms.mjs";
 
 const application = (n, company, title) => ({ kind: "application", id: `/applications/${n}`, name: company, more: title });
 const company = (name, also) => ({ kind: "company", id: name, name, also });
@@ -69,9 +70,9 @@ test("a letter takes a moment with 5,000 jobs, 270 applications and a slip in it
     ...Array.from({ length: 1500 }, (_, n) => company(`${word(n * 3)} ${word(n)} ${n}`)),
     ...Array.from({ length: 5000 }, (_, n) => job(String(n), `Senior ${word(n)} Engineer`, `${word(n * 3)} ${word(n)}, Bengaluru`)),
   ]);
-  const started = performance.now();
+  const started = cpuMs();
   for (const text of ["e", "en", "engineer", "garnet eng", "gernet enginer"]) find(many, text);
-  assert.ok(performance.now() - started < 500, `${performance.now() - started} ms for five letters`);
+  assert.ok(cpuMs() - started < 500, `${cpuMs() - started} ms for five letters`);
 });
 
 test("every place that Go to names is there", () => {
