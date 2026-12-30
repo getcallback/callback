@@ -120,10 +120,11 @@ export function skipBesideTheirs(source, cv) {
   return source.replace(theirList, (all, head, list) => (/^ *- .* unless /m.test(list) ? all : head + list.replace(/^( {4}- )"([^"]+)"(?=\r?$)/gm, (line, dash, word) => (NOT_ALONE.test(word) ? `${dash}${JSON.stringify(beside(word))}` : line))));
 }
 
-/** What I skipped while they were new to the work is not skipped any more. Only a line as I wrote it goes. @param {string} source @param {{ years: number | null, doctorate?: number | null }} them */
+/** What I skipped while they were new to the work is not skipped any more, or is skipped with the exceptions of today. Only a line as I wrote it changes. @param {string} source @param {{ years: number | null, doctorate?: number | null }} them */
 export function noLongerNew(source, them) {
-  const gone = tooHigh({ years: 0 }).filter((word) => !tooHigh(them).includes(word)).map((word) => `- ${JSON.stringify(word)}`);
-  return source.split('\n').filter((line) => !gone.includes(line.trim())).join('\n');
+  const [now, first] = [tooHigh(them), (word) => word.split(' unless ')[0]];
+  const gone = new Map(tooHigh({ years: 0 }).filter((word) => !now.includes(word)).map((word) => [`- ${JSON.stringify(word)}`, now.find((one) => first(one) === first(word))]));
+  return source.split('\n').flatMap((line) => (!gone.has(line.trim()) ? [line] : gone.get(line.trim()) ? [line.replace(/- .*/, () => `- ${JSON.stringify(gone.get(line.trim()))}`)] : [])).join('\n');
 }
 
 /** The words of the first list that are kinds of engineering. All others are about who a job is for, and stay whatever a CV says. */

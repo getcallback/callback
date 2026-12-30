@@ -178,6 +178,7 @@ test("a title of no kind I know is looked for in every order, and never by the w
   assert.deepEqual(["Game Engineer II", "Developer, Mobile Games", "Senior DBA", "Admin - Oracle Database", "Database Engineer", "Product Manager, Payments"].filter((title) => !shows(title)), []);
   assert.deepEqual(["Software Engineer", "Game Artist", "System Administrator", "Production Line Manager"].filter(shows), []);
   assert.deepEqual(["UX Researcher / UX Designer", "(WFH) UI Designer", "UX Writer", "Game Designer"].map(buildTitleFilter({ positive: looser("UI/UX Designer") })), [true, true, false, false]);
+  for (const title of ["UI/UX Designer", "Product Designer"]) assert.deepEqual(["Senior Product Designer, Payments", "UX Designer", "UI Designer", "Production Designer", "Graphic Designer"].map(buildTitleFilter({ positive: looser(title) })), [true, true, true, false, false], `${title}: one job with several names`);
   assert.deepEqual([looser("Engineer"), looser("Senior Engineer")], [["Engineer"], ["Senior Engineer"]]);
 });
 
