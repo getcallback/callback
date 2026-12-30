@@ -11,7 +11,7 @@ import { send } from "@/components/you/post";
 import { copyText } from "@/lib/copy";
 import { askWhileSeen } from "@/lib/once.mjs";
 
-export type Account = { installed: boolean; /** Claude Code has to be updated first. Nobody is asked who is signed in then. */ old?: boolean; email: string | null; /** Claude turned a saved sign-in away. */ refused?: boolean; limits: { rows: { label: string; percent: number; resets: string | null }[] } | null; accounts: { dir: string; email: string; active: boolean }[]; /** What to type, and where, when a button fails. */ by_hand: { place: string; install: string; /** No button can update it, so they type `update`. */ admin: boolean; update: string | null; signIn: string } };
+export type Account = { installed: boolean; /** Claude Code has to be updated first. Nobody is asked who is signed in then. */ old?: boolean; email: string | null; /** Claude turned a saved sign-in away. */ refused?: boolean; limits: { rows: { label: string; percent: number; resets: string | null }[] } | null; /** Whether Fable leads the first meeting. Null when their plan does not include it, or the meeting is over. */ fable?: { on: boolean } | null; accounts: { dir: string; email: string; active: boolean }[]; /** What to type, and where, when a button fails. */ by_hand: { place: string; install: string; /** No button can update it, so they type `update`. */ admin: boolean; update: string | null; signIn: string } };
 
 /** Asked before anybody pays. The figure is from Anthropic's own page, 28 December 2026. It is also in README.md and site/index.html: change all three together. */
 const Price = () => <>The cheapest, Claude Pro, costs 20 dollars a month before tax. <a href="https://claude.com/pricing" target="_blank" rel="noreferrer" className="link">See the prices</a></>;
@@ -113,6 +113,14 @@ export function Claude() {
     if (data) void ask();
   };
 
+  const turnFable = async (on: boolean) => {
+    setSwitching("fable");
+    const { data, error } = await send<Account>("/api/account", { fable: on });
+    setSwitching(null);
+    setProblem(error);
+    if (data) await ask();
+  };
+
   if (!account) return problem ? <Note kind="problem" title={problem} action={<Button size="sm" variant="secondary" onClick={() => ask()}>Try again</Button>} /> : <div aria-label="Asking Claude Code"><Skeleton className="h-6 @max-reading:h-12" /><div className="rows"><div><Skeleton className="h-12" /></div><div><Skeleton className="h-12" /></div></div></div>;
   const others = account.accounts.filter((entry) => !entry.active);
   return (
@@ -135,6 +143,12 @@ export function Claude() {
               })}
             </dl>
           ) : <p className="mt-3 text-sm text-quiet">Claude did not say how much of the plan is left. It does once you have used it for a while.</p>}
+          {account.fable && (
+            <label className="mt-6 flex cursor-pointer items-start gap-3">
+              <input type="checkbox" className="mt-1" checked={account.fable.on} aria-disabled={switching !== null || undefined} onChange={(event) => { if (switching === null) void turnFable(event.target.checked); }} />
+              <span><span className="block font-medium">Use Fable for our first talk</span><span className="block text-pretty text-sm text-quiet">It uses more of your weekly limit than Opus, and your usage credits too if you turned those on.</span></span>
+            </label>
+          )}
         </>
       )}
       {others.length > 0 && (

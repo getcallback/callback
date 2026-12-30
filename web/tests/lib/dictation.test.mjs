@@ -133,5 +133,5 @@ test("they can speak in every long box, but not where they paste what somebody e
     assert.ok(file.endsWith("field.tsx") || !source.includes("<textarea"), `${file}: use Textarea, which has the microphone`);
     return Array(source.split(/<Textarea\s+(?:ref=\{box\}\s+)?mic=\{(?:false|call|Boolean\(reply\.call\))\}/).length - 1).fill(file.split(/[\\/]/).pop());
   });
-  assert.deepEqual(without.sort(), ["add-job.tsx", "answer-box.tsx", "give-cv.tsx", "introduction.tsx", "offer-part.tsx", "paste-reply.tsx", "reply-card.tsx", "test-check.tsx", "test-check.tsx"]);
+  assert.deepEqual(without.sort(), ["add-job.tsx", "answer-box.tsx", "give-cv.tsx", "introduction.tsx", "more.tsx", "offer-part.tsx", "paste-reply.tsx", "reply-card.tsx", "test-check.tsx", "test-check.tsx"]);
 });

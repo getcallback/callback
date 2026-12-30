@@ -9,10 +9,10 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { clockAt } from '../web/src/lib/applications.mjs';
 import { dayWords } from '../web/src/lib/interviews/words.mjs';
-import { claudeEnv, notRefused, setOld, setRefused } from './account.mjs';
+import { claudeEnv, fableNow, notRefused, setFableAway, setOld, setRefused } from './account.mjs';
 import { noteCall } from './claude-calls.mjs';
 import { emptied, inFull, problems } from './grounding.mjs';
-import { modelFor } from './models.mjs';
+import { canBeFable, modelFor } from './models.mjs';
 import { NO_BOARDS, NO_LINE, OFFLINE, whileOnline } from './online.mjs';
 
 // Claude Code tells every call the account's email. A search goes to the search engine only; opening a
@@ -21,7 +21,7 @@ const WEB_TOOLS = 'WebSearch';
 const LIMIT_RE = /(?:hit|reached) your .{0,40}limit|(?:usage|hour|weekly|session) limit reached/i;
 const REFUSED_RE = /usage policy|safeguards flagged|can't help with this|content filtering|unable to respond to this request/i;
 const OLD_RE = /Claude Code [\d.]+ (?:does not support this model|or later is required)|older than the minimum version|claude_code_version_too_old/i; // code.claude.com/docs/en/errors
-const BEHIND_RE = /issue with the selected model|\bmodel '[^']*' not found|is not available with the .{0,30}plan|unknown option '--/i; // the same page, and what the program says of an option it no longer has
+const BEHIND_RE = /issue with the selected model|\bmodel '[^']*' not found|is not available with the .{0,30}plan|requires usage credits|unknown option '--/i; // the same page, and what the program says of an option it no longer has
 const MODEL_RE = /\b(Opus|Sonnet)(?: weekly)? limit/; // a limit for one model names it, and the other models go on
 const RESET_RE = /(?:resets?|until)\s+(?:at\s+)?([^·\n.(]+)/i; // without the "(Europe/Paris)" after it: it is this computer's own time
 
@@ -157,15 +157,22 @@ const WORDS = `The engineer you work for may be tired, or English may be their t
  */
 export async function askClaude(request) {
   const systemFile = privateFile(`${request.system}\n\n${WORDS}`);
+  const ask = (fable = false) => askUntilRight({ ...request, systemFile, fable });
   try {
-    return await askUntilRight({ ...request, systemFile });
+    if (!canBeFable(request.task) || !(await fableNow())) return await ask();
+    let wrong;
+    try { return await ask(true); } catch (err) { wrong = err; }
+    if (wrong.signedOut || wrong.offline || wrong.missing) throw wrong; // Opus is not there either
+    const answer = await ask();
+    if (wrong instanceof ClaudeLimitError || wrong.behind) setFableAway(); // only now, because the whole plan can be used up
+    return answer;
   } finally {
     rmSync(path.dirname(systemFile), { recursive: true, force: true });
   }
 }
 
-async function askUntilRight({ task, system, systemFile, prompt, schema, check, exact, retries = 2, log = true, spawnFn, reach = spawnFn && (async () => true), sleep }) {
-  const { model, effort, timeoutMs, web = false } = modelFor(task);
+async function askUntilRight({ task, fable, system, systemFile, prompt, schema, check, exact, retries = 2, log = true, spawnFn, reach = spawnFn && (async () => true), sleep }) {
+  const { model, effort, timeoutMs, web = false } = modelFor(task, { fable });
   const wait = sleep ?? ((ms) => new Promise((r) => { setTimeout(r, ms); }));
   const args = ['-p', '--model', model, '--effort', effort, '--output-format', 'json', ...(web ? ['--verbose'] : []), '--json-schema', JSON.stringify(schema),
     '--tools', web ? WEB_TOOLS : '', ...(web ? ['--allowedTools', WEB_TOOLS] : []), '--setting-sources', '', '--strict-mcp-config', '--disable-slash-commands', '--no-session-persistence', '--system-prompt-file', systemFile];
@@ -207,7 +214,8 @@ async function askUntilRight({ task, system, systemFile, prompt, schema, check, 
     } catch (err) {
       ended = endOf(err);
       if (log && err.signedOut) await setRefused();
-      if (log && err.old) await setOld();
+      if (log && err.old && !fable) await setOld();
+      if (fable) throw err; // Opus answers sooner than a second try
       if ((claudeIsAway(err) && !err.busy) || err.refused || err.theirs || (err.slow && problem?.slow)) throw err; // slow once can be a laptop that slept
       problem = err;
     } finally {

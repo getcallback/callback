@@ -6,7 +6,7 @@ import { agent } from "./server";
 
 type Accounts = { active: string | null; accounts: { dir: string; email: string }[]; shown_as?: string };
 type ByHand = { place: string; install: string; admin: boolean; update: string | null; signIn: string };
-type AccountModule = { INSTALL_CLAUDE: [string, string[]]; updateClaude(bin: string): [string, string[]]; isOld(root: string): Promise<boolean>; byHand(bin: string | null, dir: string | null): ByHand; claudeFolders(): string[]; readAccounts(root: string): Accounts; switchAccount(dir: string, root: string): boolean; wasRefused(root: string): boolean; notRefused(root: string): void; signedInAgain(root: string): Promise<boolean>; claudeEnv(env: NodeJS.ProcessEnv, root: string): NodeJS.ProcessEnv };
+type AccountModule = { INSTALL_CLAUDE: [string, string[]]; updateClaude(bin: string): [string, string[]]; isOld(root: string): Promise<boolean>; byHand(bin: string | null, dir: string | null): ByHand; claudeFolders(): string[]; readAccounts(root: string): Accounts; switchAccount(dir: string, root: string): boolean; wasRefused(root: string): boolean; notRefused(root: string): void; signedInAgain(root: string): Promise<boolean>; planHasFable(root: string): Promise<boolean>; fableOn(root: string): boolean; setFable(on: boolean, root: string): void; claudeEnv(env: NodeJS.ProcessEnv, root: string): NodeJS.ProcessEnv };
 export const accountModule = () => agent<AccountModule>("account");
 
 /** The user's `claude` program, wherever the agent would find it too, or null. */

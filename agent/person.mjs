@@ -1,5 +1,6 @@
 /** What the agent knows about the user, read from their own files each time. */
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getCallbackRoot, getProfilePath } from '../engine/path-resolver.mjs';
@@ -14,8 +15,13 @@ import { spacedPhone, TOLD } from '../web/src/lib/you/start.mjs';
 import { aloneIn, hidePay, sentences } from './grounding.mjs';
 import { allKits, readJson, readShared, readText } from './kits.mjs';
 
+/** Until the first meeting is over they have none. An interview that comes before that is prepared by what their CV says (`openDoor` in first-meeting.mjs). */
+function profileFile(root = getCallbackRoot()) {
+  const [own, early] = [getProfilePath(root), getProfilePath(path.join(root, 'data', 'door'))];
+  return !existsSync(own) && existsSync(early) ? early : own;
+}
 /** One page asks for it up to 50 times. Each gets a copy, because some change theirs. */
-export const readProfile = (root) => structuredClone(readShared(getProfilePath(root), (file) => asMeant(loadYaml(readText(file)))));
+export const readProfile = (root) => structuredClone(readShared(profileFile(root), (file) => asMeant(loadYaml(readText(file)))));
 /** Where they live and would go to work: "Leeds and York" is two cities. */
 export function wherePerson(root) {
   const { country, city } = readProfile(root).location ?? {};
@@ -146,7 +152,7 @@ function askedTheirPay(root) {
   return [
     ...allKits(root).flatMap((kit) => kit.answers ?? []).map(({ question, answer }) => [question, answer]),
     ...Object.values(readJson(path.join(root, 'data', 'questions.json')) ?? {}).map(({ q, answer }) => [`${q?.what ?? ''} ${q?.quote ?? ''}`, answer?.words || answer?.say]),
-    ...[...notes.matchAll(/Asked "([^"\n]+)" (?:Said by them on \S+ )?"([^"\n]*)"/g)].map(([, question, words]) => [question, words]),
+    ...[...notes.matchAll(/Asked "([^"\n]+)" (?:(?:Said by them|Told) on \S+ )?"([^"\n]*)"/g)].map(([, question, words]) => [question, words]),
   ].filter(([question, words]) => words && asksPresentPay(question));
 }
 /** What they earn now or earned before, as they told it on any form, to a question of mine or as a reason to leave. */

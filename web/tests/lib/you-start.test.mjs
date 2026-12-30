@@ -91,11 +91,13 @@ test("internships are in the search of somebody without a job yet, and of nobody
   for (const title of ["Software Engineering Intern", "Backend Developer Internship"]) assert.ok(first.fits(title), title);
   assert.ok(!first.fits("Marketing Intern"));
   assert.match(first.notes, /paid internship is worth it too/);
-  for (const rest of [{ working: true }, { years: 4 }]) {
+  const chose = (words) => ({ level: [{ ask: "Which?", words, on: "2026-12-24" }] });
+  for (const rest of [{ working: true }, { years: 4 }, chose("A job at once")]) {
     const other = search(rest);
     assert.ok(!other.fits("Software Engineering Intern"), JSON.stringify(rest));
     assert.doesNotMatch(other.notes, /internship/);
   }
+  assert.match(search(chose("An internship that can become a job")).notes, /internship is worth it too\. A job/, "and what they asked for comes after nothing");
 });
 
 test("what they said is kept with its day, what they did not say is not made up, and a new graduate is not passed over", () => {

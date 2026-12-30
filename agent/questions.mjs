@@ -13,6 +13,7 @@ import { answeredBefore } from '../web/src/lib/apply/match-answers.mjs';
 import { sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { tooLong } from '../web/src/lib/cv/upload.mjs';
 import { asMeant } from '../web/src/lib/as-meant.mjs';
+import { noPay } from '../web/src/lib/you/asked-pay.mjs';
 import { changeHistory, unreadable } from '../web/src/lib/you/history.mjs';
 import { changeNote, noSuchDay, readNotes, setField, setLine, startFields, startWhen } from '../web/src/lib/you/notes.mjs';
 import { changeSearch, readSearch, shown as asTitle } from '../web/src/lib/you/search.mjs';
@@ -38,7 +39,7 @@ import { markThese, stillOld, writeMarked } from './more-on-cvs.mjs';
 import { reasonsFor, stageReached } from './outcome.mjs';
 import { install, lastLook, schedule, uninstall } from './morning.mjs';
 import { backToSent, firstName, oneOf, personKey, placesAsked, waitingAsks } from './network.mjs';
-import { approvedCv, history, houseRules, isBreak, noNotice, ownVoice, readProfile, theirPay, voice, withMore } from './person.mjs';
+import { approvedCv, history, houseRules, isBreak, noNotice, ownVoice, profileSections, readProfile, theirPay, voice, withMore } from './person.mjs';
 import { markScam, moveTest, setInterview } from './reply.mjs';
 import { dropTest } from './test-task.mjs';
 import { WORTH_APPLYING } from './score.mjs';
@@ -84,6 +85,8 @@ const CLOSE = 0.3;
 const FEW = 3;
 /** What the first meeting left open can wait this many days, so nobody is asked again the moment they have finished. */
 const SETTLED_IN = 3;
+/** After this many days of search they know more about what they want than on the first one. */
+const SEARCHED = 14;
 /** One "not now" to the talk about their work holds for this many days. */
 const NOT_NOW = 60;
 /** After this many days without a good new job, I ask whether to look wider. */
@@ -285,7 +288,10 @@ const KEEP_OUT = 'Claims To Keep Out';
 const dropLine = (text, line) => text.split('\n').filter((other) => other !== line).join('\n');
 
 const WHY = 'Your Exit Narrative';
+const LEVEL = 'Your Natural Level & Company-Stage Calibration';
 const LEAVE_OUT = 'Leave it out';
+/** All they wrote was a figure, and these notes are read by whoever writes to employers. */
+export const NO_PAY_HERE = 'What you earn or would take stays out of my notes. Say it without the figure, such as “for better pay”.';
 const WHY_TALK = 'Employers look for what changed because of you. Your CV does not say it everywhere, and only you know it.';
 /** They said "not now" to the talk, and not long ago. */
 const refused = (state) => Object.values(state).some(({ q, answer }) => q?.kind === 'ten' && answer && daysFrom(localToday(new Date(answer.at)), localToday()) < NOT_NOW);
@@ -296,6 +302,15 @@ const justMet = (root) => {
 };
 /** The first meeting, once they have had a few days with me. */
 const metDaysAgo = (root) => (justMet(root) ? null : readJson(path.join(root, 'data', 'first-meeting.json')));
+
+/** Why they leave, whenever I do not know it and an interviewer will ask: they have a job, or had one until lately. A meeting of an older version may hold this question already. */
+function whyLeave(root) {
+  if (justMet(root) || metDaysAgo(root)?.intro?.questions?.some(({ kind }) => kind === 'leaving')) return [];
+  const [profile, cv, notes] = [readProfile(root), approvedCv(root), profileSections([WHY], root)];
+  if (profile.narrative?.exit_story || (notes.trim() && !notes.includes(NO_REASON_YET))) return [];
+  const job = noNotice(profile) ? null : jobNow(cv);
+  return job || (noNotice(profile) && cv?.experience?.length && !fromStudies(cv)) ? [{ kind: 'leaving', id: 'why:leaving', ask: job ? `What should your next job have that the one at ${job.company} does not?` : '', options: ['More to learn', 'More responsibility', 'Another kind of work', 'A steadier company'] }] : [];
+}
 
 /** What the study of a job would have to know about them, and their history does not say. */
 function studyAsks({ n, stage, late, found, job_id: job, company }, root) {
@@ -818,17 +833,19 @@ const KINDS = {
   /** Why they would move, or a gap on their CV. The first job needed neither, and an interviewer will ask. */
   why: {
     weight: 25,
-    from: ({ root }) => (metDaysAgo(root)?.intro?.questions ?? []).filter((q) => /^(leaving|gap)$/.test(q.kind) && !(q.kind === 'leaving' && readProfile(root).narrative?.exit_story)).map((q) => {
+    from: ({ root }) => [...(metDaysAgo(root)?.intro?.questions ?? []).filter((q) => /^(leaving|gap)$/.test(q.kind) && !(q.kind === 'leaving' && readProfile(root).narrative?.exit_story)), ...whyLeave(root)].map((q) => {
       // What would make them leave is no question for someone who has left. They get the one an employer will ask.
       const left = q.kind === 'leaving' && noNotice(readProfile(root));
       const [ask, options] = left ? ['What should I say when an employer asks why you are looking for a job?', ['My job was cut', 'My contract ended', 'I decided to leave']] : [q.ask, q.options];
       const theirs = left || q.kind === 'gap';
       return {
-        id: `why:${slug(q.ask)}`, by: null, company: '', href: '/you', what: ask, why: theirs ? 'An interviewer may ask, and you choose what we say about it.' : 'Interviewers ask this, and only you know.', choices: [...options, ...(theirs ? [LEAVE_OUT] : [])].map((say) => ({ value: say, say })),
+        id: q.id ?? `why:${slug(q.ask)}`, by: null, company: '', href: '/you', what: ask, why: theirs ? 'An interviewer may ask, and you choose what we say about it.' : 'Interviewers ask this, and only you know.', choices: [...options, ...(theirs ? [LEAVE_OUT] : [])].map((say) => ({ value: say, say })),
         words: { label: 'In your own words', type: 'text' }, otherwise: 'I give no reason, and never make one up.', done: theirs ? { [LEAVE_OUT]: 'I do not bring it up.', other: 'I use it when a form or an interviewer asks. It is not on your CV.' } : 'I use it in letters and when we practise.', to: { ask, leaving: q.kind === 'leaving' },
       };
     }),
-    keep({ ask, leaving }, { value }, root) {
+    keep({ ask, leaving }, { value: told }, root) {
+      const value = told === LEAVE_OUT ? told : noPay(told, readProfile(root).location?.country ?? '');
+      if (!value) throw new Error(NO_PAY_HERE);
       const line = `${inTheirWords([{ ask, words: value, on: localToday() }])} ${value === LEAVE_OUT ? 'Never bring it up. When a form asks, the answer is theirs to give.' : 'This was said to their agent. To an employer, say it kindly and in a sentence.'}`;
       const first = leaving && readText(YOU_FILES.notes(root)).includes(NO_REASON_YET);
       changeYou(root, ({ notes }) => ({ notes: setLine(notes, WHY, first ? NO_REASON_YET : line, line) }));
@@ -839,6 +856,26 @@ const KINDS = {
       changeYou(root, ({ notes }) => ({ notes: first ? setLine(notes, WHY, line, NO_REASON_YET) : dropLine(notes, line) }));
       if (leaving) setProfile(root, 'narrative', { exit_story: '' });
     },
+  },
+  /** Two weeks in, once: what the search has taught them. It goes to the notes that every new job is read with. */
+  lately: {
+    weight: 42,
+    from({ jobs, root }) {
+      const began = readJson(path.join(root, 'data', 'first-meeting.json'))?.done ?? jobs.map((job) => job.foundAt).filter(Boolean).sort()[0];
+      return !began || daysFrom(localToday(new Date(began)), localToday()) < SEARCHED ? [] : [{
+        id: 'lately', by: null, company: '', href: '/you', what: 'What have you learned about the job you want since we met?', why: 'You know more now than on the first day, and I read every new job with it.',
+        choices: [], words: { label: 'In your own words', type: 'text' }, otherwise: 'I go by what you told me before.', done: 'I read new jobs with this in mind.', to: {},
+      }];
+    },
+    keep(_, { value }, root) {
+      // Not "Said by them", which is what a claim on their CV is checked against: a job they would take is none they had.
+      const said = noPay(value, readProfile(root).location?.country ?? '');
+      if (!said) throw new Error(NO_PAY_HERE);
+      const line = `What they have learned about the job they want since we met, in their words on ${localToday()}: "${said}"`;
+      changeYou(root, ({ notes }) => ({ notes: setLine(notes, LEVEL, line, line) }));
+      return { line };
+    },
+    back: (_, { line }, root) => { if (line) changeYou(root, ({ notes }) => ({ notes: dropLine(notes, line) })); },
   },
   /** What jobs ask for and their CV does not show. They may have done it and never written it down. */
   skill: {

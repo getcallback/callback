@@ -315,15 +315,19 @@ function expected({ track, level, india = false, away = false, told = '', wrote 
   return once([...merged.filter((round) => round.id !== 'pay'), merged.find((round) => round.id === 'pay') ?? end]);
 }
 
+/** Rounds with nobody on the other side. */
+const ALONE = /^(?:test|recorded)$/;
 /**
  * The round to practise first, and why.
- * `booked`: the round they said is next. `unnamed`: there is a day, and I know no round for it. `wrote`: what they wrote about it, or null when I have read no message about it. `held`: rounds this company has already held. `practised`: { round, score }, oldest first.
+ * `booked`: the round they said is next. `unnamed`: there is a day, and I know no round for it. A day is kept for a talk with people, so a round that nobody sits in on is no guess for it, unless the company named one. `wrote`: what they wrote about it, or null when I have read no message about it. `held`: rounds this company has already held. `practised`: { round, score }, oldest first.
  */
 export function startWith(likely, { booked = null, unnamed = false, wrote = null, held = [], practised = [] } = {}) {
   if (booked && booked !== 'full') return { id: booked, why: 'It is the one you have a date for.' };
   const last = likely.findLastIndex((round) => held.includes(round.id));
   const ahead = likely.slice(last + 1);
-  const left = (ahead.length ? ahead : likely).filter((round) => round.id !== 'pay');
+  const open = (ahead.length ? ahead : likely).filter((round) => round.id !== 'pay');
+  const talks = unnamed ? open.filter(({ id, from }) => !ALONE.test(id) || /^(?:you|post)$/.test(from)) : open;
+  const left = talks.length ? talks : open;
   if (!left.length) return { id: 'pay', why: 'It is the only talk left.' };
   const how = new Map(practised.map(({ round, score }) => [round, score]));
   const fresh = left.find((round) => !how.has(round.id));

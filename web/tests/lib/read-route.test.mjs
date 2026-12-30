@@ -20,7 +20,8 @@ const form = (given) => {
 test("words from the box and from a file saved on Windows come with plain line ends", async () => {
   const { readGiven } = await import("../../src/lib/you/document.ts");
   const file = new File(["## Projects\r\n\r\n- Kite\r\n"], "cv.md");
-  assert.deepEqual(await readGiven(form({ text: "# CV\n\nMira Example\n", file })), { given: "# CV\n\nMira Example\n\n## Projects\n\n- Kite", typed: "# CV\n\nMira Example", from: "cv.md" });
+  const { form: _, ...read } = await readGiven(form({ text: "# CV\n\nMira Example\n", file }));
+  assert.deepEqual(read, { given: "# CV\n\nMira Example\n\n## Projects\n\n- Kite", typed: "# CV\n\nMira Example", from: "cv.md" });
 });
 
 test("a long message comes back whole, and one that is too long is refused, pasted or in an email file", async (t) => {

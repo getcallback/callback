@@ -38,6 +38,7 @@ const { saveSettle } = await import('../../agent/settle.mjs');
 const { sentTest } = await import('../../agent/test-task.mjs');
 const { todayNow, visited } = await import('../../agent/today.mjs');
 const { runQueue } = await import('../../agent/work.mjs');
+const { inTheirWords, NO_REASON_YET } = await import('../../web/src/lib/you/start.mjs');
 const INBOX = new URL('../../web/src/lib/core/inbox-skip.mjs', import.meta.url);
 const { setInboxSkip } = existsSync(INBOX) ? await import(INBOX) : {};
 
@@ -126,6 +127,8 @@ function print(d) {
 
 test('three weeks: she decides what is hers, I do the rest, and most days need little or nothing', { timeout: 300_000 }, async () => {
   await makeDemo(root, { pdfs: false });
+  // She said why she leaves in her first interview, so nobody asks her again.
+  writeFileSync(file('modes/_profile.md'), readFileSync(file('modes/_profile.md'), 'utf8').replace(NO_REASON_YET, inTheirWords([{ words: 'I want to grow', on: today() }])));
   // She starts with two applications out and nothing else moving.
   const keep = /Saltmarsh|Kestrel Maps/;
   writeFileSync(file('data/applications.md'), readFileSync(file('data/applications.md'), 'utf8').split('\n').filter((line) => !/^\| \d/.test(line) || keep.test(line)).join('\n'));

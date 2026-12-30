@@ -12,7 +12,8 @@ import type { Copy } from "@/lib/you/types";
 import { FirstJob } from "./first-job";
 import { GiveCv, PROMISE, Reading } from "./give-cv";
 import { Introduction } from "./introduction";
-import { asked, here, isWay, place as nthOf, stepAt } from "./looking";
+import { AskDoor, AtDoor, type Rounds } from "./door";
+import { behind, here, holdOpen, isDoor, isWay, place as pageOf, stepAt } from "./looking";
 import { Plan } from "./plan";
 import { Room } from "./room";
 import { asRead, Desk, Picture, Text } from "./sheet";
@@ -30,7 +31,8 @@ const placeIn = (state: Partial<Place> | null): Place => ({ meeting: state?.meet
 /** How soon to look again, or null when nothing changes by itself. */
 function pace(view: View): number | null {
   if (!("questions" in view)) return null;
-  if (view.reading || view.questions.some((q) => q.pending)) return 1_000;
+  if (view.reading || (view.moment === "reading" && !view.problem) || view.questions.some((q) => q.pending)) return 1_000;
+  if (view.planning && (view.moment === "talk" || view.moment === "plan") && view.questions.some((q) => q.id === "where" && q.answered)) return 2_000;
   // Their account is used up. I start again by myself, and this is how the page hears of it.
   if (view.problem?.limit || view.questions.some((q) => q.limit)) return 15_000;
   if (view.moment === "job") {
@@ -42,8 +44,11 @@ function pace(view: View): number | null {
   return view.look.stage && !["found", "ready"].includes(view.look.stage) ? 4_000 : null;
 }
 
+/** The questions on the page that have something of theirs: words, a tap, or the focus. */
+const atWork = () => [...document.querySelectorAll<HTMLElement>("[data-asks]")].filter((part) => part.contains(document.activeElement) || part.querySelector("[aria-pressed=true]") || [...part.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")].some((box) => box.value.trim())).map((part) => part.dataset.asks!);
+
 /** The first meeting: their CV, a short talk, and one job. Everything is saved by the app, so this only shows where it is. */
-export function FirstMeeting({ initial, claude, copies }: { initial: View; claude: Pick<Account, "installed" | "old" | "by_hand"> & { signedIn: boolean } | null; copies: Copy[] }) {
+export function FirstMeeting({ initial, claude, copies, rounds }: { /** The kinds of interview, for whoever has one coming. */ rounds: Rounds; initial: View; claude: Pick<Account, "installed" | "old" | "by_hand"> & { signedIn: boolean } | null; copies: Copy[] }) {
   const [view, setView] = useState(initial);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -55,6 +60,10 @@ export function FirstMeeting({ initial, claude, copies }: { initial: View; claud
   // Kept, so adding to it does not mean typing it again.
   const [name, setName] = useDraft("first-name");
   const [words, setWords] = useDraft("first-words");
+  /** What they gave me beside their CV. It goes with it. */
+  const [github, setGithub] = useDraft("first-github");
+  const [ai, setAi] = useDraft("first-ai");
+  const extra = { github, ai };
   const told = { name, words };
   const setTold = (next: typeof told) => { setName(next.name); setWords(next.words); };
   // Once the first job is here, nothing of it is typed again.
@@ -104,7 +113,7 @@ export function FirstMeeting({ initial, claude, copies }: { initial: View; claud
       const move = moves.current;
       const next = await fetch("/api/start", { cache: "no-store" }).then((res) => { missed.current = 0; return res.ok ? (res.json() as Promise<View>) : null; }).catch(() => { missed.current += 1; return null; });
       if (move !== moves.current) return;
-      if (next) setView(next);
+      if (next) setView((before) => holdOpen(before, next, atWork()));
       setError((now) => (missed.current > 1 ? STOPPED : now === STOPPED && !missed.current ? null : now));
     }, every);
     return () => clearInterval(timer);
@@ -114,6 +123,15 @@ export function FirstMeeting({ initial, claude, copies }: { initial: View; claud
   const router = useRouter();
   const known = "questions" in view && view.moment === "job" ? `${view.look.stage} ${view.first?.n}` : null;
   useEffect(() => { if (known) router.refresh(); }, [known, router]);
+
+  // The interview is set up while they wait for it, so I take them there. Whoever comes back later chooses.
+  const waited = useRef(false);
+  const ready = step === "door" && view.door?.n;
+  useEffect(() => {
+    if (step === "reading") waited.current = true;
+    else if (waited.current && ready) router.push(`/interviews?application=${ready}`);
+    if (step !== "reading") waited.current = false;
+  }, [step, ready, router]);
 
   const act: Act = useCallback(async (body) => {
     moves.current += 1;
@@ -132,6 +150,8 @@ export function FirstMeeting({ initial, claude, copies }: { initial: View; claud
     const form = new FormData();
     form.set(typeof cv === "string" ? "text" : "file", cv);
     if (own) form.set("told", "yes");
+    form.set("github", github);
+    form.set("ai", ai);
     const next = await act(form);
     if (!next) return;
     go(here(next));
@@ -154,8 +174,10 @@ export function FirstMeeting({ initial, claude, copies }: { initial: View; claud
   /** Agree to it, or answer, and then go where that leads. */
   const on: Act = async (body) => { const next = await act(body); if (next) go(here(next)); return next; };
   const another = "questions" in view;
-  if (!another || isWay(step)) return <GiveCv found={!another && view.found} way={isWay(step) ? step : "file"} own={!another && words.trim() !== ""} busy={busy} error={error} told={told} back={copies.length > 0 && !another ? <BringBack copies={copies} /> : undefined} onTold={setTold} onWay={go} onDraft={setAt} onGive={give} onExisting={() => void on({ do: "existing" })} onCancel={another ? () => go(here(view), true) : undefined} />;
+  // Before the doors: the one for a job they want has the same name as this moment.
   if (view.moment === "job") return <FirstJob view={view} act={act} failed={error && (error === STOPPED ? STOPPED : "I could not load the job.")} />;
+  if (isDoor(step)) return <AskDoor key={step} kind={step} door={view.door} rounds={rounds} busy={busy} error={error} act={act} onNext={(next) => { if (next) go(here(next)); }} onBack={() => go(here(view), true)} />;
+  if (!another || isWay(step)) return <GiveCv found={!another && view.found} more={another ? undefined : view.more} extra={extra} act={act} onExtra={(next) => { setGithub(next.github); setAi(next.ai); }} door={another ? null : view.door} onDoor={another ? undefined : (kind) => go(kind)} way={isWay(step) ? step : "file"} own={!another && words.trim() !== ""} busy={busy} error={error} told={told} back={copies.length > 0 && !another ? <BringBack copies={copies} /> : undefined} onTold={setTold} onWay={go} onDraft={setAt} onGive={give} onExisting={() => void on({ do: "existing", ...extra })} onCancel={another ? () => go(here(view), true) : undefined} />;
   const shared = { view, act, busy, error };
   const anew = (way: "file" | "tell") => go(view.told ? "tell" : way);
   // Their own page as they gave it, for as long as this window has it. After that, what I read in it.
@@ -164,13 +186,15 @@ export function FirstMeeting({ initial, claude, copies }: { initial: View; claud
       {paper !== null ? <Picture src={paper || null} label="Your CV" /> : <Text>{view.cv ? asRead(view.cv.markdown) : ""}</Text>}
     </Desk>
   );
-  const last = asked(view.questions, step).at(-1)?.id ?? "introduction";
+  const before = behind(view.questions, step).at(-1) ?? "introduction";
+  const nth = view.pages ? pageOf(view.questions, step, view.pages.waiting) : "";
   return (
     <Room paper={sheet}>
       {step === "reading" ? <Reading {...shared} onAnother={anew} />
-        : step === "introduction" ? <Introduction {...shared} nth={nthOf(view.questions, step)} onRight={() => { if (view.moment === "introduction") void on({ do: "agree" }); else go(here(view)); }} onAnother={() => anew("file")} />
-        : step === "plan" ? <Plan {...shared} onNext={() => go(here(view))} onBack={() => go(last, true)} />
-        : <Talk {...shared} act={on} at={step} onBack={(to) => go(to, true)} />}
+        : step === "door" ? <AtDoor door={view.door!} busy={busy} act={act} onRest={() => go("introduction")} />
+        : step === "introduction" ? <Introduction {...shared} nth={nth} onRight={() => { if (view.moment === "introduction") void on({ do: "agree" }); else go(here(view)); }} onAnother={() => anew("file")} />
+        : step === "plan" ? <Plan {...shared} nth={nth} onNext={() => go(here(view))} onJob={() => go("job")} onBack={() => go(before, true)} />
+        : <Talk {...shared} act={on} at={step} nth={nth} onBack={() => go(before, true)} />}
     </Room>
   );
 }

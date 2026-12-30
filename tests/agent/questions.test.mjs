@@ -640,7 +640,7 @@ test('every kind of question can be answered and taken back, and changes the rea
     [process.env.HOME, process.env.PATH] = [home, path.join(home, 'bin')];
     const met = (days) => writeFileSync(path.join(root, 'data', 'first-meeting.json'), JSON.stringify({ done: new Date(Date.now() - days * 86_400_000).toISOString(), intro: { questions: [{ kind: 'leaving', ask: 'What would make you move?', options: ['More ownership'] }, { kind: 'gap', ask: 'What happened in 2023?', options: [] }, { kind: 'proof', ask: 'How much faster?', options: [] }] } }));
     const mine = async () => (await open()).filter((q) => /^(morning|why)$/.test(q.kind)).map((q) => q.id);
-    assert.deepEqual(await mine(), [], 'not before we met');
+    assert.deepEqual(await mine(), ['why:leaving'], 'whoever has a job is asked why they leave, also without a meeting, and the morning run waits for one');
     met(0);
     assert.deepEqual(await mine(), ['morning'], 'at once, so that the second day has new jobs; why they would move can wait');
     met(4);
@@ -690,6 +690,46 @@ test('every kind of question can be answered and taken back, and changes the rea
     await takeBack('why:what-happened-in-2023', root);
     assert.equal(profileSections(['Your Exit Narrative'], root).trim(), before);
     assert.ok(!readProfile(root).narrative.exit_story);
+  });
+
+  await t.test('why they leave is asked of whoever has a job and never said it, and stands in one more part of their notes', async (t) => {
+    const met = path.join(root, 'data', 'first-meeting.json');
+    t.after(() => rmSync(met, { force: true }));
+    writeFileSync(met, JSON.stringify({ done: new Date(Date.now() - 4 * 86_400_000).toISOString(), intro: {} }));
+    const { 'why:leaving': _, ...state } = JSON.parse(file('data', 'questions.json')); // it had its week in the tests before this one
+    writeFileSync(path.join(root, 'data', 'questions.json'), JSON.stringify(state));
+    const before = file('modes', '_profile.md');
+    const q = await show('why:leaving');
+    assert.match(q.what, /^What should your next job have that the one at .+ does not\?$/);
+    assert.equal(q.choices.length, 4);
+    await assert.rejects(answerQuestion(q.id, { value: '', words: 'I earn 26 and they pay 40 elsewhere' }, root), /Say it without the figure/);
+    await answerQuestion(q.id, { value: '', words: 'A product I can own. I earn 26 now.' }, root);
+    assert.match(profileSections(['Your Exit Narrative'], root), /Said by them on [\d-]+: "A product I can own\."/);
+    assert.equal(readProfile(root).narrative.exit_story, 'A product I can own.');
+    await takeBack(q.id, root);
+    assert.equal(file('modes', '_profile.md').trim(), before.trim());
+    writeFileSync(met, JSON.stringify({ done: new Date().toISOString(), intro: {} }));
+    assert.ok(!(await open()).some(({ kind }) => kind === 'why'), 'not on the day we met');
+  });
+
+  await t.test('after two weeks I ask once how the search has gone, and whoever reads jobs hears it, without a pay', async (t) => {
+    const met = path.join(root, 'data', 'first-meeting.json');
+    t.after(() => rmSync(met, { force: true }));
+    const days = (n) => writeFileSync(met, JSON.stringify({ done: new Date(Date.now() - n * 86_400_000).toISOString(), intro: {} }));
+    const mine = async () => (await open()).filter(({ kind }) => kind === 'lately').length;
+    days(13);
+    assert.equal(await mine(), 0);
+    days(14);
+    assert.equal(await mine(), 1);
+    const before = file('modes', '_profile.md');
+    await show('lately');
+    await assert.rejects(answerQuestion('lately', { value: '', words: 'I would go down to 38.' }, root), /stays out of my notes/);
+    await answerQuestion('lately', { value: '', words: 'Slow. I would take the search job at a small team. For that I would go down to ₹38 lakh.' }, root);
+    const heard = profileSections(['Your Natural Level & Company-Stage Calibration'], root);
+    assert.match(heard, /in their words on [\d-]+: "Slow\. I would take the search job at a small team\."/);
+    assert.doesNotMatch(heard, /38 lakh/);
+    await takeBack('lately', root);
+    assert.equal(file('modes', '_profile.md').trim(), before.trim());
   });
 
   await t.test('which of two close jobs at one company goes first is theirs, and a clear winner is mine', async () => {

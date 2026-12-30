@@ -9,9 +9,12 @@ import { waitWords } from "@/lib/when-back.mjs";
 import { TOLD } from "@/lib/you/start.mjs";
 
 type Saved = Record<string, unknown> & { answers: Record<string, unknown>; details: Record<string, unknown> & { contact?: Record<string, string> }; fixes: { words: string; asked?: string[]; on?: string }[]; cv: { markdown: string; check: string[] } | null };
-type Answer = { id: string; picked: string[]; said: string; skipped: boolean; ends?: string; from?: string | null };
+type Answer = { id: string; picked: string[]; said: string; skipped: boolean; asked?: string; ends?: string; from?: string | null };
 type MeetingModule = {
   doubtsOf(meeting: Saved): string[];
+  setDoor(door: Record<string, unknown>, root: string): Promise<void>;
+  setMore(given: { profile?: { file: string; text: string } | null; github?: string; ai?: string }, root: string): Promise<void>;
+  putRight(answers: { words: string; asked: string }[], root: string): Promise<string[]>;
   viewMeeting(root: string): Omit<Meeting, "look" | "first" | "nothing" | "told"> & { first: { id: string | null; ready: boolean; unfinished?: boolean } | null } | Exclude<View, Meeting>;
   loadMeeting(root: string): Saved | null;
   resumeMeeting(root: string): Promise<void>;
@@ -19,7 +22,7 @@ type MeetingModule = {
   startSteps(names: string[], root: string): Promise<Saved>;
   begin(cv: { text: string; file: string | null }, root: string): Promise<Saved>;
   beginAgain(root: string): Promise<Saved>;
-  saveAnswer(answer: Answer, root: string): Promise<string[]>;
+  saveAnswer(answer: (Answer & { lowest?: Answer }) | { rows: Answer[] }, root: string): Promise<string[]>;
   startLooking(saved: Saved | null, root: string): void;
   settle(options: { without: boolean }, root: string): Promise<Saved>;
   stopped(saved: Saved): string[];
@@ -28,11 +31,12 @@ type MeetingModule = {
   dateJob(job: { company: string; role: string; was: string }, dates: string, root: string): Promise<void>;
 };
 export const meeting = () => agent<MeetingModule>("first-meeting");
+export const firstLook = () => agent<{ viewLook(root: string): Look; sayPost(said: { id: string; want: boolean | null; why: string }, root: string): Promise<void> }>("first-look");
 
 /** Where the first meeting is, with the search that goes on beside it. What a stop cut off starts again here. */
 export async function readMeeting(): Promise<View> {
   const root = callbackRoot();
-  const [{ viewMeeting, resumeMeeting }, { viewLook }] = await Promise.all([meeting(), agent<{ viewLook(root: string): Look }>("first-look")]);
+  const [{ viewMeeting, resumeMeeting }, { viewLook }] = await Promise.all([meeting(), firstLook()]);
   await resumeMeeting(root).catch((err) => console.error("The first meeting did not resume:", err));
   const view = viewMeeting(root);
   if (!("questions" in view)) return view;

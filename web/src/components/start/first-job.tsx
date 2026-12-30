@@ -21,7 +21,7 @@ import { asRead, Desk, Picture, Text } from "./sheet";
 import { Steps } from "./steps";
 import { Title } from "./title";
 import type { Act } from "./first-meeting";
-import type { First, Look, Meeting } from "./types";
+import type { Door, First, Look, Meeting } from "./types";
 
 const ORDER = ["search", "choose", "read", "research", "found", "again", "prepare", "ready"];
 
@@ -44,7 +44,7 @@ function stepsOf(look: Look) {
 }
 
 /** The end of the first meeting: one real job, ready to apply to, or how far I am with it. Their CV still lies at the right, and the one for that job takes its place when it is written. */
-export function FirstJob({ view: { first, nothing, look, cv, told }, act, failed }: { view: Meeting; act: Act; /** Why the job that should be here did not come. */ failed: string | null }) {
+export function FirstJob({ view: { first, nothing, look, cv, told, door }, act, failed }: { view: Meeting; act: Act; /** Why the job that should be here did not come. */ failed: string | null }) {
   const paper = first?.cv;
   /** The one they just said no to. */
   const [no, setNo] = useState<{ first: First; entry: Correction | null; /** Why it could not be taken back. */ wrong?: string } | null>(null);
@@ -70,7 +70,8 @@ export function FirstJob({ view: { first, nothing, look, cv, told }, act, failed
         <div className="min-w-0">
           {no && <div className="mb-10"><PutRight key={no.first.id} about={{ job: no.first.id }} kind="no" entry={no.entry} title={no.wrong ?? `${no.first.company} is in Not for me.`} why={no.first.whyNot} onLine={(entry) => setNo((now) => now && { ...now, entry })} onUndo={undo} /></div>}
           {failed && <Note kind="problem" title={failed} className="mb-10" action={<Button size="sm" onClick={() => void act({})}>Try again</Button>} />}
-          {first ? <Job key={first.id} first={first} look={look} act={act} onNo={() => pass(first, true)} /> : nothing ? <Nothing look={look} /> : <Working look={look} />}
+          {door?.kind === "job" && door.problem && <Unread door={door} />}
+          {first ? <Job key={first.id} first={first} look={look} asked={door?.kind === "job" && Boolean(door.name) && !first.next} act={act} onNo={() => pass(first, true)} /> : nothing ? <Nothing look={look} /> : <Working look={look} />}
         </div>
         {paper ? <Desk key="new" under={unnamed(`Your CV for ${first.company}`)} className="moment @max-beside/page:mt-10"><Picture src={paper} label={`Your CV for ${first.title} at ${first.company}`} /></Desk>
           : cv && <Desk under={told ? "Your first CV" : "The CV I work from"} className="@max-beside/page:hidden"><Text>{asRead(cv.markdown)}</Text></Desk>}
@@ -78,6 +79,9 @@ export function FirstJob({ view: { first, nothing, look, cv, told }, act, failed
     </div>
   );
 }
+
+/** I could not read the job they came with, so it is not among these. */
+const Unread = ({ door }: { door: Door }) => <Note title="I could not read the job you want." className="mb-6" action={<Link href="#add-job" className={buttonVariants({ size: "sm", variant: "secondary" })}>Give it to me again</Link>}>{door.problem}</Note>;
 
 /** What went wrong, what comes next, and the one button that gets me going again. When Claude is away I go on by myself, and the button is the way back to it. */
 function Stopped({ stopped: { message, limit, final }, again, children }: { stopped: NonNullable<Look["stopped"]>; again: [kind: string, subject: string, label: string]; children: React.ReactNode }) {
@@ -110,7 +114,8 @@ function Working({ look }: { look: Look }) {
   );
 }
 
-function Job({ first, look, act, onNo }: { first: First; look: Look; act: Act; onNo: () => Promise<string | null> }) {
+/** `asked`: it is the job they came with. */
+function Job({ first, look, asked, act, onNo }: { first: First; look: Look; asked: boolean; act: Act; onNo: () => Promise<string | null> }) {
   const { read, good: looked } = look;
   const looking = useLooking();
   const { id, next, ready, unfinished, n, company, title, place, pay, permit, why, worry, url, study, cv, letter, weak, doing, stopped, others } = first;
@@ -158,7 +163,7 @@ function Job({ first, look, act, onNo }: { first: First; look: Look; act: Act; o
   );
   return (
     <div className="moment">
-      <p className="text-pretty text-quiet">{done && !doing && !halted && (weak ? "Your first application is written, and it needs a little more from you. " : "Your first application is ready. ")}I read {some(read, "post", "posts")}, and {next ? "this one comes next" : "I would start with this one"}.</p>
+      <p className="text-pretty text-quiet">{done && !doing && !halted && (weak ? "Your first application is written, and it needs a little more from you. " : "Your first application is ready. ")}{asked ? "This is the job you asked for." : `I read ${some(read, "post", "posts")}, and ${next ? "this one comes next" : "I would start with this one"}.`}</p>
       <div className="mt-6 flex items-start gap-4">
         <Tile name={company} className="mt-1 size-11 rounded-xl text-lg @reading:size-14 @reading:rounded-2xl @reading:text-2xl" />
         <div className="min-w-0">

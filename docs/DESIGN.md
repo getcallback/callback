@@ -120,6 +120,7 @@ A list beside what it opens is `PickList`, and nothing else. It brings the keys 
 
 - Everything that can be pressed answers: a row fills, a quiet button deepens, a link gets its line, and a button gives slightly when pressed (`row`, `press`, `link`). Nothing that cannot be pressed changes.
 - It answers on the way down, before any work: what has a ground turns a shade deeper (`answers`, which `row` and `press` have), and words without one step back (`dims`). Beside its page, a row is chosen then too, when it is pressed with a mouse.
+- Where a press brings the next question to the same place, the second click of a double click answers nothing (`once`, in the first meeting).
 - What they did shows first and is saved after. When it did not save, it goes back and says so. The words of a button change only for a wait that is longer than a blink, and keep their room (`AsWide`).
 - While I work on something longer, a dot breathes before the words that say how far I am (`at-work`). They can always leave.
 - The whole of a thing reacts, up to its edge, and nothing moves out from under the pointer.

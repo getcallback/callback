@@ -10,17 +10,21 @@ import { cn } from "@/lib/cn";
 import { useCommand } from "@/lib/use-command";
 import { useDraft } from "@/lib/use-draft";
 import { useRewrite } from "@/lib/use-rewrite";
-import { Line } from "./ask";
+import { NOT, RIGHT, tapsFor } from "@/lib/you/doubts.mjs";
+import { Choice, Line } from "./ask";
 import type { Act } from "./first-meeting";
 import { Foot, InView, Place } from "./room";
 import { asRead } from "./sheet";
 import { Title } from "./title";
 import type { Meeting } from "./types";
 
-/** What they wrote about each thing I ask, one after the other. A draft from before there were several is one answer. */
-function answersIn(draft: string): string[] {
-  try { const all: unknown = JSON.parse(draft); if (Array.isArray(all)) return all.map(String); } catch { /* plain words */ }
-  return draft ? [draft] : [];
+/** What they tapped and wrote about each thing I ask. */
+type Given = { tap?: string; said: string };
+const wordsOf = ({ tap = "", said }: Given) => `${tap} ${said.trim()}`.trim();
+/** One after the other. A draft from before there were several is one answer. */
+function answersIn(draft: string): Given[] {
+  try { const all: unknown = JSON.parse(draft); if (Array.isArray(all)) return all.map((one) => (one && typeof one === "object" ? { said: "", ...one } : { said: String(one ?? "") })); } catch { /* plain words */ }
+  return draft ? [{ said: draft }] : [];
 }
 
 /** Who I think they are, said as I would say it to an employer, for them to put right. What I could not work out I ask one at a time, and all the answers go in together, because that takes a minute. */
@@ -36,20 +40,37 @@ export function Introduction({ view, act, busy, error, nth, onRight, onAnother }
   const doubts = kept ? [] : intro.unsure;
   const now = Math.min(at, Math.max(0, doubts.length - 1));
   const answers = answersIn(draft);
-  const words = answers[now] ?? "";
-  const write = (text: string) => { const next = Array.from({ length: Math.max(answers.length, now + 1) }, (_, i) => (i === now ? text : answers[i] ?? "")); setDraft(next.some((one) => one.trim()) ? JSON.stringify(next) : ""); };
+  // Without a question there is nothing that a tap could answer.
+  const answer = (i: number): Given => ({ said: answers[i]?.said ?? "", ...(doubts[i] && { tap: answers[i]?.tap }) });
+  const given = answer(now);
+  const words = wordsOf(given);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const write = (one: Given) => { const next = Array.from({ length: Math.max(answers.length, now + 1) }, (_, i) => (i === now ? one : answers[i] ?? { said: "" })); setDraft(next.some(wordsOf) ? JSON.stringify(next) : ""); };
+  const taps = doubts.length ? tapsFor(doubts[now]) : [];
   const { limit } = (!error && !clash && view.problem) || { limit: false };
   const more = now < doubts.length - 1;
-  const next = async () => {
+  const next = async (last = given) => {
     if (busy || view.reading) return;
     if (more) return setAt(now + 1);
-    const said = answers.map((one) => one.trim()).filter(Boolean).join("\n");
-    if (!said) return onRight();
-    if (await act({ do: "fix", words: said })) { setDraft(""); setAt(0); }
+    const said = Array.from({ length: Math.max(answers.length, now + 1) }, (_, i) => ({ words: wordsOf(i === now ? last : answer(i)), asked: doubts[i] ?? "" })).filter((one) => one.words);
+    if (said.length && !(await act({ do: "fix", answers: said }))) return;
+    setDraft("");
+    setAt(0);
+    // Nothing to put right, so nothing to look at again.
+    if (said.every((one) => one.asked && one.words === RIGHT)) onRight();
   };
-  const button = words.trim() ? more ? "Next" : "Save this" : doubts.length ? "Skip this question" : kept ? "Continue" : "That is right";
-  const quiet = doubts.length > 0 && !words.trim();
-  const keys = useCommand(!busy && !view.reading && !quiet && !editing && { id: "open", title: button, main: true, run: next });
+  /** Right, and what to leave out, say it all. What is not right they can say in the box. */
+  const tap = (tapped: string) => {
+    if (busy || view.reading) return;
+    if (given.tap === tapped) return void write({ said: given.said });
+    const last = { tap: tapped, said: given.said };
+    write(last);
+    if (tapped === NOT || given.said.trim()) box.current?.focus();
+    else void next(last);
+  };
+  const button = words ? more ? "Next" : "Save this" : doubts.length ? "Skip this question" : kept ? "Continue" : "That is right";
+  const quiet = doubts.length > 0 && !words;
+  const keys = useCommand(!busy && !view.reading && !quiet && !editing && { id: "open", title: button, main: true, run: () => void next() });
   return (
     <>
       <Place nth={nth} busy={busy} onBack={now > 0 ? () => setAt(now - 1) : onAnother} />
@@ -62,10 +83,13 @@ export function Introduction({ view, act, busy, error, nth, onRight, onAnother }
       </div>
       {view.reading ? <p data-said className="mt-6 text-sm text-quiet">I am putting that in. It takes up to a minute.</p>
         // One button: with nothing written all of it is right, and with words there is something to put right.
-        : <div className="mt-4"><Line key={now} autoFocus={at > 0} aria-label={doubts.length ? `Your answer, or what I should change. ${doubts[now]}` : "What I should change"} placeholder={doubts.length ? "Your answer, or what I should change" : "If something is wrong, say it here"} value={words} readOnly={busy} onChange={(event) => write(event.target.value)} onSend={() => { if (words.trim()) void next(); }} /></div>}
+        : <div className="mt-4">
+          {taps.length > 0 && <div key={now} className="mb-3 flex flex-wrap gap-2">{taps.map((one, i) => <Choice key={one} autoFocus={at > 0 && i === 0} on={given.tap === one} aria-disabled={busy} onClick={() => tap(one)}>{one.slice(0, -1)}</Choice>)}</div>}
+          <Line key={`box-${now}`} ref={box} autoFocus={at > 0 && !taps.length} aria-label={doubts.length ? `Your answer, or what I should change. ${doubts[now]}` : "What I should change"} placeholder={given.tap === NOT ? "What is right?" : doubts.length ? "Your answer, or what I should change" : "If something is wrong, say it here"} value={given.said} readOnly={busy} onChange={(event) => write({ ...given, said: event.target.value })} onSend={() => { if (words) void next(); }} />
+        </div>}
       {wrong && <InView className="mt-4"><Note kind={limit ? "plain" : "problem"} title={wrong} action={view.problem && !view.problem.final && !error ? <Button size="sm" variant="secondary" onClick={() => act({ do: "retry" })}>{limit ? "Try now" : "Try again"}</Button> : undefined}>{kept && !error && !clash && "What you wrote is saved, and you can go on meanwhile."}</Note></InView>}
       <CvAsRead view={view} act={act} busy={busy} clash={clash} onClash={setClash} onOpen={setEditing} onAnother={onAnother} />
-      {!editing && <Foot><Button variant={quiet ? "secondary" : "primary"} disabled={busy || view.reading} aria-keyshortcuts={keys} onClick={next}>{button}</Button></Foot>}
+      {!editing && <Foot><Button variant={quiet ? "secondary" : "primary"} disabled={busy || view.reading} aria-keyshortcuts={keys} onClick={() => void next()}>{button}</Button></Foot>}
     </>
   );
 }

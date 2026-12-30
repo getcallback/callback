@@ -14,19 +14,19 @@ type Limits = { rows: { label: string; percent: number; resets: string | null }[
 const CACHE_MS = 5 * 60_000;
 let cache: { at: number; key: string; body: Awaited<ReturnType<typeof look>> } | null = null;
 
-async function look(env: NodeJS.ProcessEnv) {
+async function look(env: NodeJS.ProcessEnv): Promise<{ installed: boolean; old?: boolean; email: string | null; limits: Limits; /** Their plan includes it. */ fable?: boolean }> {
   const bin = await findClaude();
   if (!bin) return { installed: false, email: null, limits: null as Limits };
   if (await (await accountModule()).isOld(callbackRoot())) return { installed: true, old: true, email: null, limits: null as Limits };
   const email = await signedInAs(bin, env);
-  const limits = email ? await (readPlanUsage({ candidates: [bin], env }) as Promise<Limits>) : null;
+  const [limits, fable] = email ? await Promise.all([readPlanUsage({ candidates: [bin], env }) as Promise<Limits>, (await accountModule()).planHasFable(callbackRoot())]) : [null, false];
   const { backWords } = await agent<{ backWords(resets: string): string }>("claude");
-  return { installed: true, email, limits: limitsHere(limits, backWords) };
+  return { installed: true, email, limits: limitsHere(limits, backWords), fable };
 }
 
 /** `?fresh`: a step they sit and wait for stopped, so what I remember is not asked. */
 export async function GET(req?: Request) {
-  const { readAccounts, claudeEnv, wasRefused, signedInAgain, byHand } = await accountModule();
+  const { readAccounts, claudeEnv, wasRefused, signedInAgain, byHand, fableOn } = await accountModule();
   const root = callbackRoot();
   if (wasRefused(root) && (await signedInAgain(root))) await claudeIsBack();
   const env = claudeEnv(process.env, root);
@@ -41,7 +41,9 @@ export async function GET(req?: Request) {
   // Claude Code can call a sign-in good that Claude itself no longer accepts. Only a real call finds out, and then they have to sign in again.
   const refused = cache.body.email !== null && wasRefused(root);
   keepClaude({ installed: cache.body.installed, old: cache.body.old, signedIn: Boolean(cache.body.email) && !refused });
-  return NextResponse.json({ ...cache.body, ...(refused ? { refused, email: null, limits: null } : { email: cache.body.email && (shownAs ?? cache.body.email) }), accounts: accounts.map((a) => ({ ...a, active: a.dir === active })), by_hand: byHand(await findClaude(), active) });
+  // It is for the first meeting only, so it goes when that is over.
+  const fable = cache.body.fable && !refused && !(await agent<{ isSettled(root: string): boolean }>("first-meeting")).isSettled(root) ? { on: fableOn(root) } : null;
+  return NextResponse.json({ ...cache.body, fable, ...(refused ? { refused, email: null, limits: null } : { email: cache.body.email && (shownAs ?? cache.body.email) }), accounts: accounts.map((a) => ({ ...a, active: a.dir === active })), by_hand: byHand(await findClaude(), active) });
 }
 
 /** Another sign-in is in use, so what I know of the last one is old, and work that waited for Claude goes on. */
@@ -86,10 +88,14 @@ async function install() {
 
 /** Install Claude Code or update it, sign in to it, or use another of the sign-ins the user already added. */
 export async function POST(req: Request) {
-  const body = await readJsonObject<{ dir?: unknown; signIn?: unknown; install?: unknown }>(req);
+  const body = await readJsonObject<{ dir?: unknown; signIn?: unknown; install?: unknown; fable?: unknown }>(req);
   if (body?.install === true) return install();
   if (body?.signIn === true) return startSignIn();
-  const { switchAccount } = await accountModule();
+  const { setFable, switchAccount } = await accountModule();
+  if (typeof body?.fable === "boolean") {
+    setFable(body.fable, callbackRoot());
+    return GET();
+  }
   if (typeof body?.dir !== "string" || !switchAccount(body.dir, callbackRoot())) {
     return NextResponse.json({ error: "That account is not on your list." }, { status: 400 });
   }

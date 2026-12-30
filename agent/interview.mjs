@@ -443,6 +443,12 @@ export function planAhead(n, root) {
   return startPlan({ n: target.n, date: day, round: named ?? theirs?.round ?? roundsFor({ target }, root).start.id, hours, notes: theirs?.notes, auto: !theirs }, root);
 }
 
+/** I know more about this interview since I planned for it by myself, so that plan is made again. */
+export function planAgain(n, root) {
+  const { auto, date, round, hours, notes } = loadSession(planId(n), root) ?? {};
+  if (auto && date >= localToday()) startPlan({ n, date, round, hours, notes, auto }, root);
+}
+
 /* The story bank is theirs. Only the two buttons that say so write to it. */
 
 const oneLine = (value) => value.replace(/\s*\n\s*/g, ' ').trim();

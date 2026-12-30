@@ -21,7 +21,7 @@ const TITLES = ['Founding', 'Staff', 'Principal', 'Lead', 'Manager', 'Architect'
 const officeDays = (read) => (read.workplace === 'remote' ? 0 : read.office_days ?? (read.workplace === 'office' ? 5 : 0));
 
 /** What a job has that a person may be passing on it for, the narrowest first. `rule` is the line it becomes among their limits. */
-function traitsOf({ company, title, city, read }) {
+export function traitsOf({ company, title, city, read }) {
   if (!read) return [];
   const days = officeDays(read);
   return [

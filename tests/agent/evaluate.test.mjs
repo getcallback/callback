@@ -8,6 +8,7 @@ const root = mkdtempSync(path.join(os.tmpdir(), 'callback-record-'));
 process.env.CALLBACK_ROOT = root;
 const { makeDemo } = await import('../../agent/demo.mjs');
 const { checkEvaluation, evaluateJob, recordJob, recordTalk, reportMarkdown, saveReport, talksOfInput } = await import('../../agent/evaluate.mjs');
+const { setStatus } = await import('../../agent/status.mjs');
 const { workAuth } = await import('../../agent/sponsor.mjs');
 const { loadApplications } = await import('../../agent/applications.mjs');
 const { loadJobs } = await import('../../agent/jobs.mjs');
@@ -87,6 +88,17 @@ test('a job studied again keeps its number, its place in the tracker and how far
   assert.equal(String(Number(n)), applied.n);
   assert.equal(loadApplications(root).length, before);
   assert.deepEqual([again.status, again.score, again.date], ['Applied', 3.1, applied.date]);
+});
+
+test('the post of an interview they told me of is studied in the row they already have', async () => {
+  const n = await recordTalk({ company: 'Fern Robotics', title: 'Speech Engineer' }, root);
+  await setStatus(root, '--report', n, 'Interview');
+  const before = loadApplications(root).length;
+  const { evaluation, research } = loadKit(loadApplications(root).find((entry) => loadKit(entry.n, root)?.evaluation).n, root);
+  const job = { id: 'fern-1', url: 'https://jobs.example.com/fern-1', company: 'Fern Robotics', title: 'Senior Engineer, Audio (all levels)', trust: { verdict: 'verified' } };
+  await saveReport({ job, evaluation, research, post: 'The post.', number: n }, root);
+  const row = loadApplications(root).find((entry) => entry.n === n);
+  assert.deepEqual([loadApplications(root).length, row.status, row.company], [before, 'Interview', 'Fern Robotics']);
 });
 
 test('a job the research found closed is never a plain yes, and every problem comes back at once', () => {

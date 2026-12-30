@@ -36,20 +36,44 @@ export function progress(look: Look): string | null {
   return `I have started looking. ${so_far}`;
 }
 
-/** The questions I really ask. One I know the answer to is on the last page, unless they have it open. */
-export const asked = <Q extends Pick<Question, "id" | "known">>(questions: Q[], open: string) => questions.filter((q) => !q.known || q.id === open);
+type Asked = Pick<Question, "id"> & Partial<Pick<Question, "known" | "within" | "follows" | "page" | "answered">>;
+/** The page a question is asked on: its own, or one with others. */
+export const stepOf = (q: Asked) => q.page?.id ?? q.id;
+/** The first question of each page. One I know the answer to is on the last page, unless they have it open, and the lowest pay stands on the page of the pay when I ask for that. */
+export const asked = <Q extends Asked>(questions: Q[], open: string) => questions.filter((q) => (!q.known && !(q.within && questions.some(({ id, known }) => id === q.within && !known))) || stepOf(q) === open).filter((q, i, all) => all.findIndex((one) => stepOf(one) === stepOf(q)) === i);
 
 /** "3 of 7", or null for one that asks more about the answer before it. So the first number goes up by one each time. */
-export function count(questions: Pick<Question, "id" | "known" | "follows">[], open: string): string | null {
+export function count(questions: Asked[], open: string): string | null {
   const own = asked(questions, open).filter((q) => !q.follows);
   const at = own.findIndex((q) => q.id === open);
   return at < 0 ? null : `${at + 1} of ${own.length}`;
 }
 
-/** The same for all of the first meeting that is theirs to do: how I introduce them, each question, and whether all of it is right. After the last number there is nothing more to answer. */
-export function place(questions: Pick<Question, "id" | "known">[], open: string): string {
-  const steps = ["introduction", ...asked(questions, open).map(({ id }) => id), "plan"];
-  return `${steps.indexOf(open) + 1} of ${steps.length}`;
+/** The pages that lie behind this one, the last of them where Back leads. For one that is still open that is every page they answered: what I read elsewhere can come late, and its page is the first on the list. */
+export function behind(questions: Asked[], open: string): string[] {
+  const pages = asked(questions, open).map(stepOf);
+  const left = new Set(questions.filter((q) => !q.answered && !q.known).map(stepOf));
+  const at = pages.includes(open) && !left.has(open) ? pages.indexOf(open) : Infinity;
+  return pages.filter((page, i) => page !== open && !left.has(page) && i < at);
+}
+
+/** Which page of the first meeting this is, of how many: how I introduce them, each page of questions, and whether all of it is right. The first number goes up by one with each answer. Only the second one changes: what they ticked or said in passing takes pages away, and a question I did not see coming adds one. `waiting`: the pages that are not on the list yet. "" on the last page while one of them can still come. */
+export function place(questions: Asked[], open: string, waiting: number): string {
+  const [at, all] = [open === "introduction" ? 1 : behind(questions, open).length + 2, asked(questions, open).length + waiting + 2];
+  return open === "plan" && at < all ? "" : `${at} of ${all}`;
+}
+
+/** What has arrived while they were at a question. One with something of theirs in it (`busy`) stays as they see it, so nothing takes away a box with words in it, or the focus. */
+export function holdOpen(before: View, next: View, busy: string[]): View {
+  if (!("questions" in before) || !("questions" in next) || next.moment === "job") return next;
+  const questions = [...next.questions];
+  before.questions.forEach((q, i) => {
+    const at = questions.findIndex(({ id }) => id === q.id);
+    if (!busy.includes(q.id) || (at >= 0 && questions[at].ask === q.ask && (q.known || !questions[at].known))) return;
+    if (at >= 0) questions[at] = q;
+    else questions.splice(questions.findLastIndex(({ id }) => before.questions.slice(0, i).some((one) => one.id === id)) + 1, 0, q);
+  });
+  return { ...next, questions };
 }
 
 /** What to say to pay where I asked for a day, or "". */
@@ -59,11 +83,16 @@ export const notADay = (said: string): string => (moneyIn(said).some(({ sign, un
 export type Way = "file" | "paste" | "tell";
 const WAYS = ["file", "paste", "tell"];
 export const isWay = (step: string): step is Way => WAYS.includes(step);
+/** What they can come with in place of a CV: these are asked before it. */
+export type DoorKind = "interview" | "job";
+export const isDoor = (step: string): step is DoorKind => step === "interview" || step === "job";
+/** They have an interview set up, and the rest of the meeting has not begun. */
+const atDoor = (view: View) => "questions" in view && view.moment === "introduction" && view.door?.kind === "interview" && Boolean(view.door.n || view.door.problem);
 /** Where the meeting is by itself: a way to give the CV, the next question, or the page of the moment. */
-export const here = (view: View): string => (!("questions" in view) ? "file" : view.moment === "talk" ? view.questions.find((q) => !q.answered)!.id : view.moment);
+export const here = (view: View): string => (!("questions" in view) ? "file" : atDoor(view) ? "door" : view.moment === "talk" ? stepOf(view.questions.find((q) => !q.answered)!) : view.moment);
 /** The step they see: the one they went to, for as long as the meeting has it. What they fill in on the last page can lead to one more question, and that waits until they are done there. */
 export function stepAt(view: View, at: string): string {
-  if (!("questions" in view)) return isWay(at) ? at : here(view);
+  if (!("questions" in view)) return isWay(at) || isDoor(at) ? at : here(view);
   const open = view.moment === "talk" || view.moment === "plan";
-  return (view.moment !== "job" && isWay(at)) || (open && (at === "introduction" || at === "plan" || view.questions.some((q) => q.id === at))) ? at : here(view);
+  return (view.moment !== "job" && (isWay(at) || (isDoor(at) && !view.door?.n))) || (at === "introduction" && atDoor(view)) || (open && (at === "introduction" || at === "plan" || view.questions.some((q) => q.id === at || stepOf(q) === at))) ? at : here(view);
 }

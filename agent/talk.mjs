@@ -126,7 +126,7 @@ async function listen(id, root, ask, coming = inTalk(loadAsked(root)).filter(isO
   const words = answer.value;
   const before = inTalk(state).filter((entry) => entry !== state[id] && heardOf(entry)).map((entry) => `- ${entry.q.what} ${heardOf(entry)}`);
   return { coming, at: answer.at, ...await ask({
-    task: 'first_answer', schema: READ_SCHEMA, system: readFileSync(path.join(HERE, 'prompts', 'talk-read.md'), 'utf8'), retries: 1,
+    task: 'talk_answer', schema: READ_SCHEMA, system: readFileSync(path.join(HERE, 'prompts', 'talk-read.md'), 'utf8'), retries: 1,
     prompt: `<work>${q.work ?? ''}</work>\n${q.quote ? `<cv_line>${q.quote}</cv_line>\n` : ''}<question>${q.what}</question>\n<answer>\n${words}\n</answer>\n\n<said_before>\n${before.join('\n')}\n</said_before>\n\n<coming>\n${coming.map((entry, i) => `${i + 1}. ${[entry.q.work, entry.q.quote && `the line "${entry.q.quote}"`].filter(Boolean).join(', ')}: ${entry.q.what}`).join('\n')}\n</coming>`,
     check: ({ follow_up: more }) => more && inventedNumber({ follow_up: more }, `${words}\n${q.quote ?? ''}\n${q.what}`),
   }) };

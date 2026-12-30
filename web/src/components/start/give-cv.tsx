@@ -1,30 +1,48 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useAccount } from "@/components/shell/use-account";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
+import { Press } from "@/components/ui/press";
 import { Takes } from "@/components/ui/takes";
 import { cn } from "@/lib/cn";
 import { CV_UPLOAD_ACCEPT, cvUploadError } from "@/lib/cv/upload.mjs";
+import { onDay } from "@/lib/interviews/words.mjs";
 import { useCommand } from "@/lib/use-command";
 import { useDraft } from "@/lib/use-draft";
 import type { Act } from "./first-meeting";
-import type { Way } from "./looking";
+import type { DoorKind, Way } from "./looking";
+import { type Extra, More } from "./more";
 import { Foot, InView, Room } from "./room";
 import { Desk, Text } from "./sheet";
 import { Steps } from "./steps";
 import { Title } from "./title";
-import type { Meeting } from "./types";
+import type { Door, Meeting } from "./types";
 
 /** What comes back, and who sends it. */
 export const PROMISE = "I come back with one real job, and the CV and letter for it. Nothing reaches an employer until you send it.";
+/** What happens once I have their CV. */
+const comesNext = (door: Door | null) => (!door ? `Then I ask you a few questions. ${PROMISE}` : door.kind === "interview" ? `Then we prepare for your interview with ${door.company}. Everything else can wait.` : "Then I ask you a few questions, and write the CV and letter for the job you came with. Nothing reaches an employer until you send it.");
 const PRIVATE = "It is saved on this computer. Only Claude gets the text, to read it.";
 
 type Told = { name: string; words: string };
 
+/** An interview that is coming, or a job they want, goes before the search. */
+function Doors({ door, onDoor }: { door: Door | null; onDoor: (kind: DoorKind) => void }) {
+  if (door) return <p className="mt-6 flex flex-wrap items-center gap-x-2">{door.kind === "interview" ? `Your interview with ${door.company} is ${onDay(door.on!)}.` : "I have the job you want."} <Press type="button" className="link finger:min-h-11" onClick={() => onDoor(door.kind)}>Change it</Press></p>;
+  return (
+    <div className="mt-8">
+      <p className="text-sm text-quiet">Does something come first?</p>
+      <div className="mt-3 flex flex-wrap gap-2"><Button variant="secondary" onClick={() => onDoor("interview")}>I have an interview</Button><Button variant="secondary" onClick={() => onDoor("job")}>I have a job I want</Button></div>
+    </div>
+  );
+}
+
 /** `back`: the copy of their things that I found, above it all. Bringing that back is then the one green button. */
-export function GiveCv({ found, way, own, busy, error, told, back, onTold, onWay, onDraft, onGive, onExisting, onCancel }: { found: boolean; way: Way; /** They have written some of it here. */ own: boolean; busy: boolean; error: string | null; told: Told; back?: React.ReactNode; onTold: (told: Told) => void; onWay: (way: Way, back: boolean) => void; /** To what they began here before, which is no step of theirs. */ onDraft: (step: string | ((now: string) => string)) => void; onGive: (cv: File | string, own?: boolean) => void; onExisting: () => void; onCancel?: () => void }) {
+export function GiveCv({ found, more, extra, act, onExtra, door, onDoor, way, own, busy, error, told, back, onTold, onWay, onDraft, onGive, onExisting, onCancel }: { found: boolean; /** Their LinkedIn page, when they gave it. Undefined for a second CV. */ more?: string | null; extra: Extra; act: Act; onExtra: (extra: Extra) => void; door: Door | null; /** Not for a second CV: the meeting is under way. */ onDoor?: (kind: DoorKind) => void; way: Way; /** They have written some of it here. */ own: boolean; busy: boolean; error: string | null; told: Told; back?: React.ReactNode; onTold: (told: Told) => void; onWay: (way: Way, back: boolean) => void; /** To what they began here before, which is no step of theirs. */ onDraft: (step: string | ((now: string) => string)) => void; onGive: (cv: File | string, own?: boolean) => void; onExisting: () => void; onCancel?: () => void }) {
   const [over, setOver] = useState(false);
   const [text, setText] = useDraft("first-cv");
   // Whoever comes back to words they had not sent finds them open.
@@ -34,8 +52,10 @@ export function GiveCv({ found, way, own, busy, error, told, back, onTold, onWay
   const [wrong, setWrong] = useState<string | null>(null);
   /** They went another way since, so what went wrong before is over. */
   const [past, setPast] = useState(false);
+  /** What went wrong last was with what they gave me beside the CV. */
+  const [beside, setBeside] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
-  const hand = (cv: File | string, own = false) => { setPast(false); setWrong(null); onGive(cv, own); };
+  const hand = (cv: File | string, own = false) => { setPast(false); setBeside(false); setWrong(null); onGive(cv, own); };
   const give = (file?: File) => {
     if (!file || busy) return;
     const problem = cvUploadError(file);
@@ -60,18 +80,29 @@ export function GiveCv({ found, way, own, busy, error, told, back, onTold, onWay
   const choose = () => picker.current?.click();
   const keys = useCommand(drops && !busy && !back && { id: "open", title: "Choose a file", main: true, run: choose });
   const to = (next: Way) => onWay(next, next === "file");
-  const said = wrong ?? (past ? null : error);
+  const about = beside || (way === "file" && /GitHub address/.test(error ?? ""));
+  const said = wrong ?? (past || about ? null : error);
   /** Where the button beside a problem leads. A picture has no text that they could paste. */
   const out = way === "file" && !/ is a picture\b/.test(said ?? "") ? "paste" : "tell";
   const instead = way !== "tell" && <Button size="sm" variant="secondary" onClick={() => to(out)}>{out === "paste" ? "Paste the text instead" : "Tell me instead"}</Button>;
   const problem = said && <InView key={said} className="mt-4"><Note kind="problem" title={said} action={found ? undefined : instead} /></InView>;
+  const fable = useAccount()?.fable;
+  const also = more !== undefined && (
+    <>
+      <More file={more} extra={extra} busy={busy} error={about ? error : null} act={(body) => { setBeside(true); setWrong(null); return act(body); }} onExtra={onExtra} />
+      {/* Last, because I hear of their plan a moment after the page is there. */}
+      {fable && !fable.on && <p className="mt-6 text-pretty text-sm text-quiet">Your plan includes Fable, which is stronger than Opus and uses more of your weekly limit. You can choose it for this talk in <Link href="/settings#claude" className="link">Settings</Link>.</p>}
+    </>
+  );
   const keep = onCancel && <Button variant="ghost" disabled={busy} onClick={onCancel}>Keep the one you gave me</Button>;
   if (found) {
     return (
       <Room first={back}>
         <Title className="text-3xl">I found your CV</Title>
-        <p className="mt-3 text-pretty text-lg text-quiet">I read it and ask you a few questions. Then {PROMISE}</p>
+        <p className="mt-3 text-pretty text-lg text-quiet">{door ? `I read it. ${comesNext(door)}` : `I read it and ask you a few questions. Then ${PROMISE}`}</p>
         <div><Button className="mt-6" disabled={busy} onClick={onExisting}>{busy ? "Opening it" : "Start with this CV"}</Button></div>
+        {onDoor && <Doors door={door} onDoor={onDoor} />}
+        {also}
         {problem}
       </Room>
     );
@@ -82,7 +113,7 @@ export function GiveCv({ found, way, own, busy, error, told, back, onTold, onWay
       <Room first={back} paper={<Desk under={PRIVATE}><Text>{`## ${told.name.trim() || "Your name"}\n\n${told.words.trim()}`}</Text></Desk>}>
         <form className="flex flex-1 flex-col" onSubmit={(event) => { event.preventDefault(); if (ready) hand(`${told.name.trim()}\n\n${told.words.trim()}`, true); }}>
           <Title className="text-3xl">Tell me what you have done</Title>
-          <p id="what-happens" className="mt-3 text-pretty text-lg text-quiet">I write your first CV from it. Then I ask you a few questions, and {PROMISE}</p>
+          <p id="what-happens" className="mt-3 text-pretty text-lg text-quiet">I write your first CV from it. {door ? comesNext(door) : `Then I ask you a few questions, and ${PROMISE}`}</p>
           <div className="mt-6 space-y-4">
             <Field label="Your name" className="max-w-field"><Input autoFocus autoComplete="name" aria-describedby="what-happens" required value={told.name} readOnly={busy} onChange={(event) => onTold({ ...told, name: event.target.value })} /></Field>
             <Field label="What have you done so far?" hint="Where you studied or worked, one thing you did there, and what you used. A few lines are enough.">
@@ -100,7 +131,7 @@ export function GiveCv({ found, way, own, busy, error, told, back, onTold, onWay
     <Room first={back} paper={<Desk under={PRIVATE}><Text plain>{text}</Text></Desk>}>
       <form className="flex flex-1 flex-col" onSubmit={(event) => { event.preventDefault(); if (text.trim()) hand(text); }}>
         <Title className="text-3xl">Paste the text of your CV</Title>
-        <p className="mt-3 text-pretty text-lg text-quiet">Then I ask you a few questions. {PROMISE}</p>
+        <p className="mt-3 text-pretty text-lg text-quiet">{comesNext(door)}</p>
         <Textarea mic={false} autoFocus aria-label="The text of your CV" placeholder="Paste all of it" value={text} readOnly={busy} onChange={(event) => setText(event.target.value)} className="mt-6 min-h-40 flex-1" />
         {problem}
         <p className="mt-3 text-sm text-quiet @beside/page:hidden">{PRIVATE}</p>
@@ -109,7 +140,7 @@ export function GiveCv({ found, way, own, busy, error, told, back, onTold, onWay
     </Room>
   );
   return (
-    <Room first={back} lies paper={
+    <Room first={back} lies after={<>{onDoor && <Doors door={door} onDoor={onDoor} />}{also}</>} paper={
       <>
         {/* The same sheet that their CV lies on a moment later. */}
         <div className="@beside/page:rounded-3xl @beside/page:bg-canvas @beside/page:p-6">
@@ -128,9 +159,9 @@ export function GiveCv({ found, way, own, busy, error, told, back, onTold, onWay
         </div>
       </>
     }>
-      <Title className="text-3xl">Give me your CV</Title>
-      <p id="what-happens" className="mt-3 text-pretty text-lg text-quiet">Then I ask you a few questions. {PROMISE}</p>
-      <p className="mt-6 text-pretty text-quiet">You need a few minutes, and I need about ten.</p>
+      <Title className="text-3xl">{door ? "Now give me your CV" : "Give me your CV"}</Title>
+      <p id="what-happens" className="mt-3 text-pretty text-lg text-quiet">{comesNext(door)}</p>
+      <p className="mt-6 text-pretty text-quiet">{door?.kind === "interview" ? "I need a minute or two for it." : "You need a few minutes, and I need about ten."}</p>
       <p className="mt-2 text-pretty text-quiet">{PRIVATE}</p>
     </Room>
   );
@@ -144,6 +175,8 @@ export function Reading({ view, act, busy, error, onAnother }: { view: Meeting; 
     { words: `${told ? "Read" : "Opened"} ${view.file ?? "what you pasted"}: ${view.count.toLocaleString("en-IN")} words`, done: true },
     { words: told ? (view.copied ? "Made a first CV from it, and checked every number against yours" : "Making a first CV from it") : view.copied ? "Put it into my format, and checked every number against yours" : "Putting your CV into my format", done: view.copied },
     { words: view.introduced ? "Worked out how I would introduce you" : "Working out how I would introduce you", done: view.introduced },
+    ...(view.more ? [{ words: `${view.more.read ? "Read" : "Reading"} what else you gave me`, done: view.more.read }] : []),
+    ...(view.door?.kind === "interview" ? [{ words: `${view.door.n ? "Set up" : "Setting up"} your preparation for ${view.door.company}`, done: view.door.n !== null }] : []),
   ];
   return (
     <>

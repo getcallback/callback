@@ -8,7 +8,7 @@ import { longDate } from '../web/src/lib/you/start.mjs';
 import { changeCheck, givesChanges } from './figures.mjs';
 import { fullWords } from './full-words.mjs';
 import { yearsOn } from './grow.mjs';
-import { borrowedNumber, DAY, flat, foreignLines, historyLines, historyParts, inventedLink, inventedMotive, inventedNumber, knownNumbers, leakedPay, madeUpQuotes, MONTH, nameIn, newNames, numbers, overclaims, partsOf, plainNumber, plainPauses, problems, saysMore, saysTheyDid, sentences, sharedWords, speaksOfThem, standsIn, start, straight, thingsIn, toCheck, unlinked, withoutGaps } from './grounding.mjs';
+import { borrowedNumber, DAY, endedOtherwise, flat, foreignLines, historyLines, historyParts, inventedLink, inventedMotive, inventedNumber, knownNumbers, leakedPay, madeUpQuotes, MONTH, nameIn, newNames, numbers, overclaims, partsOf, plainNumber, plainPauses, problems, saysMore, saysTheyDid, sentences, sharedWords, speaksOfThem, standsIn, start, straight, thingsIn, toCheck, unlinked, withoutGaps } from './grounding.mjs';
 import { approvedCv, isBreak, yearsOfExperience } from './person.mjs';
 import { betterSpoken } from './spoken.mjs';
 
@@ -398,7 +398,7 @@ export function untrue(text, about) {
   return problems(
     given !== null && notForThem(text, `${typed}\n${own}`), given !== null && inMarks(text, typed), // a page such as their GitHub profile is made of them
     // Each paragraph on its own: "30 days" of notice under an answer about pay is no pay.
-    String(text).split(/\n\s*\n/).map((part) => leakedPay(part, secret)).find(Boolean), payInOtherWords(text, secret, typed), inventedNumber({ 'the text': words }, given ?? figures), given !== null && borrowedNumber(words, figures), inventedLink(text, links), given !== null && inventedMotive(text, typed, own),
+    String(text).split(/\n\s*\n/).map((part) => leakedPay(part, secret)).find(Boolean), payInOtherWords(text, secret, typed), inventedNumber({ 'the text': words }, given ?? figures), given !== null && borrowedNumber(words, figures), inventedLink(text, links), given !== null && inventedMotive(text, typed, own), endedOtherwise(text, `${typed}\n${said}\n${own}`),
     unsaid(text, `${said}\n${given ?? ''}`, "nobody said it in what you were given. Say it without the quotes and as no one's words, or leave it out."),
     ...new Set(claimed(text, about).filter(({ why }) => why).map(({ claim, why }) => `"${claim}": ${why}.`)),
   );

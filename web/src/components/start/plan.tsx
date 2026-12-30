@@ -14,7 +14,8 @@ import { yearsWords } from "@/lib/you/start.mjs";
 import { Ask } from "./ask";
 import type { Act } from "./first-meeting";
 import { CvAsRead } from "./introduction";
-import { place, progress } from "./looking";
+import { progress, some, stepOf } from "./looking";
+import { Posts } from "./posts";
 import { Foot, InView, Place } from "./room";
 import { Noted } from "./talk";
 import { Title } from "./title";
@@ -23,8 +24,8 @@ import type { Meeting } from "./types";
 const WHO_SEES: Record<string, string> = { pay: "I write this when an application asks", lowest: "I never write this in an application" };
 
 /** Everything I will act on, on one page. Any line opens where it stands. Back goes to the last question. */
-export function Plan({ view, act, busy, error, onNext, onBack }: { view: Meeting; act: Act; busy: boolean; error: string | null; /** To a question that came up here. */ onNext: () => void; onBack: () => void }) {
-  const { questions, facts, jobs, missing, look, behind } = view;
+export function Plan({ view, act, busy, error, nth, onNext, onJob, onBack }: { view: Meeting; act: Act; busy: boolean; error: string | null; /** "9 of 9". */ nth: string; /** To a question that came up here. */ onNext: () => void; /** To give me the job they want once more. */ onJob: () => void; onBack: () => void }) {
+  const { questions, facts, jobs, missing, look, behind, door } = view;
   const [open, setOpen] = useState<string | null>(null);
   const list = useRef<HTMLUListElement>(null);
   const close = () => { const row = open!; flushSync(() => setOpen(null)); backTo(list.current!, row); }; // the row has to stand there before the keyboard can go to it
@@ -69,6 +70,8 @@ export function Plan({ view, act, busy, error, onNext, onBack }: { view: Meeting
   // The answer they just gave can lead to one more question. So until I have read it, this is not yet the last page.
   const [fresh, setFresh] = useState(true);
   const more = view.moment === "talk";
+  /** The pages that are still open. */
+  const waiting = new Set(questions.filter((q) => !q.answered).map(stepOf)).size;
   if (fresh && !pending && !more) setFresh(false);
   const next = useEffectEvent(onNext);
   useEffect(() => { if (fresh && !pending && more) next(); }, [fresh, pending, more]);
@@ -86,7 +89,8 @@ export function Plan({ view, act, busy, error, onNext, onBack }: { view: Meeting
     const next = await act({ do: "line", id, value, said: words });
     return { data: (next && "unsaid" in next && next.unsaid?.lines?.find((line) => line.id === id)) || null, error: next ? null : "" };
   };
-  const looking = progress(look);
+  // They stand under all the lines, and the button is in view long before them.
+  const looking = !waits && look.posts.length && look.posts.every(({ want }) => want === null) ? "At the end of this page are a few real jobs I found. Would you take any of them?" : progress(look);
   const button = more ? "Next" : "Yes, get my first application ready";
   const keys = useCommand(open === null && !writing && !going && !pending && !behind && { id: "open", title: button, main: true, run: () => go() });
   const who = (
@@ -107,24 +111,28 @@ export function Plan({ view, act, busy, error, onNext, onBack }: { view: Meeting
   return (
     <>
       {/* Not off while something saves: leaving a field saves it, and this press is what leaves it. */}
-      <Place nth={waits ? "" : place(questions, "plan")} busy={going} onBack={onBack} />
+      <Place nth={waits ? "" : nth} busy={going} onBack={onBack} />
       <Title key={String(waits)}>{waits ? "One moment, I am reading your answer" : "Last: is all of this right?"}</Title>
       {behind && (behind.working ? <Note title="I am correcting your CV. It takes up to a minute." className="mt-6" />
         : <Note kind={behind.problem?.limit ? "plain" : "problem"} title="I have not put what you corrected into your CV yet." className="mt-6" action={!behind.problem?.final && <Button size="sm" variant="secondary" disabled={busy} onClick={() => act({ do: "retry" })}>{behind.problem?.limit ? "Try now" : "Try again"}</Button>}>
           {behind.problem?.message}{!behind.problem?.limit && " You can change your CV yourself below, or continue without it."}
         </Note>)}
+      {door?.kind === "job" && door.problem && <Note kind="problem" title="I could not read the job you want." className="mt-6" action={<Button size="sm" variant="secondary" disabled={going} onClick={onJob}>Give me its text</Button>}>{door.problem}</Note>}
+      {door?.kind === "job" && door.name && <p className="mt-3 text-pretty text-quiet">I have read the job you want: {door.name}. I write for that one first.</p>}
+      {view.more?.problem && <p className="mt-3 text-pretty text-quiet">{view.more.problem}</p>}
       {byHand && <CvAsRead view={view} act={act} busy={busy} clash={clash} onClash={setClash} onOpen={setEditing} />}
       {incomplete && who}
       {/* Not while a correction goes in: it would write over what they press here. */}
       {view.unsaid && !behind && <section className="mt-6 rounded-2xl bg-soft px-5 py-4 [&_:is(button,textarea)]:scroll-mb-40"><Lines question={view.unsaid} heading="h2" keep={keepLine} onWriting={onWriting} /></section>}
       {/* The button stays at the bottom, so what has the focus stops above it. */}
       <ul role="list" ref={list} className={cn("divide-y divide-line [&_:is(button,input,textarea)]:scroll-mb-40", !incomplete && "mt-6")}>
-        {questions.filter((q) => q.answered && !q.follows).map((q) => (
+        {/* What I read elsewhere comes last: each wish they ticked there has a line of its own. */}
+        {questions.filter((q) => q.answered && !q.follows).toSorted((a, b) => Number(a.page?.id === "leads") - Number(b.page?.id === "leads")).map((q) => (
           <li key={q.id}>
             {open === q.id ? (
               <div className="py-4" onKeyDown={(event) => { if (event.key === "Escape") close(); }}>
                 <h2 className="mb-3 font-semibold">{q.ask}</h2>
-                <Ask q={q} busy={busy} button="Save" onAnswer={async (given) => { const next = await act({ do: "answer", id: q.id, ...given }); if (next) close(); return next; }}><Button variant="ghost" className="order-last" onClick={close}>Cancel</Button></Ask>
+                <Ask q={q} busy={busy} button="Save" onAnswer={async (given) => { const next = await act({ do: "answer", id: q.id, asked: q.ask, ...given }); if (next) close(); return next; }}><Button variant="ghost" className="order-last" onClick={close}>Cancel</Button></Ask>
               </div>
             ) : (
               <button type="button" data-row={q.id} onClick={() => setOpen(q.id)} className="row -mx-3 grid w-[calc(100%+1.5rem)] grid-cols-ends items-baseline gap-x-6 py-3 text-left @sentence:grid-cols-[10rem_minmax(0,1fr)_auto]">
@@ -137,13 +145,15 @@ export function Plan({ view, act, busy, error, onNext, onBack }: { view: Meeting
         ))}
       </ul>
       {!incomplete && who}
+      {/* They stay when one more question comes up, because they may be on one of them. Never off while something saves: leaving the box saves it, and a press here can be what leaves it. */}
+      {!waits && <Posts posts={look.posts} stuck={stuck} error={error} say={(id, want, why) => void save(`post-${id}`, { do: "post", id, want, why })} />}
       {error && !stuck && !clash && <InView className="mt-6"><Note kind="problem" title={error} /></InView>}
       {failed && !error && <Note kind={failed.limit ? "plain" : "problem"} title={`I could not read your answer about “${failed.name}”. ${failed.problem}`} className="mt-6" action={!failed.final && <Button size="sm" variant="secondary" disabled={busy} onClick={() => act({ do: "retry" })}>{failed.limit ? "Try now" : "Try again"}</Button>} />}
       <Foot>
         {/* An open answer has its own button. Going on over it would lose what they are writing there. */}
         {open !== null || editing || writing ? null : behind && !behind.working && !pending && !going ? <Button variant="secondary" disabled={busy} onClick={() => go(true)}>Continue without my correction</Button>
           : <Button disabled={going || pending || Boolean(behind)} aria-keyshortcuts={keys} onClick={() => go()}>{going ? "Starting" : pending ? "Saving your answer" : button}</Button>}
-        {(more || looking) && <p className="w-full text-pretty text-sm text-quiet">{more ? "What you filled in leads to one more question." : looking}</p>}
+        {(more || looking) && <p className="w-full text-pretty text-sm text-quiet">{more ? (waiting === 1 ? "I have one more question for you." : `I have ${some(waiting, "question", "questions")} more for you.`) : looking}</p>}
       </Foot>
     </>
   );
