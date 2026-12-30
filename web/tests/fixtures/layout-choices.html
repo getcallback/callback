@@ -1,0 +1,38 @@
+<!doctype html>
+<title>Data Engineer at Tolva</title>
+<!-- Choices that the page draws itself. Only the script knows which one is chosen. -->
+<style>[role=radio], [role=checkbox], [role=switch] { display: inline-block; min-width: 20px; min-height: 20px } .ghost { position: absolute; opacity: 0; pointer-events: none }</style>
+<div class="cookies"><button type="button" role="switch" aria-checked="false">Statistics</button></div>
+<form action="/submitted">
+  <div class="row"><label for="name">Full name *</label><input id="name"></div>
+  <div class="row"><label for="mail">Email *</label><input id="mail" type="email"></div>
+  <p id="q1">Can you travel twice a year? *</p>
+  <div role="radiogroup" aria-labelledby="q1"><div role="radio" aria-checked="false" tabindex="0">Yes</div><div role="radio" aria-checked="false" tabindex="-1">No</div></div>
+  <div class="row"><div>Which shift suits you?</div><div><div><span role="radio" aria-checked="false" tabindex="0"></span> <span>Early</span></div><div><span role="radio" aria-checked="false" tabindex="0"></span> <span>Late</span></div></div></div>
+  <fieldset><legend>Do you drive?</legend>
+    <div><button type="button" role="radio" aria-checked="false" id="r1" value="1"></button><input class="ghost" type="radio" aria-hidden="true" tabindex="-1" value="1"><label for="r1">Often</label></div>
+    <div><button type="button" role="radio" aria-checked="false" id="r2" value="2"></button><input class="ghost" type="radio" aria-hidden="true" tabindex="-1" value="2"><label for="r2">Never</label></div>
+  </fieldset>
+  <div role="group" aria-label="Which of these have you used?"><div role="checkbox" aria-checked="false" tabindex="0">Python</div><div role="checkbox" aria-checked="true" tabindex="0">Cobol</div><div role="checkbox" aria-checked="false" tabindex="0">Kafka</div></div>
+  <div class="row"><span>I have worked from home before</span><button type="button" role="switch" aria-checked="false">Off</button></div>
+  <div class="row"><h4>How many people did you lead?</h4><div><button type="button" aria-pressed="false">None</button><button type="button" aria-pressed="false">1 to 5</button><button type="button" aria-pressed="false">6 or more</button></div></div>
+  <div class="row"><h4>Do you work at Tolva now?</h4><div><button type="button" aria-pressed="false" class="stuck">Yes</button><button type="button" aria-pressed="false" class="stuck">No</button></div></div>
+  <div class="row"><h4>Do you know anybody here?</h4><div role="radiogroup" aria-label="Do you know anybody here?"><button role="radio" aria-checked="false">Yes</button><button role="radio" aria-checked="false">No</button></div></div>
+  <div class="row"><div role="checkbox" aria-checked="false" tabindex="0" aria-labelledby="terms"></div><span id="terms">I have read the privacy notice</span></div>
+  <div class="row"><label for="more">Anything else?</label><div class="toolbar"><button type="button" aria-pressed="false">Bold</button><button type="button" aria-pressed="false">List</button></div><textarea id="more"></textarea><button type="button" aria-pressed="false">Preview</button></div>
+  <button>Send application</button>
+</form>
+<script>
+  // As React does it: what is drawn follows a moment after the press, and a second press takes it back.
+  document.addEventListener("click", ({ target }) => {
+    const one = target.closest("[role=radio], [role=checkbox], [role=switch], button[aria-pressed]");
+    if (!one || one.classList.contains("stuck")) return;
+    const how = one.hasAttribute("aria-pressed") ? "aria-pressed" : "aria-checked";
+    const only = one.matches("[role=radio], [aria-pressed]") ? (one.closest("[role=radiogroup], fieldset, .row") ?? document).querySelectorAll(`[${how}]`) : [];
+    setTimeout(() => {
+      const on = one.getAttribute(how) === "true" && one.getAttribute("role") !== "radio" ? "false" : "true";
+      for (const other of only) other.setAttribute(how, "false");
+      one.setAttribute(how, on);
+    }, 150);
+  });
+</script>

@@ -6,7 +6,7 @@ import { after, before, test } from "node:test";
 import { chromium } from "playwright-core";
 import { toolRequired } from "../../../tests/required-tools.mjs";
 import "../helpers/web-ts-alias-loader.mjs";
-import { pickApplicationHref, pickApplyControl } from "../../src/lib/apply/apply-link.mjs";
+import { pickApplicationHref, pickApplyControl, whatFor } from "../../src/lib/apply/apply-link.mjs";
 
 const { closeSession, openSession } = await import("../../src/lib/apply/session.ts");
 
@@ -20,6 +20,18 @@ test("the control that opens the form is found by what it says", () => {
 
 test("a link to the status page of a job board is no way to a form", () => {
   assert.equal(pickApplicationHref(["https://status.icims.com/incidents/7"], "https://careers.acme.test/jobs/7"), null);
+});
+
+test("what stands around a form says what it is for", () => {
+  const say = (button, heading = "", labels = [], aside = false) => whatFor({ buttons: [button], heading, aside }, labels.map((label) => ({ label })));
+  for (const [button, heading] of [["Apply now"], ["Submit application"], ["Send", "Apply for this job"], ["Weiter", "Ihre Bewerbung"], ["Envoyer", "Votre candidature"], ["Submit application", "Any questions? Contact us"]]) assert.equal(say(button, heading), "job", button);
+  assert.equal(say("Submit", "Apply for this job", [], true), "job", "also at the edge of the page");
+  for (const [button, heading, labels, aside] of [["Send message"], ["Send", "Get in touch"], ["Submit", "Join our talent community"], ["Send", "", [], true]]) assert.equal(say(button, heading, labels, aside), "other", button);
+  for (const [button, heading] of [["Subscribe"], ["Submit", "Get job alerts"]]) assert.equal(say(button, heading), "news", button);
+  for (const [button, heading] of [["Next", "Contact information"], ["Weiter", "Kontaktdaten"], ["Submit", "Your details"], ["Next", "Contact"], ["Weiter", "Kontakt"], ["Next", "A few more questions"]]) assert.equal(say(button, heading), null, heading);
+  assert.deepEqual([say("Send", "Data Engineer", ["Your name", "Message"]), whatFor({ buttons: ["Download the job description", "Submit"], heading: "", aside: false }, [{ label: "Email" }])], [null, null], "one word decides nothing");
+  assert.deepEqual([[{ label: "Email" }], [{ label: "CV", type: "file" }]].map((fields) => whatFor({ buttons: ["Send"], heading: "", aside: true }, fields)), ["other", "job"], "a form for a CV can stand beside the post");
+  assert.equal(whatFor(undefined, [{ label: "Email" }]), null);
 });
 
 let browser;
@@ -71,4 +83,33 @@ chrome("a sign-in that asks for the email first is a sign-in, not the form", asy
 chrome("a form in another language, without a box for a file, is the form also when another Apply stands on the page", async (t) => {
   const post = `<a href="/apply/open">Initiativ bewerben</a><form><label>Vorname <input></label><label>Nachname <input></label><label>E-Mail <input type="email"></label><label>Warum wir? <textarea></textarea></label></form>`;
   assert.deepEqual(await open(t, { "/jobs/7": post, "/apply/open": FORM }), ["Vorname", "Nachname", "E-Mail", "Warum wir?"]);
+});
+
+const YOU = `<label>Your name <input></label><label>Your email <input type="email"></label>`;
+
+chrome("a form that asks only for a name and an email is the form, also when another Apply stands on the page", async (t) => {
+  for (const [head, button] of [["", "Submit"], ["<h2>Apply for this job</h2>", "Send"], ["", "Send my application"]]) {
+    const post = `<nav><a href="/apply/open">Apply</a></nav>${head}<form>${YOU}<label>Tell us about yourself <textarea></textarea></label><button>${button}</button></form>`;
+    assert.deepEqual(await open(t, { "/jobs/7": post, "/apply/open": FORM }), ["Your name", "Your email", "Tell us about yourself"], button);
+  }
+});
+
+chrome("a message to the company or its news is not the form", async (t) => {
+  const message = `<form><h2>Contact us</h2>${YOU}<label>Phone <input type="tel"></label><label>Message <textarea></textarea></label><button>Send</button></form>`;
+  const news = `<footer><form>${YOU}<button>Subscribe</button></form></footer>`;
+  for (const other of [message, news]) {
+    assert.deepEqual(await open(t, { "/jobs/7": `${other}<a href="/apply/7">Apply</a>`, "/apply/7": `${FORM}${other}` }), WHOLE);
+  }
+  assert.deepEqual(await open(t, { "/jobs/7": `<p>Write to jobs@acme.test</p>${news}` }), [], "news alone is no form to fill in");
+  assert.deepEqual((await open(t, { "/jobs/7": message })).slice(-1), ["Message"], "a small company can take applications by a message");
+});
+
+chrome("a form at the edge of the page is kept, and a box to search in never wins against it", async (t) => {
+  const search = `<header><form><input type="search" aria-label="Search jobs"><button>Search</button></form></header>`;
+  for (const place of [`<aside><h2>Apply for this job</h2>`, `<main><h2>Contact</h2>`]) assert.deepEqual((await open(t, { "/jobs/7": `${search}${place}<form>${YOU}<label>Phone <input type="tel"></label><button>Next</button></form>` })).slice(-3), ["Your name", "Your email", "Phone"]);
+});
+
+chrome("the filters under a closed post are no form", async (t) => {
+  const filters = ["Work model", "Contract", "Level", "Hours"].map((name, i) => `<div><h4>${name}</h4><button type="button" aria-pressed="false">One ${i}</button><button type="button" aria-pressed="false">Two ${i}</button></div>`).join("");
+  await assert.rejects(open(t, { "/jobs/7": `<main><h1>This job is closed</h1>${filters}</main>` }), { code: "expired" });
 });

@@ -373,8 +373,9 @@ export async function readAnswers(frame: Frame): Promise<Record<string, string>>
       const choice = flat(el.getAttribute("data-co-option")) || "yes";
       let says = "";
       const list = el.getAttribute("role") === "combobox" && el.tagName !== "INPUT"; // one that is opened with a click
-      if (list || (el.tagName === "BUTTON" && !el.hasAttribute("data-co-option"))) says = /^[^\p{L}\p{N}]*((please )?(select|choose|make a selection)\b|$)|^--/iu.test(flat(el.innerText)) ? "" : flat(el.innerText);
-      else if (el.tagName === "BUTTON") says = el.getAttribute("aria-pressed") === "true" ? choice : "";
+      const drawn = el.tagName === "INPUT" ? null : el.getAttribute("aria-checked") ?? el.getAttribute("aria-pressed");
+      if (drawn !== null || el.matches(":is([role=radio], [role=checkbox], [role=switch]):not(input)")) says = drawn === "true" ? choice : "";
+      else if (list || el.tagName === "BUTTON") says = /^[^\p{L}\p{N}]*((please )?(select|choose|make a selection)\b|$)|^--/iu.test(flat(el.innerText)) ? "" : flat(el.innerText);
       else if (field.type === "radio" || field.type === "checkbox") says = field.checked ? choice : "";
       else if (field.type === "file") says = field.files?.[0]?.name ?? "";
       else if (el.tagName === "SELECT" && el.hasAttribute("multiple")) says = Array.from((el as unknown as HTMLSelectElement).selectedOptions, (option) => flat(option.textContent)).join(", ");
@@ -417,6 +418,7 @@ export async function verifyFill(frame: Frame, fields: ApplyField[], answers: Re
         const parts = (id: string) => marked.filter((el) => el.getAttribute("data-co-field") === id);
         const norm = (s: string | null | undefined) => (s || "").replace(/\s+/g, " ").trim().toLowerCase();
         const checkedWord = (s: string | null | undefined) => /^(true|yes|1|on|checked)$/.test(norm(s));
+        const isOn = (box: HTMLInputElement) => (box.tagName === "INPUT" ? box.checked : (box.getAttribute("aria-checked") ?? box.getAttribute("aria-pressed")) === "true"); // or a choice that the page draws itself
         const mismatches: string[] = [];
         const requiredEmpty: string[] = [];
         const unverified: string[] = [];
@@ -463,7 +465,7 @@ export async function verifyFill(frame: Frame, fields: ApplyField[], answers: Re
           if (f.type === "checkbox" && Array.isArray(f.options) && f.options.length) {
             const grp = parts(f.id) as HTMLInputElement[];
             const selected = el.tagName === "SELECT" ? Array.from((el as HTMLSelectElement).selectedOptions, (option) => norm(option.textContent))
-              : grp.filter((box) => box.checked).map((box) => norm(box.getAttribute("data-co-option") || box.value || ""));
+              : grp.filter(isOn).map((box) => norm(box.getAttribute("data-co-option") || box.value || ""));
             const wanted = checkboxWanted[f.id] || [];
             const same = selected.length === wanted.length && wanted.every((part) => selected.includes(part));
             if (wanted.length && !same) mismatches.push(f.id);
@@ -471,7 +473,7 @@ export async function verifyFill(frame: Frame, fields: ApplyField[], answers: Re
             continue;
           }
           if (f.type === "checkbox") {
-            const on = (el as HTMLInputElement).checked;
+            const on = isOn(el as HTMLInputElement);
             if (intended && intended.trim() && checkedWord(intended) !== on) mismatches.push(f.id);
             // An intended "false" matches an unchecked box, but a required box still has to be checked.
             if (f.required && !on) requiredEmpty.push(f.id);
@@ -479,7 +481,7 @@ export async function verifyFill(frame: Frame, fields: ApplyField[], answers: Re
           }
           if (f.type === "radio") {
             const grp = parts(f.id) as HTMLInputElement[];
-            const chosen = grp.find((r) => r.checked || r.getAttribute("aria-pressed") === "true");
+            const chosen = grp.find(isOn);
             const actual = chosen ? (chosen.getAttribute("data-co-option") || chosen.value || "") : "";
             const matches = !!(intended && intended.trim() && chosen && (norm(actual) === norm(intended) || norm(chosen.value) === norm(intended)));
             if (intended && intended.trim()) {

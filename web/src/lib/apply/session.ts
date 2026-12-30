@@ -6,9 +6,12 @@ import { extractForm, type ApplyField, type ExtractedForm } from "./extract";
 import { parseGreenhouse, fetchGreenhouseSchema } from "./greenhouse";
 import { statusBlock, dismissConsent, applyControls, isSignIn, tryApplyTrigger, blockedAfterAction, waitForBlankPopup, dropNewTabs, giveNewTabsBack, classifyEmpty, captchaWarning, multiStepInfo, readAnswers, verifyFill, type ApplyIssue } from "./diagnose";
 import { interpretForm } from "./agent-interpret";
-import { asksWhoApplies } from "./match-answers.mjs";
+import { asksOfWork, whatFor } from "./apply-link.mjs";
+import { asksWho } from "./match-answers.mjs";
 import type { Ask } from "./types";
-import { armSubmitBlock, handOver, releaseSubmitBlock, SUBMIT_WORDING } from "./drive-action.mjs";
+import { armSubmitBlock, factsOf, handOver, releaseSubmitBlock, SUBMIT_WORDING } from "./drive-action.mjs";
+import { asksConsent, asksToAgree } from "./sensitive-questions.mjs";
+import { isSubmitControl } from "./submit-guard.mjs";
 import { asksPlace, ONLY_A_START, pickOption, pickPlace, placeSearches } from "./option-match.mjs";
 import { checkboxOptionWanted, checkboxSelections, confirmCheckbox } from "./checkbox-options.mjs";
 import { isLetterLabel, isResumeLabel } from "./resume-label.mjs";
@@ -52,9 +55,6 @@ async function richestControlFrame(page: Page): Promise<Frame> {
   return best;
 }
 
-/** What a box says when ticking it means to agree. extract.ts has the same list, because what runs in the page cannot import it. */
-const CONSENT = /\b(i (have )?read|i agree|i consent|i accept|consent to|privacy notice|terms|gdpr|data protection)\b/i;
-
 /** Escape a value for a double-quoted CSS attribute selector. Backslash FIRST: a trailing one would escape the closing quote. */
 function cssAttr(v: string): string {
   return v.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
@@ -96,12 +96,15 @@ async function pageHasPassword(page: Page): Promise<boolean> {
   return false;
 }
 
-const aboutApplying = (f: ApplyField) => /^name\b|first name|last name|full name|resume|résumé|\bcv\b|cover letter|phone|linkedin|github|why |portfolio|sponsorship|relocat/i.test(f.label || "") || asksWhoApplies(f.label || "");
+const aboutApplying = (f: ApplyField) => asksOfWork(f.label);
+/** Who somebody is, which a form for a message asks too. */
+const who = (f: ApplyField) => /^name\b|first name|last name|full name|phone/i.test(f.label || "") || asksWho(f.label || "");
+const isFor = (form: ExtractedForm) => whatFor(form.around, form.fields);
 
-/** A posting can have boxes of its own: an email address for new jobs, a CV for suggestions, a chat. The form is then behind Apply. */
+/** A posting can have boxes of its own: an email address for new jobs, a CV for suggestions, a chat, a message to the company. The form is then behind Apply. */
 function surelyApplicationForm(form: ExtractedForm): boolean {
   const file = form.fields.some((f) => f.type === "file"), email = form.fields.some((f) => f.type === "email" || /e-?mail/i.test(f.label || ""));
-  return looksLikeApplicationForm(form) && ((file && email) || form.fields.some(aboutApplying));
+  return looksLikeApplicationForm(form) && ((file && email) || form.fields.some(aboutApplying) || (form.fields.some(who) && !["news", "other"].includes(isFor(form) ?? "")));
 }
 
 const FORM_CONTROLS = 'form input, form textarea, input[type=file], [role=combobox], [class*="application-form" i], #application_form';
@@ -130,7 +133,9 @@ export function looksLikeApplicationForm(form: ExtractedForm): boolean {
   const lab = (f: ApplyField) => (f.label || "").toLowerCase();
   const hasFile = fs.some((f) => f.type === "file");
   const hasEmail = fs.some((f) => f.type === "email" || /e-?mail/.test(lab(f)));
-  if (hasFile || hasEmail || fs.some(aboutApplying)) return true; // clearly an application
+  if (hasFile || fs.some(aboutApplying)) return true; // clearly an application
+  if (isFor(form) === "news") return false;
+  if (hasEmail || fs.some(who)) return true;
   const allSearch = fs.every(
     (f) => /search|buscar|filtr|keyword|palabra|department|departa|office|oficina|location|ubicaci|remote|category|categor/.test(lab(f)) || /filter|search|keyword/.test((f.nativeId || "").toLowerCase()),
   );
@@ -664,6 +669,23 @@ async function settle(page: Page): Promise<void> {
   }).catch(() => {})));
 }
 
+/** Chooses in what the page draws itself, or takes the choice back. Pressed once and then waited for: a second press would undo the first. Null for a real box, which has ways of its own. */
+async function press(box: Locator, want: boolean): Promise<boolean | null> {
+  const is = async () => box.evaluate((el) => (el.tagName === "INPUT" ? null : (el.getAttribute("aria-checked") ?? el.getAttribute("aria-pressed")) === "true"), undefined, { timeout: 1000 });
+  const now = await is().catch(() => null);
+  if (now === null || now === want) return now === null ? null : true;
+  const facts = await box.evaluate(factsOf, null);
+  // By its words too, whatever it says it is: "Send my application now" can be drawn as a choice.
+  const said = [facts.aria, facts.text, await box.getAttribute("data-co-option")].filter(Boolean).join(" ");
+  if (isSubmitControl(facts) || (said && isSubmitControl({ tag: "button", type: "button", inForm: true, text: said }))) return false;
+  await box.click({ timeout: 3000 });
+  for (let i = 0; i < 10; i++) {
+    if (await is() === want) return true;
+    await sleep(100);
+  }
+  return false;
+}
+
 /** Fill the real form with verified answers, and attach the CV (cvPath) and the letter to their own file fields. `tell` hears of each field that has its answer.
  *  NEVER clicks a submit or apply control. `more`: what the form asks beside `fieldsMeta` by the end. */
 export async function fillSession(
@@ -732,8 +754,10 @@ export async function fillSession(
     const value = (raw ?? "").toString();
     if (!meta || value === "") continue;
     if (meta.type === "file") continue; // handled above
-    // NEVER tick a legal consent box: the person has to accept it. The planner flags these too, this is the guarantee.
-    if (meta.type === "checkbox" && CONSENT.test(meta.label || "")) {
+    // NEVER agree for the person, by a tick, a choice or a press. The planner flags these too, this is the guarantee.
+    // Among boxes to tick, the ones that agree are left out one by one below, and the others stay possible.
+    const asked = meta.type === "checkbox" ? { ...meta, options: meta.options?.filter((option) => !asksConsent(option)) } : meta;
+    if (/^(?:checkbox|radio|select)$/.test(meta.type) && asksToAgree(asked)) {
       steps.push({ fieldId: fid, ok: false });
       continue;
     }
@@ -809,9 +833,9 @@ export async function fillSession(
           const box = boxes.nth(i);
           const opt = (await box.getAttribute("data-co-option")) || "";
           // A consent option is left alone. data-co-consent marks one whose label was replaced by the control's value.
-          if (CONSENT.test(opt) || (await box.getAttribute("data-co-consent")) === "1") continue;
+          if (asksConsent(opt) || (await box.getAttribute("data-co-consent")) === "1") continue;
           const want = checkboxOptionWanted(wanted, opt);
-          const did = await confirmCheckbox(
+          const did = await press(box, want) ?? await confirmCheckbox(
             (state, opts) => box.setChecked(state, opts),
             (opts) => box.isChecked(opts),
             want,
@@ -819,12 +843,13 @@ export async function fillSession(
           if (!did) missed += 1;
           else if (want) checked += 1;
         }
-        const actionable = wanted.filter((opt) => !CONSENT.test(opt));
+        const actionable = wanted.filter((opt) => !asksConsent(opt));
         gaveUp = missed > 0 || checked !== actionable.length || actionable.length !== wanted.length;
       } else if (meta.type === "checkbox") {
         const want = ["true", "1", "yes", "on", "checked"].includes(value.toLowerCase());
-        let done = false;
-        try {
+        const drawn = await press(loc, want);
+        let done = drawn === true;
+        if (drawn === null) try {
           await loc.setChecked(want, { timeout: 3000 });
           done = true;
         } catch {
@@ -851,11 +876,9 @@ export async function fillSession(
       } else if (meta.type === "radio") {
         const r = s.frame.locator(`[data-co-field="${cssAttr(fid)}"][data-co-option="${cssAttr(value)}"]`).first();
         const unread = meta.options?.length === 0; // its choices could not be told apart, so none is pressed
-        const pressed = unread ? null : await r.getAttribute("aria-pressed").catch(() => null);
-        if (unread) gaveUp = true;
-        else if (pressed !== null) {
-          if (pressed !== "true") await r.click({ timeout: 3000 });
-        } else await r.check({ timeout: 3000 }).catch(async () => {
+        const drawn = unread ? false : await press(r, true);
+        if (drawn !== null) gaveUp = !drawn;
+        else await r.check({ timeout: 3000 }).catch(async () => {
           await r.check({ force: true }).catch(async () => {
             const rid = await r.getAttribute("id").catch(() => null);
             if (rid) await s.frame.locator(`label[for="${cssAttr(rid)}"]`).first().click().catch(() => { gaveUp = true; });

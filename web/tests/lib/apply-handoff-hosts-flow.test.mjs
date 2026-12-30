@@ -239,7 +239,7 @@ function careerPageMovingOnScroll(movesTo, closed, fields = APPLICATION_FIELDS, 
     url: () => current,
     evaluate: async () => {
       if (!formHere()) throw new Error("document is not defined");
-      return { title: "Apply", fields };
+      return { title: "Apply", fields, forms: [] };
     },
     waitForSelector: async () => null,
     getByRole: () => standInControls(),
@@ -360,14 +360,14 @@ function careerPageEmbedding(frameUrl, closed, { pageFields = [], frameFields = 
     evaluate: async (fn) => {
       if (counting(fn)) return pageFields.length;
       if (!pageFields.length) throw new Error("document is not defined");
-      return { title: "Acme role", fields: pageFields };
+      return { title: "Acme role", fields: pageFields, forms: [] };
     },
     waitForSelector: async () => null,
     getByRole: () => standInControls(),
   };
   const child = {
     url: () => frameUrl,
-    evaluate: async (fn) => (counting(fn) ? controls : { title: "", fields: frameFields }),
+    evaluate: async (fn) => (counting(fn) ? controls : { title: "", fields: frameFields, forms: [] }),
     waitForSelector: async () => null,
     getByRole: () => standInControls(),
   };

@@ -74,33 +74,42 @@ function daysOf(option) {
   return [from, to];
 }
 
+/** The units that a form counts in: a box for a number, a list, or "(in weeks)" behind the question. */
+function unitsAsked({ label, type, options = [] }) {
+  const units = [...new Set(label.toLowerCase().match(/\b(?:day|week|month)(?=s?\b)/g))];
+  return units.length > 1 || type === "number" || options.length || /(?:\bin\s+|\(\s*)\w+\W*$/i.test(label) ? units : [];
+}
+
 /** @param {{ label: string, type: string, options?: string[] }} field @param {object} profile @param {string} today */
 export function noticeAnswer({ label, type, options = [] }, profile, today) {
   const start = ASKS_START.test(label) && !ANOTHER_START.test(label) && plainly(label);
   if (!start && !asksNotice(label) && !/^\W*notice\W*$/i.test(label)) return null;
   const notice = Number.parseInt(profile?.cover_letter?.notice_period_days, 10);
+  const units = unitsAsked({ label, type, options });
+  const unit = units.length === 1 ? units[0] : null;
   const from = words(profile?.cover_letter?.start_from); // a month, or what has to happen first
   if (!from && !(notice >= 0)) return { note: "You have not told me when you can start." };
   // Their own words say more than the days of their notice. Only a list or a box for a number, about the notice itself, takes the days.
-  const byDays = !start && (notice > 0 ? options.length || type === "number" || /\bin days\W*$/i.test(label) : notice === 0 && !options.length);
-  if (from && !byDays) return options.length || type !== "text" || /\bin days\W*$/i.test(label) ? { note: `You told me when you can start: ${from}.` } : { value: from };
+  const byDays = !start && (notice > 0 ? options.length || type === "number" || unit : notice === 0 && !options.length);
+  if (from && !byDays) return options.length || type !== "text" || unit ? { note: `You told me when you can start: ${from}.` } : { value: from };
   const yours = notice ? `Your notice is ${days(notice)}.` : "You told me that you have no notice to serve.";
   const permitFirst = notice === 0 && profile?.location?.needs_visa_in?.length > 0; // nobody starts now where a permit comes first
   if (options.length) {
-    const fits = options.map((option) => [option, daysOf(option)]).filter(([, range]) => range && range[0] <= notice && notice <= range[1]);
+    const fits = options.map((option) => [option, daysOf(unit && /\d/.test(option) && !/day|week|month/i.test(option) ? `${option} ${unit}` : option)]).filter(([, range]) => range && range[0] <= notice && notice <= range[1]);
     // Of "90 days or less" and "60 days or less" both are true, and the closer one says it better.
     const [option] = fits.sort(([, a], [, b]) => (a[1] - a[0]) - (b[1] - b[0]) || 0)[0] ?? [];
     return option ? { value: option } : { note: `${yours} None of their choices fits.` };
   }
+  if (units.length > 1 && type === "number" && notice) return { note: `${yours} They name more than one unit, and I cannot tell which one they want.` };
   if (type === "date") return { suggestion: new Date(Date.parse(today) + notice * 86_400_000).toISOString().slice(0, 10), note: notice ? `This is today and your ${days(notice)} of notice.` : "This is today, because you told me that you have no notice to serve." };
-  if (type === "number") {
-    if (start && !/\b(?:days?|weeks?|months?)\b/i.test(label)) return { note: `${yours} I cannot tell which number they want.` };
-    const inUnit = notice / (/\bweeks?\b/i.test(label) ? 7 : /\bmonths?\b/i.test(label) ? 30 : 1);
-    return Number.isInteger(inUnit) ? { value: String(inUnit) } : { note: yours };
+  if (type === "number" || (unit && !start)) {
+    if (start && !unit) return { note: `${yours} I cannot tell which number they want.` };
+    const inUnit = notice / IN_DAYS[unit ?? "day"];
+    return Number.isInteger(inUnit) ? { value: String(inUnit) } : { note: `${yours} That does not come out in whole ${unit}s, so this one is yours.` };
   }
   if (start && permitFirst) return { note: "You need a permit before you can start." };
   if (start) return { value: notice ? `After my notice period of ${days(notice)}` : "I can start now" };
-  return { value: /\bin days\W*$/i.test(label) ? String(notice) : notice ? days(notice) : permitFirst || from ? "None" : "None, I can start now" };
+  return { value: notice ? days(notice) : permitFirst || from ? "None" : "None, I can start now" };
 }
 
 /** They ask for the figure itself: a year's pay. "Does our range work for you?", "Equity expectations", "Expected salary p.m." and "The least you would accept" want another answer. */
@@ -114,11 +123,17 @@ const inEnglish = (said, home) => {
   return readPay(written, { home, own: true })?.low === readPay(said, { home, own: true })?.low ? written : said;
 };
 
+/** Asked by the month. A year's pay is no twelve of them everywhere, so this takes only what they said by the month. */
+const BY_MONTH = /\b(?:(?:per|a) )?month(?:ly)?\b|\bp\.?\s?m\b\.?/gi;
 const IN_LAKHS = /\b(?:lakhs?|lacs?|lpa)\b/i;
 /** Their figure as this field takes it, or null when it cannot, or when I would have to guess the unit. `wrote`: they wrote it to this company, so a text box gets it as it is. */
 function payFor({ label, type, options = [] }, said, home, wrote = false) {
-  if (!asksFigure(label)) return null;
+  const plain = label.replace(BY_MONTH, " ");
+  const per = plain === label ? "year" : "month";
+  // A list beside "amount" says of what, and nothing says which one of two is meant: "monthly" and "a year", or "monthly" in lakhs, which are counted by the year.
+  if (!asksFigure(plain) || /: amount$/i.test(label) || (per === "month" && (IN_LAKHS.test(label) || /\b(?:years?|yearly|annual(?:ly)?|annum)\b/i.test(label)))) return null;
   const pay = readPay(said, { home, own: true });
+  if (per === "month" && (pay?.per !== per || options.length)) return null;
   const wants = currencyIn(label, home) ?? currencyIn(label); // the second knows that "CTC" is India's word
   if (wants && pay && pay.currency !== wants) return null;
   if (options.length) {
@@ -128,8 +143,9 @@ function payFor({ label, type, options = [] }, said, home, wrote = false) {
   }
   // "Expected CTC (In LPA)" is one number in lakhs, and of a range that is the one they ask for first.
   if (type !== "number" && (wrote || !IN_LAKHS.test(label) || !pay?.low || pay.currency !== "INR" || pay.per !== "year")) return inEnglish(said, home);
-  if (!pay?.low || pay.per !== "year") return null;
-  if (pay.currency !== "INR" || /\b(?:inr|rupees)\b|₹/i.test(label)) return String(IN_LAKHS.test(label) ? pay.low / 1e5 : pay.low);
+  if (!pay?.low || pay.per !== per) return null;
+  const figure = per === "month" ? pay.said[0] : pay.low;
+  if (pay.currency !== "INR" || /\b(?:inr|rupees)\b|₹/i.test(label)) return String(IN_LAKHS.test(label) ? figure / 1e5 : figure);
   return IN_LAKHS.test(label) ? String(pay.low / 1e5) : null; // rupees or lakhs, and the form does not say
 }
 
