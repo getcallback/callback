@@ -74,6 +74,8 @@ export function countryNameFromIso(code) {
 
 // A three-letter country code that ends a place: "Ottawa, ON, CAN", "Remote (Pune, IND)".
 const TRAILING_ALPHA3 = /,\s*([A-Z]{3})(?=\s*(?:$|[;·|()]|\s[/–—-]\s))/gu;
+// "Coventry (GB); Bradford (GB)". A code that is also a US state is left out: "Remote (CA)" is California or Canada. So is US, because "Remote (US) hybrid" is no remote job.
+const BRACKETED_ALPHA2 = /\p{L}\s*\(([A-Z]{2})\)/gu;
 // "USA" is what users write in their own lists, and "Georgia" reads as the US state.
 const ALPHA3_SKIPPED = new Set(['USA', 'GEO']);
 
@@ -85,9 +87,12 @@ const ALPHA3_SKIPPED = new Set(['USA', 'GEO']);
  */
 export function trailingCountryCodes(location) {
   if (typeof location !== 'string') return [];
-  return [...location.matchAll(TRAILING_ALPHA3)].map(([, code]) => code)
-    .filter(code => !ALPHA3_SKIPPED.has(code) && Object.hasOwn(ALPHA3_TO_ALPHA2, code))
-    .map(code => ALPHA3_TO_ALPHA2[code]);
+  return [
+    ...[...location.matchAll(TRAILING_ALPHA3)].map(([, code]) => code)
+      .filter(code => !ALPHA3_SKIPPED.has(code) && Object.hasOwn(ALPHA3_TO_ALPHA2, code)).map(code => ALPHA3_TO_ALPHA2[code]),
+    ...[...location.matchAll(BRACKETED_ALPHA2)].map(([, code]) => code)
+      .filter(code => code !== 'US' && !USPS_STATE_CODES.has(code.toLowerCase()) && isAssignedCountryCode(code)).map(isoCountryCode),
+  ];
 }
 
 const fold = (v) => typeof v === 'string' ? v.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[–—−]/g, '-').replace(/\s+/g, ' ').trim() : '';
@@ -121,7 +126,7 @@ const COUNTRY_ALIASES = [
   ['CV', 'cabo verde'], ['TL', 'east timor'], ['KR', 'korea'], ['KR', 'republic of korea'], ['RU', 'russian federation'], ['SK', 'slovak republic'], ['IE', 'republic of ireland'], ['GB', 'northern ireland'], ['GB', 'britain'], ['BA', 'bosnia'], ['MK', 'macedonia'], ['TT', 'trinidad'], ['CN', "people's republic of china"],
   // The country in the language of the board, without accents. Words that are also everyday words or US places are left out.
   ...Object.entries({
-    DE: 'deutschland|deutschlandweit|bundesweit|allemagne|alemania|germania|duitsland|tyskland|niemcy|alemanha',
+    DE: 'deutschland|norddeutschland|suddeutschland|ostdeutschland|westdeutschland|deutschlandweit|bundesweit|allemagne|alemania|germania|duitsland|tyskland|niemcy|alemanha',
     AT: 'osterreich|autriche|oostenrijk|osterrike|ausztria',
     CH: 'schweiz|suisse|suiza|svizzera|zwitserland|szwajcaria|suica',
     ES: 'spanien|espagne|spagna|espanha|spanje|hiszpania',
@@ -238,32 +243,33 @@ const PLACE_ALIASES = [
 // Cities in the language of the board.
 PLACE_ALIASES.push(
   ...Object.entries({
-    DE: 'munchen|muenchen|koln|koeln|nurnberg|nuernberg|hannover|frankfurt|dusseldorf|duesseldorf|leipzig|karlsruhe|mannheim|dortmund|essen|bonn|darmstadt|aachen|freiburg|augsburg|regensburg|erlangen|walldorf|wolfsburg|bielefeld|wiesbaden|mainz|bochum|duisburg|munster|heilbronn|ingolstadt|saarbrucken|saarbruecken|paderborn|kassel|braunschweig|osnabruck|osnabrueck|oldenburg|rostock|chemnitz|erfurt|wurzburg|wuerzburg|wuppertal|kaiserslautern|konstanz|tubingen|tuebingen|gottingen|goettingen|magdeburg|lubeck|luebeck|koblenz|passau|ludwigshafen|garching|gelsenkirchen|monchengladbach|moenchengladbach|krefeld|oberhausen|hagen|hamm|leverkusen|solingen|herne|neuss|furth|fuerth|offenbach|pforzheim|reutlingen|trier|hildesheim|gutersloh|guetersloh|ludwigsburg|esslingen|boblingen|sindelfingen|friedrichshafen|cottbus|zwickau|schwerin|bremerhaven|salzgitter|hanau|giessen|gießen|marburg|eschborn|ismaning|ottobrunn|herzogenaurach|flensburg|weimar|bayreuth|bamberg',
+    DE: 'munchen|muenchen|koln|koeln|nurnberg|nuernberg|hannover|frankfurt|dusseldorf|duesseldorf|leipzig|karlsruhe|mannheim|dortmund|essen|bonn|darmstadt|aachen|freiburg|augsburg|regensburg|erlangen|walldorf|wolfsburg|bielefeld|wiesbaden|mainz|bochum|duisburg|munster|heilbronn|ingolstadt|saarbrucken|saarbruecken|paderborn|kassel|braunschweig|osnabruck|osnabrueck|oldenburg|rostock|chemnitz|erfurt|wurzburg|wuerzburg|wuppertal|kaiserslautern|konstanz|tubingen|tuebingen|gottingen|goettingen|magdeburg|lubeck|luebeck|koblenz|passau|ludwigshafen|garching|gelsenkirchen|monchengladbach|moenchengladbach|krefeld|oberhausen|hagen|hamm|leverkusen|solingen|herne|neuss|furth|fuerth|offenbach|pforzheim|reutlingen|trier|hildesheim|gutersloh|guetersloh|ludwigsburg|esslingen|boblingen|sindelfingen|friedrichshafen|cottbus|zwickau|schwerin|bremerhaven|salzgitter|hanau|giessen|gießen|marburg|eschborn|ismaning|ottobrunn|herzogenaurach|flensburg|weimar|bayreuth|bamberg|remscheid|aschheim|unterfohring',
     IN: 'ahmedabad|jaipur|kochi|cochin|coimbatore|indore|thiruvananthapuram|trivandrum|chandigarh|mohali|bhubaneswar|nagpur|mysuru|mysore|mangaluru|mangalore|vadodara|visakhapatnam|vizag|faridabad|ghaziabad|lucknow|thane|secunderabad|goa|blr|koramangala|indiranagar|electronic city|gachibowli|hitec city|powai|calcutta|bombay|madras|kozhikode|calicut|surat|bhopal|patna|ranchi|raipur|guwahati|kanpur|varanasi|nashik|aurangabad|madurai|tiruchirappalli|vijayawada|hubli|dehradun|udaipur|jodhpur|amritsar|ludhiana|gandhinagar|panaji|puducherry|pondicherry|jamshedpur|rajkot|greater noida|whitefield|hsr layout|marathahalli|bellandur|panchkula',
     AT: 'wien|salzburg|graz|innsbruck',
     CH: 'genf|geneve|zurigo',
-    CZ: 'praha|prag|praga',
-    PL: 'warszawa|warschau|krakau|wroclaw|gdansk|poznan',
-    PT: 'lisboa|lisbonne|lissabon',
-    IT: 'milano|mailand|torino|firenze|napoli|bologna',
-    DK: 'kobenhavn|kopenhagen',
-    BE: 'brussel|bruxelles|brussels|brussel|antwerpen|anvers',
-    SE: 'goteborg|gothenburg|malmo|uppsala|linkoping',
-    NL: 'den haag|utrecht|eindhoven|rotterdam|delft|leiden|groningen|nijmegen|tilburg|haarlem|hilversum|amersfoort|arnhem|maastricht|enschede',
+    CZ: 'praha|prag|praga|brno|ostrava',
+    PL: 'warszawa|warschau|krakau|wroclaw|gdansk|poznan|katowice|gliwice|szczecin|lublin',
+    PT: 'lisboa|lisbonne|lissabon|braga|coimbra|aveiro',
+    IT: 'milano|mailand|torino|firenze|napoli|bologna|genova|padova|modena|bergamo|trieste',
+    DK: 'kobenhavn|kopenhagen|aarhus|odense|aalborg',
+    BE: 'brussel|bruxelles|brussels|brussel|antwerpen|anvers|ghent|leuven',
+    SE: 'goteborg|gothenburg|malmo|uppsala|linkoping|lund|vasteras',
+    NL: 'den haag|utrecht|eindhoven|rotterdam|delft|leiden|groningen|nijmegen|tilburg|haarlem|hilversum|amersfoort|arnhem|maastricht|enschede|breda|apeldoorn',
     ES: 'sevilla|barcelona|malaga|bilbao|zaragoza',
     FR: 'lyon|marseille|toulouse|nantes|bordeaux|lille|rennes|grenoble|montpellier|strasbourg|sophia antipolis|la defense',
     GB: 'edinburgh|leeds|sheffield|nottingham|leicester|cardiff|milton keynes|liverpool',
     IE: 'galway|limerick',
-    NO: 'oslo|trondheim',
-    FI: 'helsinki|espoo|tampere|oulu',
-    EE: 'tallinn', LV: 'riga', LT: 'vilnius|kaunas', SK: 'bratislava', SI: 'ljubljana', HR: 'zagreb', RS: 'belgrade|beograd', BG: 'sofia', UA: 'kyiv|kiev|lviv', GE: 'tbilisi', TR: 'istanbul|ankara|izmir',
-    CA: 'edmonton|winnipeg|mississauga|kitchener|saskatoon', AU: 'brisbane|adelaide|canberra', NZ: 'auckland|wellington|christchurch',
-    JP: 'osaka|kyoto|yokohama|fukuoka|nagoya|sapporo|東京|大阪|京都|横浜|福岡|名古屋', CN: 'hangzhou|guangzhou|chengdu|北京|上海|深圳|杭州|广州', VN: 'ho chi minh|hanoi|da nang|my tho', ID: 'bandung', PH: 'cebu|makati|taguig|quezon city',
-    IL: 'haifa|herzliya|jerusalem', AE: 'abu dhabi', SA: 'riyadh|jeddah', QA: 'doha', PK: 'karachi|lahore|islamabad|rawalpindi', BD: 'dhaka', LK: 'colombo', NP: 'kathmandu', NG: 'lagos|abuja', KE: 'nairobi', GH: 'accra', ZA: 'cape town|johannesburg|pretoria',
-    BR: 'rio de janeiro|belo horizonte|curitiba|florianopolis|campinas|recife|porto alegre', MX: 'guadalajara|monterrey|queretaro', CO: 'bogota|medellin',
+    NO: 'oslo|trondheim|stavanger',
+    FI: 'helsinki|espoo|tampere|oulu|turku|vantaa',
+    EE: 'tallinn', LV: 'riga', LT: 'vilnius|kaunas', SK: 'bratislava|kosice', SI: 'ljubljana', HR: 'zagreb', RS: 'belgrade|beograd|novi sad', BG: 'sofia|plovdiv', UA: 'kyiv|kiev|lviv|kharkiv|odesa|dnipro', GE: 'tbilisi', TR: 'istanbul|ankara|izmir',
+    CA: 'edmonton|winnipeg|mississauga|kitchener|saskatoon|burnaby|markham|gatineau|guelph', AU: 'brisbane|adelaide|canberra', NZ: 'auckland|wellington|christchurch',
+    JP: 'osaka|kyoto|yokohama|fukuoka|nagoya|sapporo|東京|大阪|京都|横浜|福岡|名古屋', CN: 'hangzhou|guangzhou|chengdu|北京|上海|深圳|杭州|广州|suzhou|nanjing|wuhan|tianjin|dalian', VN: 'ho chi minh|hanoi|da nang|my tho', ID: 'bandung|batam|surabaya|yogyakarta', PH: 'cebu|makati|taguig|quezon city',
+    IL: 'haifa|herzliya|jerusalem|ramat gan|petah tikva|rehovot|netanya|givatayim|beer sheva', AE: 'abu dhabi|sharjah', SA: 'riyadh|jeddah|dammam|khobar', QA: 'doha', PK: 'karachi|lahore|islamabad|rawalpindi', BD: 'dhaka|chittagong|chattogram', LK: 'colombo', NP: 'kathmandu', NG: 'lagos|abuja|ibadan|port harcourt', KE: 'nairobi|mombasa', GH: 'accra', ZA: 'cape town|johannesburg|pretoria|durban|stellenbosch',
+    BR: 'rio de janeiro|belo horizonte|curitiba|florianopolis|campinas|recife|porto alegre|brasilia|fortaleza|goiania|joinville|osasco|barueri', MX: 'guadalajara|monterrey|queretaro|puebla|zapopan|tijuana', CO: 'bogota|medellin',
+    KR: 'busan|pangyo', TW: 'taipei|hsinchu|taichung|kaohsiung', MY: 'penang|cyberjaya|petaling jaya|johor bahru', TH: 'chiang mai', KH: 'phnom penh', CY: 'nicosia|limassol|larnaca', AM: 'yerevan', AZ: 'baku', KZ: 'almaty|astana', UZ: 'tashkent', RO: 'cluj|iasi|timisoara|brasov', HU: 'debrecen', BA: 'sarajevo', MK: 'skopje', AL: 'tirana', MD: 'chisinau', GR: 'thessaloniki', MT: 'valletta|sliema', IS: 'reykjavik', MA: 'casablanca|rabat', TN: 'tunis', EG: 'giza', RW: 'kigali', UG: 'kampala', TZ: 'dar es salaam', ET: 'addis ababa', SN: 'dakar', CI: 'abidjan', JO: 'amman', LB: 'beirut', BH: 'manama', OM: 'muscat', UY: 'montevideo', EC: 'quito|guayaquil', PY: 'asuncion', DO: 'santo domingo', CR: 'heredia', AR: 'rosario',
   }).flatMap(([code, names]) => names.split('|').map((name) => [code, name])),
 );
-const AMBIGUOUS_CITIES = [['GB', 'london'], ['FR', 'paris'], ['IE', 'dublin'], ['DE', 'berlin'], ['DE', 'hamburg'], ['DE', 'stuttgart'], ['DE', 'dresden'], ['DE', 'bremen'], ['DE', 'heidelberg'], ['DE', 'potsdam'], ['DE', 'kiel'], ['DE', 'ulm'], ['DE', 'jena'], ['DE', 'halle'], ['DE', 'siegen'], ['GB', 'bristol'], ['GB', 'oxford'], ['GB', 'glasgow'], ['GB', 'reading'], ['GB', 'brighton'], ['GB', 'belfast'], ['GB', 'newcastle'], ['GB', 'york'], ['IE', 'cork'], ['ES', 'valencia'], ['CA', 'waterloo'], ['CA', 'halifax'], ['PT', 'porto'], ['CH', 'lausanne'], ['CH', 'basel'], ['CH', 'bern'], ['CH', 'lugano'], ['AT', 'linz'], ['PL', 'lodz'], ['GB', 'manchester'], ['GB', 'birmingham'], ['GB', 'cambridge'], ['AU', 'perth'], ['AU CA', 'victoria'], ['AT', 'vienna'], ['IT', 'rome'], ['RU', 'moscow'], ['PE', 'lima'], ['EG', 'cairo'], ['GR', 'athens']]
+const AMBIGUOUS_CITIES = [['GB', 'london'], ['FR', 'paris'], ['IE', 'dublin'], ['DE', 'berlin'], ['DE', 'hamburg'], ['DE', 'stuttgart'], ['DE', 'dresden'], ['DE', 'bremen'], ['DE', 'heidelberg'], ['DE', 'potsdam'], ['DE', 'kiel'], ['DE', 'ulm'], ['DE', 'jena'], ['DE', 'halle'], ['DE', 'siegen'], ['GB', 'bristol'], ['GB', 'oxford'], ['GB', 'glasgow'], ['GB', 'reading'], ['GB', 'brighton'], ['GB', 'belfast'], ['GB', 'newcastle'], ['GB', 'york'], ['IE', 'cork'], ['ES', 'valencia'], ['CA', 'waterloo'], ['CA', 'halifax'], ['PT', 'porto'], ['CH', 'lausanne'], ['CH', 'basel'], ['CH', 'bern'], ['CH', 'lugano'], ['AT', 'linz'], ['PL', 'lodz'], ['GB', 'manchester'], ['GB', 'birmingham'], ['GB', 'cambridge'], ['AU', 'perth'], ['AU CA', 'victoria'], ['AT', 'vienna'], ['IT', 'rome'], ['RU', 'moscow'], ['PE', 'lima'], ['EG', 'cairo'], ['GR', 'athens'], ['CL DO', 'santiago']]
   .map(([codes, name]) => ({ name, codes: codes.split(' ') }));
 // Some boards give only the state. It is no city: "Bengaluru, Karnataka" is one place, not two.
 const STATES_ALONE = Object.entries({
@@ -275,6 +281,11 @@ const STATES_ALONE = Object.entries({
 const placesIn = finder([...COUNTRY_NAMES, ...COUNTRY_ALIASES].map(c => ({ codes: [c.code], name: c.name }))
   .concat([...PLACE_ALIASES, ...STATES_ALONE].map(([code, name]) => ({ codes: [code], name }))));
 const ambiguousIn = finder(AMBIGUOUS_CITIES);
+// The same cities as others write them: "Cologne", "Geneva", "Saigon". Each speaks only for its own country, because "Naples" and "Florence" are also towns in the US.
+const LISTED_CITIES = new Set([...PLACE_ALIASES.map(([, name]) => name), ...AMBIGUOUS_CITIES.map(({ name }) => name)]);
+const OTHER_SPELLINGS = [...PLACE_ALIASES.map(([code, name]) => ({ codes: [code], name })), ...AMBIGUOUS_CITIES]
+  .flatMap(({ codes, name }) => locationNameVariants(name).map(fold).filter((spelling) => !LISTED_CITIES.has(spelling)).map((spelling) => ({ codes, name: spelling })));
+const spelledIn = finder(OTHER_SPELLINGS);
 // The known cities of a country in every spelling: "Muenchen" and "Munchen" are Munich too.
 const citySpellings = (code, also = []) => [...new Set([...PLACE_ALIASES, ...also].filter(([c]) => c === code)
   .flatMap(([, name]) => locationNameVariants(name)).map(name => escape(fold(name))))].join('|');
@@ -592,13 +603,18 @@ export function namesHome(location, home, namesUsState) {
   return places.some(place => {
     if (!home.has('CA') && /\bontario\b|,\s*(?:on|ns)\b/.test(place)) return false;
     if (home.has('CA') && /\bontario\b(?!,\s*ca)/.test(place)) return true; // "Ontario, CA" is a town in California
-    const named = placesNamed(place, home, namesUsState);
-    // Beside other places, a lone "CA" is more often California than Canada.
-    return named.length > 0 && named.every(codes => codes.some(code => home.has(code)) && !(places.length > 1 && codes.includes('US')));
+    // "London, Montreal, Singapore" is a list: no address has cities of two countries.
+    const listed = place.split(',');
+    const parts = new Set(listed.map(part => knownCity(withoutWorkModeWords(part))?.code).filter(Boolean)).size > 1 ? listed : [place];
+    return parts.some(part => {
+      const named = placesNamed(part, home, namesUsState);
+      // Beside other places, a lone "CA" is more often California than Canada.
+      return named.length > 0 && named.every(codes => codes.some(code => home.has(code)) && !(places.length + parts.length > 2 && codes.includes('US')));
+    });
   });
 }
 
-const sharedCities = new Set(AMBIGUOUS_CITIES.map(({ codes }) => codes));
+const sharedCities = new Set([...AMBIGUOUS_CITIES, ...OTHER_SPELLINGS].map(({ codes }) => codes));
 /**
  * Whether a place is in a country: `false` when the text names another one, and `null` when it does not say, as in
  * "Porto", which is on no list here, and in "Dublin" or "Georgia", which can be in two. "Dublin, Ireland" does say.
@@ -639,11 +655,11 @@ const REGION_COUNTRIES = new Map([
   ['africa|afrique', AFRICA], ['north africa', NORTH_AFRICA], ['sub saharan africa|subsaharan africa', AFRICA], ['east africa', 'BI DJ ER ET KE RW SO SS TZ UG'],
   ['west africa', 'BF BJ CI CV GH GM GN GW LR ML MR NE NG SL SN TG'], ['southern africa', 'AO BW LS MG MU MW MZ NA SZ ZA ZM ZW'],
   ['middle east', MIDDLE_EAST], ['mena', `${MIDDLE_EAST} ${NORTH_AFRICA}`], ['mea', `${MIDDLE_EAST} ${AFRICA}`], ['gcc|gulf|arabian gulf|gulf cooperation council', GULF], ['levant', 'IL JO LB PS SY'],
-  ['asia', ASIA], ['apac|asia pacific|asia pac|apj|japac|jpac', `${ASIA} AU NZ FJ PG`], ['anz|australasia', 'AU NZ'], ['oceania', 'AU NZ FJ PG'],
+  ['asia', ASIA], ['apac|asia pacific|asia pac|apj|apjc|japac|jpac', `${ASIA} AU NZ FJ PG`], ['anz|australasia', 'AU NZ'], ['oceania', 'AU NZ FJ PG'],
   ['sea|southeast asia|south east asia|asean', SOUTH_EAST_ASIA], ['south asia|indian subcontinent', 'AF BD BT IN LK MV NP PK'], ['east asia', 'CN HK JP KR MN MO TW'], ['greater china', 'CN HK MO TW'], ['central asia', 'KG KZ TJ TM UZ'],
   ['south america|sudamerica|suramerica|america del sur|america do sul|amerique du sud', SOUTH_AMERICA], ['central america|centroamerica|america central', 'BZ CR GT HN NI PA SV'],
   ['latam|lac|latin america|latinoamerica|america latina|amerique latine|iberoamerica', LATIN_AMERICA], ['caribbean', 'BB BS CU DO HT JM PR TT'],
-  ['north america|noram|norteamerica|america del norte|america do norte|amerique du nord', 'US CA MX'], ['americas|ameriques|amer', `US CA ${LATIN_AMERICA}`],
+  ['north america|noram|namer|norteamerica|america del norte|america do norte|amerique du nord', 'US CA MX'], ['americas|ameriques|amer', `US CA ${LATIN_AMERICA}`],
   ['ist', 'IN LK IE IL'], ['cet|cest', EU], // a clock their day has to fit: India, Ireland and Israel each call theirs IST
   ['et|pt|est|cst|mst|pst|edt|cdt|mdt|pdt|eastern|central|mountain|pacific|eastern time|central time|mountain time|pacific time|east coast|west coast', 'US CA'],
   ['us|usa|united states|lower 48 states|lower 48', 'US'],
@@ -678,7 +694,7 @@ const COMPASS_PAIR = /(?<!middle )\b((?:north|south|central|east|west)(?:ern)?) 
 const NOT_A_REGION = new RegExp([
   String.raw`[()[\],;:|/·\u2013\u2014-]+|\s(?:or|and|&|y|e|et|und|o|ou|oder)\s|100%`,
   String.raw`(?<![\p{L}\p{N}])(?:within|across|from|the|in|en|em|dans|innerhalb|der|partout|toutes?|toda|todo|all of|all|any) (?=\p{L}{2})|(?<![\p{L}\p{N}])l'(?=\p{L})`,
-  String.raw`(?<![\p{L}\p{N}])(?:only|fully|full|total|totalmente|completo|nationwide|landesweit|landelijk|(?:a )?nivel nacional|(?:(?:todo )?(?:o|el|tutto il) )?(?:territorio nacional|pais|paese)|caly kraj|globally|international|flexible|overlap|friendly|preferred|region|countries|member states?|based|residents?|candidates?|contractors?|contract|freelance|b2b|(?:any|all) time ?zones?|anywhere(?: in the world)?|time ?zones?|(?:working |business )?hours|(?:paid|payment|salary|pago|pagado|pagamento|paye) (?:in|en|em) \p{L}+|usd|eur|gbp)(?![\p{L}\p{N}])`,
+  String.raw`(?<![\p{L}\p{N}])(?:only|fully|full|total|totalmente|completo|nationwide|landesweit|landelijk|(?:a )?nivel nacional|(?:(?:todo )?(?:o|el|tutto il) )?(?:territorio nacional|pais|paese)|caly kraj|globally|international|flexible|overlap|friendly|preferred|region|countries|roles?|jobs?|positions?|member states?|based|residents?|candidates?|contractors?|contract|freelance|b2b|(?:any|all) time ?zones?|anywhere(?: in the world)?|time ?zones?|(?:working |business )?hours|(?:paid|payment|salary|pago|pagado|pagamento|paye) (?:in|en|em) \p{L}+|usd|eur|gbp)(?![\p{L}\p{N}])`,
 ].join('|'), 'u');
 
 // "フルリモート（国内在住）" is "remote (japan)". A script without spaces has no words that the lists above could find.
@@ -760,7 +776,7 @@ function placesNamed(location, home, namesUsState) {
     if (usState || usStateCode || US_MARKER.test(part)) named.push(['US']);
     else {
       const cities = withoutForeignRegionCities(cityPieces.join(''));
-      named.push(...ambiguousIn(cities).map(p => p.codes));
+      named.push(...ambiguousIn(cities).map(p => p.codes), ...spelledIn(cities).map(p => p.codes).filter(codes => codes.some(code => home.has(code))));
     }
   }
   if (REGION_LABEL.test(text) && [...home].every(code => NORTH_AMERICA.has(code))) named.push([]);
