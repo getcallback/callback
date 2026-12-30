@@ -8,7 +8,7 @@ import { whileSame } from '../engine/lib/while-same.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { onThisClock } from './clocks.mjs';
 import { fullWords } from './full-words.mjs';
-import { WORTH_APPLYING } from './score.mjs';
+import { fromFile, toFile, WORTH_APPLYING } from './score.mjs';
 import { asksNotice } from '../web/src/lib/apply/told-once.mjs';
 
 const kitNumber = (n) => String(Number.parseInt(n, 10)).padStart(3, '0');
@@ -113,8 +113,10 @@ function withTimes(kit) {
   return { ...timed(kit), ...(kit.replies && { replies: kit.replies.map(timed) }) };
 }
 
+/** The kit with its study, and the marks from before it, as the file has them (`toFile`) or as everybody reads them (`fromFile`). */
+const withStudy = (kit, change) => (kit.evaluation ? { ...kit, evaluation: change({ ...kit.evaluation, ...(kit.evaluation.before && { before: change(kit.evaluation.before) }) }) } : kit);
 /** Old files keep the reason for how one ended in short forms. */
-const readKit = (file, read) => { const kit = read(file); return kit && withTimes(kit.outcome?.reason ? { ...kit, outcome: { ...kit.outcome, reason: fullWords(kit.outcome.reason) } } : kit); };
+const readKit = (file, read) => { const kit = read(file); return kit && withTimes(withStudy(kit.outcome?.reason ? { ...kit, outcome: { ...kit.outcome, reason: fullWords(kit.outcome.reason) } } : kit, fromFile)); };
 export const loadKit = (n, root) => readKit(fileOf(n, root), readJson);
 /** The same, only to look at: for whoever goes through many of them. */
 export const seeKit = (n, root) => readKit(fileOf(n, root), readShared);
@@ -205,7 +207,7 @@ export function saveKit(n, changes, root, { quiet = false } = {}) {
   return asOneStep(fileOf(n, root), () => {
     const now = loadKit(n, root);
     const kit = { ...now, ...(typeof changes === 'function' ? changes(now ?? {}) : changes), n: kitNumber(n), at: (quiet && now?.at) || new Date().toISOString() };
-    writeWhole(fileOf(n, root), JSON.stringify(kit, null, 1));
+    writeWhole(fileOf(n, root), JSON.stringify(withStudy(kit, toFile), null, 1));
     return kit;
   });
 }

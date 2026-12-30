@@ -42,6 +42,7 @@ A changed prompt, model or schema needs the matching check, once before the chan
 |---|---|---|
 | `node tests/agent/quality.mjs` | Reading a post | 15 |
 | `node tests/agent/quality-study.mjs` | Whether a job is worth it, each studied three times | 30 |
+| `node tests/agent/quality-pick.mjs` | Whether the right jobs come first, for five people | 65 |
 | `node tests/agent/quality-write.mjs` | The CV and the letter | 12 |
 | `node tests/agent/quality-code.mjs` | Judging code in an interview | 24 |
 | `node tests/agent/quality-call.mjs` | Notes of a phone call | 3 |

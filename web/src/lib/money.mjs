@@ -136,7 +136,7 @@ const LETTER = "[a-zà-öø-ɏ]";
 const alone = (/** @type {string} */ name) => `${/^[a-z]/i.test(name) ? `(?<!${LETTER})` : ""}${name.replace(/[$.]/g, "\\$&").replaceAll(" ", "[\\s-]")}${/[a-zà-öø-ɏ]$/i.test(name) ? `(?!${LETTER})` : ""}`;
 const SIGN = [...[...BY_NAME.keys()].sort((a, b) => b.length - a.length).map(alone), "\\$", `(?<!${LETTER})(?:dollars?|kr|pesos?)(?!${LETTER})`, `(?<!${LETTER})R(?=\\s?(?:\\d{1,3}[ ,.\\u00a0]\\d{3}|\\d{4}|\\d[\\d.,]*\\s?[km]))`, `(?<!${LETTER})N(?=\\d{1,3}(?:[,.]\\d{3}|[\\d.,]*[km](?!${LETTER})))`].join("|");
 const NUMBER = "\\d{1,3}(?:[ \\u00a0\\u202f\\u2009'’]\\d{3})+(?:[.,]\\d{1,2})?(?!\\d)|\\d(?:[\\d.,]*\\d)?";
-const UNIT = "k|thousand|tsd\\.?|tys\\.?|[万萬만億亿억]|t(?=\\s?€)|mil(?:le)?|lp[am]|l(?:akhs?|acs?)?|cr(?:ores?)?|m(?:n|io|ln|illions?)?|b(?:n|illions?)?";
+const UNIT = "k|thousand|tsd\\.?|teur|tys\\.?|[万萬만億亿억]|t(?=\\s?€)|mil(?:le)?|lp[am]|l(?:akhs?|acs?)?|cr(?:ores?)?|m(?:n|io|ln|illions?)?|b(?:n|illions?)?";
 const AMOUNT = new RegExp(`(?:(${SIGN})\\s?|(?<!${LETTER}|[\\d.,]))(${NUMBER})(?:,-|/-|\\+(?=\\s?(?:${UNIT})(?!${LETTER})))*\\s?(?:(${UNIT})(?!${LETTER}|\\d))?(?:\\s?(${SIGN})(?!\\s?\\d))?`, "gi");
 const ANY_SIGN = new RegExp(SIGN, "gi");
 // Letters that are also a word, a road or a job: "OMR, Chennai", "pen testing", "mad about code". They name a currency only beside an amount.
@@ -277,7 +277,7 @@ function mentionsIn(all, quiet, home) {
     const [one, other] = [codeOf(before, home), codeOf(after ?? led, home)];
     const lakhs = /^(?:l|c)/.test(unit);
     // "$145,000 CAD" is Canadian. Two that differ in any other way make no sense, and neither do lakhs of euros.
-    const currency = other && (before === "$" || !one) ? other : one ?? (lakhs ? lakhsIn(home) : null);
+    const currency = other && (before === "$" || !one) ? other : one ?? (lakhs ? lakhsIn(home) : unit === "teur" ? "EUR" : null);
     const n = plainNumber(number, Boolean(unit));
     // "30 mil euros" is thirty thousand, and "$1.2 mil" is a million: the word alone does not say.
     const odd = (one && other && one !== other && before !== "$") || (lakhs && (!LAKHS.includes(currency ?? "") || /^\d+,\d{1,2}$/.test(number))) || (/^mil(?:le)?$/.test(unit) && currency !== "EUR" && currency !== "BRL");

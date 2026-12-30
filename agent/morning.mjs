@@ -36,15 +36,16 @@ import { prepareBest } from './prepare-best.mjs';
 import { followByHand, openQuestions, printAgain } from './questions.mjs';
 import { askNewest } from './newest.mjs';
 import { isOnline, NO_LINE } from './online.mjs';
-import { KEEPS_FAILING, leftToRead } from './read-jobs.mjs';
+import { KEEPS_FAILING, leftToRead, toReadAgain } from './read-jobs.mjs';
 import { askEmployers, findEmployers, recheck, recheckApplied } from './recheck.mjs';
 import { run } from './run.mjs';
 import { lookForMail } from './saved-mail.mjs';
 import { WORTH_APPLYING } from './score.mjs';
 import { signedFor } from './settle.mjs';
+import { makeShortlist, toCompare } from './shortlist.mjs';
 import { givesLess, isOnFiles, isOnIndex, partOf } from './sources.mjs';
 import { plus } from './timeline.mjs';
-import { daysSinceVisit, lastCall, lookedAt, pauseNow, screenNow } from './today.mjs';
+import { isAway, lastCall, lookedAt, pauseNow, screenNow } from './today.mjs';
 import { aboutRows, rowsLeftOut } from './unread.mjs';
 import { checkBoards } from './watching.mjs';
 import { addWork, listWork, reasonFor, startWorker } from './work.mjs';
@@ -56,6 +57,10 @@ const CODE_ROOT = path.dirname(path.dirname(HERE));
 const LABEL = 'app.callback.morning';
 const HOUR = 7;
 const PREPARE_EACH_MORNING = 3;
+/** One that a close study says no to gives its place to the next. Each study costs a part of their Claude plan, so there is an end to it. */
+const STUDY_EACH_MORNING = 6;
+/** Longer than comparing the best jobs takes, with every try at it. */
+const COMPARE_MS = 30 * 60_000;
 /** With this many written and not sent, one more only makes the pile harder to start on. */
 const READY_AT_MOST = 6;
 /** Written, and nothing keeps them from sending it. */
@@ -64,8 +69,6 @@ const morningFile = (root) => path.join(root, 'data', 'morning.json');
 
 /** An alert is not repeated within this many days. */
 const SAID_FOR_DAYS = 14;
-/** Not opened for this long, they are taking a break. Only something with a day of its own is worth an alert then. */
-const BREAK_DAYS = 3;
 /** What can wait until they open the app, however long that is. */
 const CAN_WAIT = /^(first|asked|ready|looked|late|job|find|quiet|person|follow-ups?|chase|signed)$/;
 /** After signing one day cannot: their papers are easiest to get while they are still there. */
@@ -351,12 +354,11 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
   const resting = async () => pauseNow(root) !== null || signedFor(await applicationsNow(root), root) !== null;
   // By every link I know it under: a job I have read does not become new when I meet a second page for it.
   const isNew = ({ ids }) => !ids.some((id) => before.has(id));
-  const away = () => daysSinceVisit(root, localToday()) > BREAK_DAYS;
+  const away = () => isAway(root);
   const jobsNow = () => loadJobs(root, { years: yearsOfExperience() }).map((job) => ({ ...job, view: viewOf(job) }));
   const newIn = (jobs, rests) => (rests && !asked ? [] : jobs).filter((job) => job.view === 'best' && job.score >= WORTH_APPLYING && isNew(job));
-  /** @param {string[]} written the jobs this morning wrote for */
+  /** When the queue is empty. @param {string[]} written the jobs this morning wrote for */
   const tellAtTheEnd = async (result, written) => {
-    await settled(root, everyMs);
     const rests = await resting();
     const jobs = jobsNow();
     const applications = await applicationsNow(root, jobs);
@@ -369,7 +371,11 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
     keep({ ...latest, said });
     return { ...result, said };
   };
-  if (tellOnly) return mayTell() ? tellAtTheEnd(last, last.untold.written) : last;
+  if (tellOnly) {
+    if (!mayTell()) return last;
+    await settled(root, everyMs);
+    return tellAtTheEnd(last, last.untold.written);
+  }
   const unlessResting = async (name, work) => (!asked && await resting() ? null : part(name, work));
   const searches = asked || !await resting();
   // The search can take hours, and by then today's interview is over. Saved at once, so a morning that starts again does not repeat it.
@@ -383,14 +389,38 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
   /** How many more I may write for by myself. What I am still on counts too. */
   const room = async () => {
     const written = (await applicationsNow(root)).filter(isReady).length + listWork(root).filter((item) => item.kind === 'prepare' && /^(queued|running|waiting)$/.test(item.status)).length;
-    return auto && away() ? 0 : Math.min(PREPARE_EACH_MORNING - prepared.length, Math.max(0, READY_AT_MOST - written));
+    return auto && away() ? 0 : Math.min(PREPARE_EACH_MORNING - prepared.filter((job) => !refused(job)).length, STUDY_EACH_MORNING - prepared.length, Math.max(0, READY_AT_MOST - written));
   };
+  const refused = ({ ids }) => listWork(root).some((item) => item.kind === 'prepare' && ids.includes(item.subject) && item.result?.stopped === true);
   const prepare = async (name, { most = PREPARE_EACH_MORNING, only } = {}) => {
     if (await resting() || problems.some((line) => line.endsWith(KEEPS_FAILING))) return;
     prepared.push(...await part(name, async () => prepareBest({ limit: Math.min(most, await room()), root, start, only })) ?? []);
   };
+  /** Wait for the queue to empty. A job that its study said no to gives its place to the next one, the same morning. */
+  const fillPlaces = async () => {
+    for (let before = -1; before < prepared.length;) {
+      before = prepared.length;
+      await settled(root, everyMs);
+      if (prepared.some(refused)) await prepare('Getting the next best job ready');
+    }
+  };
+  /** The best jobs side by side, before I write for any of them. Without it the order of the scores holds, so nothing in the morning stops for it. Inside the queue it must not wait for the queue. */
+  let compared = false;
+  const compare = async () => {
+    if (compared || await resting()) return;
+    compared = true;
+    try {
+      if (!toCompare(root, { again: !auto })) return;
+      step('Comparing the best jobs');
+      await (asked ? makeShortlist(root, ask && { ask }) : throughQueue({ kind: 'shortlist', subject: 'all', input: { auto: true } }, root, { start, everyMs, forMs: COMPARE_MS }));
+    } catch (err) {
+      console.error(new Date().toISOString(), 'The best jobs were not compared:', err);
+    }
+  };
+  /** Last, so that on a small Claude plan the new jobs come before the old ones. */
+  const lookAgain = () => part('Looking again at jobs from before', async () => { if (toReadAgain(root)) { addWork({ kind: 'again', subject: 'all', input: { auto: true } }, root); start(root); } });
   // Employers choose among the people who came first, and the checks of the old jobs can take an hour. A new one was opened a moment ago.
-  const first = () => prepare('Getting the best new job ready', { most: 1, only: isNew });
+  const first = async () => { await compare(); await prepare('Getting the best new job ready', { most: 1, only: isNew }); };
   const { looked = false, closed = 0, quiet: noticed = [] } = searches ? await look(root, unlessResting, { asked, step, first }) : {};
   // What does nothing in their own files is said once, and again only when it changes.
   const quiet = noticed.filter((line) => !last?.old_settings?.split('\n').includes(line));
@@ -399,6 +429,7 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
   const old_settings = noticed.filter(isOnFiles).join('\n') || last?.old_settings;
   const rests = await resting();
   const good = newIn(jobsNow(), rests).length;
+  await compare(); // when nothing new was found before it
   await prepare('Getting jobs ready');
   followByHand(root);
   await part('Putting aside what nobody answered', async () => putAside(await applicationsNow(root), root));
@@ -414,10 +445,17 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
   if (listWork(root).some((item) => item.status === 'queued' || item.status === 'waiting')) start(root);
   const at = new Date().toISOString();
   const result = { at, looked_at: looked ? at : lookedAt(last), found: known().filter(([id]) => !before.has(id)).length, good, closed, quiet, old_settings, problems, said };
-  if (!mayTell()) { keep(result); return result; }
-  const written = prepared.filter(isNew).map((job) => job.id);
-  keep({ ...result, untold: { since: began, written } }); // the wait can take hours, and they can switch off before it ends
-  return tellAtTheEnd(result, written);
+  if (!mayTell()) {
+    keep(result);
+    if (!asked && prepared.length) await fillPlaces();
+    if (!rests) await lookAgain();
+    return result;
+  }
+  const written = () => prepared.filter(isNew).map((job) => job.id);
+  keep({ ...result, untold: { since: began, written: written() } }); // the wait can take hours, and they can switch off before it ends
+  await fillPlaces();
+  if (!rests) await lookAgain();
+  return tellAtTheEnd(result, written());
 }
 
 /** Whether the morning of today was done and ended before it could send its alert. */

@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { bestToRead, checkRead, choose, describes, fetchPost, firstPosted, leftFor, leftToRead, oneEach, openPost, oraclePost, placesAbroad, readerPrompt, readPost, saysClosed, trackedJobs, waitingJobs, worthAnotherTry, sortTitles } from '../../agent/read-jobs.mjs';
+import { bestToRead, checkRead, choose, describes, fetchPost, firstPosted, leftFor, leftToRead, noteLook, noteWhatIKnow, oneEach, openPost, oraclePost, placesAbroad, profileNotes, readAgain, readerPrompt, readPost, saysClosed, toReadAgain, trackedJobs, waitingJobs, worthAnotherTry, sortTitles } from '../../agent/read-jobs.mjs';
+import { jobId, loadReads, savePost, saveRead } from '../../agent/job-reads.mjs';
+import { writeWhole } from '../../agent/kits.mjs';
 import { fitScore, fitWords, mostAgainst, scoreChange, scoreWords } from '../../agent/score.mjs';
 import { closingWords, pastClosing } from '../../agent/trust.mjs';
 
@@ -27,6 +29,29 @@ test('a score says which parts made it, and nothing when they do not make it', (
   assert.match(words({ dealbreakers: [{ what: 'PhD' }] }), /It breaks one of your limits, so it cannot be above 2\.5\.$/);
   assert.equal(scoreWords({ score: 4.4, read }), null, 'the tracker says another score than these parts make');
   assert.equal(scoreWords({ score: 4.4, read: null }), null);
+});
+
+test('one very low mark keeps a job out of the good matches, however good the rest is', () => {
+  const at = (over, more) => fitScore({ fit: { ...fit(5), ...over }, dealbreakers: [], pay_below_floor: false }, more);
+  assert.deepEqual([at({ level: 1 }), at({ work: 2 }), at({ skills: 2 }), at({ place: 1.5 })], [3.9, 3.9, 3.9, 3.9]);
+  assert.deepEqual([at({ level: 2.5 }), at({ company: 1 })], [4.6, 4.6], 'a weak mark is no reason by itself, and neither is the company');
+  assert.deepEqual([at({ level: 2 }, { stretch: true }), at({ level: 2, work: 2 }, { stretch: true })], [4.6, 3.7], 'a job for more years has its own list, so its level does not count against it twice');
+  assert.equal(at({ level: 1, work: 2, skills: 2 }), 2.8, 'a lower sum stays as it is');
+  const read = { fit: { ...fit(5), level: 1 }, dealbreakers: [], pay_below_floor: false };
+  assert.match(scoreWords({ score: 3.9, read }), / A mark of 2 or less for the level keeps the score at 3\.9 or under\.$/);
+  assert.match(scoreWords({ score: 4.4, read }), /the level 1 \(15%\), and the company 5 \(10%\)\.$/, 'an application scored before this rule still says where its score comes from');
+  const fit_why = { work: 'w', skills: 's', level: 'It is two levels below yours.', place: 'p', company: 'c' };
+  assert.equal(mostAgainst({ fit: { ...fit(5), level: 2, skills: 3 }, fit_why }), fit_why.level, 'what holds the score back is the catch');
+});
+
+test('a company the post says nothing about gets no mark, and the other parts share its weight', () => {
+  const read = { fit: { work: 5, skills: 4, place: 5, level: 4, company: null }, dealbreakers: [], pay_below_floor: false };
+  assert.equal(fitScore(read), 4.6);
+  assert.equal(scoreWords({ score: 4.6, read }), 'I give each part of a job a mark from 1 to 5, and each counts for a part of the score: the work 5 (33%), your skills 4 (28%), the place 5 (22%), and the level 4 (17%). I found nothing that shows what the company is like, so it has no mark.');
+  assert.throws(() => fitScore({ ...read, fit: { ...read.fit, skills: null } }), /skills/, 'only the company can be missing');
+  const fit_why = { work: 'w', skills: 's', level: 'l', place: 'p', company: 'People who work there warn about it.' };
+  assert.equal(scoreChange({ ...read, score: 4.6 }, { score: 4.3, fit: { ...read.fit, company: 1.5 }, dealbreakers: [], fit_why }).why, fit_why.company, 'the study rates it, and that is what moved');
+  assert.equal(mostAgainst({ ...read, fit_why }), 's');
 });
 
 test('a changed score names what moved it, and the same score says nothing', () => {
@@ -69,6 +94,35 @@ test('a reading may only quote the post and use numbers from the post or the not
   const listed = (top_worry) => checkRead(read({ top_worry }), post, '6 agents', { company: 'Studio 54', title: 'Software Engineer 2', place: 'Pune', posted: '2025-10-03' });
   assert.deepEqual(['It was posted on 3 October 2025.', 'Software Engineer 2 is a step down.', 'Studio 54 is small.'].map(listed), [null, null, null], 'what the listing says is given too');
   assert.match(listed('It was posted on 4 October 2025.'), /number 4/);
+});
+
+test('the contract and the hours are in the words of the post, and the first thing it demands has to be shown', async () => {
+  const post = 'You run Kubernetes. This is a six-month contract. You join a weekly on-call rota.';
+  const made = async (over, title = 'Engineer', given = post) => (await readPost({ company: 'Lumen Labs', title }, given, { country: 'India', system: '', notes: '6 agents', ask: async ({ check }) => { const answer = read({ fit: fit(4), top_worry: 'It is far away.', ...over }); assert.equal(check(answer), null); return answer; } })).read;
+  const contract = (quote, months = null, kind = 'contract') => ({ contract: { kind, quote, months } });
+  assert.match(checkRead(read(contract('a one-year contract')), post, '6 agents'), /not in the post/);
+  assert.match(checkRead(read({ hours: { kind: 'shifts', quote: 'rotational shifts' } }), post, '6 agents'), /not in the post/);
+  assert.equal((await made(contract('six-month contract', 6))).contract.months, 6);
+  assert.equal((await made(contract('six-month contract', 12))).contract.months, null, 'a length that the words do not give');
+  assert.equal((await made(contract('Fixed term of 2 years', 24), 'Engineer', 'Fixed term of 2 years.')).contract.months, 24);
+  assert.equal((await made(contract('(Contract)'), 'Engineer (Contract)')).contract.quote, '(Contract)', 'the listing can say it too');
+  const skills = async (first_must) => (await made({ first_must })).fit.skills;
+  assert.deepEqual([await skills({ skill: 'Kubernetes', shown: false }), await skills({ skill: 'Kubernetes', shown: true }), await skills(null), await skills(undefined)], [3, 4, 4, 4]);
+});
+
+test('whoever reads a post knows their notice, why they want to leave and what they want less of', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'callback-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const dir of ['modes', 'config', 'data']) mkdirSync(path.join(root, dir));
+  writeFileSync(path.join(root, 'modes', '_brief.md'), 'The short version.\n');
+  writeFileSync(path.join(root, 'config', 'profile.yml'), 'candidate:\n  full_name: Noor Vale\ncover_letter:\n  notice_period_days: 60\n');
+  writeFileSync(path.join(root, 'modes', '_profile.md'), '## Your Exit Narrative\n\nI want to own a product.\n\n## Work They Want Less Of\n\nDashboards.\n\n## What They Would Trade\n\nThey want, told on 2026-12-01: "I would take ₹38 lakh for full remote"\n\n## Your Negotiation Scripts\n\nAsk first.\n');
+  const notes = profileNotes(root);
+  assert.match(notes, /## What They Would Trade\n\n.*for full remote/);
+  assert.doesNotMatch(notes, /38/, 'the least they would take is theirs, wherever they said it');
+  assert.match(notes, /I want to own a product[^]*Notice period: 60 days\./);
+  assert.match(notes, /## Work They Want Less Of\n\nDashboards/);
+  assert.doesNotMatch(notes, /Ask first/);
 });
 
 test('waiting jobs: only open rows, once each, with place and date', () => {
@@ -175,6 +229,150 @@ test('the first pick hears their hard rules, so no place goes to a job the next 
   writeFileSync(path.join(root, 'data', 'applications.md'), '| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n| 1 | 2026-12-01 | Mock Metals | Data Engineer | 3.2/5 | Interview | | | | |\n');
   await bestToRead({ waiting }, 1, { ask: async ({ prompt }) => { asked = prompt; return { best: [2] }; } });
   assert.match(asked, /<what_happened_before>\n## What happened with jobs before\n[\s\S]*\n- Data Engineer: it led to an interview\n<\/what_happened_before>\n\nReturn/);
+});
+
+test('the daily pick hears what they said about the work and the companies, in their own words, and no pay', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'callback-pick-'));
+  const before = process.env.CALLBACK_ROOT;
+  process.env.CALLBACK_ROOT = root;
+  t.after(() => { if (before === undefined) delete process.env.CALLBACK_ROOT; else process.env.CALLBACK_ROOT = before; rmSync(root, { recursive: true, force: true }); });
+  for (const dir of ['modes', 'config']) mkdirSync(path.join(root, dir));
+  writeFileSync(path.join(root, 'config', 'profile.yml'), 'target_roles:\n  primary: ["ML Engineer"]\ncompensation:\n  minimum: "₹41,00,000"\n  currency: INR\n');
+  writeFileSync(path.join(root, 'modes', '_profile.md'), '## Your Target Roles\n\n| Role | The work |\n|---|---|\n| **ML Engineer** | Models |\n\nAsked "What do you want more of?" Said by them on 2026-12-01: "evaluations, not under ₹41,00,000"\n\n## Work They Want Less Of\n\nSaid by them on 2026-12-01: "dashboards"\n\n## Your Natural Level & Company-Stage Calibration\n\nReal jobs they said yes to when we met: "ML Engineer at Mock Mills"\n\n## What They Would Trade\n\nThey want, told on 2026-12-01: "a smaller title for better work"\n\n## Companies They Want\n\nSaid by them on 2026-12-01: "Mock Metals"\n\n## Dealbreakers (hard no)\n\n- No job that pays under ₹41 lakh\n- No crypto\n');
+  let asked;
+  const waiting = ['Mock Dice', 'Mock Metals'].map((company, i) => ({ url: `https://a.example/${i}`, company, title: 'ML Engineer', posted: null }));
+  await bestToRead({ waiting }, 1, { ask: async ({ prompt }) => { asked = prompt; return { best: [2] }; } });
+  assert.match(asked, /They want: ML Engineer\nIn their own words: .*"evaluations, not under .*"\nWork They Want Less Of: .*"dashboards"/);
+  assert.match(asked, /"ML Engineer at Mock Mills"\nWhat They Would Trade: .*"a smaller title for better work"/);
+  assert.match(asked, /<companies_they_want>\n.*"Mock Metals"\n<\/companies_they_want>/);
+  assert.match(asked, /<they_said_no_to>[^<]*- No job that pays under \[private\] ?\n- No crypto\n<\/they_said_no_to>/);
+  assert.doesNotMatch(asked, /41|Models|What do you want/);
+});
+
+test('what they say later has the open jobs read again that it can change, once, and the old reading stays until then', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'callback-again-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const dir of ['modes', 'data', 'config']) mkdirSync(path.join(root, dir));
+  writeFileSync(path.join(root, 'modes', '_brief.md'), 'The short version.\n');
+  const profile = (...rules) => writeFileSync(path.join(root, 'modes', '_profile.md'), `## Dealbreakers (hard no)\n\n${rules.map((rule) => `- ${rule}\n`).join('')}`);
+  const at = '2026-12-01T08:00:00.000Z';
+  const found = (company, score, over) => { const url = `https://careers.${company.toLowerCase()}.com/jobs/1`; const id = jobId(url); savePost(id, `${company} works in shifts.`, root); saveRead({ id, url, company, title: 'Engineer', place: 'Pune', posted: null, at, state: 'read', score, trust: { verdict: 'verified', reasons: [] }, read: read({ company, fit: fit(4), pay: null }), ...over }, root); };
+  for (const [company, score] of [['Alder', 4], ['Birch', 3.5], ['Cedar', 3.3]]) found(company, score);
+  profile('No sales work');
+  const asked = [];
+  const ask = async ({ task, prompt, check }) => {
+    asked.push(task === 'read_job' ? prompt.match(/^Company: (.*)$/m)[1] : prompt.match(/<new>\n(.*)\n<\/new>/s)[1]);
+    if (task !== 'read_job') return { again: prompt.match(/^\d+(?=\. )/gm).map(Number) };
+    if (/Birch/.test(prompt)) throw new Error('It could not be used.');
+    const answer = read({ top_reason: 'The work fits.', top_worry: 'It is shift work.', company: 'Alder', fit: { ...fit(4), work: 2 }, dealbreakers: [] });
+    assert.equal(check(answer), null);
+    return answer;
+  };
+  const again = async () => { asked.length = 0; await readAgain(root, { ask }); return asked.sort(); };
+  assert.deepEqual(await again(), [], 'the first time I only write down what I know of them');
+  assert.deepEqual(await again(), []);
+  profile('No sales work', 'No regular night shifts');
+  noteLook(root);
+  found('Damson', 4, { at: new Date().toISOString() });
+  await new Promise((go) => setTimeout(go, 5));
+  assert.deepEqual(await again(), ['- No regular night shifts', 'Alder', 'Birch'], 'not the one far under the line, and not the one read with it in mind');
+  const now = Object.fromEntries([...loadReads(root).values()].map((entry) => [entry.company, [entry.score, entry.at]]));
+  assert.deepEqual(now.Alder, [3.4, at], 'it does not become a new job');
+  assert.deepEqual(now.Birch, [3.5, at], 'a reading that failed leaves the old one');
+  assert.deepEqual(await again(), [], 'each change is asked about once');
+});
+
+test('a limit they take back gives back the jobs it held, a CV counts only by a skill that is new, and a job that closed meanwhile stays closed', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'callback-back-'));
+  const before = process.env.CALLBACK_ROOT;
+  process.env.CALLBACK_ROOT = root;
+  t.after(() => { if (before === undefined) delete process.env.CALLBACK_ROOT; else process.env.CALLBACK_ROOT = before; rmSync(root, { recursive: true, force: true }); });
+  for (const dir of ['config', 'modes', 'data']) mkdirSync(path.join(root, dir));
+  writeFileSync(path.join(root, 'config', 'profile.yml'), 'candidate:\n  full_name: Test Person\n  location: "Pune, India"\n');
+  const profile = (...rules) => writeFileSync(path.join(root, 'modes', '_profile.md'), `## Dealbreakers (hard no)\n\n${rules.map((rule) => `- ${rule}\n`).join('')}`);
+  const cv = (skills) => writeFileSync(path.join(root, 'cv.md'), `# Test Person\n\n## Skills\n\n${skills}\n`);
+  writeFileSync(path.join(root, 'modes', '_brief.md'), 'You build search.\n');
+  const long = (days) => new Date(Date.now() - days * 86_400_000).toISOString();
+  const urlOf = (company) => `https://careers.${company.toLowerCase()}.com/jobs/1`;
+  const found = (company, days, over) => { const url = urlOf(company); savePost(jobId(url), `${company} works in shifts.`, root); saveRead({ id: jobId(url), url, company, title: 'Engineer', place: 'Pune', posted: null, at: long(days), state: 'read', score: 2.5, trust: { verdict: 'verified', reasons: [] }, read: read({ company, fit: fit(4), pay: null, dealbreakers: [{ what: 'It is shift work.', quote: null }] }), ...over }, root); };
+  found('Alder', 5);
+  found('Birch', 60);
+  found('Cedar', 5, { score: 4, read: read({ company: 'Cedar', fit: fit(4), pay: null }) });
+  profile('No regular night shifts', 'No sales work');
+  cv('Python, SQL');
+  noteWhatIKnow(root);
+  assert.equal(toReadAgain(root), false);
+  const asked = [];
+  const again = async (meanwhile = () => {}) => {
+    asked.length = 0;
+    await readAgain(root, { ask: async ({ task, prompt }) => {
+      asked.push(task === 'read_job' ? prompt.match(/^Company: (.*)$/m)[1] : prompt.match(/<new>\n(.*)\n<\/new>/s)[1]);
+      if (task !== 'read_job') return { again: prompt.match(/^\d+(?=\. )/gm).map(Number) };
+      meanwhile();
+      return read({ top_reason: 'The work fits.', top_worry: 'It is shift work.', fit: fit(4) });
+    } });
+    return asked.sort();
+  };
+  profile('No sales work');
+  assert.equal(toReadAgain(root), true);
+  assert.deepEqual(await again(), ['Alder', 'They took this back: - No regular night shifts'], 'one from two months ago has mostly closed, and one it did not hold back lost nothing');
+  const entryOf = (company) => loadReads(root).get(jobId(urlOf(company)));
+  assert.deepEqual([entryOf('Alder').score, entryOf('Alder').read.dealbreakers], [4, []]);
+
+  cv('SQL and Python every day');
+  assert.deepEqual([toReadAgain(root), await again()], [false, []], 'the same skills in other words');
+  cv('SQL and Python every day\n\nKubernetes');
+  assert.deepEqual(await again(() => { if (entryOf('Cedar').state === 'read') saveRead({ ...entryOf('Cedar'), state: 'closed' }, root); }), ['Alder', 'Cedar', 'On their CV: Kubernetes']);
+  assert.deepEqual([entryOf('Cedar').state, entryOf('Cedar').read_at], ['closed', undefined], 'it closed while I read it');
+
+  const file = path.join(root, 'data', 'read-for.json');
+  writeWhole(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), left: [jobId(urlOf('Cedar'))] }));
+  assert.deepEqual([toReadAgain(root), await again(), toReadAgain(root)], [true, [], false], 'one that closed is not waited for');
+
+  writeWhole(file, '{"lines":7}');
+  assert.deepEqual([toReadAgain(root), await again()], [false, []], 'a file that says nothing is written anew');
+  assert.ok(Array.isArray(JSON.parse(readFileSync(file, 'utf8')).lines));
+});
+
+test('older posts are held against new wishes for 200 posts a day, what did not fit waits for the next day in one question, and a wish said again on another day is not new', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'callback-daily-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const dir of ['modes', 'data', 'config']) mkdirSync(path.join(root, dir));
+  writeFileSync(path.join(root, 'modes', '_brief.md'), 'The short version.\n');
+  const wishes = (day, ...rules) => writeFileSync(path.join(root, 'modes', '_profile.md'), `## Companies They Want\n\nAsked "Which ones?" Said by them on ${day}: "small ones"\n\n## Dealbreakers (hard no)\n\n${rules.map((rule) => `- ${rule}\n`).join('')}`);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-10T08:00:00Z') });
+  for (let n = 0; n < 90; n += 1) { const url = `https://careers.alder${n}.com/jobs/1`; savePost(jobId(url), 'We work in shifts.', root); saveRead({ id: jobId(url), url, company: `Alder ${n}`, title: 'Engineer', place: 'Pune', posted: null, at: '2026-12-01T08:00:00.000Z', state: 'read', score: 4, trust: { verdict: 'verified', reasons: [] }, read: read({ company: `Alder ${n}`, fit: fit(4), pay: null }) }, root); }
+  wishes('2026-12-01', 'No sales work');
+  noteWhatIKnow(root);
+  wishes('2026-12-09', 'No sales work');
+  assert.equal(toReadAgain(root), false, 'the same words on another day');
+  const looked = async () => { let [posts, about] = [0, '']; await readAgain(root, { ask: async ({ prompt }) => { posts += prompt.match(/<post>/g).length; about = prompt.match(/<new>\n(.*)\n<\/new>/s)[1]; return { again: [] }; } }); return [posts, about]; };
+  wishes('2026-12-09', 'No sales work', 'No shifts');
+  assert.deepEqual(await looked(), [90, '- No shifts']);
+  wishes('2026-12-09', 'No sales work', 'No shifts', 'No crypto');
+  assert.deepEqual(await looked(), [90, '- No crypto']);
+  wishes('2026-12-09', 'No sales work', 'No shifts', 'No crypto', 'No games');
+  assert.deepEqual([toReadAgain(root), await looked(), toReadAgain(root)], [true, [0, ''], false], 'the day is full');
+  wishes('2026-12-09', 'No sales work', 'No shifts', 'No crypto', 'No games', 'No banks');
+  assert.deepEqual([toReadAgain(root), await looked()], [false, [0, '']]);
+  t.mock.timers.setTime(Date.parse('2026-12-11T08:00:00Z'));
+  assert.deepEqual([toReadAgain(root), await looked(), toReadAgain(root)], [true, [90, '- No games\n- No banks'], false], 'nothing they said is lost');
+});
+
+test('the words about the hours can stand in the title', () => {
+  const answer = read({ top_reason: 'The work fits.', top_worry: 'It is shift work.', fit: fit(4), hours: { kind: 'shifts', quote: 'Night Shift' } });
+  const notes = { text: '', years: 4 };
+  assert.equal(checkRead(answer, 'You build search.', notes, { title: 'Engineer, Night Shift' }), null);
+  assert.match(checkRead(answer, 'You build search.', notes, { title: 'Engineer' }), /Night Shift/);
+});
+
+test('a post that names another employer is asked for again once, when no worry says so', async () => {
+  const post = 'You build search in Python. You are employed by our local partner, Northbeam Payroll.';
+  const heard = [];
+  const made = read({ fit: fit(4), open_to_them: 'yes', top_worry: 'The team is small.', top_reason: 'The work fits.' });
+  await readPost({ id: 'a', company: 'Alder', title: 'Engineer', place: 'Pune' }, post, { notes: 'notes', ask: async ({ check }) => { heard.push(check(made, 0), check(made, 1), check({ ...made, top_worry: 'Another company employs you.' }, 0)); return made; } });
+  assert.match(heard[0], /another company would employ or pay them/);
+  assert.deepEqual(heard.slice(1), [null, null]);
 });
 
 test('a place they picked abroad is named to who sorts the titles and who reads the posts, and nobody else hears of one', async (t) => {

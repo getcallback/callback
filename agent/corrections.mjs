@@ -73,7 +73,7 @@ const against = (job, verdict, reason) => ({ ...job, trust: { verdict, reasons: 
 /** The score with one part of the reading put right. A score from a close study stays, because that read more than the post. */
 function reread(job, changes) {
   const read = { ...job.read, ...changes };
-  const score = job.tracked?.score ?? fitScore(read);
+  const score = job.tracked?.score ?? fitScore(read, job);
   return { ...job, read, score, words: fitWords(score) };
 }
 /** The pay they typed, as every other job says it: "60L" is ₹60 lakh. Words beside the figure keep it as they wrote it. */

@@ -34,7 +34,7 @@ const NEARLY = 3.7;
 /** New to them: I found it in the last day. The Jobs page counts it the same way (job-row.ts). */
 const isNew = (job, now) => now - Date.parse(job.foundAt) < 86_400_000;
 /** Real, read, broken by none of their rules, and a little under the line for one reason. */
-const comesClose = (job) => job.view === 'weak' && job.score >= NEARLY && job.score < WORTH_APPLYING && !job.tracked && !job.stretch && !job.quality?.aside && job.trust.verdict === 'verified' && Boolean(job.read?.top_worry) && !job.read.dealbreakers?.length;
+export const comesClose = (job) => job.view === 'weak' && job.score >= NEARLY && job.score < WORTH_APPLYING && !job.tracked && !job.stretch && !job.quality?.aside && job.trust.verdict === 'verified' && Boolean(job.read?.top_worry) && !job.read.dealbreakers?.length;
 /** A short list says more with one job from each company. */
 const onePerCompany = (jobs) => [...Map.groupBy(jobs, (job) => job.company).values()].map(([job]) => job);
 /** What a row says under the company. With two applications there, it also says which one. */
@@ -250,7 +250,7 @@ export function today({ applications, jobs, looks = null, daily = true, now = Da
     const href = `/applications/${a.n}`;
     return job && href !== next.href ? [{ job, href, todo: a.next }] : [];
   });
-  const near = /^(quiet|friend)$/.test(next.kind) && !best.length && !ready.length ? onePerCompany(jobs.filter((job) => comesClose(job) && !unmoved(job)).sort((a, b) => b.score - a.score)).slice(0, ON_SCREEN).map((job) => ({ job, href: `/jobs?job=${job.id}`, todo: null })) : [];
+  const near = /^(quiet|friend)$/.test(next.kind) && !best.length && !ready.length ? onePerCompany(jobs.filter((job) => comesClose(job) && !unmoved(job))).slice(0, ON_SCREEN).map((job) => ({ job, href: `/jobs?job=${job.id}`, todo: null })) : [];
   return {
     next, waiting: steps.slice(1).filter((entry) => !ready.some((row) => row.href === entry.href)),
     list: ready.length ? ready.slice(0, ON_SCREEN) : near.length ? near : list, list_is: ready.length ? 'ready' : near.length ? 'near' : best.length && !best.some(below) ? 'top' : best.length && !list.length ? 'rest' : fresh.length >= 3 ? 'new' : 'best', ready: send.length,
@@ -343,6 +343,9 @@ const AWAY_DAYS = 6;
 const saveVisit = (file, seen) => { try { writeWhole(file, JSON.stringify(seen)); } catch (err) { if (!isUnsaved(err)) throw err; } };
 
 export const daysSinceVisit = (root, day) => { const last = readJson(path.join(root, 'data', VISIT))?.last; return last ? daysFrom(last, day) : 0; };
+/** Not opened for this long, they are taking a break. Only something with a day of its own is worth an alert then, and the best jobs are not compared. */
+const BREAK_DAYS = 3;
+export const isAway = (root) => daysSinceVisit(root, localToday()) > BREAK_DAYS;
 
 /** The last time they were away for a while. It stays until they have read on Today what passed, and for the rest of that day (`told`). A break they planned counts from its first day, also when they looked in meanwhile (`until`: its last day). */
 function lastAway(seen, day) {

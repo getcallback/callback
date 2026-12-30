@@ -127,6 +127,13 @@ test('a post that asks for money ends in "Skip", whatever the study made of it',
   assert.deepEqual([decision, score, legitimacy.tier, verdict], ['Skip', 2.5, 'Suspicious', 'Skip it. The post asks you for money, and a real employer never does.']);
 });
 
+test('a study can leave out the mark for a company it found nothing about, and a job that ends counts as it did for the reader', async () => {
+  const made = { fit: { work: 4, skills: 4.5, level: 4, place: 4.5, company: null }, fit_why: { work: 'w', skills: 's', level: 'l', place: 'p', company: 'I found nothing about them.' }, needs: [], dealbreakers: [], decision: 'Apply', verdict: 'Apply.', closes_on: null, where: { quote: null, permission_quote: null, countries: [] }, legitimacy: { tier: 'High Confidence', signals: [], doubt: null }, pay: { stated: null, market: '', found: null, more: null } };
+  const study = (read) => { let asked; return evaluateJob({ job: { company: 'Sol', title: 'Engineer', url: 'https://sol.example', place: 'Leeds', read }, post: 'We build search.', research: {}, ask: async ({ prompt, schema }) => { asked = prompt; assert.deepEqual([schema.properties.fit.properties.company.type, schema.properties.fit.properties.work.type], [['number', 'null'], 'number']); return structuredClone(made); } }).then((one) => [one.score, one.decision, one.ends, /The job ends after 26 weeks/.test(asked), one.verdict]); };
+  assert.deepEqual(await study({}), [4.3, 'Apply', null, false, 'Apply.'], 'the other parts share its weight');
+  assert.deepEqual(await study({ ends: 'after 26 weeks' }), [3.8, 'Consider', 'after 26 weeks', true, 'I would apply to better matches first. It ends after 26 weeks.']);
+});
+
 test('why it fits may say what the visa record, the title and the date of the listing say, and no other number', async () => {
   const fit = { work: 4, skills: 4, level: 4, place: 4, company: 4 };
   const about = (company, level = 'The title says Engineer 2, and it was posted on 23 October 2025.') => ({ fit, fit_why: { work: 'w', skills: 's', level, place: 'p', company }, needs: [], dealbreakers: [], decision: 'Apply', closes_on: null, where: { quote: null, permission_quote: null, countries: [] }, legitimacy: { tier: 'High Confidence', signals: [], doubt: null }, pay: { stated: null, market: '', found: null, more: null } });

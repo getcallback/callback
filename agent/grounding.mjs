@@ -627,6 +627,8 @@ export const aloneIn = (text) => moneyIn(inDigits(text)).filter(({ at, said }) =
 /** What a CV counts, behind the figure: "42 lakh daily active users" says how many, and in India a lakh alone is money. */
 const NO_KIND = 'a|an|the|of|in|on|at|to|for|from|by|per|as|with|and|or|plus|but|so|if|when|while|because|than|is|are|was|were|be|i|we|my|our|your|their|this|that|base|basic|fixed|gross|net|ctc|salary|pay|rupees?|total|only|annually|yearly|monthly|minimum';
 const COUNTED = new RegExp(`^(?:\\s+(?!(?:${NO_KIND})\\b)[a-z][a-z-]*){0,2}\\s+(?:users?|customers?|clients?|people|members?|subscribers?|visitors?|viewers?|readers?|players?|students?|patients?|farmers?|drivers?|riders?|sellers?|merchants?|borrowers?|policyholders?|employees|households?|accounts?|rows?|records?|requests?|queries|events?|messages?|emails?|calls?|orders?|transactions?|payments?|claims?|invoices?|documents?|pages?|views?|images?|photos?|videos?|files?|products?|listings?|tickets?|deliveries|shipments?|parcels?|rides?|trips?|bookings?|downloads?|installs?|sessions?|devices?|lines|questions?|answers?|reviews?|searches|clicks?|impressions?|vehicles?|policies|loans?|leads?|hits)\\b`, 'i');
+/** "Even 130k is OK if it is remote", "41,00,000 or I stay where I am": a figure this large can only be pay there. */
+const SETTLES = /\bI (?:would|could|can|will|need|stay|left|leave)\b|\b(?:is|be) (?:ok|okay|fine|enough)\b|\bworks for me\b|\bnot\b.*\bless than\b/i;
 /** Each amount in a text that can be somebody's pay, with where it stands and all it could mean (`could`). `from`: a figure of this size or more is pay whatever stands beside it. */
 function payMentions(text, from = Infinity) {
   const all = String(text);
@@ -636,6 +638,7 @@ function payMentions(text, from = Infinity) {
     const near = before.slice(-40) + after.slice(0, 25);
     // "120K records" is not pay. A lakh, a crore, a currency sign or a word about pay makes it pay.
     return currency || standsAlone(before, said, after) || (PAY_WORDS.test(near) && (PAY_IS.test(before) || !/^ (?:of (?:the|these|those|our|my)|ms)\b/.test(after))) || /^\W*fixed\b/i.test(after) || (low >= 100_000 && MAYBE_PAY.test(near)) || ((low >= 1000 || LIMIT_ALONE.test(before)) && isLimit(before, after))
+      || (low >= 10_000 && BEHIND.test(after) && SETTLES.test(`${before.split(/[.!?\n]/).at(-1)}#${after.split(/[.!?\n]/)[0]}`))
       || ((low >= from || askedPay(all.slice(all.lastIndexOf('\n', at) + 1, at))) && !(low < 100 && isTime(before, after)));
   });
 }
@@ -645,7 +648,7 @@ const hasPrivate = (text, amounts, from) => [text, inDigits(text)].some((form) =
 /** The same text without the pay an employer must never read. A sentence that spells the figure out goes whole. */
 export function hidePay(text, amounts) {
   const parts = payMentions(text).filter(({ could }) => could.some((n) => amounts.includes(n)));
-  const shown = parts.reduceRight((left, { at: start, said }) => `${left.slice(0, start).replace(/ $/, '')} [private] ${left.slice(start + said.length).trimStart()}`, String(text));
+  const shown = parts.reduceRight((left, { at: start, said }) => `${left.slice(0, start).replace(/ $/, '')} [private] ${left.slice(start + said.length).replace(/^ +/, '')}`, String(text));
   return shown.split(/(?=\n)/).flatMap((line) => {
     const from = askedPay(line) ? 0 : undefined;
     return line.split(/(?<=[.!?])(?= )/).map((sentence) => (hasPrivate(sentence, amounts, from) ? `${sentence.match(/^\s*/)[0]}[private]` : sentence));

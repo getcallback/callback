@@ -383,8 +383,10 @@ test('nothing new is written by itself on top of six that wait to be sent, or wh
     for (let n = 0; n < busy; n += 1) addWork({ kind: 'prepare', subject: `busy-${n}`, input: { auto: true } }, root);
     writeFileSync(path.join(root, 'data', 'applications.md'), `| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n${Array.from({ length: ready }, (_, i) => `| ${i + 1} | ${day(-1)} | Kite ${i + 1} | AI Engineer | 4.4/5 | Evaluated | x | [00${i + 1}](reports/00${i + 1}.md) | | https://a.example/${i + 1} |\n`).join('')}`);
     writeFileSync(path.join(root, 'data', 'today.json'), JSON.stringify({ last: day(-visit) }));
-    writeFileSync(path.join(root, 'data', 'morning.json'), JSON.stringify({ said: [{ on: day(0), text: 'x' }] })); // no alert, so nothing waits for the queue
-    await morning(root, { start: () => {}, ask: async () => ({ habits: [], limits: [] }), look: async () => ({ looked: true }), ...how });
+    writeFileSync(path.join(root, 'data', 'morning.json'), JSON.stringify({ said: [{ on: day(0), text: 'x' }] }));
+    let worker;
+    await morning(root, { start: () => { worker = runQueue(async () => null, root, { idleMs: 1 }); }, everyMs: 1, ask: async () => ({ habits: [], limits: [] }), look: async () => ({ looked: true }), ...how });
+    await worker;
     return listWork(root).filter((item) => item.kind === 'prepare').length - busy;
   };
   assert.deepEqual([await begins(0), await begins(4), await begins(6), await begins(7)], [3, 2, 0, 0]);
@@ -415,17 +417,17 @@ test('the best new job is prepared before the old ones are checked, and the morn
   assert.equal(queued().length, 3);
 });
 
-test('among good jobs the ones of the last week are written for first', (t) => {
+test('among good jobs the ones of the last week are written for first, unless an older one is much better', (t) => {
   const root = mkdtempSync(path.join(tmpdir(), 'morning-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  for (const [days, score] of [[20, 4.9], [2, 4.1], [6, 4.3]]) {
+  for (const [days, score] of [[20, 4.9], [2, 4.1], [6, 4.3], [9, 4.5]]) {
     const url = `https://careers.harbour${score * 10}.com/jobs/1`;
     savePost(jobId(url), 'Build a search box.', root);
     appendFileSync(path.join(root, 'data', 'job-reads.jsonl'), `${JSON.stringify({ id: jobId(url), url, posted: new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10), company: `Harbour ${score * 10}`, title: 'AI Engineer', at: new Date().toISOString(), state: 'read', score, trust: { verdict: 'verified', reasons: [] }, read: { company: `Harbour ${score * 10}`, title: 'AI Engineer', workplace: 'remote' } })}\n`);
   }
   const picked = prepareBest({ root, start: () => {} });
   const [first] = picked;
-  assert.deepEqual(picked.map(({ score }) => score), [4.3, 4.1, 4.9]);
+  assert.deepEqual(picked.map(({ score }) => score), [4.9, 4.3, 4.5, 4.1]);
   assert.equal(askedFor(first.ids, root), false, 'I chose it, so they can still say no to it');
   addWork({ kind: 'prepare', subject: first.id, label: first.company }, root);
   assert.equal(askedFor(['another-link', first.id], root), true);

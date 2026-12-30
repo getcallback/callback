@@ -161,6 +161,17 @@ const APPLICATIONS = [
 ];
 const PREPARED = new Set(['Quillstack', 'Oakline Health', 'Redthread Legal', 'Saltmarsh', 'Kestrel Maps', 'Brindle', 'Northpier', 'Paperlantern']);
 
+/** The best jobs in the order I would look at them, and why each stands where it does. */
+const SHORTLIST = [
+  ['Lumen Labs', 'You would build the assistant that settles simple insurance claims, but they want one quarter in three spent on call.'],
+  ['Quillstack', 'You know Noor Ashby and Omar Finch there, and you would own search and ranking in a small team.'],
+  ['Orrery Science', 'The whole job is evaluation, and your tests would decide whether a model ships, but they would like published papers.'],
+  ['Hollis Voice', 'You would turn phone calls into notes that a clinic can trust, but the work is all speech, which you have not worked on.'],
+  ['Mosslight', 'You would choose everything as their first AI hire, but it is five days a week in the office and asks for frontend work.'],
+  ['Pinwheel Data', 'A small team that ships every week, but the post names no country, so ask if India is fine before you apply.'],
+  ['Larkspur Learning', 'You would see children use it in week one, but the post is old, so ask first whether the job is still open.'],
+];
+
 // What Tara can say about each thing she has not done.
 const HONEST = {
   'Kafka or streaming data': "You have not run Kafka. Talk about streaming each reply as it is written, and how you found what was slowing it down.",
@@ -433,6 +444,7 @@ export async function makeDemo(root, { pdfs = true } = {}) {
     rows.push(`| ${i + 1} | ${date} | ${company} | ${job.title} | ${job.score.toFixed(1)}/5 | ${status} | ${kit.cv ? '✅' : '❌'} | [${number}](../reports/${report}) | ${status === 'Interview' ? `Interview booked for ${daysAgo(-4)}` : job.read.top_reason} | [post](${job.url}) |`);
   }
   put('data/applications.md', `# Applications Tracker\n\n| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|------|---------|------|-------|--------|-----|--------|-------|-----|\n${rows.join('\n')}\n`);
+  put('data/shortlist.json', { at: new Date().toISOString(), jobs: SHORTLIST.map(([company, why_here]) => { const { id, score } = jobs.find((job) => job.company === company); return { id, score, why_here }; }) });
   const { addTest } = await import('./test-task.mjs');
   const test = String(APPLICATIONS.findIndex(([company]) => company === 'Paperlantern') + 1);
   saveKit(test, { test: { ...(await addTest(test, TASK, root)).test, plan: TASK_PLAN } }, root);

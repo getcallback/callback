@@ -80,6 +80,7 @@ for (const name of ["", 'name=""']) {
     t.after(() => browser.close());
     const page = await browser.newPage();
     page.setDefaultTimeout(2000);
+    page.setDefaultNavigationTimeout(30_000); // the first page of a cold browser is slow on a busy computer
     await page.setContent(FORM(name));
     const { fields } = await extractForm(page.mainFrame());
     assert.deepEqual(fields.map((f) => [f.type, f.label, f.required, f.options]), [

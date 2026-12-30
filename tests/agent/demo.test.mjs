@@ -26,6 +26,20 @@ test('the demo fills every list, and never writes over a folder with something i
   await assert.rejects(makeDemo(root, { pdfs: false }), /not empty/);
 });
 
+test('the best jobs of the demo stand in the order I would look at them, each with a sentence that passes the check on a real one', async () => {
+  const { makeShortlist } = await import('../../agent/shortlist.mjs');
+  const best = () => loadJobs(root, { years: 5 }).filter((job) => viewOf(job) === 'best').map(({ company, rank, why_here }) => ({ company, rank, why_here }));
+  const shown = best();
+  assert.deepEqual(shown.map(({ company, rank }) => [company, rank]), ['Lumen Labs', 'Quillstack', 'Orrery Science', 'Hollis Voice', 'Mosslight', 'Pinwheel Data', 'Larkspur Learning'].map((company, i) => [company, i + 1]));
+  await makeShortlist(root, { ask: async ({ prompt, check }) => {
+    const number = Object.fromEntries([...prompt.matchAll(/<job n="(\d+)">\n.+ at (.+?), /g)].map(([, n, company]) => [company, Number(n)]));
+    const answer = { order: shown.map(({ company, why_here }) => ({ n: number[company], why_here })) };
+    assert.equal(check(answer, 0), null);
+    return answer;
+  } });
+  assert.deepEqual(best(), shown);
+});
+
 test('the CV in the demo passes every check a real one goes through, and so do the lines found for it', async () => {
   const { buildCv, cvFiles, sameOpening, unproven } = await import('../../agent/cv.mjs');
   const { wrongEntries } = await import('../../agent/grow.mjs');

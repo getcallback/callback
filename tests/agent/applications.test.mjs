@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { beforeRewrite, keepTyped, swapRewrite } from '../../agent/application.mjs';
 import { loadApplications, nextStep, openOffers, stageOf } from '../../agent/applications.mjs';
-import { jobId, savePost } from '../../agent/job-reads.mjs';
+import { jobId, loadReads, saveNote, savePost, saveRead, tidyReads } from '../../agent/job-reads.mjs';
 import { loadJobs, plainName, viewOf } from '../../agent/jobs.mjs';
-import { loadKit, saveKit, writeWhole } from '../../agent/kits.mjs';
+import { allKits, loadKit, saveKit, writeWhole } from '../../agent/kits.mjs';
 import { prepareBest } from '../../agent/prepare-best.mjs';
 import { today } from '../../agent/today.mjs';
 import { localToday } from '../../engine/lib/local-today.mjs';
@@ -125,6 +125,24 @@ test('one saved job with a rating missing waits to be read again, and the rest o
   writeFileSync(path.join(root, 'data', 'job-reads.jsonl'), [post(1), post(2, { level: undefined }), post(3, { company: 9 })].join('\n'));
   const jobs = [...loadJobs(root)].sort((a, b) => a.title.localeCompare(b.title));
   assert.deepEqual(jobs.map((job) => [job.state, job.read === null, viewOf(job)]), [['read', false, 'best'], ['unread', true, 'unread'], ['unread', true, 'unread']]);
+});
+
+test('a company without a mark is a 3 with a flag in the file, so a version from before can open the job, and nobody here sees that 3', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'cb-unknown-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'data'));
+  const fit = { work: 4, skills: 4, place: 4, level: 4, company: null };
+  saveRead({ id: 'a', state: 'read', score: 4, read: { fit } }, root);
+  saveRead({ id: 'b', state: 'read', score: 4, read: { fit: { ...fit, company: 4 } } }, root);
+  saveNote('a', { seen: '2026-01-02' }, root);
+  saveKit('1', { evaluation: { score: 4, fit, before: { score: 4, fit } } }, root);
+  saveKit('1', { message: 'Hello.' }, root); // each save writes the study again
+  tidyReads(root);
+  const [read, other] = readFileSync(path.join(root, 'data', 'job-reads.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line).read);
+  const { evaluation: study } = JSON.parse(readFileSync(path.join(root, 'data', 'applications', '001.json'), 'utf8'));
+  assert.deepEqual([read, other, study, study.before].map((one) => [one.fit.company, one.company_unknown]), [[3, true], [4, undefined], [3, true], [3, true]]);
+  const kit = loadKit('1', root).evaluation;
+  assert.deepEqual([loadReads(root).get('a').read, kit, kit.before, allKits(root)[0].evaluation].map((one) => [one.fit.company, 'company_unknown' in one]), Array(4).fill([null, false]));
 });
 
 test('a pass on one job makes only that job anew in the list, under any of its links, and never one they applied to', (t) => {

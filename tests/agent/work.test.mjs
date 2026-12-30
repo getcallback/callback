@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -288,6 +288,26 @@ test("what the user asked for goes ahead of what the agent chose itself", async 
   assert.equal(order.length, 7);
 });
 
+test('the worker writes down what it knows of them when it first starts after an update, so the first change is not lost', (t) => {
+  const root = scratch(t);
+  for (const dir of ['data', 'modes', 'config']) mkdirSync(path.join(root, dir));
+  writeFileSync(path.join(root, 'modes', '_profile.md'), '## Dealbreakers (hard no)\n\n- No night shifts\n');
+  writeFileSync(path.join(root, 'config', 'profile.yml'), 'candidate:\n  full_name: Noor Vale\n');
+  writeFileSync(path.join(root, 'data', 'job-reads.jsonl'), `${JSON.stringify({ id: 'a', url: 'https://careers.alder.com/1', company: 'Alder', title: 'Engineer', state: 'closed', at: '2026-12-01T08:00:00Z' })}\n`);
+  const { status } = spawnSync(process.execPath, [path.join(import.meta.dirname, '../../agent/work.mjs'), 'run'], { env: { ...process.env, CALLBACK_ROOT: root } });
+  assert.equal(status, 0);
+  assert.ok(JSON.parse(readFileSync(path.join(root, 'data', 'read-for.json'), 'utf8')).lines.includes('- No night shifts'));
+});
+
+test('looking at old jobs again begins only when nothing else waits or runs', async (t) => {
+  const root = scratch(t);
+  addWork({ kind: 'again', subject: 'all', input: { auto: true } }, root);
+  for (const s of ['a', 'b', 'c']) addWork({ kind: 'prepare', subject: s, input: { auto: true } }, root);
+  const ended = [];
+  await runQueue(async ({ kind }) => { if (kind === 'again') return void ended.push(kind); await new Promise((go) => setTimeout(go, 20)); ended.push(kind); }, root, { idleMs: 1 });
+  assert.deepEqual(ended, ['prepare', 'prepare', 'prepare', 'again']);
+});
+
 test('asking again changes what is queued, and says so when it is already running', async (t) => {
   const root = scratch(t);
   addWork({ kind: 'letter', subject: 'a', input: { auto: true } }, root);
@@ -454,7 +474,7 @@ test('what is running stops with everything it started, and the rest begins agai
   addWork({ kind: 'find', subject: 'all' }, root);
   addWork({ kind: 'cv', subject: 'a' }, root);
   const said = path.join(root, 'child.txt');
-  const code = `import { spawn } from 'node:child_process'; import { writeFileSync } from 'node:fs'; import { runQueue } from ${JSON.stringify(new URL('../../agent/work.mjs', import.meta.url).href)};
+  const code = `import { spawn, spawnSync } from 'node:child_process'; import { writeFileSync } from 'node:fs'; import { runQueue } from ${JSON.stringify(new URL('../../agent/work.mjs', import.meta.url).href)};
     await runQueue(async ({ kind }) => { if (kind === 'find') writeFileSync(${JSON.stringify(said)}, String(spawn('sleep', ['60']).pid)); await new Promise((go) => setTimeout(go, 60_000)); }, ${JSON.stringify(root)}); // work.mjs`;
   spawn(process.execPath, ['--input-type=module', '-e', code], { detached: true, stdio: 'ignore' });
   while (!existsSync(said) || listWork(root).some((item) => item.status !== 'running')) await new Promise((go) => setTimeout(go, 50));
