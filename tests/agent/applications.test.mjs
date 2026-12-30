@@ -7,7 +7,7 @@ import { beforeRewrite, keepTyped, swapRewrite } from '../../agent/application.m
 import { loadApplications, nextStep, openOffers, stageOf } from '../../agent/applications.mjs';
 import { jobId, savePost } from '../../agent/job-reads.mjs';
 import { loadJobs, plainName, viewOf } from '../../agent/jobs.mjs';
-import { loadKit, saveKit } from '../../agent/kits.mjs';
+import { loadKit, saveKit, writeWhole } from '../../agent/kits.mjs';
 import { prepareBest } from '../../agent/prepare-best.mjs';
 import { today } from '../../agent/today.mjs';
 import { localToday } from '../../engine/lib/local-today.mjs';
@@ -131,7 +131,7 @@ test('a pass on one job makes only that job anew in the list, under any of its l
   const root = mkdtempSync(path.join(tmpdir(), 'cb-ticks-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(path.join(root, 'data'));
-  const put = (file, text) => writeFileSync(path.join(root, 'data', file), text);
+  const put = (file, text) => writeWhole(path.join(root, 'data', file), text); // as Callback does: a file written over within one tick of the clock can look unchanged
   const [one, twin, two, sent] = ['https://a.example/jobs/1', 'https://b.example/jobs/1', 'https://a.example/jobs/2', 'https://a.example/jobs/3'];
   const post = (url, company) => JSON.stringify({ id: jobId(url), url, company, title: 'AI Engineer', at: '2026-01-02T00:00Z', state: 'read', trust: { verdict: 'verified', reasons: [] }, read: { company } });
   put('job-reads.jsonl', [post(one, 'Quillstack'), post(twin, 'Quillstack'), post(two, 'Umbra'), post(sent, 'Glasshouse')].join('\n'));
