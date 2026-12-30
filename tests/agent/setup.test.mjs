@@ -71,6 +71,11 @@ test('a port in use is seen as taken', async () => {
   assert.equal(await taken(port), false);
 });
 
+test('a port that no program may have is taken too, though nobody answers there', async () => {
+  const allowed = await new Promise((go) => { const trial = createServer().once('error', () => go(false)).listen(81, '127.0.0.1', () => trial.close(() => go(true))); });
+  assert.equal(await taken(81), !allowed); // most systems keep the low ports for themselves
+});
+
 test('a dry run of removing it removes nothing', () => {
   const parent = mkdtempSync(path.join(tmpdir(), 'callback-copies-'));
   const base = path.join(parent, 'Callback backup');
@@ -768,7 +773,8 @@ function whole(t, place) {
     /** What setup printed at the end, and the port it named. */
     install(...flags) {
       const { status, stdout, stderr } = it.setup(...flags);
-      return { status, stdout, stderr, port: Number(stdout.match(/Callback is open: http:\/\/127\.0\.0\.1:(\d+)$/m)?.[1]) };
+      const log = path.join(it.app, '.callback', 'server.log'); // goes with the folder, so what it says about a failure is said here
+      return { status, stdout, stderr: status && existsSync(log) ? stderr + readFileSync(log, 'utf8') : stderr, port: Number(stdout.match(/Callback is open: http:\/\/127\.0\.0\.1:(\d+)$/m)?.[1]) };
     },
   };
 }
@@ -921,7 +927,7 @@ test('a service that was stopped to look at its port runs again when setup canno
   it.env.PORT = String(await somebodyElse(t));
   const { status, stderr } = it.install();
   assert.equal(status, 1);
-  assert.match(stderr, /Something else is using port \d+\. Choose another/);
+  assert.match(stderr, /Callback cannot use port \d+\. Choose another/);
   assert.ok(existsSync(loaded));
 });
 

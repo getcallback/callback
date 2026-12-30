@@ -16,7 +16,7 @@
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { connect } from 'node:net';
+import { connect, createServer } from 'node:net';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
@@ -208,12 +208,17 @@ async function stopRunning(atLogin = false) {
   for (let i = 0; (pid || atLogin) && i < 50 && await taken(state.port ?? PORT); i++) await new Promise((resolve) => setTimeout(resolve, 100));
 }
 
-/** Whether something already answers on this port, on either kind of localhost. */
+/**
+ * Whether Callback cannot have this port: another program answers there, on either kind of localhost, or the system does not give it away. Windows keeps
+ * some for virtual machines, and Linux keeps one for a minute after a connection from it. Trying to have it comes first, because Windows takes two seconds to say that nobody answers.
+ */
 export function taken(port) {
   return new Promise((resolve) => {
-    const socket = connect({ port, host: 'localhost' });
-    socket.once('connect', () => { socket.destroy(); resolve(true); });
-    socket.once('error', () => resolve(false));
+    const trial = createServer().once('error', () => resolve(true)).listen(port, '127.0.0.1', () => trial.close(() => {
+      const socket = connect({ port, host: 'localhost' });
+      socket.once('connect', () => { socket.destroy(); resolve(true); });
+      socket.once('error', () => resolve(false));
+    }));
   });
 }
 
@@ -221,7 +226,7 @@ const startHere = (port = state.port ?? PORT) => startServer([], { ...env, PORT:
 
 async function choosePort() {
   const wanted = Number(process.env.PORT || state.port || PORT);
-  if (process.env.PORT && await taken(wanted)) throw new Stop(`Something else is using port ${wanted}. Choose another: ${withPort(wanted + 1)}`);
+  if (process.env.PORT && await taken(wanted)) throw new Stop(`Callback cannot use port ${wanted}. Choose another: ${withPort(wanted + 1)}`);
   let port = wanted;
   while (await taken(port)) port++;
   return port;
