@@ -63,3 +63,8 @@ test("before the first application is there, its page counts right and never say
   assert.deepEqual(firstsWords([kite, { ...sol, status: "waiting", error: "x" }]), { title: "I am getting your first applications ready.", why: "Kite, Sol. Each one is here once its CV and letter are done." });
   assert.deepEqual(firstsWords([{ ...kite, status: "waiting", error: "Your Claude plan is used up until 6 pm." }]), { title: "Your first application waits for Claude.", why: "Your Claude plan is used up until 6 pm. I continue by myself when it is back." });
 });
+
+test("a look in their Gmail that broke off comes again by itself, and is said only when the connection is gone", () => {
+  const look = { kind: "gmail", status: "failed" };
+  assert.deepEqual([brokeOff([look]).length, brokeOff([{ ...look, final: true }]).length, brokeOff([{ kind: "read", status: "failed" }]).length], [0, 1, 1]);
+});

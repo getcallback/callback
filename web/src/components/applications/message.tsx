@@ -2,14 +2,14 @@
 
 import { useId, useState } from "react";
 import { useRouter } from "@/lib/use-router";
-import { askAgent } from "@/components/job-list/use-work";
+import { askAgent, useNewer, useWorkItem } from "@/components/job-list/use-work";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
 import { sends } from "@/components/ui/press";
 import type { Application, Kit, Message, Person } from "@/lib/agent/types";
-import { addressFor, leftUnsaid, toWhom, unnamed } from "@/lib/applications.mjs";
-import { mailLink } from "@/lib/mail-link.mjs";
+import { addressFor, leftUnsaid, MESSAGE_NAMES, toWhom, unnamed } from "@/lib/applications.mjs";
+import { gmailLink, mailLink } from "@/lib/mail-link.mjs";
 import { useCommand } from "@/lib/use-command";
 import { useDraft } from "@/lib/use-draft";
 import { onDay, send, today } from "./band";
@@ -17,7 +17,6 @@ import { Done } from "./done";
 import { isRunning, usePageWork } from "./use-page-work";
 import { Copy, Doubts, NotSaved, patch, useSaved } from "./words";
 
-const NAMES: Record<string, string> = { reply: "Your reply", follow_up: "Your follow-up", thank_you: "Your thank-you", new_time: "Asking for a new time", chase: "Asking for news", withdraw: "Withdrawing your application", more_time: "Asking for more time", sooner: "Asking them to answer faster", after_no: "Your closing note" };
 const CHANNELS = ["Email", "LinkedIn"] as const;
 const KNOWN = { wrote: "who wrote to you", written: "whom you wrote to", found: "from the web" };
 /** The hiring team, when they would rather not write to the person I chose. */
@@ -26,7 +25,7 @@ const TEAM = "team";
 export function Written({ message, children }: { message: Message; children?: React.ReactNode }) {
   return (
     <div>
-      <h3 className="text-sm text-quiet">{NAMES[message.purpose] ?? "A message"}{message.to ? ` to ${message.to}` : ""}, {message.channel}</h3>
+      <h3 className="text-sm text-quiet">{MESSAGE_NAMES[message.purpose] ?? "A message"}{message.to ? ` to ${message.to}` : ""}, {message.channel}</h3>
       {message.subject && <p className="mt-2 font-semibold">{message.subject}</p>}
       {children ?? <p className="mt-2 whitespace-pre-line break-words">{message.body}</p>}
     </div>
@@ -40,7 +39,7 @@ export const THEN = "When you have sent it, press “I sent it” here.";
 export const unsent = (kit: Kit | null, { draft }: Application) => kit?.messages?.find((message) => message.at === draft) ?? null;
 
 /** The message to send now, theirs to change: open it in their mail, or copy it, then say it went. I never send it. `main`: nothing else on the page is more pressing. `name`: what the log calls it, when its purpose does not say enough. */
-export function Send({ application, replies, message, people, main = true, name = NAMES[message.purpose] }: { application: Application; replies: Kit["replies"]; message: Message; people: Person[]; main?: boolean; name?: string }) {
+export function Send({ application, replies, message, people, main = true, name = MESSAGE_NAMES[message.purpose] }: { application: Application; replies: Kit["replies"]; message: Message; people: Person[]; main?: boolean; name?: string }) {
   const { n, row, company, title } = application;
   const router = useRouter();
   const saved = useSaved(`message-${n}-${message.at}`, message.body, (body, from) => patch(n, { message: message.at, body, from }));
@@ -51,8 +50,16 @@ export function Send({ application, replies, message, people, main = true, name 
   const last = addressFor({}, replies, people);
   const other = !email && last;
   const where = useId();
-  const mail = message.channel === "Email" && mailLink({ to: email, subject: message.subject, body: text });
-  const keys = useCommand(main && mail && { id: "open", title: "Open in my email", main: true, run: () => { location.href = mail; } });
+  const saving = useWorkItem("gmail", "drafts");
+  const [opened] = useState(() => new Date().toISOString());
+  useNewer(opened, saving);
+  const gmail = message.in_gmail;
+  // What they changed here a moment ago is not in the draft yet, so until it is, Gmail opens with these words.
+  const draft = gmail === "there" && text === message.body ? message.gmail?.link : null;
+  const coming = gmail === "coming" && (saving?.status === "queued" || saving?.status === "running");
+  const mail = message.channel === "Email" && (draft ?? (gmail ? gmailLink : mailLink)({ to: email, subject: message.subject, body: text }));
+  const openIt = gmail ? "Open in Gmail" : "Open in my email";
+  const keys = useCommand(main && mail && { id: "open", title: openIt, main: true, run: () => { if (gmail) window.open(mail, "_blank", "noopener"); else location.href = mail; } });
   const log = async () => {
     if (!(await flush())) return;
     // Once they know, this application is over. That goes first: it can be sent again, and each line in the log is one message.
@@ -68,11 +75,11 @@ export function Send({ application, replies, message, people, main = true, name 
       <Doubts claims={message.doubts?.filter((doubt) => text.includes(typeof doubt === "string" ? doubt : doubt.claim))} />
       <NotSaved of={saved} />
       {problem && <Note className="mt-4" kind="problem" title={problem} />}
-      <p id={where} className="mt-4 text-sm text-quiet [overflow-wrap:anywhere]">{!mail ? `Copy it and send it${message.to ? ` to ${message.to}` : ""} on ${message.channel}.` : email ? <>It goes to {email}{!message.to && email === last && ", who wrote to you last"}.</> : `I do not have ${message.to ? `the address of ${message.to}` : "their address"}, so you put it in yourself.${other ? ` ${unnamed(`${company} wrote to you from ${other}.`)}` : ""}`} {THEN}</p>
+      <p id={where} className="mt-4 text-sm text-quiet [overflow-wrap:anywhere]">{draft ? "It is in your Gmail drafts, under their email. Read it there and press Send." : !mail ? `Copy it and send it${message.to ? ` to ${message.to}` : ""} on ${message.channel}.` : email ? <>It goes to {email}{!message.to && email === last && ", who wrote to you last"}.</> : `I do not have ${message.to ? `the address of ${message.to}` : "their address"}, so you put it in yourself.${other ? ` ${unnamed(`${company} wrote to you from ${other}.`)}` : ""}`} {coming ? "I am putting it into your Gmail drafts." : draft ? "I see by myself when you sent it." : THEN}</p>
       {message.cv && <p className="mt-4 text-sm font-medium">Attach your CV before you send it. <a href={`/api/applications/${n}/file?download`} className="link">Download it</a></p>}
       {message.found && <p className="mt-4 text-sm text-quiet">I found {message.to} on the web, and the two of you have never been in touch. If you know somebody better, change the name before you send it.</p>}
       <div className="mt-4 flex flex-wrap items-center gap-2">
-        {mail && <a href={mail} aria-describedby={where} aria-keyshortcuts={keys} className={buttonVariants({ variant: main ? "primary" : "secondary" })}>Open in my email</a>}
+        {mail && <a href={mail} {...(gmail && { target: "_blank", rel: "noreferrer" })} aria-describedby={where} aria-keyshortcuts={keys} className={buttonVariants({ variant: main ? "primary" : "secondary" })}>{openIt}</a>}
         {!mail && <Copy text={text} what="the message" className={buttonVariants({ variant: main ? "primary" : "secondary" })} />}
         <Button variant="secondary" onClick={log}>I sent it</Button>
         {mail && <span className="px-3"><Copy text={text} what="the message" /></span>}

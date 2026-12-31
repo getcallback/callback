@@ -30,6 +30,7 @@ import { lastDay } from '../web/src/lib/interviews/words.mjs';
 import { NEW_LEADER, newThere, whenWords } from '../web/src/lib/new-there.mjs';
 import { addEmployers, moreEmployers } from './employers.mjs';
 import { datedJob, endedIn, goesOn, isDates, jobsOf, plain } from './cv-text.mjs';
+import { gmail } from './gmail.mjs';
 import { afterEdit, countGaps, hasFigure, thinLines, TOPICS, withDates } from './grow.mjs';
 import { reasonsToPass } from './corrections.mjs';
 import { flat, historyLines, sharedWords } from './grounding.mjs';
@@ -858,6 +859,15 @@ const KINDS = {
     }]),
     keep: (_, { value }, root) => (value === 'yes' ? install(root).then(() => ({ on: true })) : {}),
     back: (_, { on }, root) => (on ? uninstall(root) : undefined),
+  },
+  /** An answer from a company can need theirs the same day. They connect it at Claude themselves, so the yes is the way there. */
+  gmail: {
+    weight: 54,
+    from: ({ applications, root }) => (gmail(root).on || !applications.some(({ stage }) => /^(?:applied|interview|offer)$/.test(stage)) ? [] : [{
+      id: 'gmail', now: true, by: null, company: '', href: '/settings#gmail', what: 'Shall I look for answers in your Gmail?', why: 'Then I see it when a company writes, and put your reply into your drafts. I search only for companies where you applied, and I send nothing.',
+      choices: [yes('Connect my Gmail', { href: '/settings#gmail' }), no('No, thank you')], otherwise: 'I see an answer only when you give it to me.', done: { no: 'With another mail program, you can save emails in a folder for me. Both are in Settings, under Email.' }, to: {},
+    }]),
+    keep: () => ({}),
   },
   /** Why they would move, or a gap on their CV. The first job needed neither, and an interviewer will ask. */
   why: {

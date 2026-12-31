@@ -28,7 +28,7 @@ How Callback is put together. [DATA_CONTRACT.md](DATA_CONTRACT.md) says which fi
 4. **Prepare.** `agent/cv.mjs`, `agent/letter.mjs` and `agent/application.mjs` write. `agent/claims.mjs`, `agent/grounding.mjs` and `engine/verify-cv-facts.mjs` refuse a draft that says something the history does not. `engine/build-cv-html.mjs` and `engine/generate-pdf.mjs` make the PDF.
 5. **Find who to write to.** `agent/people.mjs` searches the web for who leads the team and who hires for it, and keeps only people whose name and employer stand in what the search gave back. `agent/message.mjs` writes to the first of them. People the user knows come first: `agent/network.mjs` finds them in the LinkedIn connections the user gave, and `agent/ask.mjs` writes to them. With no job in sight, `agent/circle.mjs` writes to people who have seen their work, one at a time.
 6. **Apply.** The app opens the employer's form in its own browser and fills it in (`agent/form.mjs`, `web/src/lib/apply/`). The person checks it and presses the button.
-7. **Follow up.** `engine/set-status.mjs` is the only way a status changes. Replies, interviews, tests and offers each have their module in `agent/`. After a month without a word, `agent/no-answer.mjs` puts an application aside, and brings it back when they write. When a recruiter calls, `agent/call.mjs` puts what helps on one page without asking Claude, and `agent/reply.mjs` reads the notes of the call as it reads a message.
+7. **Follow up.** `engine/set-status.mjs` is the only way a status changes. Replies, interviews, tests and offers each have their module in `agent/`. `agent/gmail.mjs` finds the answers in the person's Gmail once they connect it, and puts replies into its drafts. `agent/saved-mail.mjs` does the first of that for emails saved in a folder. After a month without a word, `agent/no-answer.mjs` puts an application aside, and brings it back when they write. When a recruiter calls, `agent/call.mjs` puts what helps on one page without asking Claude, and `agent/reply.mjs` reads the notes of the call as it reads a message.
 
 `agent/morning.mjs` does steps 1 to 5 every day, on a Mac, on Windows or on Linux with systemd, once the person says yes to it. It rests after they sign, and during a break they planned (`setPause` in `agent/today.mjs`), until the day they are back.
 
@@ -43,6 +43,7 @@ There is no single long conversation with Claude. There is a team, and each one 
 | Researcher | Searches the web for the company and the people. It is told nothing about the person | `agent/research.mjs`, `agent/people.mjs` | Code: every fact needs a page that the search gave back |
 | Judge | Says whether a job is worth it, which comes first, and which offer | `agent/evaluate.mjs`, `agent/shortlist.mjs`, `agent/weigh.mjs` | Code works out the score, and checks each number and quote |
 | Writer | Writes the CV, the letter, the answers and the messages | `agent/cv.mjs`, `agent/letter.mjs`, `agent/application.mjs`, `agent/message.mjs` | Code: every claim must stand in the person's own files |
+| Messenger | Presses one named button in Gmail: search, open, or save a draft. It gets no email to read and nothing to decide | `pressTool` in `agent/claude.mjs`, `agent/gmail.mjs` | Code writes what is searched and saved, and compares what came back |
 | Second reader | Reads the CV as the hiring manager would, and says what is weak | `agent/review.mjs` | The writer gets it back once |
 | Interviewer | Finds out what the person wants, and practises with them | `agent/first-meeting.mjs`, `agent/interview.mjs` | The person |
 
@@ -55,7 +56,8 @@ One worker (`agent/work.mjs`) takes work from a queue in `data/work/`. What the 
 A change never says what has to follow it. If it did, the next piece of code that makes the same change would forget it. A change only says "look".
 
 1. **One door for a status.** `setStatus` in `agent/status.mjs` is the only way it changes, whether a button was pressed, a company wrote, or an employer's page said that the application went in. What the change leaves to put right in the files is put right there.
-2. **One table for the rest.** Each rule in `agent/follows.mjs` reads the files and says what is owed now: two offers that nobody has weighed, a day for an interview without a plan, a message that is due tomorrow, an email in the folder. `look()` begins it, once for each reason.
+2. **One door for a sent message.** `noteSent` in `agent/sent.mjs` writes it down, whether the person pressed "I sent it" or their Gmail shows that it went. What they promised in it is kept from then on.
+3. **One table for the rest.** Each rule in `agent/follows.mjs` reads the files and says what is owed now: two offers that nobody has weighed, a day for an interview without a plan, a message that is due tomorrow, an email in the folder, two hours without a look in their Gmail. `look()` begins it, once for each reason.
 
 It looks when something was saved, when a piece of work ends, every half a minute while the app runs, and in the morning. The first two make it quick. The last two make it certain: it does not matter that the app was closed, that the computer was off, or that a file was changed by hand.
 

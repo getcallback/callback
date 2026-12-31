@@ -3,13 +3,14 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Note } from "@/components/ui/note";
-import type { BrokenBoard, MailFolder } from "@/lib/agent/types";
+import type { BrokenBoard, Gmail as GmailState, MailFolder } from "@/lib/agent/types";
 import { cn } from "@/lib/cn";
 import { tell } from "@/lib/native";
 import { partNamed } from "@/lib/opened.mjs";
 import type { Search } from "@/lib/you/types";
 import { Claude, Command } from "./claude";
 import { Emails } from "./emails";
+import { Gmail } from "./gmail";
 import { Leaves } from "./leaves";
 import { Look } from "./look";
 import { Morning, type Schedule } from "./morning";
@@ -21,7 +22,7 @@ import { Watching } from "./watching";
 type Lines = { update: string; back: string; remove: string; place: string };
 
 /** Each makes sense alone, because Callback's own window on a Mac has their names in its toolbar and shows one at a time. */
-const PARTS = [["general", "General"], ["morning", "Mornings"], ["claude", "Claude"], ["privacy", "Privacy"], ["files", "Your files"], ["help", "Help"]] as const;
+const PARTS = [["general", "General"], ["morning", "Mornings"], ["email", "Email"], ["claude", "Claude"], ["privacy", "Privacy"], ["files", "Your files"], ["help", "Help"]] as const;
 type PartId = (typeof PARTS)[number][0];
 
 /** The part the address names, or the one that holds what it names. Null until the page is here. */
@@ -56,7 +57,7 @@ const Typed = ({ id, open, title, children }: { id?: string; open?: boolean; tit
   <details id={id} open={open} className="mt-3 text-sm"><summary className="font-medium">{title}</summary><div className="space-y-3 pt-1">{children}</div></details>
 );
 
-export function SettingsScreen({ search: loaded, schedule, signed, broken, mail, at, copy, lines, version, newer }: { /** When this page was read. */ at: string; mail: MailFolder; version: string; /** The version that waits for them. */ newer: string | null; copy: React.ReactNode; lines: Lines; broken: BrokenBoard[]; search: Search | null | { error: string }; schedule: Schedule; /** The company they signed with: I do not look then. */ signed: string | null }) {
+export function SettingsScreen({ search: loaded, schedule, signed, broken, mail, gmail, at, copy, lines, version, newer }: { /** When this page was read. */ at: string; mail: MailFolder; gmail: GmailState; version: string; /** The version that waits for them. */ newer: string | null; copy: React.ReactNode; lines: Lines; broken: BrokenBoard[]; search: Search | null | { error: string }; schedule: Schedule; /** The company they signed with: I do not look then. */ signed: string | null }) {
   const [search, setSearch] = useState(loaded);
   const shown = usePart();
   const part = (id: PartId, children: React.ReactNode) => (
@@ -85,7 +86,10 @@ export function SettingsScreen({ search: loaded, schedule, signed, broken, mail,
         {part("morning", <>
           <Morning schedule={schedule} signed={signed} />
           <section id="where" className="mt-10"><h3 className="mb-2 font-semibold">Where I look</h3>{!search ? <NoSearch /> : "error" in search ? <Note title="I cannot read these now.">What to mend is at the top of this page.</Note> : <Watching search={search} broken={broken} onChange={setSearch} />}</section>
-          <section id="emails" className="mt-10"><h3 className="mb-2 font-semibold">Emails you save</h3><Emails mail={mail} at={at} mornings={schedule.installed} /></section>
+        </>)}
+        {part("email", <>
+          <Block id="gmail" title="Your Gmail"><Gmail gmail={gmail} at={at} /></Block>
+          <Block id="emails" title="Emails you save"><Emails mail={mail} at={at} mornings={schedule.installed} /></Block>
         </>)}
         {part("claude", <Claude />)}
         {part("privacy", <>

@@ -7,10 +7,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import path from "node:path";
 import { tmpdir } from "node:os";
 import "../helpers/web-ts-alias-loader.mjs";
 
+process.env.CALLBACK_ROOT = fs.mkdtempSync(path.join(tmpdir(), "followups-root-"));
+test.after(() => fs.rmSync(process.env.CALLBACK_ROOT, { recursive: true, force: true }));
 const { DELETE, POST } = await import("../../src/app/api/followups/log/route.ts");
 
 for (const channel of [20261124, true, {}, ["Email"]]) {
@@ -36,7 +39,11 @@ test("a full disk leaves the follow-ups as they were, and says that nothing was 
       throw Object.assign(new Error("no space left on device"), { code: "ENOSPC" });
     });
   }
-  assert.equal((await save()).status, 500);
+  syncBuiltinESMExports();
+  const res = await save();
+  t.mock.restoreAll();
+  syncBuiltinESMExports();
+  assert.deepEqual([res.status, /no room/.test((await res.json()).error)], [500, true]);
   assert.equal(fs.readFileSync(file, "utf8"), before);
 });
 

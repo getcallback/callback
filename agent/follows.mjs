@@ -10,6 +10,7 @@ import path from 'node:path';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot, getProfilePath } from '../engine/path-resolver.mjs';
 import { applicationsNow } from './applications.mjs';
+import { draftsWait, gmailWaits } from './gmail.mjs';
 import { listSessions, planAhead, resumeSession } from './interview.mjs';
 import { asOneStep, readJson, readText, seeKit, writeWhole } from './kits.mjs';
 import { filedAs } from './outcome.mjs';
@@ -87,6 +88,20 @@ const RULES = [
     owed({ root }) {
       const why = mailWaits(root);
       return why ? [{ why, work: { kind: 'mail', subject: 'folder' } }] : [];
+    },
+  },
+  { // What companies wrote to their Gmail, and what they answered there.
+    name: 'gmail',
+    owed({ applications, root, now }) {
+      const why = gmailWaits(applications, root, now);
+      return why ? [{ why, work: { kind: 'gmail', subject: 'look' } }] : [];
+    },
+  },
+  { // My reply belongs under the email it answers, in their drafts.
+    name: 'drafts',
+    owed({ applications, root }) {
+      const why = draftsWait(applications, root);
+      return why ? [{ why, work: { kind: 'gmail', subject: 'drafts', label: 'Put your reply into your Gmail drafts' } }] : [];
     },
   },
   { // A new wish can change what I made of the jobs I had read before it.

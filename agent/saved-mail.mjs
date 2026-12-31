@@ -3,27 +3,24 @@
  * A file is known by what is in it, so each is read once, whatever its name is. What it is gets decided on this computer. A job alert, and an email that a company sent after they applied there, go the way a pasted one goes and wait there for the same yes. Everything else is only named, and no word of it goes to Claude before they say what it is.
  * data/mail-folder.json holds the folder and what came of each file, and no word of an email. What is written in a file is something to read, never an instruction.
  */
-import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { MAC, WIN } from '../engine/lib/computer.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
-import { parseFileInput } from '../engine/paste-reply.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { unnamed } from '../web/src/lib/applications.mjs';
 import { MAX_CV_SOURCE_CHARS } from '../web/src/lib/cv/upload.mjs';
 import { fileText } from '../web/src/lib/cv/file-text.mjs';
 import { longDay } from '../web/src/lib/interviews/words.mjs';
 import { isKept, keepAlert, looksLikeAlert } from './alert.mjs';
-import { applicationsNow } from './applications.mjs';
 import { shortPath } from './backup.mjs';
 import { emailText, idOf, inLetters, isSame, mailsIn, mailWords, marksOf, withoutLinks, writtenAt } from './email.mjs';
-import { about, isFrom, isSurely, speaksOf, whatIsIt } from './goto.mjs';
-import { loadJobs } from './jobs.mjs';
-import { asOneStep, readJson, seeKit, writeWhole } from './kits.mjs';
-import { yearsOfExperience } from './person.mjs';
-import { whoWrote } from './reply.mjs';
+import { speaksOf, whatIsIt } from './goto.mjs';
+import { asOneStep, readJson, writeWhole } from './kits.mjs';
+import { sorter } from './letters.mjs';
 import { bare, inside, placeOf } from './test-check.mjs';
-import { loadKnown } from './trust.mjs';
 import { addWork, isWork, listWork, removeWork, startWorker } from './work.mjs';
 
 /** `.msg` is here to say what to do instead, because the older Outlook saves that. */
@@ -68,6 +65,13 @@ export function chooseFolder(given, root = getCallbackRoot()) {
   let there;
   try { there = filesIn(folder); } catch { throw new Error('This computer does not let me look in that folder. Choose another one.'); }
   lookIn(folder, there.map(({ mark }) => mark), root);
+}
+/** A folder of its own for them, opened so that they can drag an email in. Not in Documents or on the desktop: a Mac asks before I may look there, and both can be copied to a cloud. */
+export function makeFolder(root = getCallbackRoot(), { home = homedir(), show = (folder) => execFile(MAC ? 'open' : WIN ? 'explorer.exe' : 'xdg-open', [folder], () => {}) } = {}) {
+  const folder = path.join(home, 'Emails for Callback');
+  mkdirSync(folder, { recursive: true });
+  chooseFolder(folder, root);
+  show(folder);
 }
 /** What I read there stays known, so choosing the folder again reads nothing twice. */
 export const leaveFolder = (root = getCallbackRoot()) => lookIn(null, [], root);
@@ -153,35 +157,18 @@ export async function readSaved(root = getCallbackRoot(), step = () => {}) {
     if ([...now.read, ...found.map((one) => one.entry)].some((one) => one.id === entry.id || (words.marks && isSame(one, words.marks)))) done.push(mark);
     else found.push({ mark, entry: { ...entry, ...words.marks }, sent: writtenAt(words.given?.text ?? '') ?? at, ...words });
   }
-  const jobs = loadJobs(root, { years: yearsOfExperience(root) });
-  const applications = await applicationsNow(root, jobs);
-  const sentOut = applications.filter(({ stage }) => !/^(?:ready|looked)$/.test(stage));
-  const hadBefore = applications.flatMap((one) => (seeKit(one.n, root)?.replies ?? []).map(({ text }) => ({ one, ...marksOf(text) })));
-  const known = loadKnown(root);
+  const { applications, jobs, sort } = await sorter(root);
   const alerts = [];
   /** What it is and where it goes. */
   const placeFor = ({ says, mails, given, marks, sent }) => {
     if (says) return { says };
-    const letter = parseFileInput(given.text);
-    const read = { from: letter.from, subject: letter.subject, body_snippet: letter.body };
-    const had = hadBefore.find((one) => isSame(one, marks))?.one;
-    if (had) return { says: `This is from ${unnamed(had.company)}. You gave it to me before.`, n: had.n };
-    const from = sentOut.filter((one) => isFrom(letter, one, { root, known }));
-    const fits = from.length > 1 ? whoWrote(given.text, from) : from.map(({ n }) => n);
-    const one = fits.length === 1 && from.find(({ n }) => n === fits[0]);
-    if (one) {
-      const what = `This is from ${unnamed(one.company)}${about(read, one)}`;
-      const day = writtenAt(given.text) && localToday(new Date(writtenAt(given.text)));
-      // An old no would close what they sent since.
-      if (!day || day < one.applied) return { says: `${what} ${day ? `It is from ${longDay(day)}, before you applied.` : 'It does not say when it was written, so I cannot tell whether it is about this application.'}`, asks: true };
-      addWork({ kind: 'reply', subject: one.n, label: `${one.company}: read what they wrote`, input: { text: given.text, auto: true, ...(isSurely(letter, one, { root, known }) && { sure: true }) } }, root);
-      return { says: what, n: one.n };
-    }
+    const { from, place } = sort(given.text, { marks });
+    if (place) return place;
     // A company that says no can name its other jobs in the same email, so what comes from one of theirs is never taken for a list of jobs.
     const jobAlerts = from.length ? [] : mails.filter(looksLikeAlert);
     if (!jobAlerts.length) {
-      const { says: what, places: [place] } = whatIsIt(given, { applications, jobs, root });
-      const named = !from.length && /^(?:message|offer|call)$/.test(place?.to) && applications.find(({ n }) => n === place.n);
+      const { says: what, places: [first] } = whatIsIt(given, { applications, jobs, root });
+      const named = !from.length && /^(?:message|offer|call)$/.test(first?.to) && applications.find(({ n }) => n === first.n);
       return { says: named ? speaksOf(unnamed(named.company)) : what, asks: true };
     }
     if (Date.now() - sent > OLD_ALERT) return { says: `This is a job alert from ${longDay(localToday(new Date(sent)))}. Most of its jobs are gone by now, so I left it.` };

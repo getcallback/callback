@@ -32,7 +32,8 @@ export default async function ApplicationPage({ params, searchParams }: Props) {
   const applications = await readApplications();
   const offered = application.stage === "offer";
   (await questions()).followByHand(callbackRoot());
-  const kit = loadKit(n, callbackRoot());
+  const { withDrafts } = await agent<{ withDrafts(kit: Kit | null, root: string): Kit | null }>("gmail");
+  const kit = withDrafts(loadKit(n, callbackRoot()), callbackRoot());
   // I choose jobs by myself too. One that they did not ask for is still a choice.
   const { askedFor } = await agent<{ askedFor(ids: string[], root: string): boolean }>("prepare-best");
   const { likelyReasons } = await agent<{ likelyReasons(job: AgentJob): string[] }>("habits");

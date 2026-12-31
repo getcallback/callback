@@ -111,10 +111,10 @@ type TodayModule = {
 
 /** The follow-ups to send, each with its text, and what went out today so a slip can be taken back. */
 export async function readMessages() {
-  const [applications, { newsDue }, { loadKit }] = await Promise.all([readApplications(), agent<TodayModule>("today"), kits()]);
+  const [applications, { newsDue }, { loadKit }, { withDrafts }] = await Promise.all([readApplications(), agent<TodayModule>("today"), kits(), agent<{ withDrafts(kit: Kit | null, root: string): Kit | null }>("gmail")]);
   const today = new Date().toLocaleDateString("en-CA");
   const due = new Set(newsDue(applications));
-  return applications.filter((a) => due.has(a) || (a.stage !== "closed" && a.sent.some(({ date }) => date === today))).map((application) => ({ application, kit: loadKit(application.n, callbackRoot()) })).map(({ application, kit }) => ({ application, kit, message: due.has(application) && application.drafted ? kit?.messages?.find((message) => message.at === application.draft) ?? null : null }));
+  return applications.filter((a) => due.has(a) || (a.stage !== "closed" && a.sent.some(({ date }) => date === today))).map((application) => ({ application, kit: withDrafts(loadKit(application.n, callbackRoot()), callbackRoot()) })).map(({ application, kit }) => ({ application, kit, message: due.has(application) && application.drafted ? kit?.messages?.find((message) => message.at === application.draft) ?? null : null }));
 }
 
 /** What they keep for later waits on Jobs, so Today is silent about it until its post is about to close. With no other good job left, it is still better than nothing to do. */

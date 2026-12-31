@@ -4,9 +4,10 @@
  * Only a task marked `web` in models.mjs may search the internet, and such a task must never be given the user's CV or notes.
  */
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { clockAt } from '../web/src/lib/applications.mjs';
 import { dayWords } from '../web/src/lib/interviews/words.mjs';
 import { claudeEnv, fableNow, notRefused, setFableAway, setOld, setRefused } from './account.mjs';
@@ -223,6 +224,60 @@ async function askUntilRight({ task, fable, system, systemFile, prompt, schema, 
     }
   }
   throw problem;
+}
+
+/** What a tool of a connection can do that nothing here ever needs. The hook refuses it too, and this way Claude is not even told of it. */
+const NEVER = ['send_message', 'reply', 'forward', 'trash_message', 'trash_thread', 'delete_draft', 'mark_message_spam', 'mark_thread_spam'];
+const ONLY_MINE = fileURLToPath(new URL('./only-mine.mjs', import.meta.url));
+
+/**
+ * Use one tool of a connection the person switched on at Claude, once for each of `inputs`, and give back what each brought, in their order. A null is one that did not work.
+ * Claude is told nothing but the numbers of the inputs, `only-mine.mjs` puts in the rest, and it ends after one turn. So what comes back, such as an email, is never read by Claude here, and cannot make it do anything.
+ * @param {{ server: string, tool: string, inputs: object[], others?: string[], onServers?: (names: string[]) => void, extra?: string[], spawnFn?: typeof spawn, reach?: () => Promise<boolean> }} request `server`: as Claude Code writes it, `claude_ai_Gmail`. `others`: the connections that stay shut. `onServers`: is told which there are. `extra`: more options, for a test
+ */
+export async function pressTool({ server, tool, inputs, others = [], onServers = () => {}, extra = [], spawnFn, reach = spawnFn && (async () => true) }) {
+  const { model, effort, timeoutMs } = modelFor('press_tool');
+  const name = `mcp__${server}__${tool}`;
+  const got = inputs.map(() => null);
+  // Claude can leave one out, so what is missing is asked for once more.
+  for (let attempt = 0; attempt < 2 && got.includes(null); attempt += 1) {
+    const left = got.flatMap((one, at) => (one === null ? [at] : []));
+    const file = privateFile(JSON.stringify({ tool: name, inputs }));
+    const quoted = [process.execPath, ONLY_MINE, file].map((part) => `"${part.replaceAll('\\', '/')}"`).join(' ');
+    const args = ['-p', '--model', model, '--effort', effort, '--output-format', 'stream-json', '--verbose', '--max-turns', '1', '--tools', '', '--setting-sources', '', '--settings', JSON.stringify({ hooks: { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: quoted }] }] } }),
+      '--permission-mode', 'dontAsk', '--allowedTools', name, '--disallowedTools', [...NEVER.map((one) => `mcp__${server}__${one}`), ...others.map((one) => `mcp__${one}`)].join(','), '--disable-slash-commands', '--no-session-persistence', ...extra];
+    // Without the first, it begins before the connections are there. The second lets a long email through.
+    const env = { ...claudeEnv(), MCP_CONNECTION_NONBLOCKING: '0', MAX_MCP_OUTPUT_TOKENS: '100000', CLAUDE_CODE_DISABLE_ATTACHMENTS: '1' };
+    let started;
+    let ended = 'failed';
+    let result;
+    try {
+      const { code, out, err } = await whileOnline((signal) => { started = Date.now(); return runCli(args, `Call the tool ${tool} ${left.length === 1 ? 'once' : `${left.length} times, side by side in one go`}. As its first field give ${left.map((at) => `"${at + 1}"`).join(', then ')}, and give no other field. Say nothing.`, { env, timeoutMs, signal, spawnFn }); }, { reach });
+      const steps = out.split('\n').flatMap((line) => { try { return [JSON.parse(line)]; } catch { return []; } });
+      result = steps.findLast(({ type }) => type === 'result');
+      const start = steps.find(({ type, subtype }) => type === 'system' && subtype === 'init');
+      if (start) onServers((start.mcp_servers ?? []).map((one) => one.name.replace(/[^\w-]/g, '_')));
+      if (start && !start.tools?.includes(name)) throw Object.assign(new Error(`Claude does not have ${tool} of ${server} now.`), { unconnected: true });
+      const parts = (type) => steps.filter((step) => step.type === type && Array.isArray(step.message?.content)).flatMap(({ message }) => message.content);
+      const asked = new Map(parts('assistant').filter(({ type }) => type === 'tool_use').map(({ id, input }) => [id, Number(Object.values(input ?? {})[0]) - 1]));
+      const answers = parts('user').filter(({ type, is_error }) => type === 'tool_result' && !is_error);
+      if (answers.length && !existsSync(`${file}.asked`)) throw new Error('This computer does not let me hold Claude to what I asked for, so I left your email alone. Its owner may have switched off hooks for Claude Code.');
+      for (const { tool_use_id, content } of answers) if (asked.get(tool_use_id) in got) got[asked.get(tool_use_id)] = typeof content === 'string' ? content : content.map(({ text = '' }) => text).join('');
+      if (answers.length) { ended = 'answered'; notRefused(); continue; }
+      const text = String(result?.result ?? result?.errors?.join('; ') ?? err).trim();
+      if (isLimitMessage(text)) throw new ClaudeLimitError(text);
+      if (result?.is_error !== false && result?.subtype !== 'error_max_turns') throw claudeProblem(text || `exit code ${code}`);
+    } catch (err) {
+      ended = endOf(err);
+      if (err.signedOut) await setRefused();
+      if (err.old) await setOld();
+      throw err;
+    } finally {
+      if (started) noteCall({ task: 'press_tool', model, started, ended, result });
+      rmSync(path.dirname(file), { recursive: true, force: true });
+    }
+  }
+  return got;
 }
 
 /** Run `work` over `items`, `size` at a time. Starts nothing new after a failure. */

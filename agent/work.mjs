@@ -48,6 +48,7 @@ export const KINDS = Object.freeze({
   add: 'Add a job',
   alert: 'Read a job alert',
   mail: 'Read the emails you saved',
+  gmail: 'Look for answers in your Gmail',
   reread: 'Read a job I left out',
   prepare: 'Get an application ready',
   evaluate: 'Study the job',
@@ -88,11 +89,11 @@ export const countIn = (line, say, step) => (text) => {
 const WITHOUT_CLAUDE = /^(links|mail|outcome|contact|backup|restore)$/;
 /** What goes on when only this model is used up. A kind in neither needs both. The message that `people` ends with still waits for Opus, and what `morning` learns last is left for the next one. */
 export const WITHOUT = {
-  Opus: /^(look|morning|find|read|again|reread|wider|add|alert|people|research|pay)$/,
-  Sonnet: /^(cv|review|letter|message|ask|reply|plan|test|check|offer|reason|weigh|settle|profiles|talk|lines|work|shortlist)$/,
+  Opus: /^(look|morning|find|read|again|reread|wider|add|alert|people|research|pay|gmail)$/,
+  Sonnet: /^(cv|review|letter|message|ask|reply|plan|test|check|offer|reason|weigh|settle|profiles|talk|lines|work|shortlist|gmail)$/,
 };
 /** What goes on once they have signed: what others wait for, the new start, and their own files. The rest looks for jobs or gets one ready. */
-const AFTER_SIGNING = /^(message|ask|reply|offer|outcome|settle|contact|backup|restore)$/;
+const AFTER_SIGNING = /^(message|ask|reply|offer|outcome|settle|contact|backup|restore|gmail)$/;
 const LIVE = /^(queued|running|waiting)$/;
 
 /** This work is running now, so it cannot take a new instruction. */

@@ -1,124 +1,57 @@
-import fs from "node:fs";
-import { agent } from "@/lib/agent/server";
+import { agent, lookNow } from "@/lib/agent/server";
 import { callbackRoot } from "@/lib/callback";
-import { atomicWrite } from "@/lib/core/safe-write";
 import { parseFollowupId } from "@/lib/followup-id.mjs";
-import { followupsLogPath, withFollowupsWrite, followupsWriteError } from "@/lib/followups-server";
 import { readJsonObject } from "@/lib/json-body";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const CHANNELS = ["Email", "LinkedIn", "Phone", "Other"];
+type Sent = { noteSent(sent: { row: number; n: string | null; company: string; title: string; channel: string; name: string; message: string | null }, root: string): Promise<number>; takeBack(num: number, n: string | null, root: string): Promise<boolean> };
 
-/** One cell: a line break or a bar in it would break the table. What they wrote in `notes` is never cut. */
-function cell(v: unknown, max?: number): string {
-  const s = String(v ?? "")
-    .replace(/[\r\n]+/g, " ")
-    .replace(/\|/g, "/")
-    .trim();
-  return max ? s.slice(0, max) : s;
+const no = (error: string, status = 400) => Response.json({ error }, { status });
+const words = (value: unknown) => (typeof value === "string" ? value : "");
+const reportOf = (n: unknown) => (typeof n === "string" && /^\d{1,6}$/.test(n) ? n : null);
+
+/** The list is busy only for a moment, so that is no failure. */
+async function failed(err: unknown) {
+  const { whyUnsaved } = await agent<{ whyUnsaved(err: unknown): string | null }>("kits");
+  const { busy, message } = err as Error & { busy?: boolean };
+  return Response.json({ error: whyUnsaved(err) ?? message }, busy ? { status: 409, headers: { "Retry-After": "1" } } : { status: 500 });
 }
 
-const TABLE_HEADER = "| num | appNum | date | company | role | channel | contact | notes |\n|---|---|---|---|---|---|---|---|\n";
-
-/** What they promised is kept by the message that has it, and owed again when they take that message back. The line in the log stands whatever comes of this. `n`: the application. */
-async function keepPromises(n: unknown, line: number, message: unknown) {
-  if (typeof n !== "string" || !/^\d{1,6}$/.test(n)) return;
-  try {
-    (await agent<{ wentOut(n: string, line: number, at: string | null, root: string): void }>("reply")).wentOut(n, line, typeof message === "string" ? message : null, callbackRoot());
-  } catch (err) {
-    console.error("What they promised was not marked:", err);
-  }
-}
-
-// One row more in data/follow-ups.md, in the columns that engine/followup-cadence.mjs reads.
+/** They sent a message. */
 export async function POST(req: Request) {
-  const body = await readJsonObject<{
-    appNum?: string | number;
-    company?: string;
-    role?: string;
-    channel?: string;
-    notes?: string;
-    n?: string;
-    message?: string;
-  }>(req);
-  if (!body) return Response.json({ error: "bad json" }, { status: 400 });
-
-  const appNum = parseFollowupId(body.appNum);
-  if (appNum === null) {
-    return Response.json({ error: "appNum (application #) required" }, { status: 400 });
-  }
-  const company = cell(body.company, 80);
-  if (!company) return Response.json({ error: "company required" }, { status: 400 });
-
-  // Anything but a string would throw in .trim() and answer 500.
-  if (body.channel != null && typeof body.channel !== "string") {
-    return Response.json({ error: "channel must be a string" }, { status: 400 });
-  }
-  const rawChannel = (body.channel ?? "Other").trim();
-  const channel = CHANNELS.find((c) => c.toLowerCase() === rawChannel.toLowerCase());
-  if (!channel) {
-    return Response.json({ error: `channel must be one of: ${CHANNELS.join(", ")}` }, { status: 400 });
-  }
-  const role = cell(body.role, 80);
-  const notes = cell(body.notes);
-
-  const file = followupsLogPath();
+  const body = await readJsonObject<{ appNum?: unknown; company?: unknown; role?: unknown; channel?: unknown; notes?: unknown; n?: unknown; message?: unknown }>(req);
+  if (!body) return no("bad json");
+  const row = parseFollowupId(body.appNum);
+  if (row === null) return no("appNum (application #) required");
+  const company = words(body.company).trim();
+  if (!company) return no("company required");
+  if (body.channel != null && typeof body.channel !== "string") return no("channel must be a string");
+  const channel = CHANNELS.find((one) => one.toLowerCase() === words(body.channel ?? "Other").trim().toLowerCase());
+  if (!channel) return no(`channel must be one of: ${CHANNELS.join(", ")}`);
   try {
-    const num = await withFollowupsWrite(file, () => {
-      const existing = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "# Follow-ups\n\n";
-
-      // A line written as a bullet has no number.
-      let maxNum = 0;
-      let hasHeader = false;
-      for (const line of existing.split("\n")) {
-        if (!line.startsWith("|")) continue;
-        const first = line.split("|")[1]?.trim() ?? "";
-        // A file can say "#" where this writes "num".
-        if (/^(num|#)$/i.test(first)) hasHeader = true;
-        const n = Number.parseInt(first, 10);
-        if (Number.isInteger(n) && n > maxNum) maxNum = n;
-      }
-      const num = maxNum + 1;
-
-      let out = "";
-      // Without this the row would stand on the last line of a file that does not end in a line break.
-      if (existing && !existing.endsWith("\n")) out += "\n";
-      if (!hasHeader) out += TABLE_HEADER;
-      out += `| ${num} | ${appNum} | ${new Date().toLocaleDateString("en-CA")} | ${company} | ${role} | ${channel} |  | ${notes} |\n`;
-      atomicWrite(file, existing + out);
-      return num;
-    });
-    if (body.message) await keepPromises(body.n, num, body.message);
+    const { noteSent } = await agent<Sent>("sent");
+    const num = await noteSent({ row, n: reportOf(body.n), company, title: words(body.role), channel, name: words(body.notes), message: words(body.message) || null }, callbackRoot());
+    await lookNow();
     return Response.json({ ok: true, num });
-  } catch (e) {
-    return followupsWriteError(e, "write failed");
+  } catch (err) {
+    return failed(err);
   }
 }
 
-// Takes one row out again and leaves every other byte as it is. A bullet has no number, so it stays.
+/** They did not send it after all. */
 export async function DELETE(req: Request) {
-  const body = await readJsonObject<{ num?: string | number; n?: string }>(req);
-  if (!body) return Response.json({ error: "bad json" }, { status: 400 });
+  const body = await readJsonObject<{ num?: unknown; n?: unknown }>(req);
+  if (!body) return no("bad json");
   const num = parseFollowupId(body.num);
-  if (num === null) return Response.json({ error: "num required" }, { status: 400 });
-
-  const file = followupsLogPath();
-  const gone = () => Response.json({ error: "That one is already gone. Reload the page." }, { status: 404 });
-  if (!fs.existsSync(file)) return gone();
+  if (num === null) return no("num required");
   try {
-    const done = await withFollowupsWrite(file, () => {
-      const lines = fs.readFileSync(file, "utf8").split("\n");
-      const idx = lines.findIndex((line) => new RegExp(`^\\|\\s*0*${num}\\s*\\|`).test(line));
-      if (idx < 0) return gone();
-      lines.splice(idx, 1);
-      atomicWrite(file, lines.join("\n"));
-      return Response.json({ ok: true, num });
-    });
-    if (done.ok) await keepPromises(body.n, num, null);
-    return done;
-  } catch (e) {
-    return followupsWriteError(e, "delete failed");
+    if (!(await (await agent<Sent>("sent")).takeBack(num, reportOf(body.n), callbackRoot()))) return no("That one is already gone. Reload the page.", 404);
+    await lookNow();
+    return Response.json({ ok: true, num });
+  } catch (err) {
+    return failed(err);
   }
 }

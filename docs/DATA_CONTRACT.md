@@ -26,6 +26,7 @@ What you wrote, and what Callback found or made for you. The same list, as code,
 | `data/cache/*` | Answers kept to save a second request. Safe to delete |
 | `data/pdf-index.tsv` | Which PDF belongs to which report |
 | `data/alerts/*` | The job alert emails you gave Callback, one file each: the jobs it names and what came of each. The words of the email are kept only until they are read, and the file goes when you add another alert and this one is 30 days old |
+| `data/gmail.json` | Whether Callback looks in your Gmail and since when, the number of each email it has seen, and one line for what it found from companies where you applied. The words of an email are in it only while it waits for you to say which application it is about. No password and no key is kept anywhere |
 | `data/mail-folder.json` | The folder you chose for the emails you save, if you chose one, and the name of each file Callback read there with what it was. The words of an email are not in it, and the folder itself is never changed |
 | `data/offers/*` | Offers and contracts you received, and the notes on them |
 | `data/outcomes/*` | What happened to each application, with the CV that was sent and the saved post |

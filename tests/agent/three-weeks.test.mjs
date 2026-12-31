@@ -236,7 +236,7 @@ test('three weeks: she decides what is hers, I do the rest, and most days need l
   assert.equal(new Set(alerts.map(([, text]) => text)).size, alerts.length, 'and never the same one');
   const opens = (words) => alerts.find(([, text]) => text.startsWith(words))?.[2];
   assert.deepEqual([opens('Saltmarsh interviews you tomorrow'), opens('Saltmarsh interviews you today'), opens('One new job is ready')], ['/interviews?application=4&round=manager', '/applications/4#next', '/'], 'an alert opens what it is about: a practice of the round they are invited to, then the interview, and otherwise Today');
-  assert.ok(asked.length <= 12, `${asked.length} questions`);
+  assert.ok(asked.length <= 13, `${asked.length} questions`);
   const back = days.find((d) => d.day === AWAY[1] + 1);
   assert.match(back.away.title, /^You were away for 8 days/);
   assert.ok(back.questions.length <= 3);

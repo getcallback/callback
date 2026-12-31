@@ -17,6 +17,7 @@ export const LEAST_CLAUDE_CODE = '2.1.354';
 
 const TASKS = Object.freeze({
   sort_titles: { model: MODELS.haiku, effort: 'low', timeoutMs: 120_000 },
+  press_tool: { model: MODELS.haiku, effort: 'low', timeoutMs: 120_000 },
   match_answers: { model: MODELS.sonnet, effort: 'low', timeoutMs: 120_000 },
   read_form: { model: MODELS.sonnet, effort: 'low', timeoutMs: 180_000 },
   drive_form: { model: MODELS.sonnet, effort: 'low', timeoutMs: 90_000 },

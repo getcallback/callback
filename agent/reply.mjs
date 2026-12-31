@@ -260,10 +260,10 @@ const without = ({ replies = [], messages = [] }, at) => ({ replies: replies.fil
 
 /**
  * Read what they wrote and keep it, so the page can show it at once. Then draft the answer, when they wait for one.
- * @param {{ text: string, call?: boolean, wrong?: string, instead?: string, real?: boolean }} input `instead`: the reading this one replaces. `call`: `text` is their notes of a phone call. What to write after it waits until they have saved what was agreed. `auto`: it comes from the folder where they save emails, so nobody has looked at it. `sure`: its sender is surely the company
+ * @param {{ text: string, call?: boolean, wrong?: string, instead?: string, real?: boolean }} input `instead`: the reading this one replaces. `call`: `text` is their notes of a phone call. What to write after it waits until they have saved what was agreed. `auto`: it comes from the folder where they save emails, so nobody has looked at it. `sure`: its sender is surely the company. `mail`: where it is in their Gmail
  * @returns {Promise<{ no: true } | undefined>} `no`: it was a clear no that nobody has seen, and it is saved
  */
-export async function answerReply(n, kit, step, { text: received, call = false, wrong, instead, real, auto = false, sure = !auto }, ask = askClaude) {
+export async function answerReply(n, kit, step, { text: received, call = false, wrong, instead, real, auto = false, sure = !auto, mail = kit.replies?.find(({ at }) => at === instead)?.mail }, ask = askClaude) {
   if (!received?.trim()) throw new Error(call ? 'Write down what they said first.' : 'Paste what they wrote first.');
   if (received.trim().length > MAX_CV_SOURCE_CHARS) throw new Error(TOO_LONG);
   if (real) markScam(n, instead, { scam: false }); // their word holds, even when I cannot read it again now
@@ -279,7 +279,7 @@ export async function answerReply(n, kit, step, { text: received, call = false, 
   const reply = again ?? await readReply({ company: kit.company, title: kit.title, status, received, call, wrong, real, kit, ask });
   // The name of the company is easy to write above an email, so a no from an address I do not know waits for their word.
   if (reply.kind === 'rejection' && !reply.scam && !sure) reply.unsure = true;
-  if (!again) saveKit(n, (now) => { const { replies, messages } = without(now, instead); return { company: kit.company, title: kit.title, job_id: kit.job_id, replies: [{ ...reply, logged: sent.length }, ...replies.filter(({ text: before }) => before !== reply.text)], messages }; });
+  if (!again) saveKit(n, (now) => { const { replies, messages } = without(now, instead); return { company: kit.company, title: kit.title, job_id: kit.job_id, replies: [{ ...reply, ...(mail && { mail }), logged: sent.length }, ...replies.filter(({ text: before }) => before !== reply.text)], messages }; });
   if (reply.unsure) return;
   if (reply.clear && !wrong && !real && !(reply.dated < applied) && /^(applied|responded|assessment|interview)$/i.test(status)) return await saveNo(n, reply.at, status) && auto ? { no: true } : undefined;
   if (reply.call) return;
