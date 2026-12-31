@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { awardsForRoom, buildCv, changesWork, countedThere, cvPayload, cvSchema, draftFiles, factFixes, headlineProblem, isMade, joined, largerType, longHeadline, lookOf, mixed, notProven, overTwoLines, publishCv, roomFor, roomForMore, saidInAnswer, saidTwice, sameNeeds, sameOpening, toldAfter, unheldTitles, withLinks, unproven, unprovenVerbs, whyNoCv, withAwards, withoutLines, withoutLong, withTold, workLeft, writeCv, yearsOfTools } from '../../agent/cv.mjs';
-import { unknownName } from '../../agent/grounding.mjs';
+import { newNames, unknownName } from '../../agent/grounding.mjs';
 import { firstCv, sectionOrder, withDates } from '../../agent/grow.mjs';
 import { approvedCv, pagesFor, pagesOf } from '../../agent/person.mjs';
 import { datedJob, goesOn, jobsOf, pageText } from '../../agent/cv-text.mjs';
@@ -60,6 +60,7 @@ test('the name of a line of work that their history shows is no new claim', () =
   assert.deepEqual(check(`# Work\n- ${lines.replaceAll('. ', '\n- ')}`), [null, []]);
   assert.deepEqual(check('# Work\n- Built the seating plan of a theatre')[1], ['Fintech', 'Insurance', 'On-call'], 'without a line that shows it, it is theirs to check');
   assert.deepEqual([unknownName(['Fields: Fintech, Insurance'], lines), Boolean(unknownName(['Fields: Fintech, Insurance'], 'Built a seating plan'))], [null, true]);
+  assert.deepEqual(['Built question answering with LangChain and GPT models', 'Wrote the tests with ChatGPT'].map((own) => newNames('I built an AI assistant', own)), [[], ['AI']], 'who builds with models works in AI, and who only used one is asked');
 });
 
 test('a CV cannot claim a rank, an employer, a tool, a project or a clearance their history lacks', () => {
