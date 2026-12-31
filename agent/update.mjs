@@ -95,8 +95,9 @@ const head = (title) => `<!doctype html><html lang="en"><meta charset="utf-8"><m
 <style>:root{color-scheme:light dark}html{background:light-dark(#fff,#1f1f1f);color:light-dark(#1c1c1e,#f2f2f2);font:16px/1.5 -apple-system,system-ui}main{max-width:36rem;margin:20vh auto 0;padding:0 1.25rem}h1{margin:0;font-size:28px;line-height:1.25;text-wrap:balance}p{margin:12px 0 0;text-wrap:pretty}.quiet{color:light-dark(#5e5e62,#a9a9ad)}#doing{margin-top:24px;font-weight:500}#time{margin-top:4px;font-size:13px;font-variant-numeric:tabular-nums}
 #doing::before{content:"";display:inline-block;width:8px;height:8px;margin-right:8px;border-radius:50%;background:light-dark(#0f5f47,#8fd3b6);vertical-align:1px;animation:breathe 1.8s ease-in-out infinite}@keyframes breathe{50%{opacity:.35}}@media(prefers-reduced-motion:reduce){#doing::before{animation:none}}</style>`;
 const pageOf = ({ back, began, was }) => `${head(back ? 'Going back to the version before' : 'Getting the new version')}
-<main><h1>${back ? 'I am going back to the version before' : 'I am getting the new version'}</h1><p class="quiet">This takes a few minutes, and your files stay as they are. Leave this page open. It brings you back to Callback when I am done.</p><p id="doing" role="status"></p><p id="time" class="quiet"></p></main>
+<main data-was="${was}" data-began="${Date.parse(began)}"><h1>${back ? 'I am going back to the version before' : 'I am getting the new version'}</h1><p class="quiet">This takes a few minutes, and your files stay as they are. Leave this page open. It brings you back to Callback when I am done.</p><p id="doing" role="status"></p><p id="time" class="quiet"></p></main>
 <script>
+const { was, began } = document.querySelector('main').dataset;
 document.documentElement.style.colorScheme = new URLSearchParams(location.search).get('look') ?? '';
 const go = (app) => location.replace(app + location.pathname + location.search); // the app knows this name too, and goes on from there (web/src/lib/updating.mjs)
 const say = (id, words) => { const at = document.getElementById(id); if (at.textContent !== words) at.textContent = words; };
@@ -108,8 +109,8 @@ const look = async () => {
   if (now?.ended) return now.app && now.leads ? go(now.app) : location.reload();
   if (now) say('doing', now.doing);
   // Whoever answers here is gone, as after a restart of the computer. The app can tell what came of it.
-  if (missed > 5 && await fetch(${JSON.stringify(was)}, { mode: 'no-cors' }).then(() => true, () => false)) return go(${JSON.stringify(was)});
-  const seconds = Math.max(0, Math.round((Date.now() - ${Date.parse(began)}) / 1000));
+  if (missed > 5 && await fetch(was, { mode: 'no-cors' }).then(() => true, () => false)) return go(was);
+  const seconds = Math.max(0, Math.round((Date.now() - began) / 1000));
   say('time', (seconds > 59 ? many(Math.floor(seconds / 60), 'minute') + ' ' : '') + many(seconds % 60, 'second') + ' so far');
   setTimeout(look, 1000);
 };
