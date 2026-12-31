@@ -1547,6 +1547,7 @@ export async function answerQuestion(id, given, root = getCallbackRoot()) {
   if (!entry) throw new Error('That question is no longer open.');
   const { q } = entry;
   const answer = answerTo(q, given);
+  // Used first, then kept: if Callback stops in between, the question is open and is asked again. The other way round, an answer would stand that nothing goes by.
   const use = async (now) => {
     const undo = await KINDS[q.kind].keep(q.to, now, root);
     change(root, (state) => { state[id] = { ...state[id], q, answer: now, undo: undo ?? {} }; });
