@@ -24,7 +24,7 @@ jobs:
     # freeze now and then (actions/runner-images#15596). Those with macOS 15 come soonest. Back to `matrix.os` when GitHub takes them away.
     # When none of them comes for fifteen minutes, GitHub stops the job without a log, and start-again.yml starts it again.
     runs-on: ${{ matrix.os == 'macos-latest' && 'macos-15-intel' || matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45 # only ends a run that hangs: a slow Mac needs up to 32
     defaults:
       run:
         shell: bash
