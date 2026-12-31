@@ -329,8 +329,8 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
       await page.getByText("I found a job board with 3 open jobs. Is it theirs?").first().waitFor();
       await page.locator("[data-row]").filter({ hasText: "Saltmarsh" }).first().click();
       await page.getByRole("heading", { name: "Saltmarsh", level: 2 }).waitFor();
-      await page.waitForLoadState("networkidle");
-      assert.deepEqual([asked, new URL(page.url()).searchParams.has("look")], [["Fernhill"], false]);
+      await page.waitForURL((at) => !at.searchParams.has("look")); // the address follows a moment after the press
+      assert.deepEqual(asked, ["Fernhill"]);
     } finally {
       await page.close();
     }

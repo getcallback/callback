@@ -223,7 +223,6 @@ function Watch({ company, watched: loaded, unchecked }: { company: string; watch
   const [board, setBoard] = useState<{ url: string; jobs: number } | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  // They said yes to it on Today already, so nobody presses the same thing twice.
   const ask = async (write: boolean) => {
     setBusy(true);
     setProblem(null);
