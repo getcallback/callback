@@ -532,7 +532,7 @@ test('the short exercise waits for a day when nobody waits for them, and "Not to
   rmSync(path.join(root, 'data/questions.json'));
   const sent = [application({ stage: 'applied', status: 'Applied', applied: '2026-03-01', due: '2026-03-04', message: { purpose: 'follow_up', on: '2026-03-04', why: 'x' } })];
   const other = todayNow({ applications: sent, jobs: [] }, root, { now: Date.parse('2026-03-04T12:00:00') });
-  assert.deepEqual([other.questions.map(({ kind }) => kind), other.exercise], [['voice'], null], 'nor for any other answer and for twenty minutes');
+  assert.deepEqual([other.questions.map(({ kind }) => kind), other.exercise], [['gmail', 'voice'], null], 'nor for any other answer and for twenty minutes');
   const { title, why, minutes } = on('2026-03-04');
   assert.deepEqual([title, minutes], ['Saying the result first', 20]);
   assert.match(why, /^It was weak in your practice on Sunday,? 1 March/);

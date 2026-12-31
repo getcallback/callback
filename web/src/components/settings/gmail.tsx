@@ -45,7 +45,7 @@ function Waiting({ page, onConnected, onCancel }: { page: string; onConnected: (
         <li>On the page that opened, press <span className="font-medium">Connect</span>.</li>
         <li>Choose your Gmail, and say yes to what Google asks.</li>
       </ol>
-      <p role="status" className="at-work text-sm">I notice it by myself, and then I begin.</p>
+      <p data-said className="at-work text-sm">I notice it by myself, and then I begin.</p>
       {email && <p className="text-sm text-quiet">The page has to show the Claude account that I use, {email}.</p>}
       {long && <Note title="Nothing has come yet.">If the page shows another Claude account, sign out there and in with this one. If it says Request where Connect should be, the company that pays for this Claude decides, so save emails in a folder for me instead.</Note>}
       <div className="flex flex-wrap gap-2">
@@ -95,11 +95,11 @@ export function Gmail({ gmail: { on, away, looked, more, asks, read, connect }, 
       </ul>
       {isNew && (waiting ? <Waiting page={connect} onConnected={begin} onCancel={() => setWaiting(false)} /> : <div className="flex flex-wrap gap-2">{connectIt}{on && <Button variant="ghost" disabled={busy} onClick={() => save({ on: false }, "I look in your Gmail no longer.")}>Stop looking there</Button>}</div>)}
       {problem && <Note kind="problem" title={problem} />}
-      {on && !away && (
-        <p role="status" className="text-sm">{looking ? <span className="at-work">{looked ? "I am looking now." : "I am looking for the first time. That takes about a minute."}</span>
+      <p role="status" className="text-sm empty:hidden">
+        {!on || away ? null : looking ? <span className="at-work">{looked ? "I am looking now." : "I am looking for the first time. That takes about a minute."}</span>
           : work?.status === "waiting" ? "I look as soon as Claude is there again."
-          : when ? <span suppressHydrationWarning>Last look: {when}. {more ? `${more === 1 ? "One more email waits" : `${more} more emails wait`} for my next look, so that a full mailbox does not use up your Claude plan.` : read.length ? "" : "No company where you applied has written to you yet."}</span> : null}</p>
-      )}
+          : when ? <span suppressHydrationWarning>Last look: {when}. {more ? `${more === 1 ? "One more email waits" : `${more} more emails wait`} for my next look, so that a full mailbox does not use up your Claude plan.` : read.length ? "" : "No company where you applied has written to you yet."}</span> : null}
+      </p>
       {on && !away && work?.status === "failed" && <Note kind="problem" title="My last look did not work.">{(work.error ?? "It stopped without saying why.").replace(/ Try again\.$/, "")} I look again by myself, two hours after it.</Note>}
       {asks.map(({ id, says, link, choices }) => (
         <section key={id} aria-label={says} className="rounded-2xl bg-page px-5 py-4 shadow-ring">
