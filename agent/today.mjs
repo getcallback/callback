@@ -16,7 +16,7 @@ import { sameCompany } from './companies.mjs';
 import { fullWords } from './full-words.mjs';
 import { exerciseNow, halfDone, listSessions } from './interview.mjs';
 import { isUnsaved, readJson, writeWhole } from './kits.mjs';
-import { newerVersion } from './newest.mjs';
+import { newsOfVersion } from './newest.mjs';
 import { readProfile } from './person.mjs';
 import { NAUKRI_ACTIVE, naukriSince } from './profiles.mjs';
 import { questionsNow, RESTS_AFTER } from './questions.mjs';
@@ -561,7 +561,7 @@ export function todayNow({ applications, jobs, schedule = null }, root = getCall
   const one = signed || pause || since || pace || ONLY_LOOKS.test(readProfile(root).narrative?.exit_story ?? '') ? null : onlyOneTalk(applications, jobs, screen, day);
   // The job it names stands under it, also after a week in which they looked past it.
   if (one?.job && !screen.list.some(({ job }) => job.id === one.job.id)) Object.assign(screen, { list: [{ job: one.job, href: `/jobs?job=${one.job.id}`, todo: null }], list_is: 'best' });
-  const newer = aside || pause ? null : newerVersion(root);
+  const newer = aside || pause ? null : newsOfVersion(root);
   const unread = unreadNow(applications, root, day, { visit });
   const copy = aside || pause || unread.some(({ button }) => button) ? null : copyDue(root, day, { visit }); // the note about a damaged file asks for a copy already
   const written = applications.some((a) => a.written || a.drafted);

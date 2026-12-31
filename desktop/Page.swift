@@ -30,6 +30,8 @@ body{height:100%;margin:0;display:grid;place-content:center;text-align:center;an
 let stopped = Bundle.main.url(forResource: "stopped", withExtension: "html").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? waiting
 
 func isOurs(_ url: URL) -> Bool { url.host == home.host && url.port == home.port }
+/// How far an update is, said by a program beside the app, which is away meanwhile (agent/update.mjs).
+func isUpdate(_ url: URL) -> Bool { url.host == home.host && url.path.hasPrefix("/update/") }
 func inSettings(_ path: String) -> Bool { path.hasPrefix("/settings") }
 /// Such as "/jobs?job=12#pay".
 func pathIn(_ url: URL) -> String { (url.path.isEmpty ? "/" : url.path) + (url.query.map { "?" + $0 } ?? "") + (url.fragment.map { "#" + $0 } ?? "") }

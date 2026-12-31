@@ -373,6 +373,11 @@ test('a near miss says whom to ask there, or the one thing that would lift it', 
   assert.deepEqual([await about('Birch'), await about('Damson')], ['The job: Engineer at Birch. They have not applied yet.', 'There is no open job there right now.'], 'the message to them speaks of that job');
   const closes = (days) => { job(root, 'Birch', 3.8, { fit, closes_on: new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10) }); return of('ask_first_person').Birch; };
   assert.deepEqual([closes(-2), closes(2)], [false, true], 'its last day has passed, so nobody is asked about it');
+  const cv = (company) => writeWhole(path.join(root, 'cv.md'), `# CV\n\n## Work Experience\n\n### ${company} -- Pune\n\n**Engineer**\n2019 - 2022\n\n- Read invoices\n`);
+  cv('Cedar');
+  assert.deepEqual([of('worked').Cedar, of('ask_first_person').Cedar, of('worked').Alder], [{ from: 2019, to: 2022 }, true, null], 'they worked there, so they can ask somebody too');
+  writeWhole(path.join(root, 'data', 'blacklist.md'), '| Company | Since | Scope | Reason |\n|---|---|---|---|\n| Cedar | 2026-01-01 | company | |\n');
+  assert.deepEqual([of('worked').Cedar, of('ask_first_person').Cedar], [null, false], 'they never want to go back there');
   const birch = list(root).find(({ company }) => company === 'Birch');
   writeFileSync(path.join(root, 'data', 'pipeline.md'), `- [x] ${birch.url} | Birch | Engineer\n`);
   assert.equal(of('ask_first_person').Birch, false, 'they passed on it');

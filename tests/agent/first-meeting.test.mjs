@@ -12,11 +12,11 @@ import { bestEmployers } from '../../agent/employers.mjs';
 import { ClaudeLimitError } from '../../agent/claude.mjs';
 import { standIn } from './stand-in.mjs';
 import { makeDemo } from '../../agent/demo.mjs';
-import { carry, firstOf, firstReady, hearing, look, keepPasses, quickPortals, reasonsAgainst, saidSince, sayPost, unlike, viewLook, wantedFirst } from '../../agent/first-look.mjs';
+import { carry, firstOf, firstReady, firstToTry, hearing, look, keepPasses, quickPortals, reasonsAgainst, saidSince, sayPost, unlike, viewLook, wantedFirst, widerPlaces } from '../../agent/first-look.mjs';
 import { jobId, loadReads, saveRead } from '../../agent/job-reads.mjs';
 import { changedBy } from '../../agent/read-jobs.mjs';
 import { loadJobs } from '../../agent/jobs.mjs';
-import { saveKit } from '../../agent/kits.mjs';
+import { saveKit, writeWhole } from '../../agent/kits.mjs';
 import { begin, change, dateJob, factsOf, liveAsTold, loadMeeting, lookFor, planDue, resumeMeeting, roomFor, saveAnswer, sayLine, settle, stopped, viewMeeting, wantOf, wishOf, writeCv } from '../../agent/first-meeting.mjs';
 import { earnsNow, noticeWords, privatePay, PROFILE_SECTIONS, profileSections, whyLooking, yearsWorked } from '../../agent/person.mjs';
 import { passedBecause } from '../../agent/corrections.mjs';
@@ -490,6 +490,55 @@ test('of the jobs that are good enough, one they said yes to is made first', () 
   const good = [{ ids: ['a'] }, { ids: ['b', 'b2'] }, { ids: ['c'] }];
   assert.deepEqual(wantedFirst(good, { posts: { b2: { want: true, ids: ['b2'] }, c: { want: false, ids: ['c'] }, d: undefined } }).map(({ ids }) => ids[0]), ['b', 'a', 'c']);
   assert.deepEqual(wantedFirst(good, {}), good);
+});
+
+test('when nothing fits where they want to work, the change that brings most jobs is offered with the number I counted, and none without one', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'wider-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const put = (name, text) => writeWhole(path.join(root, name), text);
+  const profile = (words, city = 'Pune') => put('config/profile.yml', `location:\n  country: India\n  city: ${city}\ncompensation:\n  location_flexibility: ${JSON.stringify(words)}\n`);
+  const search = (...places) => put('portals.yml', `title_filter:\n  positive: ["Backend Engineer"]\nlocation_filter:\n  allow: ${JSON.stringify(places)}\n`);
+  const day = (ago) => new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10);
+  const passed = (rows) => put('data/scan-history.tsv', ['url\tfirst_seen\tportal\ttitle\tcompany\tstatus\tlocation', ...rows.map(([company, place, status = 'skipped_location', ago = 1], i) => [`https://jobs.example.com/${i}`, day(ago), 'x', 'Backend Engineer', company, status, place].join('\t'))].join('\n'));
+  const waiting = (...rows) => put('data/pipeline.md', `## Pending\n\n${rows.map(([company, place], i) => `- [ ] https://boards.example.com/${i} | ${company} | Backend Engineer | ${place}`).join('\n')}\n`);
+  put('cv.md', CV);
+  profile('An office in Pune.');
+  search('India', 'Pune');
+  waiting(['Fernway', 'Pune, India'], ['Larkfield', 'Mumbai, India']);
+  passed([]);
+  assert.deepEqual(widerPlaces(root), { say: 'Look anywhere in India too', was: 'An office in Pune.', places: 'An office in Pune, or anywhere in India', jobs: 1 }, 'the one in Pune is no more than they have');
+
+  passed([['Tidemill', 'Remote'], ['Tidemill', 'Worldwide'], ['Quillon', 'Worldwide'], ['Oakhurst', 'Anywhere'], ['Brackley', 'Remote, United States'], ['Old Mill', 'Worldwide', 'skipped_location', 40], ['Other Work', 'Worldwide', 'skipped_title']]);
+  const remote = widerPlaces(root);
+  assert.deepEqual([remote.say, remote.places, remote.jobs], ['Look at remote jobs too', 'An office in Pune, or remote from India', 3], 'each job once, none that is closed to them, old, or of other work');
+
+  // They have said what they think of remote work, or have it already.
+  profile('An office in Pune, not remote.');
+  assert.equal(widerPlaces(root).say, 'Look anywhere in India too');
+  profile('Remote from India', '');
+  search('India', 'Worldwide', 'Global');
+  assert.deepEqual([widerPlaces(root).say, widerPlaces(root).jobs], ['Look at offices in India too', 2]);
+
+  profile('An office in Pune.');
+  search('India', 'Pune');
+  waiting();
+  passed([]);
+  assert.equal(widerPlaces(root), null, 'no number, no offer');
+  rmSync(path.join(root, 'data'), { recursive: true });
+  assert.equal(widerPlaces(root), null, 'nothing was searched yet');
+  rmSync(path.join(root, 'portals.yml'));
+  assert.equal(widerPlaces(root), null);
+});
+
+test('of two jobs about equally good, the first to be prepared is one whose form I can fill, and never a weaker one', () => {
+  const job = (id, score, url, order = score) => ({ id, ids: [id], score, url, state: 'read', trust: { verdict: 'verified' }, quality: { order, aside: false, level: 0 } });
+  const [workday, amazon] = ['https://kitebird.wd3.myworkdayjobs.com/jobs/1', 'https://www.amazon.jobs/en/jobs/1'];
+  const open = 'https://job-boards.greenhouse.io/quillstack/jobs/1';
+  const order = (jobs, meeting = {}) => firstToTry(jobs, meeting).map(({ id }) => id).join('');
+  assert.deepEqual([order([job('a', 4.4, workday), job('b', 4.3, amazon), job('c', 4.1, open)]), order([job('a', 4.4, open), job('b', 4.4, workday)])], ['cab', 'ab']);
+  assert.equal(order([job('a', 4.4, workday), job('b', 4, open, 4.4)]), 'ab', 'clearly weaker');
+  assert.equal(order([job('a', 4.4, workday), job('b', 4.3, open, 3.8)]), 'ab', 'something speaks against it');
+  assert.equal(order([job('a', 4.4, workday), job('b', 4.4, open)], { posts: { a: { want: true, ids: ['a'] } } }), 'ab', 'they asked for the other one');
 });
 
 test('the pay and the lowest are given on one page, and are kept together or not at all', async (t) => {

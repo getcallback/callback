@@ -1,15 +1,17 @@
 /**
- * Which Claude sign-in Callback uses. The accounts the user added are in data/claude-accounts.json as { active: "<config dir>", accounts: [{ dir, email }] }. No file means the CLI's own default sign-in.
+ * Which Claude sign-in Callback uses. The accounts the user added are in data/claude-accounts.json as { active: "<config dir>", accounts: [{ dir, email }] }. No file means the CLI's own default sign-in, and so does the folder "".
+ * `fine`: the addresses of a place of work that they said yes to.
  * The demo sets `shown_as`, so a screenshot never shows a real address.
  */
 import { execFile } from 'node:child_process';
-import { existsSync, readdirSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import { short, TERMINAL, WIN, withFolders } from '../engine/lib/computer.mjs';
+import { OURS, short, TERMINAL, WIN, withFolders } from '../engine/lib/computer.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { readJson, writeWhole } from './kits.mjs';
 import { LEAST_CLAUDE_CODE } from './models.mjs';
+import { isFreeMail } from './signs.mjs';
 
 function accountsFile(root = getCallbackRoot()) {
   return path.join(root, 'data', 'claude-accounts.json');
@@ -18,15 +20,52 @@ function accountsFile(root = getCallbackRoot()) {
 export function readAccounts(root) {
   const parsed = readJson(accountsFile(root)) ?? {};
   const accounts = Array.isArray(parsed.accounts) ? parsed.accounts.filter((a) => typeof a?.dir === 'string') : [];
-  return { active: accounts.some((a) => a.dir === parsed.active) ? parsed.active : null, accounts, ...(parsed.shown_as && { shown_as: parsed.shown_as }) };
+  return { active: accounts.some((a) => a.dir === parsed.active) ? parsed.active : null, accounts, fine: Array.isArray(parsed.fine) ? parsed.fine : [], ...(parsed.shown_as && { shown_as: parsed.shown_as }) };
 }
 
 /** Only a sign-in that is already on the list can be chosen. */
 export function switchAccount(dir, root) {
   const saved = readAccounts(root);
   if (!saved.accounts.some((a) => a.dir === dir)) return false;
-  writeWhole(accountsFile(root), `${JSON.stringify({ ...saved, active: dir }, null, 2)}\n`);
+  keep({ ...saved, active: dir }, root);
   return true;
+}
+const keep = (accounts, root) => writeWhole(accountsFile(root), `${JSON.stringify(accounts, null, 2)}\n`);
+
+/** They are all right with the account of their work, so I do not ask about it again. */
+export function sayFine(email, root) {
+  const saved = readAccounts(root);
+  keep({ ...saved, fine: [...new Set([...saved.fine, email])] }, root);
+}
+
+/**
+ * A new folder for one more sign-in, so that the one their Terminal uses stays as it is. It lies in .callback and not with their files, because a copy of those must not hold a key to their Claude.
+ * Null when a terminal has set the folder, because that one wins.
+ */
+export function roomForAnother(ours = OURS) {
+  if (process.env.CLAUDE_CONFIG_DIR?.trim()) return null;
+  mkdirSync(ours, { recursive: true });
+  for (let n = 1; ; n += 1) {
+    const dir = path.join(ours, `claude-${n}`);
+    try { mkdirSync(dir, { mode: 0o700 }); return dir; } catch (err) { if (err.code !== 'EEXIST') throw err; }
+  }
+}
+/** Uses that sign-in from now on. `before`: who was signed in until now, or null. The way back to them stays on the list. */
+export function addAccount(dir, email, before, root) {
+  const saved = readAccounts(root);
+  const own = before && !saved.active && !saved.accounts.some((a) => a.dir === '') ? [{ dir: '', email: before }] : [];
+  keep({ ...saved, active: dir, accounts: [...own, ...saved.accounts, { dir, email }] }, root);
+}
+
+const SCHOOL = /\.(?:edu|ac)(?:\.[a-z]{2})?$/i, ANYBODY = /@(?:me|mac|msn|hey|fastmail|web|t-online|qq|163|yandex)\.[a-z.]{2,6}$/i;
+/**
+ * Who `claude auth status` says is signed in, or null. `work`: the plan or the address looks like the one of an employer or a team, who may be able to read along. `free`: a plan without Claude Code.
+ * Nobody has shown what it prints for a free plan, so the first refusal says it too (`setRefused`).
+ */
+export function whoIn({ loggedIn, email = null, subscriptionType, planTier }) {
+  if (loggedIn !== true) return null;
+  const plan = `${subscriptionType ?? ''} ${planTier ?? ''}`;
+  return { email: email ?? 'Signed in', free: /free/i.test(plan), work: /team|enterprise/i.test(plan) || Boolean(email && !isFreeMail(email) && !ANYBODY.test(email) && !SCHOOL.test(email)) };
 }
 
 /** Anthropic's own installer for Claude Code: a command and its arguments. */
@@ -99,6 +138,8 @@ const refusedFile = (root) => path.join(root, 'data', 'claude-refused.json');
 const signInUsed = (root) => claudeEnv(process.env, root).CLAUDE_CONFIG_DIR ?? null;
 /** Whether Claude turned the sign-in in use away, which Claude Code itself does not notice. True until a call goes through or they sign in again. */
 export const wasRefused = (root = getCallbackRoot()) => { const refused = readJson(refusedFile(root)); return refused !== null && refused.dir === signInUsed(root); };
+/** And whether that was because their plan has no Claude Code in it. */
+export const lacksPlan = (root = getCallbackRoot()) => wasRefused(root) && readJson(refusedFile(root))?.no_plan === true;
 export function notRefused(root = getCallbackRoot()) {
   if (wasRefused(root) || readJson(refusedFile(root))?.version !== undefined) rmSync(refusedFile(root), { force: true });
 }
@@ -128,9 +169,9 @@ const signIn = (root) => new Promise((resolve) => {
 export const signedIn = async () => (await signIn()).on;
 
 /** Claude did not take the sign-in in use. When Claude Code still calls it good, that is kept. */
-export async function setRefused(root = getCallbackRoot()) {
+export async function setRefused(root = getCallbackRoot(), noPlan = false) {
   const { on, ends } = await signIn(root);
-  if (on) writeWhole(refusedFile(root), `${JSON.stringify({ at: new Date().toISOString(), dir: signInUsed(root), ends })}\n`);
+  if (on) writeWhole(refusedFile(root), `${JSON.stringify({ at: new Date().toISOString(), dir: signInUsed(root), ends, ...(noPlan && { no_plan: true }) })}\n`);
 }
 /** Whether they signed in again since, by hand for example. Each sign-in ends at a time of its own. */
 export async function signedInAgain(root = getCallbackRoot()) {

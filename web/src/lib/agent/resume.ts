@@ -30,13 +30,15 @@ export async function resumeWork() {
   }
 }
 
-/** One line for a page that failed: when, which one, and what kind of error. */
-export function noteFailure(page: string, error: unknown) {
-  const { name = "Error", code = "" } = error as { name?: string; code?: string };
+/** One line for a page that failed: when, which one, what kind of error, and where in our code. */
+export async function noteFailure(page: string, error: unknown) {
+  const { name = "Error", code = "", stack } = error as { name?: string; code?: string; stack?: string };
   try {
+    const { placeIn } = (await load("agent/report")) as { placeIn(stack?: string): string };
+    const place = placeIn(stack);
     const folder = path.join(callbackRoot(), "data", "work");
     mkdirSync(folder, { recursive: true });
-    appendFileSync(path.join(folder, "app.log"), `${new Date().toISOString()} ${page} ${name} ${code}\n`);
+    appendFileSync(path.join(folder, "app.log"), `${new Date().toISOString()} ${page} ${name} ${code}${place && ` ${place}`}\n`);
   } catch (err) {
     console.error("A page failed, and I could not write that down:", err);
   }

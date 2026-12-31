@@ -7,11 +7,14 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
+import { atsVendorOf } from '../engine/ats-vendor.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
+import { buildLocationFilter } from '../engine/scan.mjs';
 import { claudeEnv } from './account.mjs';
 import { addJob } from './add.mjs';
+import { searchSettings } from './boards.mjs';
 import { awayIn, claudeIsAway, inParallel } from './claude.mjs';
 import { CALLS } from './claude-calls.mjs';
 import { bestEmployers } from './employers.mjs';
@@ -24,16 +27,20 @@ import { cityName, loadJobs, viewOf } from './jobs.mjs';
 import { loadKit, readJson, readText, writeWhole } from './kits.mjs';
 import { findLogos } from './logos.mjs';
 import { whileOnline } from './online.mjs';
+import { readProfile, wherePerson } from './person.mjs';
 import { onePerCompanyFirst } from './prepare-best.mjs';
-import { changedBy, choose, nearThem, oneEach, profileNotes, readPost, waitingJobs, worthAnotherTry } from './read-jobs.mjs';
-import { KEEP_OUT } from './refused.mjs';
+import { changedBy, choose, nearThem, oneEach, profileNotes, readPost, unreadJobs, waitingJobs, worthAnotherTry } from './read-jobs.mjs';
+import { KEEP_OUT, refusesSoftware } from './refused.mjs';
 import { researchCompany } from './research.mjs';
 import { levelOf, trackOf } from './rounds.mjs';
 import { run } from './run.mjs';
 import { WORTH_APPLYING } from './score.mjs';
 import { scanList } from './sources.mjs';
+import { plus } from './timeline.mjs';
+import { followPlaces, lookingFor, passedOver } from './wishes.mjs';
 import { addWork, limitIn, listWork, startWorker, workId } from './work.mjs';
 import { waitWords } from '../web/src/lib/when-back.mjs';
+import { placeName } from '../web/src/lib/you/start.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CODE_ROOT = path.dirname(HERE);
@@ -130,8 +137,24 @@ async function readTheirs(root, step, add = addJob) {
   // They may have given me another one meanwhile.
   await change((m) => (m.door?.url === door.url && m.door.text === door.text ? { door: { ...m.door, ...read } } : null), root);
 }
+const wantedIn = ({ posts = {} }) => { const wanted = new Set(Object.values(posts).flatMap((post) => (post?.want ? post.ids ?? [] : []))); return ({ ids }) => ids.some((id) => wanted.has(id)); };
 /** Of the jobs that are good enough, the ones they said yes to on the last page come first. */
-export const wantedFirst = (good, { posts = {} }) => { const wanted = new Set(Object.values(posts).flatMap((post) => (post?.want ? post.ids ?? [] : []))); return good.toSorted((a, b) => Number(b.ids.some((id) => wanted.has(id))) - Number(a.ids.some((id) => wanted.has(id)))); };
+export const wantedFirst = (good, meeting) => { const wanted = wantedIn(meeting); return good.toSorted((a, b) => Number(wanted(b)) - Number(wanted(a))); };
+
+/** The systems that want an account before they show a form, as in web/src/lib/apply/unsupported-ats.mjs. */
+const ACCOUNT_FIRST = new Set(['workday', 'icims', 'ultipro']);
+const formIsClosed = ({ url }) => ACCOUNT_FIRST.has(atsVendorOf(url)) || Boolean(refusesSoftware(url));
+/** About equally good, on the scale of 5. */
+const NEAR = 0.3;
+/** The order I prepare them in. When the form of the best one is closed to me, one that is about as good and has a form I can fill goes first: then the first job ends with a filled-in form. Never one that is clearly weaker. */
+export function firstToTry(good, meeting) {
+  const [wanted, order] = [wantedIn(meeting), wantedFirst(good, meeting)];
+  const [top] = order;
+  if (!top || !formIsClosed(top)) return order;
+  const near = (a, b) => Math.round((a - b) * 10) / 10 <= NEAR;
+  const open = order.find((job) => !formIsClosed(job) && viewOf(job) === viewOf(top) && wanted(job) === wanted(top) && near(top.score, job.score) && near(top.quality.order, job.quality.order));
+  return open ? [open, ...order.filter((job) => job !== open)] : order;
+}
 const theirsIn = (jobs, { door }) => (door?.job ? jobs.find(({ ids }) => ids.includes(door.job)) : undefined);
 
 async function lookOnce(want, root, step, { script = runIn(lookDir(root), root), pick = choose, research = researchCompany, add } = {}) {
@@ -200,7 +223,7 @@ async function lookOnce(want, root, step, { script = runIn(lookDir(root), root),
   stage(root, 'research');
   step('Reading about the employer of the best one');
   const now = loadMeeting(root);
-  if (!now.done) await readAbout(theirsIn(loadJobs(dir), now) ?? top[0], dir, { heard: hearing(root), research });
+  if (!now.done) await readAbout(theirsIn(loadJobs(dir), now) ?? firstToTry(top, now)[0], dir, { heard: hearing(root), research });
   stage(root, 'found');
 }
 
@@ -382,9 +405,9 @@ export async function firstJob(step = () => {}, root = getCallbackRoot(), parts 
     // Their logos, for the page that shows them. A job without one shows its initial.
     // Reading about the employer of the best one begins now, and its study waits for what is left of it.
     const theirs = theirsIn(loadJobs(root, { years }), loadMeeting(root));
-    readAbout(theirs ?? wantedFirst(ranked(root, years).filter(canBeFirst), loadMeeting(root))[0], root, parts).catch((err) => console.error('research:', err));
+    readAbout(theirs ?? firstToTry(ranked(root, years).filter(canBeFirst), loadMeeting(root))[0], root, parts).catch((err) => console.error('research:', err));
     await Promise.all([readAgain(root, step), findLogos(root).catch((err) => console.error('logos:', err))]);
-    const best = wantedFirst(ranked(root, years).filter((job) => canBeFirst(job) && loadPost(job.id, root)), loadMeeting(root));
+    const best = firstToTry(ranked(root, years).filter((job) => canBeFirst(job) && loadPost(job.id, root)), loadMeeting(root));
     const good = best.filter(({ company }, i) => best.findIndex((job) => job.company === company) === i); // two to one employer read as unsure
     stage(root, 'prepare', { good: good.length });
     step(theirs ? 'Getting the one you came with ready' : 'Getting the best one ready');
@@ -403,6 +426,35 @@ export async function firstJob(step = () => {}, root = getCallbackRoot(), parts 
 function followOn(root, start = startWorker) {
   addWork({ kind: 'find', subject: 'all', input: { auto: true } }, root);
   start(root);
+}
+
+/** Posts are often gone after this many days. */
+const STILL_OPEN = 14;
+/**
+ * Nothing fits where they want to work: the one change to that which brings most jobs, and how many. They have a title of theirs, and I set them aside for their place or read others first.
+ * `places` is what they would write under You, which saves it. Null when I can count none.
+ * @returns {{ say: string, was: string, places: string, jobs: number } | null}
+ */
+export function widerPlaces(root = getCallbackRoot()) {
+  const [settings, was] = [searchSettings(root), String(readProfile(root).compensation?.location_flexibility ?? '')];
+  const { country, cities } = wherePerson(root);
+  if (!country || !was.trim() || !settings.location_filter) return null;
+  const letsIn = (filter) => { const passes = buildLocationFilter(filter); return (job) => passes(job.place, job.url, job.title, job); };
+  const [now, home, remote] = [settings.location_filter, { allow: [country] }, { allow: ['Remote', 'Worldwide', 'Anywhere'] }].map(letsIn);
+  const near = nearThem({ cities, place: was, cv: readText(path.join(root, 'cv.md')) });
+  const aside = passedOver(root, plus(localToday(), -STILL_OPEN)).filter((job) => job.why === 'skipped_location' && !now(job));
+  const unread = unreadJobs(root).filter((job) => job.place && !near(job));
+  const [land, said] = [placeName(country), was.trim().replace(/[.,;]+$/, '')];
+  const all = [
+    // What they said about it themselves stands.
+    !lookingFor(settings, root).remote && !/\bremote|\bhome\b/i.test(was) && { say: 'Look at remote jobs too', places: `${said}, or remote from ${land}`, brings: remote },
+    !/\banywhere\b/i.test(was) && { say: cities.length ? `Look anywhere in ${land} too` : `Look at offices in ${land} too`, places: `${said}, or anywhere in ${land}`, brings: (job) => home(job) && !remote(job) },
+  ].filter(Boolean).map(({ brings, ...change }) => {
+    const then = letsIn(loadYaml(followPlaces(readText(path.join(root, 'portals.yml')), was, change.places, country)).location_filter);
+    return { ...change, was, jobs: new Set([...aside.filter(then), ...unread.filter(brings)].map(({ company, title }) => `${companyKey(company)} ${title.toLowerCase()}`)).size };
+  });
+  const [most] = all.sort((a, b) => b.jobs - a.jobs);
+  return most?.jobs ? most : null;
 }
 
 /** How far I am, in true numbers, and the job once there is one. */

@@ -23,6 +23,7 @@ const ROUTES = [
   { method: "POST", path: "/api/status" },
   { method: "GET", path: "/jobs" },
   { method: "GET", path: "/favicon.ico" },
+  { method: "GET", path: "/update/a-name-nobody-was-given" }, // the way back from an update is open to who knows its name
 ];
 
 // Not fetch(): it picks its own Host and Sec-Fetch-Site.

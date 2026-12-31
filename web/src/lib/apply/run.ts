@@ -1,4 +1,5 @@
 import path from "node:path";
+import type { Browser } from "playwright-core";
 import { existsSync } from "node:fs";
 import { agent, givesAway, kits, questions, readApplications } from "@/lib/agent/server";
 import type { Kit } from "@/lib/agent/types";
@@ -14,7 +15,7 @@ import { answerIndex, copyList, fillValues, fitted, hasTheirName, matchByMeaning
 import { type Past, pastAnswers, type Used } from "./past-fields.mjs";
 import { isLetterLabel, isResumeLabel } from "./resume-label.mjs";
 import { saysSent } from "./sent-words.mjs";
-import { allowSending, blockSending, closeSession, extractCurrent, fillSession, finalizeDrivenSession, getSession, handoffSession, looksLikeApplicationForm, openSession, otherSite, readOpenPage, refusedDestination } from "./session";
+import { allowSending, blockSending, closeSession, extractCurrent, fillSession, finalizeDrivenSession, getSession, handoffSession, hiddenBrowser, looksLikeApplicationForm, openSession, otherSite, readOpenPage, refusedDestination } from "./session";
 import type { ApplyQuestion, ApplyState, Ask } from "./types";
 import { cvUploadName, letterUploadName } from "./upload-name.mjs";
 import { isUnsafeApplyUrlError } from "./url-guard.mjs";
@@ -25,13 +26,20 @@ type Run = {
   last?: { print: string; before?: Used; used: Used };
   /** The first page of the form that had their name. A name on any other one is somebody else's. */
   named?: string;
+  /** All fields of the form, as I read them ahead. */
+  asked?: string;
   /** What I knew of them when I answered the questions. */
   told?: { profile: object; answers: string };
 };
 
+/** A form that I read before they asked for it, so that opening it does not take minutes. `basis`: what my answers were made from. */
+type Ahead = { n: string; run: Run; basis: string; reading: Promise<void> };
+
 declare global {
   // eslint-disable-next-line no-var
   var __applyRuns: Map<string, Run> | undefined;
+  // eslint-disable-next-line no-var
+  var __applyAhead: Ahead | undefined;
 }
 // On globalThis like the browser sessions, so a reload of the page or of this module keeps the run.
 const RUNS: Map<string, Run> = (globalThis.__applyRuns ??= new Map());
@@ -48,6 +56,8 @@ const NOTES = ["captcha-present", "multi-step", "ai-interpreted", "unlabeled-fie
 const STEPS_OF_FILLING = ["reading", "matching", "writing", "filling"];
 
 type Fields = NonNullable<ReturnType<typeof getSession>>["fields"];
+/** All that my answers to a form hang on. The name of a box in the page itself can be another one each time. */
+const askedBy = (fields: Fields) => JSON.stringify(fields.map(({ id, label, type, required, options }) => [id, label, type, required, options]));
 /** What a page asks, to tell it from another one. */
 const printOf = (url: string, fields: Fields) => JSON.stringify([url, fields.map(({ label, type, options }) => [label, type, options])]);
 
@@ -118,12 +128,62 @@ export function readApply(n: string): ApplyState | null {
   return run.state;
 }
 
+/** Whether a form is open in a window of mine, or about to be. It goes when the app stops. */
+export const openForms = () => [...RUNS.values()].some(({ ended, state }) => !ended && state.phase !== "stopped" && !state.closed && !state.sent);
+
+const newRun = (n: string): Run => ({ n, state: { phase: "opening", site: "", questions: [], done: [], cv: { name: "", state: "waiting" }, notes: [], unanswered: null, shown: false, sent: null, closed: false, stop: null, copy: [], next: false, later: null } });
+
+/** What my answers are made from, beside their profile and the answers of the kit: those two are looked at again while a form is open (`renewApply`). */
+async function basisOf(n: string) {
+  const kit = (await kits()).loadKit(n, callbackRoot());
+  return JSON.stringify([kit?.letter, kit?.cv, kit?.cv?.json && readOwn(inRoot(kit.cv.json)), (await readApplications()).find((entry) => entry.n === n)?.row]);
+}
+
+function dropAhead() {
+  const ahead = globalThis.__applyAhead;
+  globalThis.__applyAhead = undefined;
+  if (ahead) void end(ahead.run);
+}
+
+/** They look at an application that is ready, so its form is probably next. I read it without a window, write what it asks beyond what I have, and close it. Nothing is typed there, and nothing is said when it does not work: then opening it takes as long as ever. */
+export async function readAhead(n: string) {
+  if (RUNS.has(n) || [...RUNS.values()].some((run) => getSession(run.sessionId ?? ""))) return;
+  const basis = await basisOf(n);
+  const last = globalThis.__applyAhead;
+  if (RUNS.has(n) || (last?.n === n && last.basis === basis)) return;
+  dropAhead();
+  const run = newRun(n);
+  const reading = async () => {
+    const browser = await hiddenBrowser();
+    try {
+      await read(run, n, browser);
+    } finally {
+      if (run.sessionId) await closeSession(run.sessionId);
+      await browser.close();
+    }
+  };
+  globalThis.__applyAhead = { n, run, basis, reading: reading().catch((err) => { if (!run.ended) console.error(`apply ${n}, ahead:`, err); }) };
+}
+
+/** The questions and answers of that reading, when the form still asks the same and I would still say the same. */
+async function fromAhead(n: string, fields: Fields): Promise<Run | null> {
+  const ahead = globalThis.__applyAhead;
+  if (ahead?.n !== n) return null;
+  await ahead.reading;
+  globalThis.__applyAhead = undefined;
+  const { state, asked } = ahead.run;
+  return state.phase === "ready" && !state.unanswered && asked === askedBy(fields) && ahead.basis === (await basisOf(n)) ? ahead.run : null;
+}
+
 export function openApply(n: string): ApplyState {
   const old = RUNS.get(n);
   if (old && old.state.phase !== "stopped" && !old.state.closed) return old.state;
   if (old) void end(old);
-  const run: Run = { n, state: { phase: "opening", site: "", questions: [], done: [], cv: { name: "", state: "waiting" }, notes: [], unanswered: null, shown: false, sent: null, closed: false, stop: null, copy: [], next: false, later: null } };
+  const run = newRun(n);
   RUNS.set(n, run);
+  // One form at a time. This one is waited for only when I have its questions already (`fromAhead`).
+  const ahead = globalThis.__applyAhead;
+  if (ahead && (ahead.n !== n || ["opening", "reading"].includes(ahead.run.state.phase))) dropAhead();
   void read(run, n).catch(async (err) => {
     console.error(`apply ${n}:`, err);
     const away = await whyAway(err);
@@ -133,7 +193,8 @@ export function openApply(n: string): ApplyState {
   return run.state;
 }
 
-async function read(run: Run, n: string) {
+/** `hidden`: ahead of them, in that browser. */
+async function read(run: Run, n: string, hidden?: Browser) {
   const { state } = run;
   const root = callbackRoot();
   const application = (await readApplications()).find((entry) => entry.n === n);
@@ -148,7 +209,7 @@ async function read(run: Run, n: string) {
   if (cv.startsWith(path.join(/* turbopackIgnore: true */ root, "output") + path.sep) && existsSync(cv)) run.cvPath = cv;
   state.cv = { name: run.cvPath ? cvUploadName({ fullName: profile.candidate?.full_name, role: application.title }) : "", state: run.cvPath ? "waiting" : "missing" };
 
-  const opened = await openSession(url, () => { state.phase = "reading"; });
+  const opened = await openSession(url, () => { state.phase = "reading"; }, hidden);
   if ("unsupported" in opened) return stop(run, n, refusal(opened.unsupported));
   run.sessionId = opened.id;
   if (run.ended) return closeSession(opened.id);
@@ -165,8 +226,15 @@ async function read(run: Run, n: string) {
   const at = getSession(opened.id)?.frame.url() ?? "";
   state.elsewhere = await otherSite(at, url);
   const print = printOf(at, form.fields);
-  run.last = { print, used: await answer(run, n, form.fields, print, askClaude) };
-  await leaveOutUnasked(run, n);
+  const ahead = hidden ? null : await fromAhead(n, form.fields);
+  if (ahead) {
+    state.questions = ahead.state.questions;
+    Object.assign(run, { told: ahead.told, named: ahead.named && print, last: { print, used: ahead.last!.used } });
+  } else {
+    run.asked = askedBy(form.fields);
+    run.last = { print, used: await answer(run, n, form.fields, print, askClaude) };
+  }
+  if (!hidden) await leaveOutUnasked(run, n);
   state.phase = "ready";
 }
 

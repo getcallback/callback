@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useRouter } from "@/lib/use-router";
-import { ClaudeSetup, type Account } from "@/components/settings/claude";
+import { ClaudeSetup, UseAnother, WorkAccount, type Account } from "@/components/settings/claude";
 import { askAccount } from "@/components/shell/use-account";
 import { BringBack } from "@/components/you/backup";
 import { send } from "@/components/you/post";
@@ -48,7 +48,7 @@ function pace(view: View): number | null {
 const atWork = () => [...document.querySelectorAll<HTMLElement>("[data-asks]")].filter((part) => part.contains(document.activeElement) || part.querySelector("[aria-pressed=true]") || [...part.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")].some((box) => box.value.trim())).map((part) => part.dataset.asks!);
 
 /** The first meeting: their CV, a short talk, and one job. Everything is saved by the app, so this only shows where it is. */
-export function FirstMeeting({ initial, claude, copies, rounds }: { /** The kinds of interview, for whoever has one coming. */ rounds: Rounds; initial: View; claude: Pick<Account, "installed" | "old" | "by_hand"> & { signedIn: boolean } | null; copies: Copy[] }) {
+export function FirstMeeting({ initial, claude, copies, rounds }: { /** The kinds of interview, for whoever has one coming. */ rounds: Rounds; initial: View; claude: Pick<Account, "installed" | "old" | "by_hand" | "email" | "no_plan" | "refused" | "work"> | null; copies: Copy[] }) {
   const [view, setView] = useState(initial);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -95,7 +95,7 @@ export function FirstMeeting({ initial, claude, copies, rounds }: { /** The kind
     if (!back) window.history.pushState({ ...(place.current = { meeting: to, before: meeting, depth: depth + 1 }) }, "");
     setAt(to);
   }, []);
-  const [account, setAccount] = useState<Account | null>(claude && { installed: claude.installed, old: claude.old, email: claude.signedIn ? "Signed in" : null, limits: null, accounts: [], by_hand: claude.by_hand });
+  const [account, setAccount] = useState<Account | null>(claude && { ...claude, limits: null, accounts: [] });
   // An older look that lands after a newer move would put the screen back a step.
   const moves = useRef(0);
   /** How often in a row the app did not answer. Once can be a restart. */
@@ -165,9 +165,17 @@ export function FirstMeeting({ initial, claude, copies, rounds }: { /** The kind
   if (account && !(account.installed && account.email) && view.moment !== "job") {
     return (
       <Room>
-        <Title className="text-3xl">{!account.installed ? "First, get Claude Code" : account.old ? "First, update Claude Code" : "First, sign in to Claude"}</Title>
+        <Title className="text-3xl">{!account.installed ? "First, get Claude Code" : account.old ? "First, update Claude Code" : account.no_plan ? "First, a paid Claude plan" : "First, sign in to Claude"}</Title>
         {!("questions" in view) && <p className="mt-3 text-pretty text-lg text-quiet">Then your CV and a few questions. {PROMISE}</p>}
         <div className="mt-6"><ClaudeSetup account={account} onCheck={check} /></div>
+      </Room>
+    );
+  }
+  if (account?.work && view.moment === "cv") {
+    return (
+      <Room>
+        <Title className="text-3xl">This looks like your employer&rsquo;s Claude</Title>
+        <div className="mt-6"><WorkAccount email={account.email!} place={account.by_hand.place} onCheck={check} onFine={setAccount} /></div>
       </Room>
     );
   }
@@ -177,7 +185,7 @@ export function FirstMeeting({ initial, claude, copies, rounds }: { /** The kind
   // Before the doors: the one for a job they want has the same name as this moment.
   if (view.moment === "job") return <FirstJob view={view} act={act} failed={error && (error === STOPPED ? STOPPED : "I could not load the job.")} />;
   if (isDoor(step)) return <AskDoor key={step} kind={step} door={view.door} rounds={rounds} busy={busy} error={error} act={act} onNext={(next) => { if (next) go(here(next)); }} onBack={() => go(here(view), true)} />;
-  if (!another || isWay(step)) return <GiveCv found={!another && view.found} more={another ? undefined : view.more} extra={extra} act={act} onExtra={(next) => { setGithub(next.github); setAi(next.ai); }} door={another ? null : view.door} onDoor={another ? undefined : (kind) => go(kind)} way={isWay(step) ? step : "file"} own={!another && words.trim() !== ""} busy={busy} error={error} told={told} back={copies.length > 0 && !another ? <BringBack copies={copies} /> : undefined} onTold={setTold} onWay={go} onDraft={setAt} onGive={give} onExisting={() => void on({ do: "existing", ...extra })} onCancel={another ? () => go(here(view), true) : undefined} />;
+  if (!another || isWay(step)) return <GiveCv through={!another && account?.email?.includes("@") && <UseAnother place={account.by_hand.place} onCheck={check} className="mt-2">You are signed in as <span className="[overflow-wrap:anywhere]">{account.email}</span>. Your CV goes to Claude through this account.</UseAnother>} found={!another && view.found} more={another ? undefined : view.more} extra={extra} act={act} onExtra={(next) => { setGithub(next.github); setAi(next.ai); }} door={another ? null : view.door} onDoor={another ? undefined : (kind) => go(kind)} way={isWay(step) ? step : "file"} own={!another && words.trim() !== ""} busy={busy} error={error} told={told} back={copies.length > 0 && !another ? <BringBack copies={copies} /> : undefined} onTold={setTold} onWay={go} onDraft={setAt} onGive={give} onExisting={() => void on({ do: "existing", ...extra })} onCancel={another ? () => go(here(view), true) : undefined} />;
   const shared = { view, act, busy, error };
   const anew = (way: "file" | "tell") => go(view.told ? "tell" : way);
   // Their own page as they gave it, for as long as this window has it. After that, what I read in it.

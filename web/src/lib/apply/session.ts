@@ -263,6 +263,12 @@ async function headedBrowser(): Promise<Browser> {
   return nb;
 }
 
+/** A browser without a window, to read a form before they ask for it: a new window of Chrome can take the keyboard from whatever they type in. Whoever asks for it closes it. */
+export async function hiddenBrowser(): Promise<Browser> {
+  const { chromium } = await import(/* turbopackIgnore: true */ "playwright-core");
+  return chromium.launch(await withEgressFilter({ headless: true }));
+}
+
 /** Close the browser once no session has been active for a while. */
 function scheduleIdleClose() {
   if (globalThis.__coIdleTimer) clearTimeout(globalThis.__coIdleTimer);
@@ -313,7 +319,8 @@ export function closeWhenSilent(context: BrowserContext, page: Page, every = 5_0
   look.unref();
 }
 
-export async function openSession(url: string, onPageOpen?: () => void): Promise<OpenedApplySession | UnsupportedApplySession> {
+/** `hidden`: read it there and not in a window. */
+export async function openSession(url: string, onPageOpen?: () => void, hidden?: Browser): Promise<OpenedApplySession | UnsupportedApplySession> {
   // Read apply.handoff_hosts once, before any window opens: a broken profile throws here with nothing to clean up,
   // and every later check in this session uses the same list.
   const handoffHosts = readHandoffHosts();
@@ -323,7 +330,7 @@ export async function openSession(url: string, onPageOpen?: () => void): Promise
   await assertSafeApplyUrl(url);
   prune();
   if (globalThis.__coIdleTimer) clearTimeout(globalThis.__coIdleTimer); // someone is active
-  const browser = await headedBrowser();
+  const browser = hidden ?? (await headedBrowser());
   // Not a size of our own: the page has to follow its window, or the end of the form, with Submit, is cut off on a small screen.
   const context = await browser.newContext({ viewport: null });
   await installApplyEgressGuard(context);

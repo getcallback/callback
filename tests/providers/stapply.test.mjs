@@ -85,6 +85,29 @@ await check('a job without a date is taken only from the system that gives none,
   const undated = async (system) => (await stapply.fetch({ systems: [system] }, { ...serve({ [system]: FILES.plain }), sinceMs, titleWanted })).filter((job) => !('postedAt' in job)).map(({ company }) => company);
   deepStrictEqual([await undated('ashby'), await undated('successfactors')], [[], ['Undated']]);
 });
+await check('the next day, links are not downloaded where every job was there last time, and are where anything is different', async () => {
+  const kept = new Map();
+  const idCache = { get: (key) => structuredClone(kept.get(key)), set: (key, value) => void kept.set(key, value) };
+  const look = async (system = 'ashby') => {
+    const ctx = serve({ [system]: FILES.plain }, { etags: Array(20).fill(`"${Math.random()}"`) });
+    const jobs = [...await stapply.fetch({ systems: [system] }, { ...ctx, sinceMs, titleWanted, idCache })];
+    return [jobs, ctx.asked.length];
+  };
+  const [all, whole] = await look();
+  deepStrictEqual([all.length, whole], [2, 9]);
+  deepStrictEqual(await look(), [all, 8], 'the same jobs, without their links');
+  const { links, whole: day } = kept.get('ashby');
+  const [first, second] = Object.keys(links);
+  const other = { 'a new job': { [first]: links[first] }, 'one opening less': { ...links, [second]: [...links[second], 'https://jobs.example.com/b/4'] } };
+  for (const [what, before] of Object.entries(other)) {
+    kept.set('ashby', { whole: day, links: before });
+    deepStrictEqual(await look(), [all, 9], what);
+  }
+  kept.set('ashby', { whole: Date.now() - 8 * 86_400_000, links: { ...links, [first]: ['https://jobs.example.com/old'] } });
+  deepStrictEqual(await look(), [all, 9], 'after a week every link is read again');
+  const [undated, asked] = await look('successfactors');
+  deepStrictEqual(await look('successfactors'), [undated, asked], 'a job without a date can be another one');
+});
 await check('the day the index last saw a job is asked for only by who wants it', async () => {
   // The fixture has no such column, so its job texts take the name and the values of one. The footer is one byte shorter for each.
   let text = FILES.plain.toString('latin1').replaceAll('a long text', '2026-12-29 ');

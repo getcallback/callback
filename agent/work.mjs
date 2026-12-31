@@ -172,8 +172,8 @@ export function addWork({ kind, subject, label, input = null }, root) {
       return updated;
     }
     const item = { id: twin?.id ?? freeId(kind, subject, all), kind, subject: String(subject), label: label || KINDS[kind], input: twin?.status === 'waiting' && input?.auto ? twin.input : input, status: 'queued', step: null, addedAt: afterAll(all) };
-    // The same thing asked for again after a stop: what was finished then still is.
-    if (twin?.kept && wordsOf(twin.input) === wordsOf(item.input)) item.kept = twin.kept;
+    // The same thing asked for again after a stop: what was finished then still is, and so is how often it failed.
+    if (twin && wordsOf(twin.input) === wordsOf(item.input)) Object.assign(item, twin.kept && { kept: twin.kept }, twin.failed && { failed: twin.failed });
     takePlace(item, all, root);
     return item;
   });
@@ -423,7 +423,7 @@ export async function runQueue(doWork, root, { idleMs = 1_000, then = async () =
         const account = readAccounts(root).active;
         try {
           const result = await doWork(item, step);
-          save({ ...current, status: 'done', step: null, kept: undefined, cut: undefined, held: undefined, result: result ?? null, endedAt: new Date().toISOString() }, root);
+          save({ ...current, status: 'done', step: null, kept: undefined, cut: undefined, held: undefined, failed: undefined, result: result ?? null, endedAt: new Date().toISOString() }, root);
           await then().catch((err) => console.error('What follows this work was not begun:', err)); // the app looks again soon
         } catch (err) {
           const held = err.busy || err.offline ? (item.held ?? 0) + 1 : undefined;
@@ -434,7 +434,7 @@ export async function runQueue(doWork, root, { idleMs = 1_000, then = async () =
             inQueue(root, holdAll);
           } else {
             console.error(new Date().toISOString(), item.id, err);
-            save({ ...current, status: 'failed', step: null, error: reasonFor(err), ...(err.final && { final: true }), ...(err.theirs && { theirs: true }), endedAt: new Date().toISOString() }, root);
+            save({ ...current, status: 'failed', step: null, error: reasonFor(err), failed: (item.failed ?? 0) + 1, ...(err.final && { final: true }), ...(err.theirs && { theirs: true }), endedAt: new Date().toISOString() }, root);
           }
         }
         busy.delete(lane(item));

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
+import { useAhead } from "@/components/apply/use-apply";
 import { SwitchAccount } from "@/components/settings/claude";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ClientNote, Note } from "@/components/ui/note";
@@ -27,6 +28,7 @@ export function BeforePart({ application, kit, ready, mine, known, client, step,
   // Somebody inside comes before the form, and one of the two is the thing to do now.
   const inside = act === "form" && !client ? application.write_first : null;
   const toThem = inside && { title: inside.say, href: inside.written ? "#note" : "#follow-up" };
+  useAhead(act === "form" && !toThem ? n : null);
   const command = { form: toThem ? { id: "open", title: toThem.title, run: () => showPart(toThem.href) } : open("Open their form", `/applications/${n}/apply`), first: open("Open that one", `/applications/${after?.n}`), prepare: write("Get my application ready"), choose: write("Get my application ready"), again: write("Try again"), cv: write("Write a new CV") }[act as string];
   const keys = useCommand(command && { ...command, main: true });
   const offered = /^(choose|doubt|skip|stuck)$/.test(act);

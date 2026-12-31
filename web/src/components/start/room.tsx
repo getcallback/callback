@@ -1,6 +1,7 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
+import { ReportHere } from "@/components/settings/report";
 import { Wordmark } from "@/components/shell/wordmark";
 import { cn } from "@/lib/cn";
 import { showHere } from "@/lib/use-opener";
@@ -20,6 +21,7 @@ export function Room({ first, paper, lies, after, children }: { /** Above both. 
         {paper && <div className={cn("min-w-0", lies ? "mt-10 @beside/page:mt-0" : "hidden @beside/page:block", after && "@beside/page:row-span-2")}>{paper}</div>}
         {after && <div className="min-w-0">{after}</div>}
       </div>
+      <ReportHere />
     </div></div>
   );
 }

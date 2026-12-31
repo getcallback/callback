@@ -150,7 +150,8 @@ async function runService(argv) {
   }
 
   log("starting the dashboard");
-  const child = spawn(process.execPath, [path.join(webDir, "server.mjs"), "start"], { cwd: webDir, env, stdio, windowsHide: true });
+  // CALLBACK_KEPT: setup.mjs stops and starts this one, so the app may offer to update itself (agent/update.mjs).
+  const child = spawn(process.execPath, [path.join(webDir, "server.mjs"), "start"], { cwd: webDir, env: { ...env, CALLBACK_KEPT: "1" }, stdio, windowsHide: true });
   let stopped = false;
   for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(signal, () => { stopped = true; child.kill(signal) || process.exit(128 + os.constants.signals[signal]); });
   child.on("error", (err) => {

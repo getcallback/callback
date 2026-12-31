@@ -42,7 +42,7 @@ function Doors({ door, onDoor }: { door: Door | null; onDoor: (kind: DoorKind) =
 }
 
 /** `back`: the copy of their things that I found, above it all. Bringing that back is then the one green button. */
-export function GiveCv({ found, more, extra, act, onExtra, door, onDoor, way, own, busy, error, told, back, onTold, onWay, onDraft, onGive, onExisting, onCancel }: { found: boolean; /** Their LinkedIn page, when they gave it. Undefined for a second CV. */ more?: string | null; extra: Extra; act: Act; onExtra: (extra: Extra) => void; door: Door | null; /** Not for a second CV: the meeting is under way. */ onDoor?: (kind: DoorKind) => void; way: Way; /** They have written some of it here. */ own: boolean; busy: boolean; error: string | null; told: Told; back?: React.ReactNode; onTold: (told: Told) => void; onWay: (way: Way, back: boolean) => void; /** To what they began here before, which is no step of theirs. */ onDraft: (step: string | ((now: string) => string)) => void; onGive: (cv: File | string, own?: boolean) => void; onExisting: () => void; onCancel?: () => void }) {
+export function GiveCv({ through, found, more, extra, act, onExtra, door, onDoor, way, own, busy, error, told, back, onTold, onWay, onDraft, onGive, onExisting, onCancel }: { /** Which account their CV goes through. */ through: React.ReactNode; found: boolean; /** Their LinkedIn page, when they gave it. Undefined for a second CV. */ more?: string | null; extra: Extra; act: Act; onExtra: (extra: Extra) => void; door: Door | null; /** Not for a second CV: the meeting is under way. */ onDoor?: (kind: DoorKind) => void; way: Way; /** They have written some of it here. */ own: boolean; busy: boolean; error: string | null; told: Told; back?: React.ReactNode; onTold: (told: Told) => void; onWay: (way: Way, back: boolean) => void; /** To what they began here before, which is no step of theirs. */ onDraft: (step: string | ((now: string) => string)) => void; onGive: (cv: File | string, own?: boolean) => void; onExisting: () => void; onCancel?: () => void }) {
   const [over, setOver] = useState(false);
   const [text, setText] = useDraft("first-cv");
   // Whoever comes back to words they had not sent finds them open.
@@ -100,6 +100,7 @@ export function GiveCv({ found, more, extra, act, onExtra, door, onDoor, way, ow
       <Room first={back}>
         <Title className="text-3xl">I found your CV</Title>
         <p className="mt-3 text-pretty text-lg text-quiet">{door ? `I read it. ${comesNext(door)}` : `I read it and ask you a few questions. Then ${PROMISE}`}</p>
+        {through}
         <div><Button className="mt-6" disabled={busy} onClick={onExisting}>{busy ? "Opening it" : "Start with this CV"}</Button></div>
         {onDoor && <Doors door={door} onDoor={onDoor} />}
         {also}
@@ -163,6 +164,7 @@ export function GiveCv({ found, more, extra, act, onExtra, door, onDoor, way, ow
       <p id="what-happens" className="mt-3 text-pretty text-lg text-quiet">{comesNext(door)}</p>
       <p className="mt-6 text-pretty text-quiet">{door?.kind === "interview" ? "I need a minute or two for it." : "You need a few minutes, and I need about ten."}</p>
       <p className="mt-2 text-pretty text-quiet">{PRIVATE}</p>
+      {through}
     </Room>
   );
 }

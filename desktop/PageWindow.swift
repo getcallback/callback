@@ -365,7 +365,7 @@ final class PageWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
     if action.shouldPerformDownload { return decisionHandler(.download) }
     // Command and a press opens a tab, as does the wheel of a mouse, and Shift with it a window, as in Safari.
     let aside = action.navigationType == .linkActivated && (action.modifierFlags.contains(.command) || action.buttonNumber > 1)
-    if !aside, isOurs(url) || ["about", "blob", "data"].contains(url.scheme) { return decisionHandler(.allow) }
+    if !aside, isOurs(url) || isUpdate(url) || ["about", "blob", "data"].contains(url.scheme) { return decisionHandler(.allow) }
     leave(url, tab: !action.modifierFlags.contains(.shift))
     decisionHandler(.cancel)
   }

@@ -276,6 +276,18 @@ test('what was finished before a stop is there when they ask for the same again,
   assert.deepEqual(seen, [undefined, 40, undefined]);
 });
 
+test('work that fails again counts how often, until it is done or asks for something else', async (t) => {
+  const root = scratch(t);
+  const failed = [];
+  const once = async (input, work) => { addWork({ kind: 'find', subject: 'all', input }, root); await runQueue(work, root); failed.push(listWork(root)[0].failed); };
+  const fails = async () => { throw new Error('stopped'); };
+  await once({ since: 14 }, fails);
+  await once({ since: 14 }, fails);
+  await once({ since: 7 }, fails);
+  await once({ since: 7 }, async () => ({}));
+  assert.deepEqual(failed, [1, 2, 1, undefined]);
+});
+
 test('a second worker leaves the queue alone, and a dead worker is replaced', async (t) => {
   const root = scratch(t);
   addWork({ kind: 'cv', subject: 'a' }, root);

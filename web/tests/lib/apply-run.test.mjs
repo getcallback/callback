@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { register } from "node:module";
 import { tmpdir } from "node:os";
@@ -19,7 +19,7 @@ const session = pathToFileURL(join(here, "../../src/lib/apply/session.ts")).href
 
 // Everything real except how the form is opened: the URL guard rightly refuses this machine's own addresses.
 register(`data:text/javascript,${encodeURIComponent(`
-  const opener = 'export * from ${JSON.stringify(session)}; export const openSession = (...args) => globalThis.__openForm(...args);';
+  const opener = 'export * from ${JSON.stringify(session)}; export const openSession = (...args) => globalThis.__openForm(...args); export const hiddenBrowser = async () => ({ hidden: true, close: async () => { globalThis.__hiddenClosed += 1; } });';
   export function resolve(specifier, context, nextResolve) {
     if (specifier === "server-only") return { url: "data:text/javascript,", shortCircuit: true };
     if (specifier === "./session" && context.parentURL?.endsWith("/run.ts")) return { url: "data:text/javascript," + encodeURIComponent(opener), shortCircuit: true };
@@ -50,7 +50,7 @@ after(() => {
 });
 
 const { GET, POST } = await import("../../src/app/api/apply/[n]/route.ts");
-const { closeApply, leaveSent } = await import("../../src/lib/apply/run.ts");
+const { closeApply, leaveSent, openForms } = await import("../../src/lib/apply/run.ts");
 const params = Promise.resolve({ n: "7" });
 const post = async (body) => {
   const res = await POST(new Request("http://localhost/api/apply/7", { method: "POST", body: JSON.stringify(body) }), { params });
@@ -118,6 +118,67 @@ test("a form does not get a CV with a line they put right after the form was ope
   writeFileSync(kitFile, JSON.stringify({ ...kit, cv: { ...kit.cv, untrue: [{ line: "Taught 150 pupils", instead: "Taught 180 pupils" }] } }));
   await post({ do: "fill" });
   assert.deepEqual([(await until("stopped")).stop, typed], [{ code: "untrue" }, false]);
+});
+
+test("an update waits for a form that is open, and not for one that was sent, closed or never opened", (t) => {
+  t.after(() => globalThis.__applyRuns.delete("7"));
+  const open = (state, more = {}) => { globalThis.__applyRuns.set("7", { state, ...more }); return openForms(); };
+  assert.deepEqual([open({ phase: "ready" }), open({ phase: "opening" }), open({ phase: "handed", sent: "2027-01-05" }), open({ phase: "ready", closed: true }), open({ phase: "stopped" }), open({ phase: "ready" }, { ended: true })], [true, true, false, false, false, false]);
+});
+
+test("a form that I read ahead is closed again untouched, and opens later without another question to Claude", { skip: process.platform === "win32" && "a script cannot stand in for a program there" }, async (t) => {
+  const claude = join(root, "bin/claude");
+  const was = readFileSync(claude, "utf8");
+  t.after(() => { writeFileSync(claude, was); clearTimeout(globalThis.__coIdleTimer); delete globalThis.__applyAhead; });
+  const asked = join(root, "asked");
+  writeFileSync(claude, `#!/bin/sh\n[ "$1" = auth ] && exit 1\ncat > /dev/null\necho x >> '${asked}'\necho '${JSON.stringify({ type: "result", is_error: false, structured_output: { pairs: [{ field: 0, prepared: 0, option: null }] }, usage: {} })}'\n`);
+  const calls = () => (existsSync(asked) ? readFileSync(asked, "utf8").trim().split("\n").length : 0);
+  const opened = [];
+  let label = "What draws you to us?";
+  globalThis.__hiddenClosed = 0;
+  globalThis.__openForm = async (_url, _onPageOpen, hidden) => {
+    const id = `x${opened.push(Boolean(hidden))}`;
+    const fields = [{ id: "co1", label, type: "textarea" }];
+    const touched = () => { throw new Error("the form was touched"); };
+    globalThis.__coApplySessions.set(id, { id, fields, createdAt: Date.now(), page: { isClosed: () => false }, frame: { url: () => "", locator: touched }, context: { close: async () => {} } });
+    return { id, fields, issues: [] };
+  };
+  const ahead = async () => { await post({ do: "ahead" }); await globalThis.__applyAhead.reading; };
+  const open = async () => { await closeApply("7"); await post({ do: "open" }); return (await until("ready")).questions[0].value; };
+  await ahead();
+  assert.deepEqual([opened, globalThis.__hiddenClosed, globalThis.__coApplySessions.has("x1"), await state(), calls()], [[true], 1, false, null, 1]);
+  await ahead();
+  assert.equal(opened.length, 1, "it is read once, however often they come back");
+  assert.deepEqual([await open(), calls(), opened], [answers[0].answer, 1, [true, false]]);
+
+  // Another letter, or another question on their form: what I had is not right any more.
+  await closeApply("7");
+  await ahead();
+  writeFileSync(kitFile, JSON.stringify({ ...JSON.parse(readFileSync(kitFile, "utf8")), letter: "I build other forms." }));
+  await open();
+  assert.equal(calls(), 3);
+  await closeApply("7");
+  await ahead();
+  label = "What do you want to build here?";
+  await open();
+  assert.equal(calls(), 5);
+});
+
+test("nothing is read ahead while a form is open, nor on a site that I may not fill in", async (t) => {
+  t.after(() => { clearTimeout(globalThis.__coIdleTimer); delete globalThis.__applyAhead; globalThis.__coApplySessions.delete("other"); globalThis.__applyRuns.delete("8"); });
+  const opened = [];
+  globalThis.__openForm = async (_url, _onPageOpen, hidden) => { opened.push(Boolean(hidden)); return { unsupported: { vendor: "refused", label: "LinkedIn" } }; };
+  globalThis.__coApplySessions.set("other", { id: "other", page: { isClosed: () => false }, context: { close: async () => {} } });
+  globalThis.__applyRuns.set("8", { state: { phase: "filled" }, sessionId: "other" });
+  await post({ do: "ahead" });
+  await globalThis.__applyAhead?.reading;
+  assert.deepEqual(opened, []);
+  globalThis.__coApplySessions.delete("other"); // they closed its window
+  await post({ do: "ahead" });
+  await globalThis.__applyAhead.reading;
+  assert.deepEqual([opened, await state()], [[true], null]);
+  await post({ do: "open" });
+  assert.deepEqual((await until("stopped")).stop, { code: "refused", name: "LinkedIn" }, "it is said when they ask for the form");
 });
 
 test("an answer typed on the form keeps what the agent saved at that moment", async (t) => {

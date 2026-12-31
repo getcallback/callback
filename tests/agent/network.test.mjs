@@ -10,7 +10,7 @@ test.after(() => rmSync(root, { recursive: true, force: true }));
 const put = (name, text) => { mkdirSync(path.dirname(path.join(root, name)), { recursive: true }); writeFileSync(path.join(root, name), text); };
 const get = (name) => readFileSync(path.join(root, name), 'utf8');
 const { companyNamed, emptyCompany, loadCompanies } = await import('../../agent/companies.mjs');
-const { currentEmployers, firstName, firstNamed, forgetConnections, backToSent, idOf, keepAsk, knownAt, knownByJob, loadAsks, othersAt, saveConnections, waitingAsks, whereTheyKnowSomeone } = await import('../../agent/network.mjs');
+const { currentEmployers, firstName, firstNamed, forgetConnections, backToSent, idOf, keepAsk, knownAt, knownByJob, loadAsks, othersAt, saveConnections, waitingAsks, whereTheyKnowSomeone, workedAt } = await import('../../agent/network.mjs');
 const { markSent, writeAsk } = await import('../../agent/ask.mjs');
 const { savePerson } = await import('../../agent/circle.mjs');
 const { companyTokens, matchCompany } = await import('../../engine/linkedin-join.mjs');
@@ -56,6 +56,23 @@ test('former colleagues can be asked once they have said that they left, and not
   profile(60);
   assert.deepEqual([currentEmployers(root), at('Kitebird Labs')], [['Kitebird Labs'], []]);
   rmSync(path.join(root, 'config'), { recursive: true });
+});
+
+test('a company from their CV gives the years they worked there, and a name that is only close to it gives none', (t) => {
+  const before = get('cv.md');
+  t.after(() => { put('cv.md', before); for (const file of ['modes/_profile.md', 'config/profile.yml']) rmSync(path.join(root, file), { force: true }); });
+  const job = (name, dates, role = 'Engineer') => `### ${name} -- Pune\n\n**${role}**\n${dates}\n\n- Read invoices\n\n`;
+  put('cv.md', `# CV -- Tara Quill\n\n## Work Experience\n\n${[
+    job('Kitebird Labs', 'Mar 2024 - Now'), job('Fernway Systems Pvt. Ltd.', 'Jul 2021 - Feb 2024', 'Senior Engineer'), job('Fernway Systems', 'Jan 2019 - Jul 2021'), job('Fernway Systems', '2010 - 2012', 'Intern'),
+    job('Marrina', 'Jun - Aug 2018'), job('Kitebird Labs', '2016 - 2017'), job('Oldmere', 'a while ago'), job('Stealth Startup', '2014 - 2015'), job('Freelance', '2013 - 2014'), job('Grindstone', '2012 - 2013')].join('')}`);
+  put('modes/_profile.md', '# Profile\n\n## Dealbreakers (hard no)\n\n- Never again at Grindstone\n');
+  const years = Object.fromEntries(['Fernway Systems', 'FERNWAY SYSTEMS', 'Marrina', 'Oldmere', 'Fernway Capital', 'Fernway', 'Fern', 'Kitebird Labs', 'Kitebird', 'Stealth Startup', 'Freelance', 'Grindstone', '?', ''].map((name) => [name, workedAt(root)(name)]));
+  assert.deepEqual({ ...years }, {
+    'Fernway Systems': { from: 2019, to: 2024 }, 'FERNWAY SYSTEMS': { from: 2019, to: 2024 }, Marrina: { from: 2018, to: 2018 }, Oldmere: { from: null, to: null },
+    'Fernway Capital': null, Fernway: null, Fern: null, 'Kitebird Labs': null, Kitebird: null, 'Stealth Startup': null, Freelance: null, Grindstone: null, '?': null, '': null,
+  }, 'two titles are one time there, an older time is not, and where they work now, where they will not go back and no company at all are none');
+  put('config/profile.yml', 'cover_letter:\n  notice_period_days: 0\n  left_company: Kitebird Labs\n');
+  assert.deepEqual(workedAt(root)('Kitebird Labs'), { from: null, to: null }, 'they told me that they left, and the CV has no end for it yet');
 });
 
 test('every job says who they know there, by the same rule as the page of its company', () => {
