@@ -43,7 +43,8 @@ for (const button of all('[data-friend]')) {
 
 // What moves goes from where it was to where it is, so nobody has to look for it. What is new only appears.
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
-const spring = CSS.supports('transition-timing-function', 'linear(0, 1)') ? getComputedStyle(document.documentElement).getPropertyValue('--spring') : 'ease-out';
+// Read when something moves: in Safari this script can run before the style sheet is there.
+const spring = () => (CSS.supports('transition-timing-function', 'linear(0, 1)') && getComputedStyle(document.documentElement).getPropertyValue('--spring')) || 'ease-out';
 function move(things, change, travels = () => true) {
   const before = new Map(things.map((one) => [one, one.getBoundingClientRect()]));
   for (const one of things) for (const running of one.getAnimations()) running.cancel();
@@ -54,7 +55,7 @@ function move(things, change, travels = () => true) {
     if (!now.height) continue;
     if (was.x === now.x && was.y === now.y && was.height) continue;
     if (!was.height || !travels(one)) one.animate({ opacity: [0, 1] }, { duration: 420, easing: 'ease-out' });
-    else one.animate({ translate: [`${was.x - now.x}px ${was.y - now.y}px`, '0 0'] }, { duration: 420, easing: spring });
+    else one.animate({ translate: [`${was.x - now.x}px ${was.y - now.y}px`, '0 0'] }, { duration: 420, easing: spring() });
   }
 }
 // The button that is theirs. Asked to press it, I say no, with the word itself.
