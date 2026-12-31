@@ -24,6 +24,9 @@ function isSilent(a, root, today, asked) {
   return !kit?.outcome && daysFrom(heard, today) > QUIET_DAYS && !(wrote && daysFrom(wrote, today) <= FOR_A_NOTE);
 }
 
+/** Its reason, once it has moved. */
+const keepReason = ({ n, company, title }, root) => saveKit(n, { company, title, moving: undefined, outcome: { reason: NO_ANSWER, stage: STAGES[0], said: null, at: new Date().toISOString(), by_itself: true } }, root);
+
 /** One that would not move is tried again the next day, and not by every page. */
 const tried = new Set();
 async function move(applications, root, today) {
@@ -31,12 +34,16 @@ async function move(applications, root, today) {
   const [keyOf, dates] = [loadNameBook(root), wroteThere(root)];
   // One after the other, so that what they save meanwhile does not wait. Each is looked at when its turn comes: they may have written since.
   for (const a of applications) {
-    const { n, status, company, title } = a;
+    const { n, status } = a;
+    // The last move stopped halfway. Without its reason, one that did move would read as closed by them, and stay closed when the company writes.
+    const kit = n && seeKit(n, root);
+    if (kit?.moving) /^discarded$/i.test(status) && !kit.outcome ? keepReason(a, root) : saveKit(n, { moving: undefined }, root);
     if (tried.has(`${root} ${n} ${today}`) || !isSilent(a, root, today, (name) => dates.get(keyOf(name)))) continue;
     try {
+      saveKit(n, { moving: true }, root);
       await setStatus(root, '--report', n, 'Discarded', '--expect-status', status);
       try {
-        saveKit(n, { company, title, outcome: { reason: NO_ANSWER, stage: STAGES[0], said: null, at: new Date().toISOString(), by_itself: true } }, root);
+        keepReason(a, root);
       } catch (err) {
         await setStatus(root, '--report', n, '--undo'); // without its reason it would read as closed by them
         throw err;

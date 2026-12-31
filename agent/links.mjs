@@ -30,8 +30,8 @@ import { history, readProfile, wherePerson } from './person.mjs';
 import { onePerCompanyFirst } from './prepare-best.mjs';
 import { isAboveSenior } from './quality.mjs';
 import { nearThem } from './read-jobs.mjs';
-import { loadSources, refusesSoftware } from './refused.mjs';
-import { employerKey, titleKey } from './same-job.mjs';
+import { loadSources, refusesSoftware } from '../engine/lib/refused.mjs';
+import { employerKey, titleKey } from '../engine/lib/same-job.mjs';
 import { openIndex, restIndex, scanList } from './sources.mjs';
 import { sayWhy } from './work.mjs';
 

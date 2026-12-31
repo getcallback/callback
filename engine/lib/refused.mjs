@@ -1,9 +1,9 @@
 /** The places whose rules keep software out: the `refused` list in sources.yml, and nowhere else. The person opens those links. I never do, whichever part of me would be the one to open it. */
 import { readFileSync } from 'node:fs';
-import { loadYaml } from '../engine/lib/yaml-document.mjs';
-import { robotsAllows } from '../engine/robots-check.mjs';
+import { loadYaml } from './yaml-document.mjs';
+import { robotsAllows } from '../robots-check.mjs';
 
-export const loadSources = () => loadYaml(readFileSync(new URL('./sources.yml', import.meta.url), 'utf8'));
+export const loadSources = () => loadYaml(readFileSync(new URL('../../agent/sources.yml', import.meta.url), 'utf8'));
 
 let sites;
 /** Every address on the list and the name of its site. An `except` address is there too, as false. */

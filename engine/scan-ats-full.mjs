@@ -1184,7 +1184,7 @@ if (isMainModule(import.meta.url)) {
       process.stdout.write('', () => process.exit(code));
     }, EXIT_BACKSTOP_MS).unref();
   };
-  import('../agent/keep-out.mjs') // for whoever starts it by hand, as in scan.mjs
+  import('./lib/keep-out.mjs') // for whoever starts it by hand, as in scan.mjs
     .then(() => main())
     .then(() => exitWhenDrained(0))
     .catch(err => {

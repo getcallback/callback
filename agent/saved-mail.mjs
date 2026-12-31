@@ -21,7 +21,7 @@ import { speaksOf, whatIsIt } from './goto.mjs';
 import { asOneStep, readJson, writeWhole } from './kits.mjs';
 import { sorter } from './letters.mjs';
 import { bare, inside, placeOf } from './test-check.mjs';
-import { addWork, isWork, listWork, removeWork, startWorker } from './work.mjs';
+import { addWork, isWork, listWork, removeWork } from './work.mjs';
 
 /** `.msg` is here to say what to do instead, because the older Outlook saves that. */
 const EMAIL = /\.(?:eml|txt|html?|pdf|msg)$/i;

@@ -17,6 +17,11 @@ const SAME = [
   ['Acme', 'Acme S.A.', true],
   ['Acme', 'Acme S.A. Holdings', true],
   ['Acme L.L.C.', 'Acme', true],
+  // How most employers in India are written in a letter or an email.
+  ['Acme Private Limited', 'Acme', true],
+  ['Acme Pvt. Ltd.', 'Acme Private Limited', true],
+  ['Acme Technologies Private Limited', 'Acme Technologies', true],
+  ['Acme Inc.', 'Acme Incorporated', true],
 ];
 const DISTINCT = [
   ['Acme Solutions', 'Acme Technologies', false],
@@ -26,6 +31,10 @@ const DISTINCT = [
   ['Acme', 'Acme C', false],
   ['Acme', 'Acme X Y', false],
   ['Acme S', 'Acme S.A.', false],
+  // "Private" alone is part of a name.
+  ['Acme Private', 'Acme', false],
+  ['Acme Private Bank Ltd', 'Acme', false],
+  ['Acme Ltd', 'Acme Inc', false],
 ];
 for (const [a, b, exp] of [...SAME, ...DISTINCT]) {
   const got = companiesMatchIgnoringCorporateForm(a, b);

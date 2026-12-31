@@ -10,7 +10,7 @@ import { extractSkills } from '../engine/skill-extract.mjs';
 import { loadApplications } from './applications.mjs';
 import { beforeThere } from './before.mjs';
 import { askClaude } from './claude.mjs';
-import { companyKey, whoHires } from './companies.mjs';
+import { loadNameBook, whoHires } from './companies.mjs';
 import { moneyIn, paysByDay, readPay } from '../web/src/lib/money.mjs';
 import { isDay } from '../web/src/lib/you/start.mjs';
 import { isLength } from './claims.mjs';
@@ -23,7 +23,7 @@ import { paidIn } from './pay-range.mjs';
 import { aboveGoal, hidePrivatePay, houseRules, profileSections, readProfile, theirPay, underMinimum } from './person.mjs';
 import { list, shape } from './schema.mjs';
 import { workAuth, workRights } from './sponsor.mjs';
-import { titleKey } from './same-job.mjs';
+import { titleKey } from '../engine/lib/same-job.mjs';
 import { fitScore, LOW_PAY, mostAgainst, WORTH_APPLYING } from './score.mjs';
 import { passedBecause } from './corrections.mjs';
 import { lessons } from './outcome.mjs';
@@ -320,7 +320,8 @@ ${post || 'The post could not be read.'}
  * `keeps` in its kit: they work there now, so what it offers is for staying. It is kept, because once they sign elsewhere the CV says otherwise.
  */
 export async function recordTalk({ company, title }, root = getCallbackRoot()) {
-  const known = loadApplications(root).find((entry) => companyKey(entry.company) === companyKey(company) && titleKey(entry.title) === titleKey(title));
+  const keyOf = loadNameBook(root);
+  const known = loadApplications(root).find((entry) => keyOf(entry.company) === keyOf(company) && titleKey(entry.title) === titleKey(title));
   if (known && !/^evaluated$/i.test(known.status)) return known.n;
   const n = known?.n ?? String(Number(await recordJob({ job: { id: null, url: '', company, title, score: null, trust: { verdict: null } }, post: 'You told me about this one yourself, so I have no post.' }, root)));
   await setStatus(root, '--report', n, 'Applied');

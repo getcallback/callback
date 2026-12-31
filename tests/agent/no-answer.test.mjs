@@ -103,6 +103,16 @@ test('Undo in two windows at once leaves it where it stood, and what the log kno
   assert.deepEqual([status, applied], ['Applied', ago(59)]);
 });
 
+test('a move that Callback did not finish is finished at the next look, and one that never happened leaves nothing behind', async () => {
+  sent([['Half Co', 'Discarded', 60, 59], ['Still Co', 'Applied', 5, 4], ['Theirs Co', 'Discarded', 60, 59]]);
+  for (const n of [1, 2, 3]) saveKit(n, { moving: true }, root); // it stopped after the status of the first, and before that of the others
+  saveKit(3, { outcome: { reason: 'Something else', stage: null, said: null, at: ago(1) } }, root); // closed by them since
+  await putAside(await now(), root);
+  assert.deepEqual([await group('silent'), loadKit(1, root).moving, loadKit(2, root).moving, (await one('2')).status, loadKit(3, root).outcome.reason], [['1'], undefined, undefined, 'Applied', 'Something else']);
+  await waitOn(['1'], root);
+  assert.equal((await one('1')).status, 'Applied', 'and it can come back');
+});
+
 test('nothing moves when I do not know the days, or while a note to someone they know there is new', async () => {
   sent([['Fresh Co', 'Applied', 45, 1], ['Friend Co', 'Applied', 60, 59], ['Quiet Co', 'Applied', 60, 59]]);
   keepAsk(idOf('Noor Demo', 'Friend Co', root), { name: 'Noor Demo', company: 'Friend Co', sent: ago(1), at: new Date().toISOString() }, root);

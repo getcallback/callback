@@ -2,7 +2,7 @@ import { pathToFileURL } from "node:url";
 import { rootFile } from "../core/code-root.mjs";
 import { matchHandoffHost, readHandoffHosts } from "./handoff-hosts.mjs";
 
-// Server-only. engine/ats-vendor.mjs and agent/refused.mjs are outside the web bundle root, so they are loaded at run time.
+// Server-only. engine/ats-vendor.mjs and engine/lib/refused.mjs are outside the web bundle root, so they are loaded at run time.
 
 /** @type {Promise<{ atsVendorOf: (url: unknown) => string | null, refusesSoftware: (url: string) => string | false }> | null} */
 let rules = null;
@@ -16,7 +16,7 @@ const LABELS = {
 function loadRules() {
   if (!rules) {
     const load = (/** @type {string} */ name) => import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(rootFile(name)).href);
-    const pending = Promise.all([load("engine/ats-vendor"), load("agent/refused")]).then(
+    const pending = Promise.all([load("engine/ats-vendor"), load("engine/lib/refused")]).then(
       ([{ atsVendorOf }, { refusesSoftware }]) => ({ atsVendorOf, refusesSoftware }),
       (err) => {
         if (rules === pending) rules = null;

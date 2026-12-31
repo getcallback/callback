@@ -427,7 +427,8 @@ test('one company sees one application at a time: the one sent, or else the best
   const root = mkdtempSync(path.join(tmpdir(), 'cb-same-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(path.join(root, 'data'));
-  const put = (first) => writeFileSync(path.join(root, 'data', 'applications.md'), `| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n${[['Acme', 4.2, first], ['Acme', 4.6, 'Evaluated'], ['Sol', 4.1, 'Evaluated']].map(([company, score, status], i) => `| ${i + 1} | 2026-01-02 | ${company} | Role ${i + 1} | ${score}/5 | ${status} |  | [00${i + 1}](reports/00${i + 1}.md) |  | https://a.example/${i + 1} |`).join('\n')}\n`);
+  writeFileSync(path.join(root, 'data', 'companies.json'), JSON.stringify([{ name: 'Acme', also: ['Acme Works'] }])); // one company under both its names
+  const put = (first) => writeFileSync(path.join(root, 'data', 'applications.md'), `| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n${[['Acme', 4.2, first], ['Acme Works', 4.6, 'Evaluated'], ['Sol', 4.1, 'Evaluated']].map(([company, score, status], i) => `| ${i + 1} | 2026-01-02 | ${company} | Role ${i + 1} | ${score}/5 | ${status} |  | [00${i + 1}](reports/00${i + 1}.md) |  | https://a.example/${i + 1} |`).join('\n')}\n`);
   for (const n of [1, 2, 3]) saveKit(n, { cv: {}, letter: 'Hello', evaluation: { decision: 'Apply', ask_first: ['Which team?'] } }, root);
   const after = (today = '2026-01-05') => Object.fromEntries(loadApplications(root, { today }).map((entry) => [entry.n, entry.after && [entry.after.n, entry.after.sent]]));
   put('Evaluated');

@@ -7,7 +7,7 @@ import { companyKey } from '../../agent/companies.mjs';
 import { addEmployers, bestEmployers, CITIES, loadEmployers, REGIONS } from '../../agent/employers.mjs';
 import { recordBoardResult } from '../../engine/dead-boards.mjs';
 import { countryCodeOf } from '../../engine/providers/_country.mjs';
-import { loadSources, refusedEntry } from '../../agent/refused.mjs';
+import { loadSources, refusedEntry } from '../../engine/lib/refused.mjs';
 import { loadYaml } from '../../engine/lib/yaml-document.mjs';
 import { loadProviders, resolveProvider } from '../../engine/providers/_registry.mjs';
 import { TRACKS } from '../../web/src/lib/you/start.mjs';

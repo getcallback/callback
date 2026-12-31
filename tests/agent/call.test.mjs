@@ -140,6 +140,7 @@ test('one thing at most is asked about the notes, and nothing after a no', () =>
 
 test('notes of a call with a new company become its application, the day, the facts and a note that keeps private pay private', async () => {
   const n = await recordTalk({ company: 'Fennel Works', title: 'Backend Engineer' }, root);
+  assert.equal(await recordTalk({ company: 'Fennel Works Private Limited', title: 'Backend Engineer' }, root), n, 'the name in their letter makes no second application');
   const day = ahead(5);
   const text = `meera called. next rnd ${Number(day.slice(8))} at 4pm w tech lead. 3 rounds total. budget 60 fixed lakh. i wd take 42 lakh but didnt say`;
   await notesOf(n, text, {

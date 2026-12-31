@@ -70,3 +70,11 @@ test('knownBoards recovers myworkdaysite.com and Breezy boards from scan history
     ['https://acme.breezy.hr'],
   );
 });
+
+test('the careers page I know is used however a post writes the legal form', () => {
+  const portalsText = 'tracked_companies:\n  - name: Acme\n    careers_url: https://jobs.ashbyhq.com/acme\n';
+  for (const name of ['Acme Limited', 'Acme Pvt Ltd', 'Acme Pvt. Ltd.', 'Acme Private Limited', 'Acme Pte. Ltd.']) {
+    assert.deepEqual(knownBoards(name, { portalsText }), ['https://jobs.ashbyhq.com/acme'], name);
+  }
+  assert.deepEqual(knownBoards('Acme Private Bank Ltd', { portalsText }), []);
+});

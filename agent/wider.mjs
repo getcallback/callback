@@ -4,7 +4,7 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
-import { KEEP_OUT } from './refused.mjs';
+import { KEEP_OUT } from '../engine/lib/refused.mjs';
 import { addWork } from './work.mjs';
 
 const CODE_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));

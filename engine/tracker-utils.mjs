@@ -174,6 +174,12 @@ export const GENERIC_DESCRIPTORS = [
   'canada', 'international',
 ];
 
+/** "Private" is a legal form only before "Limited" ("Acme Private Limited" is "Acme Pvt Ltd"). Alone it can be part of a name. */
+export const foldPrivateLimited = (name) => String(name ?? '').replace(/\bprivate\s+(?=(?:limited|ltd)\b)/gi, 'Pvt ');
+
+// One form in its long and its short spelling.
+const SHORT_FORM = { limited: 'ltd', incorporated: 'inc', corporation: 'corp', company: 'co' };
+
 // Both lists together are safe here, because companiesMatchIgnoringCorporateForm() takes nothing off.
 const CORPORATE_FORM_WORDS = new Set([...LEGAL_SUFFIXES, ...GENERIC_DESCRIPTORS]);
 
@@ -184,14 +190,15 @@ const MIN_STEM_CHARS = 3;
  * Is it one employer with another legal form ("Acme", "Acme Technologies Inc.")? The shorter name must begin the
  * longer one, and the rest must be forms. Taking the forms off first would make "Acme Solutions" and "Acme
  * Technologies" one employer, and a wrong match loses a row for good, while a missed one leaves a double row that the
- * person can see. Two equal names give false: callers compare normalizeCompany() as well.
+ * person can see. Two equal names give false: callers compare normalizeCompany() as well. Two spellings of one form
+ * ("Acme Pvt. Ltd.", "Acme Private Limited") give true.
  *
  * @param {Set<string>} [formWords] - The words that may differ. Give LEGAL_SUFFIXES alone when "Canada" must count.
  */
 export function companiesMatchIgnoringCorporateForm(a, b, formWords = CORPORATE_FORM_WORDS) {
-  const ta = normalizeTextKey(foldCompanyText(a), ' ').split(' ').filter(Boolean);
-  const tb = normalizeTextKey(foldCompanyText(b), ' ').split(' ').filter(Boolean);
-  return corporateFormTokensMatch(ta, tb, formWords);
+  const [ta, tb] = [a, b].map((name) => normalizeTextKey(foldCompanyText(foldPrivateLimited(name)), ' ').split(' ').filter(Boolean));
+  const [one, other] = [ta, tb].map((tokens) => tokens.map((token, i) => (i ? SHORT_FORM[token] ?? token : token)).join(' '));
+  return (one === other && normalizeCompany(a) !== normalizeCompany(b)) || corporateFormTokensMatch(ta, tb, formWords);
 }
 
 // A name without words is the `?` of an unnamed employer. It never matches.

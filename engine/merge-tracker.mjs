@@ -29,7 +29,7 @@ import { isMainModule } from './lib/is-main-module.mjs';
 import { loadMachineSummary } from './lib/machine-summary.mjs';
 import { syncTrackerPdfFlags } from './sync-pdf-flags.mjs';
 import { withPipelineLock } from './pipeline-lock.mjs';
-import { titleKey } from '../agent/same-job.mjs';
+import { titleKey } from './lib/same-job.mjs';
 import { occupiedTrackerNumbersFromLedgers } from './reserve-report-num.mjs';
 
 /**

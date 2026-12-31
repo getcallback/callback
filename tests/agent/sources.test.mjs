@@ -6,7 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { jobId } from '../../agent/job-reads.mjs';
 import { loadJobs } from '../../agent/jobs.mjs';
-import { loadSources, refusedEntry } from '../../agent/refused.mjs';
+import { loadSources, refusedEntry } from '../../engine/lib/refused.mjs';
 import { boardFacts, dueSources, givesLess, isOnIndex, placesIRead, readsAfter, scanList, scanSources } from '../../agent/sources.mjs';
 import { loadYaml } from '../../engine/lib/yaml-document.mjs';
 import { fetchText } from '../../engine/providers/_http.mjs';

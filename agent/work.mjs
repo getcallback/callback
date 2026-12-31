@@ -583,7 +583,7 @@ async function main([command, ...args]) {
     console.log(addWork({ kind, subject, label }).id);
     startWorker();
   } else if (command === 'run') {
-    await import('./keep-out.mjs');
+    await import('../engine/lib/keep-out.mjs');
     const { doWork } = await import('./tasks.mjs');
     const { noteWhatIKnow } = await import('./read-jobs.mjs');
     try { noteWhatIKnow(getCallbackRoot()); } catch (err) { console.error('What I know of them was not written down:', err); } // after an update nothing says it yet, and the first change would be lost

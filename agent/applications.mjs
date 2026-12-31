@@ -4,7 +4,6 @@ import { loadTrackerRows } from '../engine/company-history.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { extractCellUrl, parseScore } from '../engine/tracker-parse.mjs';
-import { normalizeCompany } from '../engine/tracker-utils.mjs';
 import { atWords, chosen, TEST_REPLY, unsaved } from '../web/src/lib/applications.mjs';
 import { restIsSame } from '../web/src/lib/offers.mjs';
 import { loadNameBook } from './companies.mjs';
@@ -183,8 +182,8 @@ const testAfterOffer = (kit) => { const last = kit?.replies?.find((reply) => rep
 /** With no answer after this many days, the next one to the same company can go: most answers that come have come by then. */
 const FREE_AFTER = 14;
 /** Some companies limit how many applications one person may send. The one already sent leads, or else the one they chose, or else the best one written. */
-function oneAtATime(list, today) {
-  for (const all of Map.groupBy(list.filter((entry) => /^(ready|applied|interview|offer)$/.test(entry.stage)), (entry) => normalizeCompany(entry.company)).values()) {
+function oneAtATime(list, today, keyOf) {
+  for (const all of Map.groupBy(list.filter((entry) => /^(ready|applied|interview|offer)$/.test(entry.stage)), (entry) => keyOf(entry.company)).values()) {
     for (const entry of all) entry.here = all.length;
     const same = all.filter((entry) => !(/^applied$/i.test(entry.status) && !entry.heard && !entry.wrote && !entry.scam && daysFrom(entry.applied, today) >= FREE_AFTER));
     if (!same.length) continue;
@@ -193,7 +192,7 @@ function oneAtATime(list, today) {
     // One of them that closes soon stands first in the list, but only the best one goes to a company.
     const lead = chosen || (same[0].stage === 'ready' ? same.toSorted((a, b) => a.doubt - b.doubt || (b.score ?? 0) - (a.score ?? 0))[0] : same[0]);
     for (const entry of same) {
-      if (entry === lead || entry.stage !== 'ready' || !normalizeCompany(entry.company)) continue; // two employers without a name are not one company
+      if (entry === lead || entry.stage !== 'ready' || !keyOf(entry.company)) continue; // two employers without a name are not one company
       entry.after = { n: lead.n, title: lead.title, sent: lead.stage !== 'ready', chosen: Boolean(chosen) };
       entry.next = nextStep({ ...entry, promised: entry.promised.length > 0 }); // an empty list is no promise
       entry.yours = entry.wrote;
@@ -206,12 +205,12 @@ function oneAtATime(list, today) {
  * Two calls at the same hour, said on both. One a company has only asked for counts too. A call with no length gets an hour, as in the calendar file.
  * @param {{ n: string, company: string, at: string, starts: string, minutes: number | null, asks: 'draft' | 'sent' | null }[]} calls `asks`: their reply asks for another time
  */
-function pointOutClashes(list, calls) {
+function pointOutClashes(list, calls, keyOf) {
   const over = ({ starts, minutes }) => Date.parse(starts) + (minutes ?? 60) * 60_000;
   // Of the times a company offers, the ones that are taken already.
   for (const { n, times } of list) for (const time of times ?? []) time.taken = calls.find((call) => call.n !== n && Date.parse(call.starts) < over(time) && Date.parse(time.starts) < over(call))?.company ?? null;
   /** One company asks for the same hour about two of its jobs: that is one call. Two employers without a name are not one company. */
-  const oneCall = (a, b) => normalizeCompany(a.company) && normalizeCompany(a.company) === normalizeCompany(b.company) && Date.parse(a.starts) === Date.parse(b.starts);
+  const oneCall = (a, b) => keyOf(a.company) && keyOf(a.company) === keyOf(b.company) && Date.parse(a.starts) === Date.parse(b.starts);
   for (const mine of calls) {
     const other = calls.find((call) => call !== mine && !oneCall(call, mine) && Date.parse(call.starts) < over(mine) && Date.parse(mine.starts) < over(call));
     if (!other) continue;
@@ -377,5 +376,5 @@ export function loadApplications(root = getCallbackRoot(), { followUps = new Map
       write_first: first,
       offer: offer && { ...offer, answered: offerAnswered(kit, entry), asked: Boolean(ofOffer?.asked) }, spoken, ask_letter, stranger: unread?.unsure ? unread.at : null, reading, countries: countriesOf(kit), heard, agreed, answer_by, answer_at, in_hand: hand, took_back, against: Boolean(unread?.against?.length), times: !scam && unread?.interview?.times?.length ? unread.interview.times.filter((time) => !(Date.parse(time.starts) <= Date.now())).map((time) => ({ ...time, minutes: unread.interview.minutes })) : null,
     };
-  }).filter((entry) => entry.n).sort((a, b) => STAGES.indexOf(a.stage) - STAGES.indexOf(b.stage) || turn(a) - turn(b) || runsOut(a, today).localeCompare(runsOut(b, today)) || String(a.interview_on ?? '9').localeCompare(String(b.interview_on ?? '9')) || a.late - b.late || Boolean(b.closing) - Boolean(a.closing) || a.doubt - b.doubt || (b.score ?? 0) - (a.score ?? 0)), today), calls);
+  }).filter((entry) => entry.n).sort((a, b) => STAGES.indexOf(a.stage) - STAGES.indexOf(b.stage) || turn(a) - turn(b) || runsOut(a, today).localeCompare(runsOut(b, today)) || String(a.interview_on ?? '9').localeCompare(String(b.interview_on ?? '9')) || a.late - b.late || Boolean(b.closing) - Boolean(a.closing) || a.doubt - b.doubt || (b.score ?? 0) - (a.score ?? 0)), today, keyOf), calls, keyOf);
 }

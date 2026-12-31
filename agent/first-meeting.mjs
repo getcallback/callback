@@ -36,7 +36,7 @@ import { mark, resumeSteps, viewSession } from './interview.mjs';
 import { readJson, readText, saveKit, writeWhole } from './kits.mjs';
 import { marketOf } from './market.mjs';
 import { answerTo, asOne, keepLines, keepMeeting, lineSaid, linesUnsaid, NO_PAY_HERE, shown } from './questions.mjs';
-import { refusesSoftware } from './refused.mjs';
+import { refusesSoftware } from '../engine/lib/refused.mjs';
 import { run } from './run.mjs';
 import { ROUNDS } from './rounds.mjs';
 import { answerVisa, sameCountry, wouldMove } from './sponsor.mjs';

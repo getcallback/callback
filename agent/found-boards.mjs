@@ -3,7 +3,7 @@ import path from 'node:path';
 import { atsBoardUrlOf } from '../engine/lib/board-of-link.mjs';
 import { forEachScanHistoryLine, scanHistoryCell } from '../engine/lib/scan-history-columns.mjs';
 import { loadProviders, resolveProvider } from '../engine/providers/_registry.mjs';
-import { refusesSoftware } from './refused.mjs';
+import { refusesSoftware } from '../engine/lib/refused.mjs';
 
 const PROVIDERS = path.join(import.meta.dirname, '..', 'engine', 'providers');
 const SEEN_WITHIN_DAYS = 60;

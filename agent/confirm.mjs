@@ -7,8 +7,8 @@ import { normalizeCompany } from '../engine/tracker-utils.mjs';
 import { ownersOf } from './boards.mjs';
 import { loadEmployers, loadUnread } from './employers.mjs';
 import { readText } from './kits.mjs';
-import { refusesSoftware } from './refused.mjs';
-import { hostOf, SAME_TEXT, titleKey } from './same-job.mjs';
+import { refusesSoftware } from '../engine/lib/refused.mjs';
+import { hostOf, SAME_TEXT, titleKey } from '../engine/lib/same-job.mjs';
 import { isJobBoard } from './trust.mjs';
 
 /** Sites cut and dress a post differently, so half the words in common is the same post. */

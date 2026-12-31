@@ -1,7 +1,7 @@
 import "server-only";
 import { cache as oncePerPage } from "react";
 import { callbackRoot } from "@/lib/callback";
-import { agent, readJobs } from "@/lib/agent/server";
+import { agent, engine, readJobs } from "@/lib/agent/server";
 import type { AgentJob, Person } from "@/lib/agent/types";
 import type { Known } from "@/lib/you/types";
 import type { CompanyRecord, Pitch, Research } from "@/components/companies/company-row";
@@ -20,7 +20,7 @@ type CompaniesModule = {
 export const companiesModule = () => agent<CompaniesModule>("companies");
 
 /** The name of the site when its rules keep software out, or false. */
-export const refusesSoftware = async (url: string) => (await agent<{ refusesSoftware(url: string): string | false }>("refused")).refusesSoftware(url);
+export const refusesSoftware = async (url: string) => (await engine<{ refusesSoftware(url: string): string | false }>("lib/refused")).refusesSoftware(url);
 /** The hiring systems I may look for a company's board on. */
 export const openSystems = async () => (await agent<{ openSystems(): string }>("watching")).openSystems();
 

@@ -8,7 +8,7 @@ import { nameBook, sameCompany } from '../../agent/companies.mjs';
 import { jobId, seePost } from '../../agent/job-reads.mjs';
 import { aboutPermit, bestFirst, loadJobs, viewOf } from '../../agent/jobs.mjs';
 import { quality } from '../../agent/quality.mjs';
-import { inPost, openings, plainTitle, titleKey } from '../../agent/same-job.mjs';
+import { inPost, openings, plainTitle, titleKey } from '../../engine/lib/same-job.mjs';
 
 const keyOf = nameBook([], ['Acme', 'Acme Technologies', 'Globex']);
 const words = (from, count = 60) => Array.from({ length: count }, (_, i) => `word${from + i}`).join(' ');

@@ -6,7 +6,7 @@ import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { cleanPost, jobId, loadReads } from './job-reads.mjs';
 import { isOnline } from './online.mjs';
 import { fetchPost, jobReader, profileNotes, readPost } from './read-jobs.mjs';
-import { refusesSoftware } from './refused.mjs';
+import { refusesSoftware } from '../engine/lib/refused.mjs';
 import { saidOf } from './trust.mjs';
 
 export const cell = (text) => String(text ?? '').replace(/[|\s]+/g, ' ').trim();

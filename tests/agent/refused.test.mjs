@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { KEEP_OUT, refusesSoftware } from '../../agent/refused.mjs';
+import { KEEP_OUT, refusesSoftware } from '../../engine/lib/refused.mjs';
 import { get } from '../../agent/logos.mjs';
 import { fetchPost } from '../../agent/read-jobs.mjs';
 import { verifyCompanies } from '../../engine/verify-portals.mjs';
@@ -72,4 +72,10 @@ test('a scan of an old list says which boards I may not read, and leaves out eve
   assert.deepEqual({ errors, found, filtered, added }, { errors: [], found: 6, filtered: 4, added: 2 });
   const pipeline = readFileSync(path.join(root, 'data', 'pipeline.md'), 'utf8');
   assert.deepEqual([...pipeline.matchAll(/^- \[ \] (\S+)/gm)].map(([, url]) => new URL(url).hostname), ['acme.fa.us2.oraclecloud.com', 'news.ycombinator.com']);
+});
+
+test('the agent works with the engine, and the engine never with the agent', () => {
+  const engine = fileURLToPath(new URL('../../engine/', import.meta.url));
+  const upward = readdirSync(engine, { recursive: true }).filter((file) => file.endsWith('.mjs') && /(?:from|import\()\s*'(?:\.\.\/)+agent\//.test(readFileSync(path.join(engine, file), 'utf8')));
+  assert.deepEqual(upward, [], 'what both need belongs in engine/lib');
 });

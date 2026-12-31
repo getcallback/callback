@@ -7,8 +7,8 @@ import { boardOf, loadOwners, ownerKey, saveOwners, siteNames } from './boards.m
 import { inParallel } from './claude.mjs';
 import { get, siteOnBoard } from './logos.mjs';
 import { isOnline } from './online.mjs';
-import { KEEP_OUT } from './refused.mjs';
-import { hostOf } from './same-job.mjs';
+import { KEEP_OUT } from '../engine/lib/refused.mjs';
+import { hostOf } from '../engine/lib/same-job.mjs';
 
 const PAGE_BYTES = 6e6;
 const ASK_AGAIN_DAYS = 30;

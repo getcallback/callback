@@ -11,7 +11,7 @@ const HOUR_MS = 3_600_000;
 export async function resumeWork() {
   if (!isThere(callbackRoot())) return void setTimeout(resumeWork, 5_000).unref(); // a disk that is not connected yet, and nothing may make a folder in its place
   try {
-    await load("agent/keep-out"); // holds this process, and the browser it opens forms in, to the sites that let software in
+    await load("engine/lib/keep-out"); // holds this process, and the browser it opens forms in, to the sites that let software in
     const work = (await load("agent/work")) as { resumeWork(root: string): void; watchWork(root: string, how: { follow(): Promise<unknown> }): void };
     work.resumeWork(callbackRoot());
     const { look } = (await load("agent/follows")) as { look(root: string, how: { app: true }): Promise<unknown> };

@@ -15,7 +15,7 @@ const { loadKit, saveKit } = await import('../../agent/kits.mjs');
 const { approvedCv, readProfile } = await import('../../agent/person.mjs');
 const { answerVisa } = await import('../../agent/sponsor.mjs');
 const { writeApplication } = await import('../../agent/application.mjs');
-const { printAgain } = await import('../../agent/questions.mjs');
+const { printAgain } = await import('../../agent/their-files.mjs');
 const { listWork } = await import('../../agent/work.mjs');
 const { getProfilePath } = await import('../../engine/path-resolver.mjs');
 

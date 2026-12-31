@@ -9,8 +9,8 @@ import { boardOfPosting } from '../engine/confirm-at-employer.mjs';
 import { isAggregatorUrl } from '../engine/url-key.mjs';
 import { checkedBoards, loadOwners, ownersOf, whoseBoard } from './boards.mjs';
 import { loadReads, saveNote } from './job-reads.mjs';
-import { refusesSoftware } from './refused.mjs';
-import { hostOf } from './same-job.mjs';
+import { refusesSoftware } from '../engine/lib/refused.mjs';
+import { hostOf } from '../engine/lib/same-job.mjs';
 import { SIGNS } from './signs.mjs';
 
 export const OLD_AFTER_DAYS = 60;

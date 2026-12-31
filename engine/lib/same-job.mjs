@@ -1,10 +1,10 @@
 /** Which listings are one opening. A company, a title and even the whole text can repeat across two real jobs, so a pair needs proof: the employer's own number, or one title that nothing else speaks against. */
-import { titleIdentityKey } from '../engine/detect-reposts.mjs';
-import { jaccardSimilarity, tokenize } from '../engine/jd-similarity.mjs';
-import { asciiFold } from '../engine/lib/ascii-fold.mjs';
-import { LEVEL_TOKENS, SENIORITY_TOKENS } from '../engine/role-matcher.mjs';
-import { normalizeCompany } from '../engine/tracker-utils.mjs';
-import { postingKey } from '../engine/url-key.mjs';
+import { titleIdentityKey } from '../detect-reposts.mjs';
+import { jaccardSimilarity, tokenize } from '../jd-similarity.mjs';
+import { asciiFold } from './ascii-fold.mjs';
+import { LEVEL_TOKENS, SENIORITY_TOKENS } from '../role-matcher.mjs';
+import { normalizeCompany } from '../tracker-utils.mjs';
+import { postingKey } from '../url-key.mjs';
 
 /** Two requisitions with one text are one job with two seats. Below this, the same title is two teams. */
 export const SAME_TEXT = 0.92;

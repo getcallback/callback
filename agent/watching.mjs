@@ -22,7 +22,7 @@ import { readJson, readText, writeWhole } from './kits.mjs';
 import { firstNamed, oneOf, whereMostWork } from './network.mjs';
 import { isOnline } from './online.mjs';
 import { experienceOf, readProfile } from './person.mjs';
-import { refusesSoftware } from './refused.mjs';
+import { refusesSoftware } from '../engine/lib/refused.mjs';
 import { run } from './run.mjs';
 import { listFile, scanList } from './sources.mjs';
 import { lookingFor, noLongerNew, skipBesideTheirs } from './wishes.mjs';

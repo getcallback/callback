@@ -30,7 +30,7 @@ import { whileOnline } from './online.mjs';
 import { readProfile, wherePerson } from './person.mjs';
 import { onePerCompanyFirst } from './prepare-best.mjs';
 import { bestToRead, changedBy, choose, jobReader, nearThem, oneEach, profileNotes, readPost, unreadJobs, waitingJobs, worthAnotherTry } from './read-jobs.mjs';
-import { KEEP_OUT, refusesSoftware } from './refused.mjs';
+import { KEEP_OUT, refusesSoftware } from '../engine/lib/refused.mjs';
 import { researchCompany } from './research.mjs';
 import { levelOf, trackOf } from './rounds.mjs';
 import { run } from './run.mjs';

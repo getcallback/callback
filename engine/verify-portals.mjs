@@ -7,7 +7,7 @@
 
 import { existsSync, readFileSync } from 'fs';
 import { isIP } from 'net';
-import { loadSources, refusedEntry, refusesSoftware } from '../agent/refused.mjs';
+import { loadSources, refusedEntry, refusesSoftware } from './lib/refused.mjs';
 import { loadYaml } from './lib/yaml-document.mjs';
 import { applyEntryResponseCap } from './lib/entry-response-cap.mjs';
 import { applyEntryTimeout } from './lib/entry-timeout.mjs';

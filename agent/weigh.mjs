@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { FIRST_DAY, offerRows } from '../web/src/lib/offers.mjs';
-import { loadApplications, openOffers } from './applications.mjs';
+import { openOffers } from './applications.mjs';
 import { askClaude } from './claude.mjs';
 import { bannedPhrase, inventedNumber, inventedPay, plainPauses, problems, sentences, standsIn } from './grounding.mjs';
 import { loadKit, readJson, writeWhole } from './kits.mjs';

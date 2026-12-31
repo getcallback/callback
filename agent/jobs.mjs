@@ -17,7 +17,7 @@ import { neverAnswered, readJson, readText, seeKit, studyDoubt } from './kits.mj
 import { knownByJob, workedAt } from './network.mjs';
 import { belowMinimum, OTHER_WORK, profileSections, readProfile, wherePerson } from './person.mjs';
 import { isAboveSenior, quality } from './quality.mjs';
-import { employerKey, hostOf, numberInUrl, openings, plainTitle, titleKey } from './same-job.mjs';
+import { employerKey, hostOf, numberInUrl, openings, plainTitle, titleKey } from '../engine/lib/same-job.mjs';
 import { DEALBREAKER_CAP, fitScore, fitWords, heldBy, mostAgainst, NEAR_MISS, scoreChange, WORTH_APPLYING } from './score.mjs';
 import { visaNeeded } from './sponsor.mjs';
 import { possible } from './too-new.mjs';

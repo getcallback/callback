@@ -116,8 +116,8 @@ export function boardOfPosting(url) {
   return '';
 }
 
-// Trailing legal forms and group words that one source writes and another drops ("Acme GmbH" / "Acme").
-const LEGAL = /(?:[\s,]+(?:GmbH(?:\s*&\s*Co\.?\s*KG)?|mbH|AG|SE|KGaA|KG|Inc\.?|Ltd\.?|LLC|B\.V\.|S\.A\.|Holding|Group))+\s*$/i;
+// Trailing legal forms and group words that one source writes and another drops ("Acme Private Limited" / "Acme").
+const LEGAL = /(?:[\s,]+(?:GmbH(?:\s*&\s*Co\.?\s*KG)?|mbH|AG|SE|KGaA|KG|Inc\.?|(?:(?:Private|Pvt\.?|Pte\.?|Pty\.?)\s+)?(?:Limited|Ltd\.?)|LLC|LLP|B\.V\.|S\.A\.|Holding|Group))+\s*$/i;
 const companyKey = (c) => normalizeCompany(String(c || '').replace(GENDER_TAG, ' ').trim().replace(LEGAL, '')) || '';
 
 /** The boards of this company in portals.yml and the scan history. Give `historyPath` for a real history: it can be hundreds of MB. */
