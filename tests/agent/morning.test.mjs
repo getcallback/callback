@@ -467,7 +467,7 @@ test('nothing new is written by itself on top of six that wait to be sent, or wh
     return listWork(root).filter((item) => item.kind === 'prepare').length - busy;
   };
   assert.deepEqual([await begins(0), await begins(4), await begins(6), await begins(7)], [3, 2, 0, 0]);
-  for (const file of ['README.md', 'web/src/components/settings/morning.tsx']) assert.doesNotMatch(readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8'), /best few ready(?!, until six are waiting)/, `${file} says the limit`);
+  for (const file of ['README.md', 'docs/WHAT_IT_DOES.md', 'web/src/components/settings/morning.tsx']) assert.doesNotMatch(readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8'), /best few ready(?!, until six are waiting)/, `${file} says the limit`);
   assert.equal(await begins(3, { busy: 2 }), 1, 'what I am still writing counts');
   const press = { asked: async () => ({}) };
   assert.deepEqual([await begins(0, { visit: 3 }), await begins(0, { visit: 4 }), await begins(0, { visit: 4, ...press }), await begins(0, { visit: 4, ...press, auto: true })], [3, 0, 3, 0], 'three whole days without a visit, unless they pressed the button');

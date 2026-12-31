@@ -22,7 +22,7 @@ body:
     id: details
     attributes:
       label: Details from Callback
-      description: "In Callback, open Settings, press Copy details for a report and paste it here. It holds no private text: only versions, your computer, your browser, and the kinds of recent errors with their place in the code."
+      description: "In Callback, press Something is wrong on the page where it happened, or open Report a problem in Settings. Then press Copy details for a report and paste it here. It holds no private text: only versions, your computer, your browser, and the kinds of recent errors with their place in the code."
       render: text
   - type: textarea
     id: log

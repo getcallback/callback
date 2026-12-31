@@ -457,7 +457,7 @@ export function show(S) {
   <div class="live-ghosts" data-k="ghosts" data-hold aria-hidden="true"></div>
 </div>
 <nav class="live-stops" aria-label="The search, step by step"><ol data-list>${STOPS.map((name, i) => `<li><button type="button" data-do="stop ${i + 1}"${S.m === i + 1 ? ' aria-current="step"' : ""}><i></i><span>${name}</span></button></li>`).join("")}</ol>${button("Start again", "again", "live-quiet")}</nav>
-<p class="live-made">Tara Quill and every company here are made up, and nothing you press is sent. I look for new jobs every morning at seven, if you say yes to that.</p>`;
+<p class="live-made">Tara Quill and every company here are made up, and nothing you press is sent.</p>`;
 }
 
 /** What happens by itself after a while. Anything the visitor does stops it. @param {State} S @returns {[number, Partial<State>] | null} */

@@ -1,4 +1,4 @@
-import { inOrder, newClaim, PLACES, whatIsIt, whyNot } from './rules.mjs';
+import { inOrder, newClaim, PLACES, whyNot } from './rules.mjs';
 
 const { clipboard, platform = '' } = navigator;
 const part = (id) => document.getElementById(id);
@@ -80,6 +80,23 @@ please.addEventListener('click', () => {
 /** Text with some of it marked, built without HTML, because people write in it. */
 const say = (where, ...parts) => where.replaceChildren(...parts.map((one) => (Array.isArray(one) ? Object.assign(document.createElement(one[0] === 'b' ? 'b' : 'mark'), { textContent: one[1], className: one[2] ?? '' }) : one)));
 
+// One day, moment by moment. style.css shows the one that is `now`, and keeps room for the longest.
+const hour = part('hour');
+const moments = [...document.querySelector('.moments').children];
+const hours = [...hour.nextElementSibling.children];
+const passed = () => {
+  const now = moments[hour.value];
+  hour.setAttribute('aria-valuetext', now.querySelector('h3').textContent.replace(/m /, 'm, '));
+  hour.style.setProperty('--at', `${(100 * hour.value) / hour.max}%`);
+  if (now.classList.contains('now')) return;
+  for (const line of [moments, hours]) line.forEach((one, at) => one.classList.toggle('now', at === Number(hour.value)));
+  if (!calm.matches) now.animate({ opacity: [0, 1] }, { duration: 160, easing: 'ease-out' });
+};
+hour.value = hour.defaultValue;
+hour.addEventListener('input', passed);
+hours.forEach((name, at) => name.addEventListener('click', () => { hour.value = at; passed(); }));
+passed();
+
 // Twenty-four posts against three wishes.
 const wish = document.querySelector('.wish');
 const list = document.querySelector('.posts');
@@ -120,7 +137,7 @@ weigh();
 others.hidden = false; // style.css hides it where all of them have room
 others.addEventListener('click', () => { list.classList.add('all'); others.hidden = true; });
 
-// Five of them, by what matters most. Each brings the sentence for its new place along.
+// Four of them, by what matters most. Each brings the sentence for its new place along.
 const ranks = document.querySelector('.ranks');
 const best = [...ranks.children];
 for (const most of all('[name="most"]')) {
@@ -193,16 +210,3 @@ const desk = page.querySelector('.desk');
 new IntersectionObserver(([{ isIntersecting }]) => {
   if (getComputedStyle(desk).position === 'sticky') turn(jobs[isIntersecting ? 1 : 0]);
 }, { rootMargin: '99999px 0px -50%' }).observe(jobs[1].closest('.job'));
-
-// The field that takes everything.
-const given = part('given');
-const says = part('given-says').firstElementChild;
-const tell = () => {
-  const [what, then] = given.value.trim() ? whatIsIt(given.value) : [];
-  if (what) say(says, ['b', what], ` ${then}`);
-  else say(says, ['b', 'Paste anything, or press one of these.'], ' It is read on this page and goes nowhere.');
-};
-given.value = given.defaultValue;
-given.addEventListener('focus', () => given.value === given.defaultValue && given.select()); // so what they paste takes its place
-given.addEventListener('input', tell);
-for (const button of all('[data-give]')) button.addEventListener('click', () => { given.value = button.dataset.give; tell(); });

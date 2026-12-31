@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
+import { alertText, toTell } from '../../agent/alerts.mjs';
 import { makeDemo } from '../../agent/demo.mjs';
-import { whatIsIt as appSays } from '../../agent/goto.mjs';
 import { historyLines, inventedNumber, ledNobody, unknownName } from '../../agent/grounding.mjs';
 import { loadJobs } from '../../agent/jobs.mjs';
-import { refusesSoftware } from '../../agent/refused.mjs';
+import { saveKit } from '../../agent/kits.mjs';
 import { factsOf, named, theirsOf, wrongWhy } from '../../agent/why-here.mjs';
 import { kebab } from '../../engine/lib/output-names.mjs';
-import { inOrder, newClaim, PLACES, whatIsIt, whyNot } from '../../site/rules.mjs';
+import { inOrder, newClaim, PLACES, whyNot } from '../../site/rules.mjs';
 import { unsupportedInAppAts } from '../../web/src/lib/apply/unsupported-ats.mjs';
 import { LEAVES, LEAVES_NOTES } from '../../web/src/lib/leaves.mjs';
 
@@ -96,19 +96,26 @@ test('both pages of the CV say only what the made-up engineer told, and each job
   }
 });
 
-test('the field on the website says what a thing is in the words of the app', () => {
-  const applications = [['3', 'Redthread Legal', 'applied'], ['7', 'Brindle', 'offer'], ['2', 'Oakline Health', 'interview'], ['1', 'Quillstack', 'evaluated']].map(([n, company, stage]) => ({ n, company, title: 'Engineer', stage, status: stage, url: '' }));
-  const others = ['https://github.com/tara-quill/ledgerlark', 'https://example.com/about', 'I built a small tool that checks quotes in answers', 'Hi, are you open to new roles?', 'Quillstack', 'hello world', 'Dear Tara,\n\nunfortunately we decided not to proceed.\n\nQuillstack', 'Hi Tara,\n\ncan we do a phone screen on Friday?\n\nQuillstack', 'About the role\nWhat you will do: build search.\nRequirements: 4 years of experience with Python. Apply now.'];
-  for (const given of [...buttons('give'), ...others]) {
-    const says = appSays({ text: given }, { applications, jobs: [], root: demo }).says;
-    assert.equal(whatIsIt(given)[0], says, given);
-  }
-  for (const link of ['https://www.linkedin.com/jobs/view/4182', 'https://in.indeed.com/viewjob?jk=41', 'https://www.glassdoor.co.uk/job/41', 'https://www.naukri.com/job-listings-41', 'https://wellfound.com/jobs/41', 'https://www.instahyre.com/job-41']) {
-    const [says, then] = whatIsIt(link);
-    assert.equal(says, appSays({ text: link }, { applications, jobs: [], root: demo }).says);
-    assert.ok(then.startsWith(`${refusesSoftware(link)} does not let software read its pages`), 'I do not promise to read a page that I never open');
-  }
-  assert.match(whatIsIt('https://linkedin.jobs.example.com/41')[0], /on linkedin\.jobs\.example\.com\.$/);
+test('each alert of her day is one that the app would show at that hour, in its words, and at the other hours it shows none', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'callback-site-'));
+  after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'data', 'work'), { recursive: true });
+  writeFileSync(path.join(root, 'data', 'work', 'seen'), '');
+  utimesSync(path.join(root, 'data', 'work', 'seen'), new Date('2027-01-12T18:00'), new Date('2027-01-12T18:00'));
+  const at = (time) => new Date(`2027-01-13T${time}`); // a Wednesday
+  saveKit('1', { company: 'Redthread Legal', title: 'Engineer', replies: [{ at: at('12:09').toISOString(), kind: 'interview', text: 'Hi Tara' }] }, root);
+  saveKit('2', { company: 'Oakline Health', title: 'Engineer', interview: { on: '2027-01-13', at: '16:00', starts: at('16:00').toISOString(), round: 'recruiter' } }, root);
+  const [redthread, oakline] = [{ n: '1', company: 'Redthread Legal', stage: 'applied', wrote: true }, { n: '2', company: 'Oakline Health', stage: 'interview', interview_on: '2027-01-13' }];
+  const app = (time, ...applications) => toTell({ root, now: at(time), applications }).map(({ text }) => text);
+  const morning = alertText({ next: { kind: 'none', title: '' }, ready: [{ company: 'Saltmarsh' }, { company: 'Hollis Voice' }] });
+  const day = [...page.split('<ol class="moments"')[1].split('</ol>')[0].matchAll(/<time>(.+?)<\/time>[^]+?<p class="(alert|none)">(?:<b>Callback<\/b> )?(.+?)<\/p>/g)].map(([, time, kind, words]) => [time, kind === 'alert' ? [words] : []]);
+  assert.deepEqual(day, [['7 am', app('07:00', redthread)], ['8 am', [morning]], ['12:10 pm', app('12:10', redthread, oakline)], ['3 pm', app('15:00', oakline)], ['5:30 pm', []], ['9 pm', app('21:00', redthread)]]);
+  assert.match(page, new RegExp(`aria-valuetext="${day[2][0]}, ${text(page.split('<li class="now">')[1].match(/<\/time> (.+?)<\/h3>/)[1])}"`), 'the line says the same before somebody moves it');
+});
+
+test('there are as many readers for job boards as the website and the README say', () => {
+  const readers = readdirSync(new URL('../../engine/providers/', import.meta.url)).filter((name) => /^[^_].*\.mjs$/.test(name)).length;
+  for (const file of ['site/index.html', 'README.md']) assert.ok(readers > Number(read(file).match(/more than (\d+) readers for job boards/)[1]), file);
 });
 
 test('the window on the page is the one of live.html', () => {
@@ -120,18 +127,19 @@ test('the window on the page is the one of live.html', () => {
   assert.match(read('site/.vercelignore'), /^live\.html$/m, 'by itself it is no page');
 });
 
-test('the README, the website and Settings say the same about what leaves the computer', () => {
+test('the list of what leaves the computer is the same in docs, on the website and in Settings', () => {
   const flat = (words) => words.replaceAll('’', "'").replaceAll('`', '');
-  const [readme, site] = [flat(read('README.md')), flat(page)];
+  const [list, site] = [flat(read('docs/WHAT_LEAVES_YOUR_COMPUTER.md')), flat(page)];
   for (const [who, what] of LEAVES.map((row) => row.map(flat))) {
-    assert.ok(readme.includes(`| ${who} | ${what} |`), `README: ${who}`);
+    assert.ok(list.includes(`| ${who} | ${what} |`), `docs: ${who}`);
     assert.ok(site.replace(/>\s+</g, '><').includes(`<dt>${who}</dt><dd>${what}</dd>`), `site: ${who}`);
   }
-  for (const note of LEAVES_NOTES.map(flat)) assert.ok(readme.includes(note) && site.includes(note), note);
+  for (const note of LEAVES_NOTES.map(flat)) assert.ok(list.includes(note) && site.includes(note), note);
+  for (const file of ['README.md', 'CONTRIBUTING.md']) assert.ok(read(file).includes('](docs/WHAT_LEAVES_YOUR_COMPUTER.md)'), `${file} leads to the list`);
 });
 
-test('the README and Settings say the same about the days they are away: messages that are due are still written', () => {
-  for (const file of ['README.md', 'web/src/components/settings/morning.tsx']) assert.match(read(file), /for more than three days, (?:it gets|I get) no more of them ready until you are back\./, file);
+test('the docs and Settings say the same about the days they are away: messages that are due are still written', () => {
+  for (const file of ['docs/WHAT_IT_DOES.md', 'web/src/components/settings/morning.tsx']) assert.match(read(file), /for more than three days, (?:it gets|I get) no more of them ready until you are back\./, file);
 });
 
 test('nothing that Claude reads too is said to stay with them alone', () => {
@@ -173,24 +181,35 @@ test('the page says that a post looks fake, never that it is', () => {
   assert.doesNotMatch(page, /\b(?:is|are) (?:a )?fake\b/i);
 });
 
-test('every line to install is the one in the README', () => {
-  const readme = read('README.md');
-  const [unix, windows] = ['bash', 'powershell'].map((kind) => readme.split('## Install it')[1].split(`\`\`\`${kind}\n`)[1].split('\n')[0]);
+test('every line to install is the one in the README and in docs/INSTALL.md', () => {
+  const install = read('docs/INSTALL.md');
+  const [unix, windows] = ['bash', 'powershell'].map((kind) => read('README.md').split(`\`\`\`${kind}\n`)[1].split('\n')[0]);
+  for (const line of [unix, windows]) assert.ok(install.includes(`\n${line}\n`), line);
   const lines = [...page.matchAll(/<code>(.+?)<\/code>/g)].map(([, line]) => text(line));
   assert.deepEqual(lines.slice(0, 6), [unix, windows, unix, windows, unix, windows], 'for a computer, folded on a phone, and at the end');
   assert.equal(lines.length, 10);
-  for (const line of lines.slice(6)) assert.ok(readme.includes(`\`${line}\``), line);
-  const [, most] = readme.match(/each under (\d+) lines/); // whoever opens the script counts
+  for (const line of lines.slice(6)) assert.ok(install.includes(`\`${line}\``), line);
+  const [, most] = install.match(/each under (\d+) lines/); // whoever opens the script counts
   for (const script of ['install.sh', 'install.ps1']) assert.ok(read(script).trimEnd().split('\n').length < Number(most), script);
 });
 
-test('every file the website, the README and CONTRIBUTING.md show is there', () => {
+test('every file the website and the pages for a visitor show is there, and so is every part they link to', () => {
   for (const html of [page, read('site/404.html')]) {
     for (const [, kind, value] of html.matchAll(/(src|srcset|href|poster)="((?!https?:|mailto:|\/"|#)[^"]+)"/g)) {
       for (const file of kind === 'srcset' ? value.split(', ').map((one) => one.split(' ')[0]) : [value]) assert.ok(existsSync(new URL(`../../site/${file}`, import.meta.url)), file);
     }
   }
-  for (const [, a, b] of `${read('README.md')}${read('CONTRIBUTING.md')}`.matchAll(/(?:src|srcset)="([^"]+)"|\]\((?!https?:|#)([^)#]+)[^)]*\)/g)) assert.ok(existsSync(new URL(`../../${a ?? b}`, import.meta.url)), a ?? b);
+  const parts = (file) => [...read(file).matchAll(/^#+ (.+)$/gm)].map(([, title]) => title.toLowerCase().replace(/[^\p{L}\d\s_-]/gu, '').replaceAll(' ', '-')); // as GitHub names them
+  const ours = 'https://github.com/getcallback/callback/blob/main/';
+  for (const from of ['README.md', 'CONTRIBUTING.md', '.github/SECURITY.md', 'docs/INSTALL.md', 'docs/WHAT_IT_DOES.md', 'docs/WHAT_LEAVES_YOUR_COMPUTER.md', 'site/index.html']) {
+    for (const [, a, b, c] of read(from).matchAll(/(?:src|srcset)="([^"]+)"|\]\((?!https?:)([^)]+)\)|href="(https:\/\/github\.com\/getcallback\/callback\/blob\/main\/[^"]+)"/g)) {
+      if (a && from.startsWith('site')) continue; // the site has its own folder, and is looked at above
+      const [file, part] = (c ? c.slice(ours.length) : path.posix.join(path.posix.dirname(from), a ?? b)).split('#');
+      const there = !a && b?.startsWith('#') ? from : file;
+      assert.ok(existsSync(new URL(`../../${there}`, import.meta.url)), `${from}: ${there}`);
+      if (part) assert.ok(parts(there).includes(part), `${from}: ${there}#${part}`);
+    }
+  }
   assert.equal(read('site/icon.svg'), read('web/src/app/icon.svg'));
 });
 

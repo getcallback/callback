@@ -895,7 +895,7 @@ const KINDS = {
   gmail: {
     weight: 54,
     from: ({ applications, root }) => (gmail(root).on || !applications.some(({ stage }) => /^(?:applied|interview|offer)$/.test(stage)) ? [] : [{
-      id: 'gmail', now: true, by: null, company: '', href: '/settings#gmail', what: 'Shall I look for answers in your Gmail?', why: 'Then I see it when a company writes, and put your reply into your drafts. I search only for companies where you applied, and I send nothing.',
+      id: 'gmail', now: true, by: null, company: '', href: '/settings#gmail', what: 'Shall I look for answers in your Gmail?', why: 'Then I see it when a company writes, and put your reply into your drafts. I search only for companies where you applied or have an application ready, and I send nothing.',
       choices: [yes('Connect my Gmail', { href: '/settings#gmail' }), no('No, thank you')], otherwise: 'I see an answer only when you give it to me.', done: { no: 'With another mail program, you can save emails in a folder for me. Both are in Settings, under Email.' }, to: {},
     }]),
     keep: () => ({}),
