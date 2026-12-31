@@ -69,6 +69,16 @@ test('a rejected answer is asked again with the reason', async () => {
   assert.match(seen[1].input, /<your_last_answer>\n\{"n":1\}/);
 });
 
+test('a check that breaks on this computer is tried once more, and Claude is not asked again for it', async () => {
+  const seen = [];
+  let looks = 0;
+  const breaks = (times) => () => { looks += 1; if (looks <= times) throw Object.assign(new Error('no space left'), { code: 'ENOSPC' }); };
+  assert.deepEqual(await ask([good({ n: 1 })], { check: breaks(1) }, seen), { n: 1 });
+  looks = 0;
+  await assert.rejects(ask([good({ n: 1 })], { check: breaks(9) }, seen), /no space left/);
+  assert.deepEqual([looks, seen.length], [2, 2]);
+});
+
 test('only Claude being away is worth a wait, and an answer that failed a check goes back at once', async () => {
   const waits = [];
   const sleep = async (ms) => { waits.push(ms); };

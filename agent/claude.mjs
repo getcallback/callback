@@ -213,7 +213,10 @@ async function askUntilRight({ task, fable, system, systemFile, prompt, schema, 
         throw claudeProblem(text, result.is_error === false);
       }
       const { answer, unsure } = inFull(emptied(plainQuotes(result.structured_output), schema, exact), `${system}\n${prompt}\n${JSON.stringify(schema)}`, exact);
-      const wrong = problems(await check?.(answer, attempt, seen), attempt === 0 && retries > 0 && unsure);
+      const look = async () => check?.(answer, attempt, seen);
+      // A check that breaks, as on a full disk, is my fault and not the answer's: I look once more, and ask for no other answer.
+      const found = await look().catch((err) => { if (err.theirs || claudeIsAway(err)) throw err; return look().catch((again) => { throw Object.assign(again, { mine: true }); }); });
+      const wrong = problems(found, attempt === 0 && retries > 0 && unsure);
       if (log) notRefused();
       if (!wrong) return answer;
       ended = 'sent back';
@@ -224,7 +227,7 @@ async function askUntilRight({ task, fable, system, systemFile, prompt, schema, 
       if (log && err.signedOut) await setRefused(undefined, err.noPlan);
       if (log && err.old && !fable) await setOld();
       if (fable) throw err; // Opus answers sooner than a second try
-      if ((claudeIsAway(err) && !err.busy) || err.refused || err.theirs || (err.slow && problem?.slow)) throw err; // slow once can be a laptop that slept
+      if ((claudeIsAway(err) && !err.busy) || err.refused || err.theirs || err.mine || (err.slow && problem?.slow)) throw err; // slow once can be a laptop that slept
       problem = err;
     } finally {
       if (log && started) noteCall({ task, model, started, ended, result });

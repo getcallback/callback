@@ -681,12 +681,14 @@ export async function publishCv(from, to, { root = getCallbackRoot() } = {}) {
   pagePicture(to.pdf, root).catch(() => {}); // ready before anyone looks. If it fails, the screen asks for it again.
 }
 
+const openDrafts = new Set();
 export function draftFiles(root = getCallbackRoot()) {
   const output = path.join(root, 'output');
-  // Work that was stopped in the middle could not clear its own. No draft takes a day.
-  for (const left of readdirSync(output).filter((name) => name.startsWith('.draft-')).map((name) => path.join(output, name))) if (Date.now() - (statSync(left, { throwIfNoEntry: false })?.mtimeMs ?? Date.now()) > 864e5) rmSync(left, { recursive: true, force: true, maxRetries: 5 });
+  // Work that was stopped in the middle could not clear its own. No draft takes a day, but a laptop can sleep for two with one still open here.
+  for (const left of readdirSync(output).filter((name) => name.startsWith('.draft-')).map((name) => path.join(output, name))) if (!openDrafts.has(left) && Date.now() - (statSync(left, { throwIfNoEntry: false })?.mtimeMs ?? Date.now()) > 864e5) rmSync(left, { recursive: true, force: true, maxRetries: 5 });
   const dir = mkdtempSync(path.join(output, '.draft-'));
-  return { dir, json: path.join(dir, 'cv.json'), html: path.join(dir, 'cv.html'), pdf: path.join(dir, 'cv.pdf'), clear: () => rmSync(dir, { recursive: true, force: true, maxRetries: 5 }) };
+  openDrafts.add(dir);
+  return { dir, json: path.join(dir, 'cv.json'), html: path.join(dir, 'cv.html'), pdf: path.join(dir, 'cv.pdf'), clear: () => { openDrafts.delete(dir); rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); } };
 }
 
 /** The needs of the last page, in their order. One that a line proved is proven for as long as that line stands, whatever the writer says of it this time. */

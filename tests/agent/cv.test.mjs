@@ -198,6 +198,9 @@ test('a draft that was stopped in the middle is cleared a day later, and one of 
   for (const name of ['.draft-old', 'cv-old']) utimesSync(path.join(root, 'output', name), new Date(Date.now() - 2 * 864e5), new Date(Date.now() - 2 * 864e5));
   const { dir } = draftFiles(root);
   assert.deepEqual(['.draft-old', '.draft-now', 'cv-old'].map((name) => existsSync(path.join(root, 'output', name))), [false, true, true]);
+  utimesSync(dir, new Date(Date.now() - 2 * 864e5), new Date(Date.now() - 2 * 864e5));
+  draftFiles(root).clear();
+  assert.ok(existsSync(dir), 'one that is still being written here stays, however long the laptop slept');
   assert.ok(existsSync(dir));
 });
 
