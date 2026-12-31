@@ -34,8 +34,8 @@ test('a failed step names the one thing to do', () => {
 });
 
 test('the lines for a report have the last of the log, without the name of their folder or the password of a proxy', () => {
-  const log = `${Array.from({ length: 40 }, (_, at) => `line ${at}`).join('\n')}\n\x1b[31mnpm error path /Users/zoe quill/callback/web\x1b[0m\n\nnpm error file:///Users/zoe%20quill/x as zoe quill\nnpm error http://tara:secret@proxy.example.com:8080\n`;
-  const lines = forReport(log, '/Users/zoe quill');
+  const log = `${Array.from({ length: 40 }, (_, at) => `line ${at}`).join('\n')}\n\x1b[31mnpm error path /home/zoe quill/callback/web\x1b[0m\n\nnpm error file:///home/zoe%20quill/x as zoe quill\nnpm error http://tara:secret@proxy.example.com:8080\n`;
+  const lines = forReport(log, '/home/zoe quill');
   assert.deepEqual([lines.length, ...lines.slice(-3)], [12, 'npm error path ~/callback/web', 'npm error file://~/x as ~', 'npm error http://proxy.example.com:8080']);
 });
 

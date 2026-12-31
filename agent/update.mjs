@@ -15,6 +15,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stoppedPage } from '../desktop/open.mjs';
 import { commandLine, installLine, MAC, OURS, PORT, setupState, short, startApart } from '../engine/lib/computer.mjs';
+import { validateFlags } from '../engine/lib/cli-flags.mjs';
 import { isMainModule } from '../engine/lib/is-main-module.mjs';
 import { renameSyncWithRetry } from '../engine/lib/rename-retry.mjs';
 import { isLoopbackHost } from '../web/src/lib/origin-guard.mjs';
@@ -149,4 +150,8 @@ async function main([what, app]) {
   setTimeout(() => process.exit(), STAY_MS);
 }
 
-if (isMainModule(import.meta.url)) await main(process.argv.slice(2));
+if (isMainModule(import.meta.url)) {
+  const args = process.argv.slice(2);
+  validateFlags(args, ['--help'], 'Usage: node agent/update.mjs <update | back> <where the app answers now>');
+  await main(args);
+}

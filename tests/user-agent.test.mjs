@@ -48,8 +48,8 @@ function requestsIn(text) {
     return plain.slice(index, end);
   });
 }
-/** These pass on the headers that their caller gives, or that they made above the call. */
-const NAMED_ELSEWHERE = new Set(['engine/lib/h1b/api.mjs', 'engine/lib/h1b/install.mjs', 'engine/providers/_http.mjs', 'engine/verify-portals.mjs']);
+/** These pass on the headers that their caller gives, or that they made above the call. `update.mjs` asks only the app on this computer. */
+const NAMED_ELSEWHERE = new Set(['agent/update.mjs', 'engine/lib/h1b/api.mjs', 'engine/lib/h1b/install.mjs', 'engine/providers/_http.mjs', 'engine/verify-portals.mjs']);
 const OTHER_NAME = /['"]user-agent['"]\s*:(?!\s*(?:DEFAULT_USER_AGENT|userAgent)\b)/i;
 
 test('every request of the agent and the engine carries the name', () => {

@@ -127,9 +127,9 @@ function tableResolver(table) {
 
   const session = readFileSync(new URL('../web/src/lib/apply/session.ts', import.meta.url), 'utf8');
   const launches = session.match(/chromium\.launch\([^)]*\)/g) ?? [];
-  check(launches.length === 2 && launches.every((l) => l.startsWith('chromium.launch(await withEgressFilter('))
+  check(launches.length === 3 && launches.every((l) => l.startsWith('chromium.launch(await withEgressFilter('))
     && /rootFile\("engine\/lib\/egress-proxy"\)/.test(session),
-  'the apply session launches both of its browsers through the egress filter', JSON.stringify(launches));
+  'the apply session launches each of its browsers through the egress filter', JSON.stringify(launches));
 }
 
 function listen(server) {
