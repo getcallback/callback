@@ -34,6 +34,9 @@ export function Choice({ on, many, className, children, ...props }: React.Button
   );
 }
 
+/** Many words of one or two syllables, such as the tools they use: a phone shows them side by side, so nobody scrolls through one long column. */
+const areShort = (options: { name: string }[]) => options.length > 5 && options.every(({ name }) => name.length <= 24 && !/\S{12}/.test(name));
+
 /** A box two lines high until it has more in it. Enter sends, because most answers here are one line. While that saves it is `readOnly` and not off, so the cursor is still in it when it did not save. */
 export const Line = ({ onSend, ...props }: Omit<React.ComponentProps<typeof Textarea>, "onKeyDown" | "className"> & { onSend: () => void }) => (
   <Textarea {...props} onKeyDown={(event) => { if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return; event.preventDefault(); onSend(); }} className="field-sizing-content max-h-64 min-h-14 resize-none pr-12" />
@@ -127,7 +130,7 @@ export function Ask({ q, lowest, busy, button, alone, notes, onAnswer, onSkip, c
   return (
     <div data-asks={q.id} className="contents">
       {options.length > 0 && (
-        <div role="group" aria-label={q.ask} className="mb-4 grid gap-2 @sentence:grid-cols-2">
+        <div role="group" aria-label={q.ask} className={cn("mb-4 grid gap-2 @sentence:grid-cols-2", areShort(options) && "min-[22rem]:grid-cols-2")}>
           {options.map((option) => <Choice key={option.value} on={picked.includes(option.value)} many={q.many} disabled={busy} className="w-full" onClick={() => tap(option.value)}>{option.name}</Choice>)}
         </div>
       )}

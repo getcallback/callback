@@ -188,6 +188,10 @@ const SAME_POINT = [/\b(?:joining|sign(?:ing)?-?on|signing) bonus\b/i, /\bprobat
 /** They spoke of it on the phone, so what the page said of it before is old. @param {Pick<OnPhone, "terms"> & Partial<Pick<OnPhone, "also">> | undefined} phone */
 export const settledOnPhone = (phone) => (/** @type {{ what: string }} */ { what }) => Boolean(phone?.terms.some(({ id }) => SETTLED[id].test(what)) || SAME_POINT.some((point) => point.test(what) && phone?.also?.some((said) => point.test(said))));
 
+const OFFICE_DAYS = /\bdays?\b.*\b(?:office|on-?site|home|remote(?:ly)?)\b|\b(?:office|on-?site|home|remote)\b.*\bdays?\b/i;
+/** What I held against the call, what the letter says twice and what I read can all name the days in the office. The first one says it. @template {{ what: string }} T @param {T[]} points @returns {T[]} */
+export const officeOnce = (points) => { const first = points.find(({ what }) => OFFICE_DAYS.test(what)); return points.filter((point) => point === first || !OFFICE_DAYS.test(point.what)); };
+
 const SAID_MOST = 3;
 /** What to say on the phone, in the words of the reply that is written already: the pay first, then what they ask for, and that they want it in writing. @param {string} reply @param {OnPhone} [phone] what they said there last @returns {string[]} */
 export function sayAloud(reply, phone) {
@@ -242,3 +246,6 @@ export const beforeNotice = ({ company, now, pays, last_day, start_on }, day) =>
   title: pays === "phone" ? `Get it in writing that ${company} pays for your notice.` : pays ? `Ask ${company} if you can start later too.` : `Agree on a later start with ${company} first.`,
   why: `If you resign today, your last day is ${day(last_day ?? "")}, and they want you on ${day(start_on ?? "")}.${pays ? ` They ${pays === "phone" ? "told you" : "wrote"} that they pay for the rest of your notice, but ${now?.company} can still say no.` : ""}`,
 });
+
+/** While the background check is open: ask them, and once they have asked, wait. `check_asked`: the day they asked, for as long as an answer can still be on its way. @param {{ company: string, check_asked?: string | null, wait: string }} settling @param {(day: string) => string} day how that page writes a day */
+export const aboutCheck = ({ company, check_asked: asked, wait }, day) => ({ title: asked ? `Wait for what ${company} says about the check.` : `Ask ${company} about the check.`, why: `${asked ? `You asked on ${day(asked)}. ` : ""}${wait}` });

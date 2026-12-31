@@ -149,7 +149,14 @@ test('an offer that depends on a check is no reason to resign before the check i
   assert.deepEqual([waiting[0].button, waiting[0].href], ['Read the note', '/applications/7#check'], 'the button opens the note about the check, and not the resignation');
   assert.match(open.letters[0].body, /accepts my resignation\. I will send it to you after that/);
   assert.deepEqual(open.papers.filter(({ id }) => id.startsWith('asked')).map(({ what }) => what), asks.slice(2), 'what they asked for stays, and the answer has been given');
-  saveSettle('7', { checked_on: TODAY }, root);
+  // Once they have asked, nobody tells them to ask again the next morning.
+  saveSettle('7', { check_asked_on: TODAY, start_on: '2027-04-06' }, root);
+  const said = (day) => { const { next: top, waiting: rest } = screenNow({ applications: loadApplications(root, { today: day, followUps: new Map() }), jobs: [], now: Date.parse(`${day}T10:00`) }, root); return [top, ...rest].find(({ title }) => title.includes('the check')); };
+  const waits = said('2027-01-05');
+  assert.deepEqual([waits.title, waits.href, at().check], ['Wait for what Lumen Labs says about the check.', '/applications/7', true]);
+  assert.match(waits.why, /^You asked on Monday 4 January\. Their offer depends on a background check, so do not resign/);
+  assert.deepEqual(['2027-01-10', '2027-01-11'].map((day) => said(day).title), ['Wait for what Lumen Labs says about the check.', 'Ask Lumen Labs about the check.'], 'after a week without an answer, once more');
+  saveSettle('7', { checked_on: TODAY, start_on: null }, root);
   assert.deepEqual([at().check, at().letters.map(({ id }) => id)], [false, ['resign']]);
   saveKit('7', { offer: { text: 'We ran a reference check last week, and all is well.', promised: [], package: PAY }, replies: [], promised: [] }, root);
   saveSettle('7', { checked_on: null }, root);

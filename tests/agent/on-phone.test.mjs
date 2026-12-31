@@ -42,7 +42,19 @@ test('what they said on the phone about pay, the start and the office stands bes
   assert.deepEqual([said.figures.month, said.figures.fixed], [real.month, 4_400_000], 'the same as a letter with that pay would give');
   assert.ok(said.figures.month.low > figures(OFFER).month.low);
   for (const [replies, why] of [[[{ ...CALL, kept: null }], 'they have not saved it'], [[{ ...CALL, scam: true }], 'a fraud'], [[{ ...CALL, at: '2027-01-03T09:00:00Z' }], 'the letter came after it'], [[{ ...CALL, facts: CALL.facts.slice(3) }], 'nothing in it is new']]) assert.equal(onPhone(OFFER, replies, figures), null, why);
-  assert.equal(onPhone(OFFER, [{ ...CALL, facts: [{ about: 'pay', says: 'They can add 3 lakh', quote: '3 lakh more fixed' }] }], figures).fixed, null, 'a raise is no figure for the whole');
+});
+
+test('a rise said on the phone is added to the pay in the letter, and only when nothing about it is open', () => {
+  const after = (...told) => onPhone(OFFER, [{ ...CALL, facts: told.map(([says, quote]) => ({ about: 'pay', says, quote })) }], figures);
+  const sure = after(['They can add 3 lakh', '3 lakh more fixed']);
+  assert.deepEqual([sure.fixed, sure.terms.map(({ says, letter }) => [says, letter]), sure.also], [4_300_000, [['₹43 lakh a year', '₹40 lakh a year']], []]);
+  for (const words of ['fixed goes up by 3 lakh', '3L extra in the fixed pay']) assert.equal(after(['They raise the fixed pay', words]).fixed, 4_300_000, words);
+  for (const words of ['maybe 3 lakh more fixed', '2-3 lakh more fixed', 'up to 3 lakh more fixed', '3 lakh more bonus, fixed stays', '20,000 more fixed a month', 'she will ask for 3 lakh more fixed']) {
+    const { fixed, also } = after(['They spoke of more pay', words]);
+    assert.deepEqual([fixed, also], [null, ['They spoke of more pay']], `“${words}” stays in words`);
+  }
+  assert.equal(after(['They add 3 lakh', '3 lakh more fixed'], ['They add 1 lakh', '1 lakh more fixed']).fixed, null, 'one on top of the other, or in its place: only they know');
+  assert.equal(after(['The fixed pay is ₹45 lakh', '45 lakh fixed'], ['They add 3 lakh', '3 lakh more fixed']).fixed, 4_500_000, 'the whole figure counts');
 });
 
 test('a shorter payback and a notice they pay for are worth money too, so both go into the note that asks for a new letter', () => {

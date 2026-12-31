@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "@/lib/use-router";
 import { askAgent, useWorkItem } from "@/components/job-list/use-work";
@@ -12,9 +12,10 @@ import { Press } from "@/components/ui/press";
 import type { FirstDays, Settling } from "@/lib/agent/types";
 import { chosen, unnamed } from "@/lib/applications.mjs";
 import { cn } from "@/lib/cn";
+import { focusHere, showHere } from "@/lib/use-opener";
 import { dayWords, longDay, midSentence } from "@/lib/interviews/words.mjs";
 import { Band, send, today } from "./band";
-import { beforeNotice, dayOff } from "@/lib/offers.mjs";
+import { aboutCheck, beforeNotice, dayOff } from "@/lib/offers.mjs";
 import { Looking } from "@/components/today/looking";
 import { Copy } from "./words";
 
@@ -50,6 +51,8 @@ const over90 = ({ start_on: start }: Settling) => Boolean(start) && Date.parse(t
 export function Settle({ n, settling: s, dates }: { n: string; settling: Settling; /** Their dates are listed further down. */ dates: boolean }) {
   const router = useRouter();
   const [problem, setProblem] = useState<string | null>(null);
+  /** What comes next. A press further down changes it, so they are brought back to it. */
+  const now = useRef<HTMLDivElement>(null);
   const put = async (path: string, method: string, body: object) => {
     const wrong = await send(path, method, body);
     setProblem(wrong);
@@ -69,15 +72,15 @@ export function Settle({ n, settling: s, dates }: { n: string; settling: Settlin
   return (
     <div className="space-y-10">
       {problem && <Note kind="problem" title={problem} />}
-      <Now s={s} save={save} onNoJob={() => put("/api/you/note", "POST", { key: "notice", value: "0" })}>{unknown && (s.stage === "resign" ? (
+      <div ref={now} tabIndex={-1} className="outline-none"><Now s={s} save={save} onNoJob={() => put("/api/you/note", "POST", { key: "notice", value: "0" })}>{unknown && (s.stage === "resign" ? (
         <details>
           <summary className="text-sm font-medium">Tell me {unknown}, and I work out the day to resign by</summary>
           <div className="flex flex-wrap gap-x-10 gap-y-4 pt-3">{askNotice}{askStart}</div>
         </details>
-      ) : askStart)}</Now>
+      ) : askStart)}</Now></div>
       {s.start_on && s.start_on >= today() && dayOff(s.start_on) && <p className="text-quiet">{unnamed(`${longDay(s.start_on)} is ${dayOff(s.start_on)}. Ask ${s.company} on which day they expect you.`)}</p>}
       <div>
-        {s.letters.map((letter) => <Part key={letter.id} id={letter.id} title={letter.name} open={letter.id === (s.gap !== null && s.gap < 0 ? "start" : s.check ? "check" : "resign")}><Letter letter={letter} /></Part>)}
+        {s.letters.map((letter) => <Part key={letter.id} id={letter.id} title={letter.name} open={letter.id === (s.gap !== null && s.gap < 0 ? "start" : s.check ? (s.check_asked ? "" : "check") : "resign")}><Letter letter={letter} onSent={letter.id === "check" && !s.check_asked ? async () => { if (await save({ check_asked_on: today() })) { focusHere(now.current); showHere(now.current); } } : undefined} /></Part>)}
         {s.stage === "start" && (s.plan || !over90(s)) && <Plan n={n} s={s} />}
         <Papers s={s} save={save} dates={dates} />
         {s.careful.length > 0 && s.stage !== "start" && (
@@ -98,17 +101,18 @@ function Now({ s, save, onNoJob, children }: { s: Settling; save: Save; onNoJob:
   const late = gap !== null && gap < 0;
   const first = late ? beforeNotice(s, longDay) : null;
   const unpaid = gap !== null && gap > 6 ? `${gap} days lie between the two jobs, most likely without pay.` : "";
+  const check = s.check ? aboutCheck(s, longDay) : null;
   const [telling, setTelling] = useState(false);
   const resigned = <Ask name="resigned" max={today()} label="I resigned on" initial={today()} primary={!late} focus onSave={(resigned_on) => save({ resigned_on })} />;
   const agreed = <Ask key={start} name="start" min={today()} label={unnamed(`Your new first day at ${company}`)} hint="Once they agree to it." onSave={(start_on) => save({ start_on })} />;
   if (s.stage === "resign") {
     return (
-      <Band title={first ? first.title : s.visa ? `Resign from ${now!.company} once your visa is settled.` : s.check ? unnamed(`Ask ${company} about the check.`) : by ? (by <= today() ? `Resign from ${now!.company} today.` : `Resign from ${now!.company} by ${longDay(by)}.`) : `Resign from ${now!.company} once both of you have signed.`} why={<>
-        {first ? `${first.why} The letters to both are below.` : s.visa ? null : last && !by && !s.check ? `If you resign today, your last day is ${longDay(last)}.` : s.check ? null : start && by ? unnamed(`That leaves time for your full notice before you start at ${company} on ${longDay(start)}.`) : null} {s.wait}{unpaid && !s.visa && !s.check && ` If you resign today, ${unpaid}`}
+      <Band title={first ? first.title : s.visa ? `Resign from ${now!.company} once your visa is settled.` : check ? unnamed(check.title) : by ? (by <= today() ? `Resign from ${now!.company} today.` : `Resign from ${now!.company} by ${longDay(by)}.`) : `Resign from ${now!.company} once both of you have signed.`} why={<>
+        {first ? `${first.why} The letters to both are below.` : s.visa ? null : last && !by && !s.check ? `If you resign today, your last day is ${longDay(last)}.` : s.check ? null : start && by ? unnamed(`That leaves time for your full notice before you start at ${company} on ${longDay(start)}.`) : null} {check && !first && !s.visa ? unnamed(check.why) : s.wait}{unpaid && !s.visa && !s.check && ` If you resign today, ${unpaid}`}
       </>}>
         {late && agreed}
         {telling ? resigned : <div className="flex flex-wrap gap-2">
-          {s.check && !late && <><a href="#check" className={buttonVariants()}>Read the note</a><Button variant="secondary" onClick={() => save({ checked_on: today() })}>The check is done</Button></>}
+          {s.check && !late && <>{!s.check_asked && <a href="#check" className={buttonVariants()}>Read the note</a>}<Button variant={s.check_asked ? "primary" : "secondary"} onClick={() => save({ checked_on: today() })}>The check is done</Button></>}
           <Button variant={s.check && !late ? "ghost" : late ? "secondary" : "primary"} onClick={() => setTelling(true)}>{late ? "I have already resigned" : "I have resigned"}</Button>
         </div>}
         <div className="space-y-1">
@@ -135,12 +139,12 @@ function Now({ s, save, onNoJob, children }: { s: Settling; save: Save; onNoJob:
   );
 }
 
-const Letter = ({ letter: { to, note, subject, body } }: { letter: Settling["letters"][number] }) => (
+const Letter = ({ letter: { to, note, subject, body }, onSent }: { letter: Settling["letters"][number]; /** For a letter whose answer I wait for with them. */ onSent?: () => void }) => (
   <>
     <p className="text-sm text-quiet">A draft for you to send.{/\[[^\]]+\]/.test(body) && " Fill in what is in brackets."} {note}</p>
     {subject && <p className="mt-4 text-sm"><span className="text-quiet">Subject </span>{subject}</p>}
     <p className="mt-3 whitespace-pre-line break-words">{body}</p>
-    <Copy text={body} what={`the letter to ${to}`} />
+    <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2"><Copy text={body} what={`the letter to ${to}`} />{onSent && <Button variant="secondary" onClick={onSent}>I sent it</Button>}</div>
   </>
 );
 

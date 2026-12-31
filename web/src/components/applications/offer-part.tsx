@@ -18,7 +18,7 @@ import { MAX_CV_SOURCE_CHARS, TOO_LONG } from "@/lib/cv/upload.mjs";
 import { isNear, longDay } from "@/lib/interviews/words.mjs";
 import { asChanged, isNewVersion, money, moneyName, partsOf } from "@/lib/money.mjs";
 import { mailLink } from "@/lib/mail-link.mjs";
-import { againstNow, askAboutShares, askedIn, askTime, dayOff, isToSign, leftOut, monthly, notSalary, notYet, phoneWords, restIsSame, sayAloud, sayNo, sayYes, settledOnPhone, sharesCount, weekAfter, onThePhone, paysNotice } from "@/lib/offers.mjs";
+import { againstNow, askAboutShares, askedIn, askTime, dayOff, isToSign, leftOut, monthly, notSalary, notYet, officeOnce, phoneWords, restIsSame, sayAloud, sayNo, sayYes, settledOnPhone, sharesCount, weekAfter, onThePhone, paysNotice } from "@/lib/offers.mjs";
 import { asMessage, languageOf, saysIn } from "@/lib/their-language.mjs";
 import { useCommand } from "@/lib/use-command";
 import { useDraft } from "@/lib/use-draft";
@@ -137,12 +137,12 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
   /** What I read in it, which my reply asks for, and what the code finds, which the reply is never told of. */
   const reply = offer.lever?.reply ?? offer.reply;
   const spokenOf = settledOnPhone(phone);
-  const found: Point[] = [
+  const found: Point[] = officeOnce([
     ...offer.promised.filter((item) => item.state !== "in the offer" && !restIsSame(item.promise)).map((item) => ({ what: item.promise, why: item.note, state: item.state === "missing" ? "Not written" : "Written differently" })),
     ...(offer.disagree ?? []).map(({ about, says, quote, against, other }) => ({ what: about, why: says, state: against === "post" ? "Not as in the post" : "Says two things", quotes: [["The offer", quote], [against === "post" ? "The post" : "And also", other]] as [string, string][] })),
     ...(offer.week ? [{ what: "How many days are in the office?", why: `${offer.week.from} ${offer.week.office} days in the office, and ${offer.week.home_from} ${offer.week.home} days at home. Both cannot be right, so my reply asks which it is.` }] : []),
     ...(offer.settle ?? []),
-  ].filter((point) => !spokenOf(point));
+  ].filter((point) => !spokenOf(point)));
   const mineToo: Point[] = [
     ...application.offer.points,
     ...(missing && total ? [{ what: `The parts do not add up to ${money(total.amount, currency)}`, why: missing > 0 ? `What they list comes to ${money(missing, currency)} less. ${abroad ? `The rest may be the shares, which they state in ${moneyName(abroad.currency)}. Ask how much of the total they are.` : "Ask what the rest is."}` : `What they list comes to ${money(-missing, currency)} more. Ask which figure is right.` }] : []),

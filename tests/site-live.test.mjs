@@ -32,6 +32,11 @@ test('the page without a script starts with the same first moment', () => {
   assert.equal(read('live.html'), now, 'run UPDATE=1 node --test tests/site-live.test.mjs');
 });
 
+test('the website names the version that is in the code, so a release takes its line and its day along', () => {
+  const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.match(read('index.html'), new RegExp(`Version ${version.replaceAll('.', '\\.')}, from \\d{1,2} [A-Z][a-z]+ 20\\d\\d\\.`));
+});
+
 test('the made-up jobs and offers are the ones of the demo, and the figures are what the app works out', () => {
   const demo = readFileSync(new URL('../agent/demo.mjs', import.meta.url), 'utf8').replaceAll("\\'", '’').replace(/"(Remote)"/g, '“$1”');
   for (const { co, title, why, but } of Object.values(JOBS)) for (const said of [co, title, why, but]) assert.ok(demo.includes(said), said);
