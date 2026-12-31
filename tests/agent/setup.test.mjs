@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -953,6 +953,18 @@ test('what starts at login keeps the proxy of the terminal it was installed from
   it.env.HTTPS_PROXY = 'http://tara:secret@127.0.0.1:9';
   assert.match(it.install().stdout, /Your proxy has a password in its address/);
   assert.equal(proxy(), undefined);
+});
+
+test('starting looks at the copy without a lock, so an update at the same moment is not refused', NOTHING_OPENS, (t) => {
+  const it = whole(t);
+  it.git('add', '-A');
+  it.git('commit', '-qm', 'one');
+  const index = path.join(it.app, '.git', 'index');
+  const later = new Date(Date.now() + 5_000);
+  utimesSync(path.join(it.app, 'setup.mjs'), later, later); // git would note the new time, and lock the copy for it
+  const before = readFileSync(index);
+  assert.equal(it.run(process.execPath, 'web/scripts/web-service.mjs', 'prepare').status, 0);
+  assert.ok(before.equals(readFileSync(index)));
 });
 
 test('an update that is not kept leaves what starts at login as the version before it wrote it', ON_A_MAC, (t) => {

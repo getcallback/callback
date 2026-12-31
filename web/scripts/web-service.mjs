@@ -77,8 +77,9 @@ const forNpm = (env) => ({ ...withFolders(env, [path.dirname(process.execPath)])
 
 // Install and build if anything changed. `run` does this at every start; setup.mjs does it once, before the first.
 function prepare({ env, stdio, log }) {
+  // `status` and `diff` lock the checkout to save themselves work later. An update or repair at that moment would be refused.
   const git = (args) => {
-    const result = spawnSync("git", ["-C", repoRoot, ...args], {
+    const result = spawnSync("git", ["-C", repoRoot, "--no-optional-locks", "-c", "diff.autoRefreshIndex=false", ...args], {
       encoding: "utf8",
       maxBuffer: 256 * 1024 * 1024,
       windowsHide: true,
