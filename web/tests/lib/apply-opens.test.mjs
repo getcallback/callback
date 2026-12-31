@@ -81,6 +81,7 @@ chrome("a cookie box that I do not know is taken away from over Apply, and nothi
   const post = (words) => `<main><h1>Data Engineer</h1><button id="go">Apply now</button><div id="here"></div></main>${box(words)}<script>go.onclick = () => { here.innerHTML = ${JSON.stringify(FORM)} + (document.title === "agreed" ? "<label>Agreed <input></label>" : ""); };</script>`;
   assert.deepEqual(await open(t, { "/jobs/7": post("Our websites use cookies.") }), WHOLE);
   assert.deepEqual(await open(t, { "/jobs/7": post("Please choose your country first.") }), [], "any other box is theirs to answer");
+  assert.deepEqual(await open(t, { "/jobs/7": post("Sign in to see this job. You agree to our Terms and our Cookie Policy.") }), [], "a wall is not walked around");
 });
 
 chrome("a button in a frame that wants a new window gets the whole tab", async (t) => {

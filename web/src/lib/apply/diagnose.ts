@@ -51,7 +51,8 @@ async function clickToOpen(control: Locator, timeout: number): Promise<boolean |
   return control.click({ timeout }).then(() => true, () => null);
 }
 
-/** Take away a box about cookies that lies over a control: one that came late, or one that I do not know. Nothing is pressed in it, so what they allow stays theirs. */
+/** Take away a box about cookies that lies over a control: one that came late, or one that I do not know. Nothing is pressed in it, so what they allow stays theirs.
+ *  One that asks for a sign-in or a person stays, although it can name its cookies too: there the site says no to software. */
 function uncover(control: Element): boolean {
   control.scrollIntoView({ block: "center" });
   const { x, y, width, height } = control.getBoundingClientRect();
@@ -61,7 +62,8 @@ function uncover(control: Element): boolean {
     floats ||= getComputedStyle(over).position === "fixed";
     if (!over.parentElement || over.parentElement.contains(control)) break;
   }
-  if (!floats || !/cookie/i.test(over.textContent ?? "")) return false;
+  const says = over.innerText;
+  if (!floats || !/cookie/i.test(says) || /\b(?:sign|log)[- ]?(?:in|up)\b|\bregister\b|captcha|\b(?:human|robot)\b/i.test(says) || over.querySelector("input[type=password], input[type=email]")) return false;
   over.style.setProperty("display", "none", "important");
   return true;
 }
