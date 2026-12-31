@@ -25,7 +25,7 @@ import { daysIn, languageOf } from '../web/src/lib/their-language.mjs';
 import { filledIn, TIME_GAP, writeMessage } from './message.mjs';
 import { presentJobs } from './network.mjs';
 import { comeBack } from './no-answer.mjs';
-import { forgetWhy, reasonsFor } from './outcome.mjs';
+import { reasonsFor } from './outcome.mjs';
 import { houseRules, hidePrivatePay, profileSections, readProfile } from './person.mjs';
 import { list, shape } from './schema.mjs';
 import { postSigns } from './signs.mjs';
@@ -493,7 +493,6 @@ export async function saveNo(n, at, status, root = getCallbackRoot()) {
     console.error('A clear no', n, err);
     return false;
   }
-  await forgetWhy(rowOf(n, root)?.num, root).catch((err) => console.error('The reason of an earlier ending', n, err));
   keptAs(n, at, { kept: new Date().toISOString(), by_itself: true }, root);
   return true;
 }
@@ -517,7 +516,6 @@ export async function undoReply(n, at, root = getCallbackRoot()) {
     console.error('Undo a no', n, err);
     throw new Error('I could not take it back. Change it where it says “They said no”, at the top of this page.');
   });
-  await forgetWhy(rowOf(n, root)?.num, root).catch((err) => console.error('The reason of an ending', n, err));
   keptAs(n, at, { kept: null, by_itself: undefined }, root);
 }
 

@@ -2,7 +2,6 @@ import fs from "node:fs";
 import { pathToFileURL } from "node:url";
 import { callbackRoot, rootScript } from "@/lib/callback";
 import { runSetStatus } from "@/lib/core-cli";
-import type { Work } from "@/lib/agent/types";
 import { canonicalizeStatus } from "@/lib/core/states";
 import { readTrackerFile } from "@/lib/core/tracker-files.mjs";
 import { soleMarkdownLinkTarget } from "@/lib/posting-url.mjs";
@@ -74,47 +73,15 @@ async function followSigning(row: string): Promise<boolean | null> {
   }
 }
 
-/** What I said about their offers no longer holds once one more came or one is gone. The status is saved by then, so a failure here only waits for them to ask. */
-async function weighAgain() {
+/** What follows a change of status, whoever made it: the files in agent/status.mjs, the work in agent/follows.mjs. The status is saved by then, so a failure here is only told. */
+async function afterwards(change: { row: string; from: string; to: string; undone: boolean }) {
+  const { agent, lookNow } = await import("@/lib/agent/server");
   try {
-    const { agent, work } = await import("@/lib/agent/server");
-    if ((await agent<{ weighAgain(root: string): Work | null }>("weigh")).weighAgain(callbackRoot())) (await work()).startWorker(callbackRoot());
+    await (await agent<{ follow(root: string, change: object): Promise<void> }>("status")).follow(callbackRoot(), change);
   } catch (error) {
-    console.error("/api/status: the offers could not be weighed again", error);
+    console.error("/api/status: what this change leaves to put right was left out", error);
   }
-}
-
-/** What I wrote for a job is no news once it is sent. The status is saved by then, so a failure here is only told. */
-async function seenBySending(row: string) {
-  try {
-    const { agent, work } = await import("@/lib/agent/server");
-    const [{ loadApplications }, { seePages }] = await Promise.all([agent<{ loadApplications(root: string): { row: string; job_id: string | null }[] }>("applications"), work()]);
-    const job = loadApplications(callbackRoot()).find((entry) => entry.row === row)?.job_id;
-    if (job) seePages(job, callbackRoot());
-  } catch (error) {
-    console.error("/api/status: the pages of a sent application are still called new", error);
-  }
-}
-
-const ENDED = /^(Rejected|Discarded)$/;
-/** The reason belongs to one ending: it goes when that ending is taken back, and when they open it again and it ends once more. The status is saved by then, so a failure here is only told. */
-async function forgetWhy(row: string) {
-  try {
-    const { agent } = await import("@/lib/agent/server");
-    await (await agent<{ forgetWhy(row: string, root: string): Promise<void> }>("outcome")).forgetWhy(row, callbackRoot());
-  } catch (error) {
-    console.error("/api/status: the reason of an earlier ending is still kept", error);
-  }
-}
-
-/** A no that I read and that still waits for their yes goes with what they say here. The status is saved by then, so a failure here is only told. */
-async function settleNo(row: string, rejected: boolean) {
-  try {
-    const { agent } = await import("@/lib/agent/server");
-    (await agent<{ settleNo(row: string, rejected: boolean, root: string): void }>("reply")).settleNo(row, rejected, callbackRoot());
-  } catch (error) {
-    console.error("/api/status: the message with the no still waits", error);
-  }
+  await lookNow();
 }
 
 async function writeStatus(n: unknown, canon: string | null, expect: string | null, report?: string) {
@@ -204,11 +171,7 @@ async function writeStatus(n: unknown, canon: string | null, expect: string | nu
     return Response.json({ error: "I cannot tell if that was saved. Open the page again to see where it stands." }, { status: 500 });
   }
 
-  if ([parsed.oldStatus, parsed.newStatus].includes("Offer")) await weighAgain();
-  if (canon && canon !== "Evaluated") await seenBySending(row);
-  const [was, now] = [parsed.oldStatus, parsed.newStatus].map((state) => ENDED.test(canonicalizeStatus(String(state)) ?? ""));
-  if (was !== now && now === Boolean(canon)) await forgetWhy(row);
-  if (canon === "Rejected" || (!canon && was !== now)) await settleNo(row, canon === "Rejected");
+  await afterwards({ row, from: String(parsed.oldStatus), to: String(parsed.newStatus), undone: !canon });
   // `parsed` stays out of the answer: on a failed follow-up seed it carries an absolute path.
   const signing = [canon, expect].some((state) => state && canonicalizeStatus(state) === "Hired");
   return Response.json({

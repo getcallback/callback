@@ -89,16 +89,13 @@ export function mailFolder(root = getCallbackRoot()) {
 /** They said what it is, or that I shall leave it. */
 export const settleSaved = (id, root = getCallbackRoot()) => change(root, ({ read }) => ({ read: read.map((one) => (one.id === id ? { ...one, asks: undefined } : one)) }));
 
-/** Is there something new? Then it is read in the queue, beside all else I do. @returns {boolean} */
-export function lookForMail(root = getCallbackRoot(), start = startWorker) {
+/** A name for what is new in the folder and can be read today, or null. That I cannot open it is said once. */
+export function mailWaits(root = getCallbackRoot()) {
   const now = load(root);
-  if (!now.folder) return false;
-  let waits;
-  try { waits = (newIn(now).length > 0 && roomToday(now) > 0) || now.lost; } catch { waits = !now.lost; } // it is said once that I cannot open it
-  if (!waits) return false;
-  addWork({ kind: 'mail', subject: 'folder' }, root);
-  start(root);
-  return true;
+  if (!now.folder) return null;
+  let fresh;
+  try { fresh = newIn(now).map(({ mark }) => mark); } catch { return now.lost ? null : `lost, ${localToday()}`; }
+  return now.lost || (fresh.length && roomToday(now) > 0) ? JSON.stringify([localToday(), now.lost, ...fresh]) : null;
 }
 
 /** The file as it is on their disk, so that they can say what it is. Null when it is gone, or is another one now. */

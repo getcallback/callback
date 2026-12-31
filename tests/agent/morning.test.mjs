@@ -9,7 +9,7 @@ import { awayIn, ClaudeLimitError } from '../../agent/claude.mjs';
 import { loadEmployers } from '../../agent/employers.mjs';
 import { keepEdit } from '../../agent/habits.mjs';
 import { saveKit, writeWhole } from '../../agent/kits.mjs';
-import { alertArgs, alertText, draftMessages, findMissingPeople, install, isDue, isUntold, lastLook, launchdPlist, lookOutside, morning, online, renew, researchWanted, rootIn, runsNow, schedule, systemdUnits, throughQueue, uninstall, wentQuiet } from '../../agent/morning.mjs';
+import { alertArgs, alertText, findMissingPeople, install, isDue, isUntold, lastLook, launchdPlist, lookOutside, morning, online, renew, researchWanted, rootIn, runsNow, schedule, systemdUnits, throughQueue, uninstall, wentQuiet } from '../../agent/morning.mjs';
 import { jobId, savePost } from '../../agent/job-reads.mjs';
 import { NO_LINE } from '../../agent/online.mjs';
 import { keepForLater } from '../../agent/later.mjs';
@@ -100,22 +100,6 @@ test('a row of the list that cannot be read is named after the morning', async (
   const { quiet } = await morning(root, { asked: true, start: () => {}, ask: async () => ({ habits: [], limits: [] }), look: async () => ({ looked: true, quiet: [] }) });
   assert.equal(quiet.length, 1);
   assert.match(quiet[0], /^I cannot read one row of data\/applications\.md\. Row #2 is not written like the others: "\| 2 \| 2026-01-02 \| Globex \| Analyst \| 4\.1\/5 \| Applied \|"/);
-});
-
-test('messages are written the day before, and never twice', (t) => {
-  const root = mkdtempSync(path.join(tmpdir(), 'morning-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const due = (n, on, over) => ({ n, company: `Co ${n}`, drafted: false, message: { purpose: 'follow_up', on }, ...over });
-  assert.equal(draftMessages([due('1', '2026-01-02'), due('2', '2026-01-03'), due('3', '2026-01-01', { drafted: true }), due('4', '2026-01-01', { message: { purpose: 'reply', on: '2026-01-01' } }), due('5', '2026-01-01', { message: { stop: 'Enough.' } }), due('8', '2026-01-01', { owes: true }), { n: '6', message: null }, { n: '7', company: 'Sol', message: null, meets: true, drafted: false }], root, '2026-01-02'), 2);
-  assert.deepEqual(listWork(root).map((item) => [item.subject, item.input.purpose, item.input.auto]).sort(), [['1', 'follow_up', true], ['7', 'thank_you', true]]);
-});
-
-test('the day before is the day before, also on the night when the clocks change', (t) => {
-  const [root, zone] = [mkdtempSync(path.join(tmpdir(), 'morning-')), process.env.TZ];
-  t.after(() => { rmSync(root, { recursive: true, force: true }); if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; });
-  process.env.TZ = 'Europe/Berlin';
-  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 9, 25, 0, 30) });
-  assert.equal(draftMessages([{ n: '1', company: 'Sol', drafted: false, message: { purpose: 'follow_up', on: '2026-10-26' } }], root), 1);
 });
 
 test('what is ready to send and has nobody to write to gets somebody, a few each morning', (t) => {

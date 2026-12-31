@@ -12,7 +12,7 @@ const { makeDemo } = await import('../../agent/demo.mjs');
 const { loadAlerts } = await import('../../agent/alert.mjs');
 const { loadApplications } = await import('../../agent/applications.mjs');
 const { loadKit, saveKit, writeWhole } = await import('../../agent/kits.mjs');
-const { chooseFolder, leaveFolder, lookForMail, mailFolder, readEarlier, readSaved, savedFile, settleSaved } = await import('../../agent/saved-mail.mjs');
+const { chooseFolder, leaveFolder, mailFolder, mailWaits, readEarlier, readSaved, savedFile, settleSaved } = await import('../../agent/saved-mail.mjs');
 const { morning } = await import('../../agent/morning.mjs');
 const { setStatus } = await import('../../agent/status.mjs');
 const { answerQuestion, takeBack, told } = await import('../../agent/questions.mjs');
@@ -20,7 +20,7 @@ const { answerReply } = await import('../../agent/reply.mjs');
 const { isSurely } = await import('../../agent/goto.mjs');
 const { today, todayNow } = await import('../../agent/today.mjs');
 const { newsIn } = await import('../../web/src/lib/work-result.mjs');
-const { listWork, removeWork } = await import('../../agent/work.mjs');
+const { addWork, listWork, removeWork } = await import('../../agent/work.mjs');
 test.after(() => rmSync(base, { recursive: true, force: true }));
 
 const folder = path.join(base, 'Emails');
@@ -37,7 +37,7 @@ const longAgo = (ms) => { const kept = path.join(root, 'data', 'mail-folder.json
 const fresh = (name) => { leaveFolder(root); longAgo(DAY); mkdirSync(path.join(base, name)); chooseFolder(path.join(base, name), root); return (file, words, days) => put(path.join('..', name, file), words, days); };
 const alertPage = `<p>New jobs</p>${[1, 2, 3].map((n) => `<p><a href="https://www.linkedin.com/comm/jobs/view/401234567${n}/">Search Engineer ${n}</a><br>Fernbank, Pune</p>`).join('')}<p>Unsubscribe</p>`;
 const asked = (kind) => listWork(root).filter((item) => item.kind === kind);
-const looks = () => lookForMail(root, () => {});
+const looks = () => mailWaits(root) !== null && Boolean(addWork({ kind: 'mail', subject: 'folder' }, root));
 /** What the folder holds, with the words and the time of each file. */
 const disk = () => readdirSync(folder).sort().map((name) => [name, readFileSync(path.join(folder, name), 'latin1'), statSync(path.join(folder, name)).mtimeMs]);
 

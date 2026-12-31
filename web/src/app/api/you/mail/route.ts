@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { agent } from "@/lib/agent/server";
+import { agent, lookNow } from "@/lib/agent/server";
 import type { MailFolder } from "@/lib/agent/types";
 import { callbackRoot } from "@/lib/callback";
 import { readJsonObject } from "@/lib/json-body";
@@ -7,7 +7,7 @@ import { readJsonObject } from "@/lib/json-body";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-type MailModule = { chooseFolder(given: string, root: string): void; leaveFolder(root: string): void; readEarlier(root: string): void; settleSaved(id: string, root: string): void; lookForMail(root: string): boolean; mailFolder(root: string): MailFolder; savedFile(id: string, root: string): { name: string; bytes: Uint8Array<ArrayBuffer> } | null };
+type MailModule = { chooseFolder(given: string, root: string): void; leaveFolder(root: string): void; readEarlier(root: string): void; settleSaved(id: string, root: string): void; mailFolder(root: string): MailFolder; savedFile(id: string, root: string): { name: string; bytes: Uint8Array<ArrayBuffer> } | null };
 
 /** One file of the folder, for the box where they say what it is. Never as a page: what is written in it must not run here. */
 export async function GET(req: Request) {
@@ -25,7 +25,7 @@ export async function POST(req: Request) {
     else if (body?.folder === null) mail.leaveFolder(root);
     else if (typeof body?.folder === "string") mail.chooseFolder(body.folder, root);
     else return NextResponse.json({ error: "Which folder?" }, { status: 400 });
-    mail.lookForMail(root);
+    await lookNow();
     return NextResponse.json(mail.mailFolder(root));
   } catch (err) {
     return NextResponse.json({ error: err instanceof Error ? err.message : "That did not save. Try again." }, { status: 400 });

@@ -39,8 +39,8 @@ import { isOnline, NO_LINE } from './online.mjs';
 import { KEEPS_FAILING, leftToRead, toReadAgain } from './read-jobs.mjs';
 import { loadResearch, readLately } from './research.mjs';
 import { askEmployers, findEmployers, recheck, recheckApplied } from './recheck.mjs';
+import { look as lookAtDue } from './follows.mjs';
 import { run } from './run.mjs';
-import { lookForMail } from './saved-mail.mjs';
 import { WORTH_APPLYING } from './score.mjs';
 import { signedFor } from './settle.mjs';
 import { makeShortlist, toCompare } from './shortlist.mjs';
@@ -283,14 +283,6 @@ export async function lookOutside(root, part, { asked, step, reach, first = () =
   return { looked: found !== null, closed: again?.closed.length ?? 0, quiet: wentQuiet(found?.warnings ?? [], searchSettings(root)) };
 }
 
-/** Write the messages due today or tomorrow, so on the day they only have to read one and send it. An answer to a company is written when its message comes in. */
-export function draftMessages(applications, root, day = plus(localToday(), 1)) {
-  // `meets`: the interview is today, and the thank-you should be there when they come out of it.
-  const due = applications.filter(({ message, meets, drafted, owes }) => !drafted && !owes && (meets || (message?.purpose && message.purpose !== 'reply' && message.on <= day)));
-  for (const { n, company, message } of due) addWork({ kind: 'message', subject: n, label: `${company}: message`, input: { purpose: message?.purpose ?? 'thank_you', channel: 'Email', auto: true } }, root);
-  return due.length;
-}
-
 const PEOPLE_EACH_MORNING = 5;
 /** Find who to write to for what is ready to send and has nobody yet, the first in the list first. An application I prepare now brings its own. */
 export function findMissingPeople(applications, root, limit = PEOPLE_EACH_MORNING) {
@@ -450,8 +442,7 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
   await prepare('Getting jobs ready');
   followByHand(root);
   await part('Putting aside what nobody answered', async () => putAside(await applicationsNow(root), root));
-  await part('Looking for emails you saved', async () => lookForMail(root, start));
-  await part('Writing the messages that are due', async () => draftMessages(await applicationsNow(root), root));
+  await part('Looking at what is due', () => lookAtDue(root, { start }));
   if (!rests) await part('Finding who to write to', async () => findMissingPeople(await applicationsNow(root), root));
   // A permit that ended yesterday may stand on a CV, and one from before an update may lack a line, or still ask about one that I can prove today.
   if (!rests) await part('Looking over your CVs', async () => { await (await import('./cv.mjs')).checkMarksAgain(root); await printAgain(root); });

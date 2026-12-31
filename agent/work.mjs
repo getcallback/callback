@@ -27,7 +27,7 @@ import { waitWords } from '../web/src/lib/when-back.mjs';
 
 const AT_ONCE = 5;
 const HERE = fileURLToPath(import.meta.url);
-const workDir = (root) => path.join(root ?? getCallbackRoot(), 'data', 'work');
+export const workDir = (root) => path.join(root ?? getCallbackRoot(), 'data', 'work');
 const fileOf = (id, root) => path.join(workDir(root), `${id}.json`);
 
 export const workId = (kind, subject) => `${kind}--${String(subject).toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 80)}`;
@@ -277,6 +277,8 @@ export async function stopWork(id, root, { start = startWorker } = {}) {
 }
 
 const restingDir = (root) => path.join(workDir(root), 'resting');
+/** Since when work is put away because they signed, or null when none is. */
+export const restingSince = (root) => statSync(restingDir(root), { throwIfNoEntry: false })?.mtime.toISOString() ?? null;
 
 /** Put away everything that looks for jobs or gets one ready, also what is running. `wakeWork` brings it back. False: it would not stop. */
 export async function restWork(root, { start = startWorker } = {}) {
@@ -360,7 +362,7 @@ const TOO_OFTEN = 10;
  * @param {(item: object, step: (text: string, kept?: object) => void) => Promise<object | void>} doWork
  *   `kept`: what is finished already. It is in `item.kept` when the work goes on after a wait or a crash.
  */
-export async function runQueue(doWork, root, { idleMs = 1_000 } = {}) {
+export async function runQueue(doWork, root, { idleMs = 1_000, then = async () => {} } = {}) {
   const release = await claimWorker(root);
   if (!release) return false;
   try {
@@ -421,6 +423,7 @@ export async function runQueue(doWork, root, { idleMs = 1_000 } = {}) {
         try {
           const result = await doWork(item, step);
           save({ ...current, status: 'done', step: null, kept: undefined, cut: undefined, held: undefined, result: result ?? null, endedAt: new Date().toISOString() }, root);
+          await then().catch((err) => console.error('What follows this work was not begun:', err)); // the app looks again soon
         } catch (err) {
           const held = err.busy || err.offline ? (item.held ?? 0) + 1 : undefined;
           if (isUnsaved(err) && (item.cut ?? 0) + 1 < CUT_OFF) throw err; // as if cut off: it goes on by itself when I can save again (`watchWork`)
@@ -465,8 +468,8 @@ export function cannotSave(root = getCallbackRoot()) {
 
 /** No step of any work lasts this long, with every try at it. */
 const QUIET_MS = 90 * 60_000;
-/** While the app is open, a worker that was killed is started again, and one that hangs is ended first. Quiet time is counted in looks, because a computer that sleeps does not look either. @returns one look */
-export function watchWork(root = getCallbackRoot(), { start = startWorker, everyMs = 30_000, quietMs = QUIET_MS } = {}) {
+/** While the app is open, a worker that was killed is started again, and one that hangs is ended first. Quiet time is counted in looks, because a computer that sleeps does not look either. `follow`: begins what is owed since the last look. @returns one look */
+export function watchWork(root = getCallbackRoot(), { start = startWorker, everyMs = 30_000, quietMs = QUIET_MS, follow = async () => {} } = {}) {
   let last = '';
   let quiet = 0;
   const atWork = (name) => { const pid = Number(readText(path.join(workDir(root), `${name}.pid`))); return pid > 0 && alive(pid); };
@@ -476,9 +479,16 @@ export function watchWork(root = getCallbackRoot(), { start = startWorker, every
     quiet = now === last && live.some((item) => item.status === 'running') ? quiet + everyMs : 0;
     last = now;
     if (quiet >= quietMs) await endProgram('worker', root);
-    if (live.length && !atWork('worker') && !atWork('waiting') && !cannotSave(root)) start(root);
+    if (cannotSave(root)) return;
+    if (live.length && !atWork('worker') && !atWork('waiting')) start(root);
+    await follow();
   };
-  setInterval(() => look().catch((err) => console.error('The agent’s work was not looked after:', err)), everyMs).unref();
+  let looking = false; // a look that has to end a program can take longer than the time to the next one
+  setInterval(() => {
+    if (looking) return;
+    looking = true;
+    look().catch((err) => console.error('The agent’s work was not looked after:', err)).finally(() => { looking = false; });
+  }, everyMs).unref();
   return look;
 }
 
@@ -557,7 +567,8 @@ async function main([command, ...args]) {
     const { noteWhatIKnow } = await import('./read-jobs.mjs');
     try { noteWhatIKnow(getCallbackRoot()); } catch (err) { console.error('What I know of them was not written down:', err); } // after an update nothing says it yet, and the first change would be lost
     // Work that Claude was away for is begun again when it is back.
-    while (await runQueue(doWork)) {
+    const { look } = await import('./follows.mjs');
+    while (await runQueue(doWork, undefined, { then: () => look(undefined, { start: () => {} }) })) {
       const left = listWork();
       if (left.some((item) => item.status === 'queued')) continue; // asked for in the moment this one was stopping
       const waiting = left.filter((item) => item.status === 'waiting');

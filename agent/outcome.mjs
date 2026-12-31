@@ -34,7 +34,7 @@ export async function forgetWhy(row, root = getCallbackRoot()) {
   const outcome = n && loadKit(n, root)?.outcome;
   if (!outcome) return;
   saveKit(n, { outcome: undefined }, root);
-  if (outcome.reason) await setStatus(root, '--row', String(row), status, '--drop-note', noteOf(outcome));
+  if (outcome.reason && !outcome.by_itself) await setStatus(root, '--row', String(row), status, '--drop-note', noteOf(outcome)); // what I put aside myself has no note
 }
 
 /** What the status of a row in the tracker was before now. */
@@ -69,11 +69,13 @@ export function afterNo(stage, applications) {
 /** What is left for them after a no. A job that both had signed may still bind the company. `before`: the statuses it had, the newest last. */
 export const leftToDo = (before) => (/^hired$/i.test(before.at(-2) ?? '') ? 'You had both signed, so this may not be over. Ask an employment lawyer before you answer them.' : 'You have nothing to do here.');
 
+/** What the engine calls this ending. Nothing while they have not said why it ended, and for one that I put aside myself. */
+export const filedAs = (outcome, status) => (/hired/i.test(status) ? 'hired' : outcome?.by_itself ? undefined : REASONS[status]?.[outcome?.reason]);
 /** File it the way the engine does: the outcome journal, with the CV, the letter and the post as they were sent. */
 export async function fileOutcome(n, { row, status }, root = getCallbackRoot()) {
   const kit = loadKit(n, root);
   const { stage, reason, said } = kit?.outcome ?? {};
-  const type = /hired/i.test(status) ? 'hired' : REASONS[status]?.[reason];
+  const type = filedAs(kit?.outcome, status);
   if (!type) return false;
   const plain = (text) => text.replace(/\s+/g, ' ').replace(/^-+/, '').trim();
   const file = run(process.execPath, [SCRIPT, String(row), type, '--json', '--expect-status', status, ...(stage ? ['--stage', stage] : []), ...(reason ? ['--note', noteOf({ reason, stage })] : []), ...(said ? ['--feedback', plain(said)] : []), ...(kit?.cv ? ['--cv', path.join(root, kit.cv.pdf)] : [])], { cwd: root, env: { ...process.env, CALLBACK_ROOT: root }, timeout: 120_000, maxBuffer: 8e6 });

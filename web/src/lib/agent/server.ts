@@ -34,7 +34,6 @@ type WorkModule = {
   addWork(item: { kind: string; subject: string; label?: string; input?: unknown }, root: string): Work;
   removeWork(id: string, root: string): boolean;
   seeWork(id: string, root: string): boolean;
-  seePages(job: string, root: string): void;
   stopWork(id: string, root: string): Promise<boolean>;
   startWorker(root: string): void;
   resumeWork(root: string): void;
@@ -149,6 +148,15 @@ export async function readWaits() {
 
 /** They would rather not practise today. */
 export const notToday = async () => (await agent<TodayModule>("today")).notToday(callbackRoot());
+
+/** Something was saved, so what follows it begins now and not at the next look. It is saved by then, so a failure here is only told. */
+export const lookNow = async () => {
+  try {
+    await (await agent<{ look(root: string, how: { app: true }): Promise<unknown> }>("follows")).look(callbackRoot(), { app: true });
+  } catch (error) {
+    console.error("What follows this change was not begun:", error);
+  }
+};
 
 export const visited = async (onToday: boolean) => (await agent<TodayModule>("today")).visited(callbackRoot(), { onToday });
 
