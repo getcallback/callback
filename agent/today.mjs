@@ -233,7 +233,7 @@ export function today({ applications, jobs, looks = null, daily = true, now = Da
   if (!steps.length && lead) steps.push(step('job', `${lead.company} looks right for you.`, lead.why_here ?? lead.read?.top_reason ?? lead.title, 'Read the job', `/jobs?job=${lead.id}`));
   // A new job that fits better comes before one with a real chance of a no.
   for (const a of free.filter((entry) => entry.maybe && !entry.written)) steps.push(step('looked', `${a.company} is worth a try.`, a.maybe, 'Read what I found', `/applications/${a.n}`, a.company, a.title, a.closing, closesOn(a)));
-  if (!steps.length && !applications.length && first?.status === 'failed') steps.push(step('first', 'Your first application is not ready yet.', first.error, 'See why it stopped', '/start'));
+  if (!steps.length && !applications.length && first?.status === 'failed') steps.push(step('first', 'Your first application is not ready yet.', first.error, 'Try again', '/start#again'));
   if (!steps.length && !applications.length && !jobs.length) steps.push(step('find', "Time to find you some jobs.", "I go through companies' careers pages and job boards, and read the ones that fit you best.", 'Get started', '/start'));
   const out = underway(applications, day);
   // Months after the last look the list says nothing about what fits them now, and nobody looks unless they ask.

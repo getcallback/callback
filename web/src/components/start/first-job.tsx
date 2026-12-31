@@ -94,7 +94,14 @@ const Unread = ({ door }: { door: Door }) => <Note title="I could not read the j
 /** What went wrong, what comes next, and the one button that gets me going again. When Claude is away I go on by myself, and the button is the way back to it. */
 function Stopped({ stopped: { message, limit, final }, again, children }: { stopped: NonNullable<Look["stopped"]>; again: [kind: string, subject: string, label: string]; children: React.ReactNode }) {
   const [problem, setProblem] = useState<string | null>(null);
-  return <Note kind={limit ? "plain" : "problem"} title={problem ?? message} className="mt-6" action={limit ? <SwitchAccount /> : !final && <Button size="sm" onClick={async () => setProblem(await askAgent(...again))}>Try again</Button>}>{children}</Note>;
+  const retry = async () => setProblem(await askAgent(...again));
+  // They pressed "Try again" on Today, so nothing here asks for it a second time.
+  useEffect(() => {
+    if (location.hash !== "#again") return;
+    history.replaceState(history.state, "", location.pathname + location.search);
+    if (!limit && !final) void retry();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return <Note kind={limit ? "plain" : "problem"} title={problem ?? message} className="mt-6" action={limit ? <SwitchAccount /> : !final && <Button size="sm" onClick={retry}>Try again</Button>}>{children}</Note>;
 }
 
 function Working({ look }: { look: Look }) {
