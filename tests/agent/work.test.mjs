@@ -663,6 +663,16 @@ test('signing puts away all that looks for jobs, also what is running, and takin
   assert.equal(listWork(root).length, 6, 'it comes back once');
 });
 
+test('a search that stopped halfway rests too once they signed, and what others wait for stays in sight', async (t) => {
+  const root = scratch(t);
+  for (const kind of ['prepare', 'reply']) addWork({ kind, subject: '7', input: { auto: true } }, root);
+  await runQueue(async () => { throw new Error('It stopped.'); }, root, { idleMs: 5 });
+  assert.equal(await restWork(root, { start: () => {} }), true);
+  assert.deepEqual(listWork(root).map(({ kind, status }) => [kind, status]), [['reply', 'failed']]);
+  wakeWork(root, { start: () => {} });
+  assert.deepEqual(listWork(root).filter(({ kind }) => kind === 'prepare').map(({ status, error }) => [status, Boolean(error)]), [['failed', true]], 'it is there again when they look for jobs again');
+});
+
 test('what they asked for in their own words comes back beside what they asked for since, however often it was put away', async (t) => {
   const root = scratch(t);
   const ask = (wish) => { addWork({ kind: 'cv', subject: 'a', input: { wish } }, root); return new Promise((resolve) => setTimeout(resolve, 2)); };
