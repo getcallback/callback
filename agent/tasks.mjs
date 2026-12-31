@@ -33,6 +33,7 @@ import { readPackage } from './ctc.mjs';
 import { backing, heardOf, payToAsk, readOffer, reasonToGive, replyWithReason } from './offer.mjs';
 import { fileOutcome } from './outcome.mjs';
 import { answerReply, asChosen } from './reply.mjs';
+import { readGmail, saveDrafts } from './gmail.mjs';
 import { readSaved } from './saved-mail.mjs';
 import { checkTest } from './test-check.mjs';
 import { planTest, theirLimits } from './test-task.mjs';
@@ -253,7 +254,7 @@ const WORK = {
   /** A job alert they brought. It reads its own file, so it goes on where it stopped, and does what they asked for since. */
   alert: (id, step) => readAlert(id, { root: getCallbackRoot(), step }),
   /** What is new in the folder where they save emails for me. */
-  mail: (_, step) => readSaved(getCallbackRoot(), step),
+  mail: (from, step) => (from === 'gmail' ? readGmail(getCallbackRoot(), step) : from === 'drafts' ? saveDrafts(getCallbackRoot(), step) : readSaved(getCallbackRoot(), step)),
   /** A job I left out by its title, read because they asked. From then on it is on the list like any other, as one found now. */
   async reread(id, step) {
     const { state, why, at, ...job } = loadReads().get(id) ?? {};
