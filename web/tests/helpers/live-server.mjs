@@ -17,3 +17,11 @@ export function liveServerSkip(...names) {
   }
   return `needs a running web server: set ${missing.join(" and ")} (or run npm run test:browser)`;
 }
+
+export const WEBKIT = process.env.BROWSER_TEST_ENGINE === "webkit";
+
+/** The browser of the screen tests: Chrome, or with BROWSER_TEST_ENGINE=webkit the engine of Safari and of our own window on a Mac (`npx playwright install webkit` gets it). */
+export async function openBrowser() {
+  const { chromium, webkit } = await import("playwright-core");
+  return WEBKIT ? webkit.launch() : chromium.launch({ channel: "chrome", headless: true });
+}

@@ -665,7 +665,8 @@ export function leftOff(given, markdown, said = []) {
 /** What the CV of somebody who only told me about themselves still needs. They have never seen what stands on one, and think that small things do not count. */
 export function notToldYet(markdown) {
   const { education: [degree], projects } = firstCv(markdown);
-  return [!(degree?.org && degree.year) && 'If you studied: where was that, what is the degree called, and from when to when?', !projects.length && 'What else have you made or done? A thesis, a course project, an app for friends, helping other people: one line for each is enough, and small things count.'].filter(Boolean);
+  const untimed = jobsOf(markdown).filter(({ role, dates }) => role && dates && !/\d{4}/.test(dates)).map(({ company }) => `“${company}”`);
+  return [untimed.length > 0 && `From when to when were you at ${untimed.join(' and ')}? The months and the year are enough.`, !(degree?.org && degree.year) && 'If you studied: where was that, what is the degree called, and from when to when?', !projects.length && 'What else have you made or done? A thesis, a course project, an app for friends, helping other people: one line for each is enough, and small things count.'].filter(Boolean);
 }
 
 const SCHOOL = /universi|institut|college|school|academ|polytech|hochschule|facul|\b(?:IIT|NIT|IIIT|IISc|BITS|MIT|ETH|EPFL)\b/i;
@@ -768,6 +769,20 @@ export function withDates(cv, markdown) {
   const own = cv.experience.every((job) => job.dates) ? [] : firstCv(markdown)?.experience ?? [];
   return { ...cv, experience: breaksAlike(cv.experience.map((job) => (job.dates ? job : { ...job, dates: own.find((other) => other.role === job.role && other.company === job.company)?.dates ?? '' }))) };
 }
+
+/** From here on a mark helps them: the line that most employers draw. */
+const GOOD_MARK = { 10: 7, 100: 70, 4: 3.3 };
+/** Their studies, with the mark they told me since (`told`: the lines of article-digest.md). Many employers name a least mark, and stop where they see none. A low one is theirs to tell. */
+export const withMarks = (education = [], told = '') => education.map((one) => {
+  const line = !/\d/.test(one.description ?? '') && told.split('\n').find((row) => row.startsWith('- ') && flat(row.slice(2)).startsWith(flat(one.title)) && /\bC?GPA\b|percentage|\bmarks?\b|\bgrades?\b/i.test(row));
+  const [, asked = '', said = ''] = (line || '').match(/Asked "(.*)" Said by them on [\d-]+: "(.*)"$/) ?? [];
+  const [, mark, of] = said.match(/(?<![\d.])(\d{1,2}(?:\.\d{1,2})?)(?:\s*(?:\/|out of)\s*(\d{1,3}))?(?![\d.])/) ?? [];
+  if (!mark) return one;
+  const least = GOOD_MARK[Number(of) || (Number(mark) > 10 || /%|per ?cent/i.test(said) ? 100 : /\bCGPA\b/i.test(`${asked} ${said}`) ? 10 : 4)];
+  if (!least || Number(mark) < least) return one;
+  const words = Number(mark) > 10 ? `${mark}%` : `${/\bCGPA\b/i.test(`${asked} ${said}`) ? 'CGPA' : 'GPA'} ${mark}${of ? `/${of}` : ''}`;
+  return { ...one, description: [one.description, words].filter(Boolean).join(', ') };
+});
 
 /** The first approved CV. An older cv.md in another layout is copied into ours first, unless the caller has that `copy`. */
 export async function approveFirstCv(root = getCallbackRoot(), copy = null) {

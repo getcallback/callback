@@ -677,7 +677,7 @@ async function install() {
 function copies() {
   const base = path.resolve(process.env.CALLBACK_BACKUP_DIR?.trim() || path.join(homedir(), 'Callback backup'));
   const [parent, name] = [path.dirname(base), path.basename(base)];
-  return existsSync(parent) ? readdirSync(parent).filter((entry) => entry === name || entry.startsWith(`${name} 2`)).map((entry) => short(path.join(parent, entry))).join(' and ') : '';
+  return existsSync(parent) ? readdirSync(parent).filter((entry) => entry === name || entry === `${name} weekly` || entry.startsWith(`${name} 2`)).map((entry) => short(path.join(parent, entry))).join(' and ') : '';
 }
 
 async function uninstall() {

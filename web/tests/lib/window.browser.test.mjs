@@ -3,15 +3,14 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { liveServerSkip } from "../helpers/live-server.mjs";
+import { liveServerSkip, openBrowser } from "../helpers/live-server.mjs";
 
 const [url, root] = [process.env.WINDOW_TEST_URL, process.env.WINDOW_TEST_ROOT];
 const PLACES = ["/", "/jobs", "/companies", "/applications", "/interviews", "/you", "/settings"];
 const MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)";
 
 test("the page in the window of the Mac, and its keys", { skip: liveServerSkip("WINDOW_TEST_URL", "WINDOW_TEST_ROOT"), timeout: 300_000 }, async (t) => {
-  const { chromium } = await import("playwright-core");
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await openBrowser();
   t.after(() => browser.close());
   /** `told`: what the page said to the window. */
   const open = async (path, { inWindow }) => {

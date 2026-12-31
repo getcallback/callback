@@ -9,7 +9,7 @@ import { loadApplications } from "../../../agent/applications.mjs";
 import { change, freshTurn, startPractice } from "../../../agent/interview.mjs";
 import { addTest } from "../../../agent/test-task.mjs";
 import { localToday } from "../../../engine/lib/local-today.mjs";
-import { liveServerSkip } from "../helpers/live-server.mjs";
+import { liveServerSkip, openBrowser, WEBKIT } from "../helpers/live-server.mjs";
 
 const url = process.env.SCREENS_TEST_URL;
 const root = process.env.SCREENS_TEST_ROOT;
@@ -81,8 +81,7 @@ function problems({ phone }) {
 }
 
 test("every screen works in light, in dark and on a phone", { skip: liveServerSkip("SCREENS_TEST_URL", "SCREENS_TEST_ROOT"), timeout: 600_000 }, async (t) => {
-  const { chromium } = await import("playwright-core");
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await openBrowser();
   t.after(() => browser.close());
 
   const applications = fs.readdirSync(path.join(root, "data", "applications")).map((file) => path.parse(file).name).filter((n) => /^\d+$/.test(n)).map(Number); // 001.json is /applications/1
@@ -110,9 +109,12 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
       await Promise.all(Array.from({ length: 4 }, async () => {
         const page = await context.newPage();
         let errors = [];
-        page.on("pageerror", (err) => errors.push(err.message));
-        page.on("console", (message) => { if (message.type() === "error" && !message.text().includes("404")) errors.push(message.text()); });
+        // Safari's engine calls a request of ours an error when the page moves on before the answer, as /start does.
+        const cutOff = (text) => WEBKIT && text.includes(`127.0.0.1:${new URL(url).port}/`) && text.endsWith("due to access control checks.");
+        page.on("pageerror", (err) => { if (!cutOff(err.message)) errors.push(err.message); });
+        page.on("console", (message) => { if (message.type() === "error" && !message.text().includes("404") && !cutOff(message.text())) errors.push(message.text()); });
         for (let screen = queue.shift(); screen; screen = queue.shift()) {
+          await page.goto("about:blank"); // Safari's engine calls what the last page was still asking for an error
           errors = [];
           await page.goto(new URL(screen, url).href, { waitUntil: "load" });
           await page.locator("h1:visible").first().waitFor({ timeout: 15_000 }).catch(() => {});
@@ -566,7 +568,7 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await page.goto(new URL("/jobs", url).href);
     await page.locator("[role=option], [aria-current=true]").first().waitFor();
-    await page.keyboard.press("Tab");
+    await page.keyboard.press(WEBKIT ? "Alt+Tab" : "Tab"); // Safari's own key for going to links; our window on a Mac needs no Option
     assert.match(await page.evaluate(() => document.activeElement.textContent), /skip/i);
     const heading = () => page.locator("article h2").textContent();
     const before = await heading();
@@ -590,6 +592,7 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
       const down = await look(of);
       await page.mouse.move(700, 5); // let go beside it, it does nothing
       await page.mouse.up();
+      await page.mouse.click(700, 5); // a link that was dragged keeps the button down in Safari's engine
       assert.notEqual(down, before, await of.textContent());
     }
     const [row, steps] = [page.locator("[data-row]").nth(2), () => page.evaluate(() => history.length)];
@@ -977,7 +980,7 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
         await box.fill(type);
         await page.keyboard.press("Enter");
       }
-      await page.getByText(`You told me: “${says}”`).waitFor();
+      await page.getByText(`You told me: “${says}”`, { exact: true }).waitFor();
       await page.getByRole("button", { name: "Undo" }).click();
     }
     await page.getByRole("button", { name: "Tell me what is wrong" }).waitFor();
@@ -1478,9 +1481,11 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     assert.equal((await lines.allTextContents()).length, before.length - 1);
     await page.keyboard.press("ControlOrMeta+z");
     assert.deepEqual(await lines.allTextContents(), before);
-    const pdf = await page.pdf({ preferCSSPageSize: true });
-    assert.equal(pdf.toString("latin1").match(/\/Type\s*\/Page\b/g).length, 1);
-    assert.match(pdf.toString("latin1"), /\/MediaBox\s*\[0 0 59[45][.\d]* 84[12][.\d]*\]/, "A4, whatever the dialog starts with");
+    if (!WEBKIT) { // only Chrome prints without a dialog
+      const pdf = await page.pdf({ preferCSSPageSize: true });
+      assert.equal(pdf.toString("latin1").match(/\/Type\s*\/Page\b/g).length, 1);
+      assert.match(pdf.toString("latin1"), /\/MediaBox\s*\[0 0 59[45][.\d]* 84[12][.\d]*\]/, "A4, whatever the dialog starts with");
+    }
     await page.close();
   });
 

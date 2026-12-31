@@ -47,7 +47,7 @@ function Break({ pause, installed, onChange }: { pause: Schedule["pause"]; /** I
 }
 
 /** `signed`: what they chose, in words, while the search rests because of it. */
-export function Morning({ schedule: loaded, signed }: { schedule: Schedule; signed: string | null }) {
+export function Morning({ schedule: loaded, signed, refused }: { schedule: Schedule; signed: string | null; /** Their Mac does not let me show alerts. */ refused: boolean }) {
   const [schedule, setSchedule] = useState(loaded);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -77,7 +77,8 @@ export function Morning({ schedule: loaded, signed }: { schedule: Schedule; sign
       {last && last.problems.length > 0 && <Note kind="problem" title="Part of it did not work last time."><ul role="list">{last.problems.map((line) => <li key={line}>{line}</li>)}</ul></Note>}
       {problem && <Note kind="problem" title={problem} />}
       <Button variant="secondary" disabled={busy} onClick={turn}>{busy ? "One moment" : installed ? "Stop looking every morning" : "Look every morning"}</Button>
-      <p className="text-sm text-quiet">{installed ? "If this computer is asleep or off then, I start when it is on again and you are signed in." : "Each search downloads about 110 MB. I notify you at most once a day, when something needs you."}</p>
+      <p className="text-sm text-quiet">{installed ? "If this computer is asleep or off then, I start when it is on again and you are signed in." : "Each search downloads about 110 MB. When something matters, I tell you: at most three times a day, and before an interview."}</p>
+      {installed && refused && <p className="text-sm text-quiet">Your Mac does not let me show you alerts. To allow them, open System Settings, then Notifications, then Callback.</p>}
       {rest}
     </div>
   );

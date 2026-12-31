@@ -9,6 +9,7 @@ import { useAccount } from "@/components/shell/use-account";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Note } from "@/components/ui/note";
 import type { Claude } from "@/lib/agent/claude-account";
+import { isPaused } from "@/lib/when-back.mjs";
 
 const OUT = "Claude is signed out.";
 const HERE = " What I have written is here to read and send.";
@@ -22,7 +23,8 @@ const action = (label: string) => <Link href="/settings#claude" className={small
 export function Stuck({ note, written, claude, full, said }: { note: { title: string; why: string } | null; written: boolean; claude: Claude; full: string | null; said: boolean }) {
   const live = useAccount();
   const blocked = useBlocked(full) && full;
-  const held = useWork().some((item) => item.status === "waiting");
+  const work = useWork();
+  const held = work.some((item) => item.status === "waiting");
   if (blocked) return <Note kind="problem" title={blocked}>I continue as soon as I can save again. Everything I saved before is still here.</Note>;
   const out = note?.title === OUT;
   const fine = claude.signedIn && !out;
@@ -30,8 +32,10 @@ export function Stuck({ note, written, claude, full, said }: { note: { title: st
   if (!installed) return <Note title="Claude Code is not on this computer." action={action("See how to install it")}>I need it to read and write for you.{written && " What I have written is here."}</Note>;
   if (old) return <Note title="Claude Code has to be updated." action={action("See how to update it")}>Once it is updated, I continue by myself.{written && HERE}</Note>;
   if (!signedIn) return <Note title={OUT} action={action("Sign in")}>Once you sign in, I continue by myself.{written && HERE}</Note>;
-  if (said && !out && !/used up/.test(note?.title ?? "")) return null;
-  return note && (!out || held) && <Note title={note.title} action={out ? action("Sign in") : /used up/.test(note.title) ? <SwitchAccount /> : held ? <Link href="/activity" className={small}>See what waits</Link> : <LookNow />}>{note.why}</Note>;
+  const theirs = /used up|paused my own/.test(note?.title ?? ""); // another account helps, or a word from them
+  if (said && !out && !theirs) return null;
+  if (isPaused(note?.title) && work.length > 0 && !held) return null; // they let me go on
+  return note && (!out || held) && <Note title={note.title} action={out ? action("Sign in") : theirs ? <SwitchAccount /> : held ? <Link href="/activity" className={small}>See what waits</Link> : <LookNow />}>{note.why}</Note>;
 }
 
 /** This morning went wrong, and they may not want to wait for the next one. */

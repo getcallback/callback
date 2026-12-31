@@ -8,7 +8,7 @@ import { whileSame } from '../engine/lib/while-same.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { onThisClock } from './clocks.mjs';
 import { fullWords } from './full-words.mjs';
-import { fromFile, toFile, WORTH_APPLYING } from './score.mjs';
+import { fromFile, NEAR_MISS, toFile, WORTH_APPLYING } from './score.mjs';
 import { asksNotice } from '../web/src/lib/apply/told-once.mjs';
 
 const kitNumber = (n) => String(Number.parseInt(n, 10)).padStart(3, '0');
@@ -193,6 +193,11 @@ export function studyDoubt(kit) {
 
 /** Did the study find a job worth applying to, with nothing against the employer, the opening or the pay? */
 export const holdsUp = (kit) => kit.evaluation.score >= WORTH_APPLYING && kit.evaluation.decision === 'Apply' && !kit.evaluation.pay_below_floor && !studyDoubt(kit);
+
+/** No clear yes, and nothing speaks against it either. `least`: from which score on. */
+export const worthATry = (kit, least = WORTH_APPLYING) => kit.evaluation.score >= least && kit.evaluation.decision !== 'Skip' && !studyDoubt(kit);
+/** The same a little under my line: the best I can show when no other job is worth applying to. */
+export const comesClose = (kit) => worthATry(kit, NEAR_MISS) && !kit.evaluation.pay_below_floor;
 
 /** The message from them that reads like a scam, once they have seen what I say about it and not said I am wrong. One that only used the company's name (`posed`) says nothing about the job. */
 export const scamFrom = (kit) => kit?.replies?.find((reply) => reply.scam && reply.kept && !reply.posed) ?? null;

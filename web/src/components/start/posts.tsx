@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { cn } from "@/lib/cn";
 import { useDraft } from "@/lib/use-draft";
 import { Choice, Line } from "./ask";
 import type { Post } from "./types";
@@ -38,16 +39,16 @@ function One({ post, error, say }: Say & { post: Post }) {
   );
 }
 
-/** A few real jobs at the end of the last page. What they say of one tells me more than one more question, and nothing waits for it. */
-export function Posts({ posts, stuck, error, say }: { posts: Post[]; /** The field that would not save. */ stuck: string | null; error: string | null; say: (id: string, want: boolean | null, why: string) => void }) {
+/** A few real jobs on the last page. What they say of one tells me more than one more question, and nothing waits for it. `bare`: the title of the page is about them. */
+export function Posts({ posts, bare, stuck, error, say }: { posts: Post[]; bare: boolean; /** The field that would not save. */ stuck: string | null; error: string | null; say: (id: string, want: boolean | null, why: string) => void }) {
   // I still read posts while they look, and a list that changes under their hand is no list. So the first ones stay.
   const [shown, setShown] = useState(posts);
   if (!shown.length && posts.length) setShown(posts);
   if (!shown.length) return null;
   return (
-    <section aria-labelledby="posts" className="mt-10">
-      <h2 id="posts" className="text-lg font-semibold">Would you take any of these?</h2>
-      <p className="mt-1 text-pretty text-sm text-quiet">I found them while we talked. What you say here decides which jobs I bring you next. It is no application, and you can leave it out.</p>
+    <section aria-label="Would you take any of these?" className={bare ? "mt-3" : "mt-10"}>
+      {!bare && <h2 className="text-lg font-semibold">Would you take any of these?</h2>}
+      <p className={cn("text-pretty text-quiet", !bare && "mt-1 text-sm")}>I found them while we talked. Your yes or no decides which jobs I bring you next. Nothing is sent.</p>
       <ul role="list" className="mt-2 divide-y divide-line [&_:is(a,button,textarea)]:scroll-mb-40">
         {shown.map((first) => posts.find(({ id }) => id === first.id) ?? { ...first, want: null, why: "" }).map((post) => <One key={post.id} post={post} error={(stuck === `post-${post.id}` && error) || undefined} say={(want, why = "") => say(post.id, want, why)} />)}
       </ul>

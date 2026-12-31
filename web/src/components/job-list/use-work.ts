@@ -4,6 +4,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { useRouter } from "@/lib/use-router";
 import type { Work } from "@/lib/agent/types";
 import { forget } from "@/lib/ahead";
+import { IN_FRONT } from "@/lib/in-front";
 import { STOPPED } from "@/lib/stopped";
 import { isLook, newsIn } from "@/lib/work-result.mjs";
 import { askWho } from "@/components/shell/use-account";
@@ -25,7 +26,8 @@ export async function refresh() {
   if (timer) clearTimeout(timer);
   timer = null;
   try {
-    const res = await fetch("/api/work", { cache: "no-store" });
+    // While they have this page in front of them, no alert has to tell them of what stands on it.
+    const res = await fetch("/api/work", { cache: "no-store", headers: document.hasFocus() ? { [IN_FRONT]: "yes" } : {} });
     if (res.ok) {
       const { work: next, blocked: why } = (await res.json()) as { work: Work[]; blocked: string | null };
       const back = missed > 1;

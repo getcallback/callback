@@ -399,6 +399,7 @@ const TRADES = [
   [/\bon[- ]call\b/gi, /\bon[- ]?call\b|\bpager|\bout[- ]of[- ]hours\b|\bnight alerts?\b/i],
   [/\bhealth-?(?:care|tech)\b/gi, /\bhospital|\bclinic|\bpatients?\b|\bnurs(?:es?|ing)\b|\bhealth-?(?:care|tech)\b|\bhealth (?:records?|data|insur\w*)|\b(?:public|digital|mental) health\b/i], // no "health checks" of a server
   [/\be-?commerce\b/gi, /\b(?:online|web) (?:shop|store)|\bcheckout\b|\bshopping (?:cart|basket)|\bretail|\be-?commerce\b/i],
+  [/\bAI\b/g, /\bLLMs?\b|\blanguage models?\b|\bGPT\b|\b(?:machine|deep) learning\b|\bneural net|\bLangChain\b|\bLlamaIndex\b|\bPyTorch\b|\bTensorFlow\b/i], // whoever only used ChatGPT is not in it
 ];
 /** Whether this is no more than the name of a line of work that their history shows. */
 export const isTheirTrade = (item, own) => TRADES.some(([name, shows]) => !item.replace(name, '').trim() && shows.test(own));

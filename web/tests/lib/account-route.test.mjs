@@ -133,3 +133,22 @@ test("another account comes beside the one in use, which stays signed in and on 
   assert.equal((await press({ dir: "" })).email, "ira@quillstack.example");
   assert.equal(JSON.parse(readFileSync(path.join(root, "data", "claude-accounts.json"), "utf8")).active, "");
 });
+
+test("a part of the plan is kept for them until they turn it off, and Settings says how often I asked Claude today", { skip: process.platform === "win32" && "a script cannot stand in for a program there" }, async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), "callback-share-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, "data"));
+  writeFileSync(path.join(root, "claude"), `#!/bin/sh\n[ "$1" = auth ] && { echo '{"loggedIn": true, "email": "ira@example.com"}'; exit; }\necho '99.0.0 (Claude Code)'\n`, { mode: 0o755 });
+  const call = (task, at = new Date()) => JSON.stringify({ at: at.toISOString(), task, model: "claude-sonnet-5" });
+  writeFileSync(path.join(root, "data", "claude-calls.jsonl"), [call("read_job", new Date(Date.now() - 3 * 86_400_000)), call("read_job"), call("write"), call("sort_titles"), '{"at":"20'].join("\n"));
+  process.env.CALLBACK_ROOT = root;
+  process.env.PATH = `${root}${path.delimiter}${process.env.PATH}`;
+  const { GET, POST } = await import("../../src/app/api/account/route.ts");
+  const post = async (body) => (await POST(new Request("http://127.0.0.1/api/account", { method: "POST", body: JSON.stringify(body) }))).json();
+  const { share, today } = await (await GET(new Request("http://127.0.0.1/api/account?fresh"))).json();
+  assert.deepEqual([share, today], [{ on: true }, { all: 3, jobs: 2 }]);
+  assert.deepEqual((await post({ share: false })).share, { on: false });
+  assert.deepEqual((await post({ share: true })).share, { on: true });
+  assert.deepEqual((await post({ anyway: true })).share, { on: true }, "for this time only, and the switch stays");
+  assert.ok(Date.parse(JSON.parse(readFileSync(path.join(root, "data", "claude-share.json"), "utf8")).anyway) > Date.now());
+});

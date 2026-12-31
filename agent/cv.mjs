@@ -25,7 +25,7 @@ import { run, slug, today } from './evaluate.mjs';
 import { asChange, changesIn, sameChange, MOVES, scaleOf, secondsIn, stillInvented, wrongFigures } from './figures.mjs';
 import { fullWords } from './full-words.mjs';
 import { fuller, otherWays, printed, swapLine, worthMore } from './cv-lines.mjs';
-import { ownSummary, sectionOrder, withDates, yearsOn } from './grow.mjs';
+import { ownSummary, sectionOrder, withDates, withMarks, yearsOn } from './grow.mjs';
 import { candidateOwnWords, voiceIssues, voiceTellMessage } from '../engine/cv-voice.mjs';
 import { CARRIES, CO_WORK, droppedCredit, flat, foreignName, historyLines, historyParts, inHistory, inOnePart, inventedLink, isTheirTool, isTheirTrade, leakedPay, ledNobody, namesOnly, newNames, newWording, opensAsDuty, problems, sameCount, saysMore, sentences, sharedWords, standsIn, unknownName, unlinked, yearsGiven, yearsIn } from './grounding.mjs';
 import { pagePicture } from './page-picture.mjs';
@@ -808,12 +808,12 @@ export async function writeCv({ number, job, post, evaluation, step = () => {}, 
   const kept = approvedCv();
   if (!kept) throw new Error('Approve a CV first, on the You page. Every tailored CV starts from it.');
   const own = readFileSync(path.join(getCallbackRoot(), 'cv.md'), 'utf8');
-  // A page that is only changed stays on the paper it is on: what fits on one can run over on the other.
-  const approved = { ...withDates(kept, own), page_format: now ? now.page_format : paperFor(evaluation.where), candidate: { ...kept.candidate, location: placeFor(kept.candidate.location, evaluation.where) } };
-  if (!approved.candidate.email) throw theirs(onlyThey('No email address found'));
-  const pages = pagesOf();
   const known = knownOf();
   const facts = theirWords(known);
+  // A page that is only changed stays on the paper it is on: what fits on one can run over on the other.
+  const approved = { ...withDates(kept, own), ...(kept.education && { education: withMarks(kept.education, known) }), page_format: now ? now.page_format : paperFor(evaluation.where), candidate: { ...kept.candidate, location: placeFor(kept.candidate.location, evaluation.where) } };
+  if (!approved.candidate.email) throw theirs(onlyThey('No email address found'));
+  const pages = pagesOf();
   const rules = writerRules();
   const { cv_plan, needs, keywords, level_plan } = evaluation;
   mkdirSync(path.join(getCallbackRoot(), 'output'), { recursive: true });

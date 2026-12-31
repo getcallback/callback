@@ -23,9 +23,9 @@ import { Title } from "./title";
 import type { Door, Meeting } from "./types";
 
 /** What comes back, and who sends it. */
-export const PROMISE = "I come back with one real job, and the CV and letter for it. Nothing reaches an employer until you send it.";
+export const PROMISE = "About ten minutes later I have one real job for you, with the CV and letter for it. Nothing reaches an employer until you send it.";
 /** What happens once I have their CV. */
-const comesNext = (door: Door | null) => (!door ? `Then I ask you a few questions. ${PROMISE}` : door.kind === "interview" ? `Then we prepare for your interview with ${door.company}. Everything else can wait.` : "Then I ask you a few questions, and write the CV and letter for the job you came with. Nothing reaches an employer until you send it.");
+const comesNext = (door: Door | null) => (!door ? `Then I ask you a few questions. ${PROMISE}` : door.kind === "interview" ? `I read it in a minute or two. Then we prepare for your interview with ${door.company}, and everything else can wait.` : "Then I ask you a few questions, and write the CV and letter for the job you came with. Nothing reaches an employer until you send it.");
 const PRIVATE = "It is saved on this computer. Only Claude gets the text, to read it.";
 
 type Told = { name: string; words: string };
@@ -88,18 +88,16 @@ export function GiveCv({ through, found, more, extra, act, onExtra, door, onDoor
   const problem = said && <InView key={said} className="mt-4"><Note kind="problem" title={said} action={found ? undefined : instead} /></InView>;
   const fable = useAccount()?.fable;
   const also = more !== undefined && (
-    <>
-      <More file={more} extra={extra} busy={busy} error={about ? error : null} act={(body) => { setBeside(true); setWrong(null); return act(body); }} onExtra={onExtra} />
-      {/* Last, because I hear of their plan a moment after the page is there. */}
-      {fable && !fable.on && <p className="mt-6 text-pretty text-sm text-quiet">Your Claude plan has a stronger model, Fable. It uses more of your weekly limit, so it is off. <Link href="/settings#claude" className="link">Turn it on in Settings</Link></p>}
-    </>
+    <More file={more} extra={extra} busy={busy} error={about ? error : null} act={(body) => { setBeside(true); setWrong(null); return act(body); }} onExtra={onExtra}>
+      {fable && !fable.on && <p className="text-pretty text-sm text-quiet">Your Claude plan has a stronger model, Fable. It uses more of your weekly limit, so it is off. <Link href="/settings#claude" className="link">Turn it on in Settings</Link></p>}
+    </More>
   );
   const keep = onCancel && <Button variant="ghost" disabled={busy} onClick={onCancel}>Keep the one you gave me</Button>;
   if (found) {
     return (
       <Room first={back}>
         <Title className="text-3xl">I found your CV</Title>
-        <p className="mt-3 text-pretty text-lg text-quiet">{door ? `I read it. ${comesNext(door)}` : `I read it and ask you a few questions. Then ${PROMISE}`}</p>
+        <p className="mt-3 text-pretty text-lg text-quiet">{door ? `I read it. ${comesNext(door)}` : `I read it and ask you a few questions. ${PROMISE}`}</p>
         {through}
         <div><Button className="mt-6" disabled={busy} onClick={onExisting}>{busy ? "Opening it" : "Start with this CV"}</Button></div>
         {onDoor && <Doors door={door} onDoor={onDoor} />}
@@ -114,7 +112,7 @@ export function GiveCv({ through, found, more, extra, act, onExtra, door, onDoor
       <Room first={back} paper={<Desk under={PRIVATE}><Text>{`## ${told.name.trim() || "Your name"}\n\n${told.words.trim()}`}</Text></Desk>}>
         <form className="flex flex-1 flex-col" onSubmit={(event) => { event.preventDefault(); if (ready) hand(`${told.name.trim()}\n\n${told.words.trim()}`, true); }}>
           <Title className="text-3xl">Tell me what you have done</Title>
-          <p id="what-happens" className="mt-3 text-pretty text-lg text-quiet">I write your first CV from it. {door ? comesNext(door) : `Then I ask you a few questions, and ${PROMISE}`}</p>
+          <p id="what-happens" className="mt-3 text-pretty text-lg text-quiet">I write your first CV from it. {door ? comesNext(door) : `Then I ask you a few questions. ${PROMISE}`}</p>
           <div className="mt-6 space-y-4">
             <Field label="Your name" className="max-w-field"><Input autoFocus autoComplete="name" aria-describedby="what-happens" required value={told.name} readOnly={busy} onChange={(event) => onTold({ ...told, name: event.target.value })} /></Field>
             <Field label="What have you done so far?" hint="Where you studied or worked, one thing you did there, and what you used. A few lines are enough.">
@@ -162,9 +160,7 @@ export function GiveCv({ through, found, more, extra, act, onExtra, door, onDoor
     }>
       <Title className="text-3xl">{door ? "Now give me your CV" : "Give me your CV"}</Title>
       <p id="what-happens" className="mt-3 text-pretty text-lg text-quiet">{comesNext(door)}</p>
-      <p className="mt-6 text-pretty text-quiet">{door?.kind === "interview" ? "I need a minute or two for it." : "You need a few minutes, and I need about ten."}</p>
-      <p className="mt-2 text-pretty text-quiet">{PRIVATE}</p>
-      {through}
+      {through || <p className="mt-4 text-pretty text-sm text-quiet">{PRIVATE}</p>}
     </Room>
   );
 }

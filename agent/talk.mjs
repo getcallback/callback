@@ -100,7 +100,7 @@ export async function planTalk(step = () => {}, root = getCallbackRoot(), ask = 
 const quickNow = (root) => { const met = readJson(path.join(root, 'data', 'first-meeting.json')); return Boolean(met?.done && !met.first); };
 
 /** Have the questions chosen, by the worker. */
-export const queuePlan = (root = getCallbackRoot()) => addWork({ kind: 'talk', subject: SUBJECT, input: { auto: true } }, root);
+export const queuePlan = (root = getCallbackRoot()) => addWork({ kind: 'talk', subject: SUBJECT, input: { auto: true, pressed: true } }, root);
 
 /** They are here for the talk. */
 export function startTalk(root = getCallbackRoot(), { again = false, start = startWorker } = {}) {

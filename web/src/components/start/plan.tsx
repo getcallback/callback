@@ -30,7 +30,7 @@ export function Plan({ view, act, busy, error, nth, onNext, onJob, onBack }: { v
   const list = useRef<HTMLUListElement>(null);
   const close = () => { const row = open!; flushSync(() => setOpen(null)); backTo(list.current!, row); }; // the row has to stand there before the keyboard can go to it
   const [going, setGoing] = useState(false);
-  const about = useRef<HTMLDetailsElement>(null);
+  const mine = useRef<HTMLDetailsElement>(null);
   /** What I could not find comes first, where nobody can miss it. It stays there while they fill it in, and is only wrong once they go on without it. */
   const [incomplete] = useState(missing.length ? (view.told ? "A few details you have not given me" : "A few details I could not find on your CV") : "");
   /** The phone number alone is one box, and not all of their details. */
@@ -50,13 +50,13 @@ export function Plan({ view, act, busy, error, nth, onNext, onJob, onBack }: { v
     if (left) {
       setGoing(false);
       const field = document.querySelector<HTMLElement>(`[name=${left}]`);
-      if (field && about.current?.contains(field)) about.current.open = true;
+      if (field && mine.current?.contains(field)) mine.current.open = true;
       field?.focus();
     } else if (more) onNext();
     else if (!(await act({ do: "go", without }))) {
       setGoing(false);
       setTried(true);
-      if (about.current && missing.length) { about.current.open = true; about.current.querySelector<HTMLElement>(`[name=${missing[0]}]`)?.focus(); }
+      if (mine.current && missing.length) { mine.current.open = true; mine.current.querySelector<HTMLElement>(`[name=${missing[0]}]`)?.focus(); }
     }
   };
   const field = (key: string, label: string, value: string, change: (value: string) => Record<string, unknown>, rest: React.InputHTMLAttributes<HTMLInputElement> & { hint?: string } = {}) => {
@@ -91,13 +91,16 @@ export function Plan({ view, act, busy, error, nth, onNext, onJob, onBack }: { v
     const next = await act({ do: "line", id, value, said: words });
     return { data: (next && "unsaid" in next && next.unsaid?.lines?.find((line) => line.id === id)) || null, error: next ? null : "" };
   };
-  // They stand under all the lines, and the button is in view long before them.
-  const looking = !waits && look.posts.length && look.posts.every(({ want }) => want === null) ? "At the end of this page are a few real jobs I found, for a quick yes or no." : progress(look);
-  const button = more ? "Next" : "Yes, get my first application ready";
+  /** Real jobs come before what they told me a minute ago. Ones that I find later stand under it, so nothing moves away under their hand. */
+  const [front] = useState(look.posts.length > 0);
+  /** Nothing else here needs them, so the jobs are what this page is about. */
+  const [alone] = useState(front && !incomplete && !noPhone && !view.unsaid && !behind && !door?.problem);
+  const looking = progress(look);
+  const button = more ? "Next" : alone ? "Get my first application ready" : "Yes, get my first application ready";
   const keys = useCommand(open === null && !writing && !going && !pending && !behind && { id: "open", title: button, main: true, run: () => go() });
   const phone = (hint?: string) => field("phone", "Phone (optional)", facts.contact.phone, (value) => ({ contact: { phone: value } }), { type: "tel", autoComplete: "tel", hint });
   const who = (
-    <details ref={about} open={Boolean(incomplete) || undefined} className={cn("border-line [&_:is(summary,input)]:scroll-mb-40", incomplete ? "mt-6 border-b" : "border-y")}>
+    <details ref={mine} open={Boolean(incomplete) || undefined} className={cn("border-line [&_:is(summary,input)]:scroll-mb-40", incomplete ? "mt-6 border-b" : "border-y")}>
       <summary className="py-3 text-sm font-medium hover:text-link">{incomplete || `Your name, ${[facts.contact.phone && !noPhone ? "email, phone" : "email", (facts.years || facts.doctorate) && yearsWords({ years: facts.years ?? 0, doctorate: facts.doctorate })].filter(Boolean).join(" and ")}, as employers will see them`}</summary>
       <div className="grid gap-x-4 gap-y-4 pb-6 pt-1 @sentence:grid-cols-2">
         {field("name", "Name", facts.contact.full_name, (value) => ({ contact: { full_name: value } }), { autoComplete: "name" })}
@@ -115,6 +118,10 @@ export function Plan({ view, act, busy, error, nth, onNext, onJob, onBack }: { v
   const lines = questions.filter((q) => q.answered && !q.follows).toSorted((a, b) => Number(a.page?.id === "leads") - Number(b.page?.id === "leads"));
   /** What they went past holds nothing to check, so it stands folded under the rest. */
   const leftOpen = lines.filter((q) => q.open);
+  const given = lines.filter((q) => !q.open);
+  /** Under the jobs only what I took from their CV by myself has to be looked at. What they said themselves is folded, with its beginning in sight. */
+  const seen = front ? given.filter((q) => q.known) : given;
+  const folded = front ? given.filter((q) => !q.known) : [];
   const line = (q: Question) => (
     <li key={q.id}>
       {open === q.id ? (
@@ -131,11 +138,13 @@ export function Plan({ view, act, busy, error, nth, onNext, onJob, onBack }: { v
       )}
     </li>
   );
+  // They stay when one more question comes up, because they may be on one of them. Never off while something saves: leaving the box saves it, and a press here can be what leaves it.
+  const posts = !waits && <Posts posts={look.posts} bare={alone} stuck={stuck} error={error} say={(id, want, why) => void save(`post-${id}`, { do: "post", id, want, why })} />;
   return (
     <>
       {/* Not off while something saves: leaving a field saves it, and this press is what leaves it. */}
       <Place nth={waits ? "" : nth} busy={going} onBack={onBack} />
-      <Title key={String(waits)}>{waits ? "One moment, I am reading your answer" : "Last: is all of this right?"}</Title>
+      <Title key={String(waits)}>{waits ? "One moment, I am reading your answer" : alone ? "Last: would you take any of these?" : "Last: is all of this right?"}</Title>
       {behind && (behind.working ? <Note title="I am correcting your CV. It takes up to a minute." className="mt-6" />
         : <Note kind={behind.problem?.limit ? "plain" : "problem"} title="I have not put what you corrected into your CV yet." className="mt-6" action={!behind.problem?.final && <Button size="sm" variant="secondary" disabled={busy} onClick={() => act({ do: "retry" })}>{behind.problem?.limit ? "Try now" : "Try again"}</Button>}>
           {behind.problem?.message}{!behind.problem?.limit && " You can change your CV yourself below, or continue without it."}
@@ -148,14 +157,15 @@ export function Plan({ view, act, busy, error, nth, onNext, onJob, onBack }: { v
       {noPhone && <div className="mt-6 max-w-field">{phone(view.told ? "You gave me none." : "Your CV gives none.")}</div>}
       {/* Not while a correction goes in: it would write over what they press here. */}
       {view.unsaid && !behind && <section className="mt-6 rounded-2xl bg-soft px-5 py-4 [&_:is(button,textarea)]:scroll-mb-40"><Lines question={view.unsaid} heading="h2" keep={keepLine} onWriting={onWriting} /></section>}
+      {front && posts}
       {/* The button stays at the bottom, so what has the focus stops above it. */}
       <ul role="list" ref={list} className={cn("divide-y divide-line [&_:is(button,input,textarea)]:scroll-mb-40", !incomplete && "mt-6")}>
-        {lines.filter((q) => !leftOpen.includes(q)).map(line)}
+        {seen.map(line)}
+        {folded.length > 0 && <li><details><summary className="py-3 text-sm font-medium hover:text-link">What you told me: {folded.slice(0, 3).map((q) => q.words).join(". ")}</summary><ul role="list" className="divide-y divide-line">{folded.map(line)}</ul></details></li>}
         {leftOpen.length > 0 && <li><details><summary className="py-3 text-sm font-medium hover:text-link">{some(leftOpen.length, "question", "questions")} you left open</summary><ul role="list" className="divide-y divide-line">{leftOpen.map(line)}</ul></details></li>}
       </ul>
       {!incomplete && who}
-      {/* They stay when one more question comes up, because they may be on one of them. Never off while something saves: leaving the box saves it, and a press here can be what leaves it. */}
-      {!waits && <Posts posts={look.posts} stuck={stuck} error={error} say={(id, want, why) => void save(`post-${id}`, { do: "post", id, want, why })} />}
+      {!front && posts}
       {error && !stuck && !clash && <InView className="mt-6"><Note kind="problem" title={error} /></InView>}
       {failed && !error && <Note kind={failed.limit ? "plain" : "problem"} title={`I could not read your answer about “${failed.name}”. ${failed.problem}`} className="mt-6" action={!failed.final && <Button size="sm" variant="secondary" disabled={busy} onClick={() => act({ do: "retry" })}>{failed.limit ? "Try now" : "Try again"}</Button>} />}
       <Foot>

@@ -215,6 +215,23 @@ test('an application I doubt never says apply, and comes after the ones I would 
   assert.equal(loadApplications(root, { today: '2026-01-05', jobs: [] }).some(({ stage }) => stage === 'closed'), false);
 });
 
+test('a job I call worth a try says so, holds nothing up once it is written, and comes after a new one that fits', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'cb-try-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'data', 'applications'), { recursive: true });
+  const url = 'https://a.example/1';
+  writeFileSync(path.join(root, 'data', 'applications.md'), `| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n| 1 | 2026-01-02 | Acme | AI Engineer | 4.0/5 | Evaluated |  | [001](reports/001.md) |  | ${url} |`);
+  const save = (over) => saveKit('001', { url, company: 'Acme', title: 'AI Engineer', evaluation: { score: 4, decision: 'Consider', verdict: 'They may say no.', ask_first: ['What does it pay?'] }, ...over }, root);
+  const one = () => loadApplications(root, { today: '2026-01-05' })[0];
+  save();
+  assert.deepEqual([one().maybe, one().check, one().doubt], ['They may say no.', false, false]);
+  const job = { id: 'x', url: 'https://b.example/2', company: 'Brindle', title: 'ML Engineer', view: 'best', score: 4.6, ids: ['x'], foundAt: '2026-01-05T08:00:00Z', read: {} };
+  const top = (jobs) => today({ applications: [one()], jobs, now: Date.parse('2026-01-05T10:00:00Z') }).next.title;
+  assert.deepEqual([top([]), top([job])], ['Acme is worth a try.', 'Brindle looks right for you.']);
+  save({ cv: {}, letter: 'Hello' });
+  assert.deepEqual([one().stage, one().doubt, one().next, one().maybe], ['ready', false, 'Check it and apply', null]);
+});
+
 test('someone they asked gets three days to put in a word, unless the job closes first', (t) => {
   const root = mkdtempSync(path.join(tmpdir(), 'cb-asked-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));

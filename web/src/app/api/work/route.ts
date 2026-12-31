@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { goFor } from "@/app/start/meeting";
 import { callbackRoot } from "@/lib/callback";
 import { MAX_CV_SOURCE_CHARS, tooLong } from "@/lib/cv/upload.mjs";
-import { work } from "@/lib/agent/server";
+import { agent, work } from "@/lib/agent/server";
+import { IN_FRONT } from "@/lib/in-front";
 import { readJsonObject } from "@/lib/json-body";
 
 export const runtime = "nodejs";
@@ -11,8 +12,9 @@ export const dynamic = "force-dynamic";
 /** What they type for the work. What they paste for it is measured where it is read. On the page of a CV the wish brings that whole CV along. */
 const TYPED = ["wish", "note", "wrong", "how", "said"];
 
-export async function GET() {
+export async function GET(req: Request) {
   const { cannotSave, listWork } = await work();
+  if (req.headers.has(IN_FRONT)) (await agent<{ sees(root: string): void }>("alerts")).sees(callbackRoot());
   return NextResponse.json({ work: listWork(callbackRoot()), blocked: cannotSave(callbackRoot()) });
 }
 

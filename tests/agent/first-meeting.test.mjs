@@ -12,7 +12,7 @@ import { bestEmployers } from '../../agent/employers.mjs';
 import { ClaudeLimitError } from '../../agent/claude.mjs';
 import { standIn } from './stand-in.mjs';
 import { makeDemo } from '../../agent/demo.mjs';
-import { carry, firstOf, firstReady, firstToTry, hearing, look, keepPasses, quickPortals, reasonsAgainst, saidSince, sayPost, unlike, viewLook, wantedFirst, widerPlaces } from '../../agent/first-look.mjs';
+import { carry, firstOf, firstReady, firstToTry, hearing, look, keepPasses, quickPortals, reasonsAgainst, saidSince, sayPost, toTry, unlike, viewLook, wantedFirst, widerPlaces } from '../../agent/first-look.mjs';
 import { jobId, loadReads, saveRead } from '../../agent/job-reads.mjs';
 import { changedBy } from '../../agent/read-jobs.mjs';
 import { loadJobs } from '../../agent/jobs.mjs';
@@ -132,6 +132,7 @@ test('somebody with no CV is asked once for what every CV has: the school, and t
   assert.match(school, /what is the degree called, and from when to when/);
   assert.match(made, /small things count/);
   assert.deepEqual(await asked(`${CV}\n## Projects\n\n- **Kite** -- Checks the wind\n\n## Education\n\n- BSc in Physics, Example College (2026)\n`), []);
+  assert.match((await asked(CV.replace('Jan 2022 - Present', '3 months')))[0], /From when to when were you at “Mock Metals”/, 'three months say nothing about when');
   assert.deepEqual(await asked(CV, { file: 'cv.pdf' }), [], 'a CV of theirs has what they want on it');
   assert.deepEqual(await asked(CV, { fixes: [{ words: 'I did not study.' }] }), [], 'they have been asked');
 });
@@ -600,6 +601,11 @@ test('a few real jobs on the last page differ in what they have not told me, and
   assert.deepEqual([posts().length, posts().filter(({ want }) => want !== null).length], [5, 1], 'a second tap takes it back');
   await assert.rejects(sayPost({ id: 'gone', want: true }, root), /do not have that job any more/);
 
+  const asks = () => posts().filter(({ want }) => want === null).map(({ about }) => Number(about.match(/(\d+)\+ years/)?.[1] ?? 0));
+  assert.ok(Math.max(...asks()) > 3);
+  await change(() => ({ details: { years: 2 } }), root);
+  assert.ok(posts().length >= 3 && Math.max(...asks()) <= 3, `a job far above their years is not offered: ${asks()}`);
+
   carry(root);
   await keepPasses(root);
   const job = loadJobs(root).find(({ ids }) => ids.includes(passed.id));
@@ -868,6 +874,15 @@ test('the search cannot start without a country, so that question cannot be skip
   await assert.rejects(saveAnswer({ id: 'where', skipped: true }, root), /cannot start looking/);
   const asks = (one) => /write which country you live in\. Then I start to look/.test(viewMeeting(one).questions.find(({ id }) => id === 'where').why);
   assert.deepEqual([asks(root), asks(await meeting(t))], [true, false], 'so it asks for the country, and only when the CV does not say it');
+});
+
+test('a place that comes from a job or a school is said, so that they can put it right, and the kinds of work nearest to theirs come first', async (t) => {
+  const page = async (more) => viewMeeting(await meeting(t, { intro: { ...intro, ...more } })).questions;
+  const why = async (lives_there) => (await page({ city: 'Indore', cities: ['Indore', 'Pune'], lives_there })).find(({ id }) => id === 'where').why;
+  assert.match(await why(false), /^I take it that you live in Indore, India\. If not, write where\. Pick all/);
+  assert.match(await why(true), /^Pick all/);
+  const [work] = await page({ tracks: ['frontend'] });
+  assert.deepEqual(work.options.slice(0, 4).map(({ name }) => name), ['Frontend', 'Full-stack', 'Mobile', 'Backend']);
 });
 
 test('everything goes to the files Callback reads, marked with who said it, and private pay stays private', async (t) => {
@@ -1367,7 +1382,6 @@ test('of one job in two cities the one near them is weighed, and no copy is lost
   const root = await meeting(t);
   await saveAnswer({ id: 'work', picked: ['backend'] }, root);
   await saveAnswer({ id: 'where', picked: ['city:Bengaluru'] }, root);
-  await saveAnswer({ rows: [{ id: 'next:companies', picked: [], said: 'Sarvam, or somebody like them' }] }, root);
   const dir = path.join(root, 'data', 'first-look');
   const list = path.join(dir, 'data', 'pipeline.md');
   const found = [['1', 'Backend Engineer', 'Bengaluru, India', '2026-12-20'], ['2', 'Backend Engineer', 'Hyderabad, India', '2026-12-28'], ['3', 'C++ Developer', 'Bengaluru, India', '2026-12-20'], ['4', 'C# Developer', 'Bengaluru, India', '2026-12-21']];
@@ -1375,6 +1389,7 @@ test('of one job in two cities the one near them is weighed, and no copy is lost
   await look(() => {}, root, {
     script: async (name) => {
       if (name !== 'engine/scan.mjs') return;
+      await saveAnswer({ rows: [{ id: 'next:companies', picked: [], said: 'Sarvam, or somebody like them' }] }, root);
       mkdirSync(path.dirname(list), { recursive: true });
       writeFileSync(list, found.map(([n, title, place, posted]) => `- [ ] https://acme.example.com/jobs/${n} | Acme | ${title} | ${place} | posted: ${posted}\n`).join(''));
     },
@@ -1382,7 +1397,7 @@ test('of one job in two cities the one near them is weighed, and no copy is lost
     research: async () => {},
   });
   assert.deepEqual(weighed, ['1', '3', '4']);
-  assert.equal(wanted, '"Sarvam, or somebody like them"', 'a company they dream of counts from the first pick on');
+  assert.equal(wanted, '"Sarvam, or somebody like them"', 'a company they dream of counts from the first pick on, also when they name it while I search');
   assert.deepEqual([...readFileSync(list, 'utf8').matchAll(/jobs\/(\d)/g)].map(([, n]) => n).sort(), ['1', '2', '3', '4'], 'a scan never finds one again that it has seen');
 });
 
@@ -1518,6 +1533,88 @@ test('one application at a time for the first job, and the next only when the on
     throw Object.assign(new Error('Your CV has no email address.'), { theirs: true });
   }, root, { idleMs: 1 });
   assert.deepEqual([ready, firstOf(ready, [last], root, 5).unfinished], [null, true]);
+});
+
+test('my "worth a try" is enough for a job they want, and better than nothing when no other one held up', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'first-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  await makeDemo(root, { pdfs: false });
+  const jobs = ['Orrery Science', 'Quillstack', 'Lumen Labs'].map((name) => loadJobs(root, { years: 5 }).find(({ company }) => company === name));
+  const [weak, maybe, other] = jobs;
+  const go = async (options) => {
+    const [asked, ahead] = [[], []];
+    let ready;
+    addWork({ kind: 'first', subject: 'first job' }, root);
+    await runQueue(async ({ kind, subject, input }) => {
+      if (kind === 'first') { ready = await firstReady(jobs, root, { wait: 1, ahead: (job) => ahead.push(job?.company), ...options }); return; }
+      const job = jobs.find(({ id }) => id === subject);
+      asked.push([job.company, Boolean(input.wanted)]);
+      if (job !== maybe || !input.wanted) return { stopped: job === maybe ? 'ask' : true }; // as `prepare` in tasks.mjs
+      saveKit(job.tracked.report, { evaluation: { score: 4 }, cv: { json: 'output/cv.json' } }, root);
+    }, root, { idleMs: 1 });
+    return [ready?.company, asked, ahead];
+  };
+  assert.deepEqual(await go({}), [maybe.company, [[weak.company, false], [maybe.company, false], [other.company, false], [maybe.company, true]], [maybe.company, other.company, undefined]]);
+  assert.deepEqual((await go({ wanted: (job) => job === maybe })).slice(0, 2), [maybe.company, [[weak.company, false], [maybe.company, true]]], 'and I look no further');
+});
+
+test('when no job is a clear yes, the one that comes closest gets its papers, and one I would skip gets none', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'first-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  await makeDemo(root, { pdfs: false });
+  const jobs = ['Orrery Science', 'Quillstack', 'Northpier'].map((name) => loadJobs(root, { years: 5 }).find(({ company }) => company === name));
+  const go = async (scores) => {
+    jobs.forEach(({ tracked }, i) => saveKit(tracked.report, ({ evaluation }) => ({ cv: null, evaluation: { ...evaluation, pay_below_floor: false, ...scores[i] } }), root));
+    const wrote = [];
+    let ready;
+    addWork({ kind: 'first', subject: 'first job' }, root);
+    await runQueue(async ({ kind, subject, input }) => {
+      if (kind === 'first') { ready = await firstReady(jobs, root, { wait: 1 }); return; }
+      if (!input.closest) return { stopped: true }; // as `prepare` in tasks.mjs
+      const job = jobs.find(({ id }) => id === subject);
+      wrote.push(job.company);
+      saveKit(job.tracked.report, { cv: { json: 'output/cv.json' } }, root);
+    }, root, { idleMs: 1 });
+    return [ready?.company, wrote];
+  };
+  const [maybe, no] = [{ decision: 'Consider' }, { decision: 'Skip' }];
+  assert.deepEqual(await go([{ ...maybe, score: 3.5 }, { ...maybe, score: 3.7 }, { ...no, score: 3.9 }]), ['Quillstack', ['Quillstack']]);
+  assert.deepEqual(await go([{ ...maybe, score: 3.4 }, { ...no, score: 3.7 }, { ...maybe, score: 3.8, pay_below_floor: true }]), [undefined, []]);
+});
+
+test('a good job whose employer I could not confirm is tried after the others, and its study may go on', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'first-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  await makeDemo(root, { pdfs: false });
+  await change(() => ({ intro, answers: {}, fixes: [] }), root);
+  const jobs = toTry(root, 5);
+  assert.deepEqual([jobs.at(-1).company, jobs.filter(({ trust }) => trust.verdict !== 'verified').length], ['Larkspur Learning', 1]);
+  const asked = [];
+  addWork({ kind: 'first', subject: 'first job' }, root);
+  await runQueue(async ({ kind, input }) => {
+    if (kind === 'first') await firstReady(jobs.slice(-2), root, { wait: 1 });
+    else asked.push(Boolean(input.unsure));
+  }, root, { idleMs: 1 });
+  assert.deepEqual(asked, [false, true]);
+});
+
+test('somebody who only told me about themselves taps what they have used, and it stands on their CV', async (t) => {
+  const root = await meeting(t, { file: 'what you told me', cv: { markdown: `${CV}- Wrote the alarm in Python\n`, check: [] } });
+  const used = () => viewMeeting(root).questions.find(({ id }) => id === 'used');
+  const skills = () => loadMeeting(root).cv.markdown.split('## Skills\n\n')[1];
+  assert.deepEqual([used().options[0].name, used().suggested], ['Python', ['Python']], 'the one they told me is ticked');
+  await saveAnswer({ id: 'used', picked: ['Python', 'Docker'], said: 'grafana' }, root);
+  assert.equal(skills(), '- Python, Docker, Grafana');
+  await saveAnswer({ id: 'work', picked: ['frontend'] }, root);
+  assert.ok(used().options.some(({ name }) => name === 'Docker'), 'another kind of work takes no tick away');
+  // My next copy of their CV, after a correction, keeps them.
+  await change(() => ({ fixes: [{ words: 'I also made the login page.' }] }), root);
+  await copy(root, async () => ({ markdown: `${CV}- Made the login page\n`, check: [] }));
+  assert.equal(skills(), '- Python, Docker, Grafana');
+  await saveAnswer({ id: 'used', skipped: true }, root);
+  assert.equal(skills(), undefined);
+  const theirs = await meeting(t);
+  assert.ok(!viewMeeting(theirs).questions.some(({ id }) => id === 'used'), 'a CV of theirs names what they want on it');
 });
 
 test('the first search shows the boards it has checked and the job it is on, from what its scripts print', (t) => {

@@ -166,6 +166,8 @@ export type Application = {
   met: { on: string; round: string | null } | null;
   /** It fits, and `question` is worth asking before they spend time on it. */
   check: boolean;
+  /** It scores well and I see a real chance of a no: what I think of it, in a sentence or two. */
+  maybe?: string | null;
   /** A line on its CV is not true: I am writing it again, or I could not. */
   untrue: "writing" | "stopped" | null;
   /** What the study found against the employer or the opening. */
@@ -299,7 +301,7 @@ export type Review = {
 export type Kit = {
   n: string; at: string; job_id: string; url: string; company: string; title: string; evaluation?: Evaluation; research?: Record<string, Fact[]>;
   cv?: { json: string; html: string; pdf: string; fill: number | null; polish: string | null; asks: { need: string; line: string | null }[]; left_out: { what: string; why: string; link?: boolean }[]; /** What the CV does not say about a work permit, for them alone. Added when the page is shown. */ permit_note?: string | null; /** What it does say. */ permit_line?: string | null; new_wording?: string[]; /** Lines they said are not true of them. The application waits for a CV without them. */ untrue?: { line: string; instead: string | null }[]; /** What they told me about a gap or a doubt. `done`: this CV was written with it. */ told?: { about: string; words: string; done?: boolean; gone?: boolean }[]; review?: Review };
-  interview_on?: string | null; track?: string; told_rounds?: string; letter?: string; /** The first name of the person who reads it, when the post names them. */ letter_to?: string | null; /** Claims in it that their history does not hold. */ letter_doubts?: Doubt[]; /** What I added to it about where they may work, as the CV says it. */ letter_permit?: string | null; /** Their form had no place for it. */ letter_unasked?: boolean; answers?: { question: string; answer: string; needs_you: boolean; note?: string; doubts?: Doubt[]; /** It gives away pay they keep to themselves. */ caution?: string; from_you?: boolean; from_last?: boolean; options: string[] }[]; real_questions?: boolean; /** I have had their form open since. */ form_read?: boolean;
+  interview_on?: string | null; track?: string; told_rounds?: string; letter?: string; /** The first name of the person who reads it, when the post names them. */ letter_to?: string | null; /** Claims in it that their history does not hold. */ letter_doubts?: Doubt[]; /** What I added to it about where they may work, as the CV says it. */ letter_permit?: string | null; /** Their form had no place for it. */ letter_unasked?: boolean; answers?: { question: string; answer: string; needs_you: boolean; note?: string; doubts?: Doubt[]; /** It gives away pay they keep to themselves. */ caution?: string; from_you?: boolean; from_last?: boolean; options: string[] }[]; real_questions?: boolean; /** I have had their form open since. */ form_read?: boolean; /** Their form, filled in, was in front of them from `at` on, and they closed its window at `closed`. No `closed`: it is open, or the app ended before it. */ form?: { at: string; closed?: string };
   settle?: { plan?: FirstDays };
   /** What they did of `evaluation.try_first`. Null once they took it back. */ did_first?: DidFirst | null;
   /** Who to write to there. `at`: when I looked, or null when they only named somebody themselves. */ people?: { at: string | null; found: Found[] };

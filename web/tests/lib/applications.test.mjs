@@ -36,6 +36,8 @@ test("the top of an application says one thing, and only calls for the form when
   assert.deepEqual(says({ doubt: true, question: "Is it remote?" }), ["I would ask this before you send it.", "none"]);
   const no = beforeApplying({ application: entry({ doubt: true, score: 3.8, question: "What is the pay?" }), kit: { ...kit, evaluation: { decision: "Skip", verdict: "Skip this one. They ask for a degree you do not have." } }, ready: true });
   assert.deepEqual([no.title, no.why, no.act], ["I would skip this one.", "They ask for a degree you do not have.", "skip"], "the full study can turn against a job that is ready");
+  const close = beforeApplying({ application: entry({ doubt: true, score: 3.7 }), kit: { ...kit, evaluation: { decision: "Consider", verdict: "It uses your React, and frontend is only one part of it." } }, ready: true });
+  assert.deepEqual([close.title, close.why, close.act], ["This one comes close. It is no clear yes.", "It uses your React, and frontend is only one part of it.", "doubt"]);
   assert.deepEqual(grouped([entry({ doubt: true, score: 4.2 }), entry({ doubt: true, skip: true, score: 4.2 })]).map(({ id }) => id), ["doubt", "weak"], "the list says what the page says");
   assert.deepEqual(grouped([entry({ doubt: true, score: 3.8 }), entry({ score: 3.8 })]).map(({ id }) => id), ["ready", "weak"], "one they decided to send stays with the ready ones");
   assert.deepEqual(says({ asked: { name: "Noor", back: false, when: "on Friday", until: "Monday", wait: true } }), ["Give Noor until Monday, then apply.", "none"]);
@@ -75,6 +77,8 @@ test("before it is ready there is one button, and none while I am at work or Cla
   assert.deepEqual([says({}, { step: "" }), says({}, { away: "Claude is signed out." }), says({}, { failed: "The page did not open." }), says({}, { failed: "They have closed this job.", final: true })], ["none", "none", "again", "stuck"], "what Claude refuses still has a way on");
   const ask = beforeApplying({ application: entry({ stage: "looked", check: true, question: "Which country is it for?" }), kit: null, ready: false });
   assert.deepEqual([ask.title, ask.why, ask.act], ["Lumen Labs fits you, with one thing to ask first.", "Which country is it for?", "prepare"]);
+  const hard = beforeApplying({ application: entry({ stage: "looked", maybe: "The work is what you want. They ask for two years more than you have." }), kit: null, ready: false });
+  assert.deepEqual([hard.title, hard.why, hard.act], ["Lumen Labs is worth a try.", "The work is what you want. They ask for two years more than you have.", "prepare"]);
   const low = (more) => beforeApplying({ application: entry({ stage: "looked", score: 3.3 }), kit: null, ready: false, ...more });
   assert.equal(low({ asks: true }).title, "As it stands, I would skip this one.", "their answer above can still change it");
   assert.deepEqual([low({ weighing: true }).title, low({ weighing: true }).act], ["I am weighing Lumen Labs again.", "none"]);

@@ -23,13 +23,13 @@ import { factsLine, LINE, saveCorrection } from './corrections.mjs';
 import { change, factsOf, loadMeeting, lookFor, placeWords, wantOf, writeSetup } from './first-meeting.mjs';
 import { traitsOf } from './habits.mjs';
 import { loadPost, loadReads, saveRead } from './job-reads.mjs';
-import { cityName, loadJobs, viewOf } from './jobs.mjs';
-import { loadKit, readJson, readText, writeWhole } from './kits.mjs';
+import { cityName, loadJobs, STRETCH_YEARS_OVER, viewOf } from './jobs.mjs';
+import { comesClose, loadKit, readJson, readText, writeWhole } from './kits.mjs';
 import { findLogos } from './logos.mjs';
 import { whileOnline } from './online.mjs';
 import { readProfile, wherePerson } from './person.mjs';
 import { onePerCompanyFirst } from './prepare-best.mjs';
-import { changedBy, choose, nearThem, oneEach, profileNotes, readPost, unreadJobs, waitingJobs, worthAnotherTry } from './read-jobs.mjs';
+import { bestToRead, changedBy, choose, jobReader, nearThem, oneEach, profileNotes, readPost, unreadJobs, waitingJobs, worthAnotherTry } from './read-jobs.mjs';
 import { KEEP_OUT, refusesSoftware } from './refused.mjs';
 import { researchCompany } from './research.mjs';
 import { levelOf, trackOf } from './rounds.mjs';
@@ -37,10 +37,11 @@ import { run } from './run.mjs';
 import { WORTH_APPLYING } from './score.mjs';
 import { scanList } from './sources.mjs';
 import { plus } from './timeline.mjs';
+import { named } from './why-here.mjs';
 import { followPlaces, lookingFor, passedOver } from './wishes.mjs';
 import { addWork, limitIn, listWork, startWorker, workId } from './work.mjs';
 import { waitWords } from '../web/src/lib/when-back.mjs';
-import { placeName } from '../web/src/lib/you/start.mjs';
+import { placeName, yearsAsked } from '../web/src/lib/you/start.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CODE_ROOT = path.dirname(HERE);
@@ -52,6 +53,8 @@ const READ_AT_ONCE = 8;
 const FRESH_DAYS = 30;
 /** Read once more, by everything they said, before I judge them. */
 const PROMISING = 3.5;
+/** At most so many jobs of the employers they named are read beside the ones I chose. */
+const OF_NAMED = 3;
 /** So many are prepared, one after another, before I show the one that came closest. */
 const TRIES = 4;
 
@@ -199,7 +202,8 @@ async function lookOnce(want, root, step, { script = runIn(lookDir(root), root),
     for (const read of kept) if (waiting.some(({ id }) => id === read.id)) saveRead(read, dir);
     stage(root, 'choose', { found: found.length });
     step(`Choosing the best of ${found.length} ${found.length === 1 ? 'job' : 'jobs'}`);
-    const chosen = found.length ? await pick(found, { work: [setup.want.tracks.map((track) => track.name).join(', '), ...facts.wish.map(({ words }) => `In their own words: "${words}"`)].join('. '), wanted: facts.told.companies.map(({ words }) => `"${words}"`).join('\n'), ...where, working: setup.want.working, years: facts.years, doctorate: facts.doctorate }) : [];
+    const { wish, told } = factsOf(loadMeeting(root)); // what they said while I searched counts too
+    const chosen = found.length ? await pick(found, { work: [setup.want.tracks.map((track) => track.name).join(', '), ...wish.map(({ words }) => `In their own words: "${words}"`)].join('. '), wanted: told.companies.map(({ words }) => `"${words}"`).join('\n'), ...where, working: setup.want.working, years: facts.years, doctorate: facts.doctorate }) : [];
     if (moved()) return;
     // The rest stay on the list, for the full search to read, with the copies in other cities: a scan never finds one again that it has seen.
     writeWhole(list, pipelineOf([...chosen, ...waiting.filter((job) => !chosen.includes(job))]));
@@ -248,6 +252,8 @@ export async function look(step = () => {}, root = getCallbackRoot(), parts = {}
 
 /** Good enough to be the first one: it fits, it is on the employer's own page, and nothing in the post speaks against it. */
 const canBeFirst = (job) => job.score >= WORTH_APPLYING && job.trust.verdict === 'verified' && !job.quality.aside;
+/** As good, but I could not confirm the employer yet. They come last: for somebody new to the work they can be all there is. */
+const isUnsure = (job) => job.score >= WORTH_APPLYING && job.trust.verdict === 'check' && !job.quality.aside;
 
 /** Jobs in the order of the app's own list, with how early I picked each one for its employer and its age. One at the level they asked for loses nothing by coming late. */
 function ranked(root, years) {
@@ -308,15 +314,17 @@ export function reasonsAgainst(job) {
 /** One post, as the page and the meeting keep it. A title that gives orders to an AI is no words for their notes. */
 function rowOf(job) {
   const kind = /^(?:other|unclear)$/.test(job.read.employer_type) ? '' : job.read.employer_type.replaceAll('_', ' ').replace(/^ai /, 'AI ');
-  const years = job.read.min_years && `${job.read.min_years}+ years`;
+  const years = job.read.min_years && yearsAsked(job.read.min_years);
   return { id: job.id, ids: job.ids, url: job.url, urls: job.listings, own: job.own, company: job.company, title: job.title, about: [job.place, kind, years].filter(Boolean).join(', '), reasons: reasonsAgainst(job), words: factsLine([`${job.title} at ${whoHires(job.company)}`, kind, job.place].filter(Boolean), ', ').replaceAll('"', "'") };
 }
 const canShow = (job) => job.read && job.trust.verdict === 'verified';
-/** The posts for the last page, with what they said of them. None while there are too few, and none once the meeting is over. */
+/** The posts for the last page, with what they said of them. None that asks for far more years than they have, none while there are too few, and none once the meeting is over. */
 function postsFor(m, jobs) {
   if (!m?.answers || m.done) return [];
   const said = m.posts ?? {};
-  const rows = [...Object.values(said), ...unlike(jobs.filter((job) => canShow(job) && !Object.values(said).some(({ ids }) => ids.some((id) => job.ids.includes(id)))), factsOf(m)).map(rowOf)].slice(0, POSTS);
+  const facts = factsOf(m);
+  const inReach = ({ read }) => facts.years === null || (read.min_years ?? 0) <= facts.years + STRETCH_YEARS_OVER;
+  const rows = [...Object.values(said), ...unlike(jobs.filter((job) => canShow(job) && inReach(job) && !Object.values(said).some(({ ids }) => ids.some((id) => job.ids.includes(id)))), facts).map(rowOf)].slice(0, POSTS);
   return rows.length < ENOUGH_POSTS ? [] : rows.map(({ id, url, company, title, about, reasons, want = null, why = '' }) => ({ id, url, company, title, about, reasons, want, why }));
 }
 /** "I want this", "Not for me" with the reason, or neither any more. It stays with the meeting until they agree to all of it. */
@@ -363,31 +371,60 @@ async function readAgain(root, step) {
   });
 }
 
+/** Most people name the employer of their dreams when my choice is made already. Its best jobs are read too, before I say which one is the best. */
+async function readNamed(root, isNamed, read = (job) => jobReader(root)(job)) {
+  const jobs = await bestToRead({ waiting: unreadJobs(root).filter(isNamed) }, OF_NAMED);
+  const heard = hearing(root);
+  await Promise.all(jobs.map(async (job) => {
+    heard(`reading | ${job.company} | ${job.title}`);
+    await read(job).catch((err) => { if (claudeIsAway(err)) throw err; console.error('named:', err); });
+    heard(`1/1 | ${job.company} | ${job.title}`);
+  }));
+}
+
 const workFor = (job, root) => listWork(root).find((item) => item.id === workId('prepare', job.id));
 
-/** Prepare these one after another: the next only when the one before it was not worth applying to, or broke off. `theirs`: they asked for it, so what I think of it stops nothing. Returns the first that has its CV, or null, at once when something is missing that every CV needs from them. */
-export async function firstReady(jobs, root, { wait = 1_500, theirs = false } = {}) {
-  for (const job of jobs) {
-    addWork({ kind: 'prepare', subject: job.id, label: `${job.company}: application`, input: theirs ? null : { auto: true } }, root);
+/** Worth a try, in my own words about it, and nothing speaks against the employer: it is only no clear yes. */
+const isMaybe = (job, root) => workFor(job, root)?.result?.stopped === 'ask';
+
+/**
+ * Prepare these one after another: the next only when the one before it was not worth applying to, or broke off. `theirs`: they asked for it, so what I think of it stops nothing.
+ * One they said yes to (`wanted`) needs only a "worth a try" from me. When all are looked at and none was a clear yes, one of those is still better than nothing, and so is the one that comes closest (`closest`): somebody new to the work can have no clear yes at all.
+ * `ahead` begins with the next one what costs little and takes long. Returns the first that has its CV, or null, at once when something is missing that every CV needs from them.
+ */
+export async function firstReady(jobs, root, { wait = 1_500, theirs = false, wanted = () => false, closest = false, ahead = () => {} } = {}) {
+  for (const [i, job] of jobs.entries()) {
+    addWork({ kind: 'prepare', subject: job.id, label: `${job.company}: application`, input: theirs ? null : { auto: true, pressed: true, ...(wanted(job) && { wanted: true }), ...(job.trust.verdict === 'check' && { unsure: true }), ...(closest && { closest }) } }, root);
+    ahead(jobs[i + 1]);
     for (;;) {
       const item = workFor(job, root);
       const kit = kitOf(loadJobs(root).find((entry) => entry.ids.includes(job.id)), root);
-      if (kit?.cv && (theirs || kit.evaluation.score >= WORTH_APPLYING)) return job;
+      if (kit?.cv && (theirs || closest || kit.evaluation.score >= WORTH_APPLYING)) return job;
       if (item?.status === 'waiting') throw awayIn(item.error);
       if (item?.status === 'failed' && item.theirs) return null;
       if (!item || ['done', 'failed'].includes(item.status)) break;
       await new Promise((resolve) => { setTimeout(resolve, wait); });
     }
   }
-  return null;
+  const maybe = jobs.find((job) => isMaybe(job, root) && !wanted(job));
+  if (maybe) return firstReady([maybe], root, { wait, wanted: () => true });
+  const close = closest ? [] : jobs.map((job) => [job, kitOf(loadJobs(root).find((entry) => entry.ids.includes(job.id)), root)]).filter(([, kit]) => kit && comesClose(kit)).sort(([, a], [, b]) => b.evaluation.score - a.evaluation.score);
+  return close.length ? firstReady([close[0][0]], root, { wait, closest: true }) : null;
 }
 const kitOf = (job, root) => (job?.tracked?.report ? loadKit(job.tracked.report, root) : null);
 
 /** What to show them. A good job whose papers I could not finish is still a good job, and never one that was not good enough. */
 export function firstOf(ready, tried, root, years) {
   const unfinished = ready ? null : tried.find((job) => workFor(job, root)?.status === 'failed');
-  const job = ready ?? unfinished ?? tried[0] ?? loadJobs(root, { years }).find((entry) => ['best', 'stretch', 'weak'].includes(viewOf(entry)));
+  const job = ready ?? unfinished ?? tried.find((one) => isMaybe(one, root)) ?? tried[0] ?? loadJobs(root, { years }).find((entry) => ['best', 'stretch', 'weak'].includes(viewOf(entry)));
   return { id: job?.id ?? null, ready: Boolean(ready), ...(unfinished && { unfinished: true }) };
+}
+
+/** What I may prepare first, in this order: one for each employer, because two read as unsure. Nothing without its post. */
+export function toTry(root, years) {
+  const jobs = ranked(root, years).filter((job) => loadPost(job.id, root));
+  const best = [canBeFirst, isUnsure].flatMap((which) => firstToTry(jobs.filter(which), loadMeeting(root)));
+  return best.filter(({ company }, i) => best.findIndex((job) => job.company === company) === i);
 }
 
 /** Get one application ready, then start the full search whatever happened. */
@@ -405,14 +442,16 @@ export async function firstJob(step = () => {}, root = getCallbackRoot(), parts 
     // Their logos, for the page that shows them. A job without one shows its initial.
     // Reading about the employer of the best one begins now, and its study waits for what is left of it.
     const theirs = theirsIn(loadJobs(root, { years }), loadMeeting(root));
-    readAbout(theirs ?? firstToTry(ranked(root, years).filter(canBeFirst), loadMeeting(root))[0], root, parts).catch((err) => console.error('research:', err));
-    await Promise.all([readAgain(root, step), findLogos(root).catch((err) => console.error('logos:', err))]);
-    const best = firstToTry(ranked(root, years).filter((job) => canBeFirst(job) && loadPost(job.id, root)), loadMeeting(root));
-    const good = best.filter(({ company }, i) => best.findIndex((job) => job.company === company) === i); // two to one employer read as unsure
+    const ahead = (job) => { readAbout(job, root, parts).catch((err) => console.error('research:', err)); };
+    ahead(theirs ?? firstToTry(ranked(root, years).filter(canBeFirst), loadMeeting(root))[0]);
+    const isNamed = named(root);
+    await Promise.all([readAgain(root, step), readNamed(root, isNamed, parts.read), findLogos(root).catch((err) => console.error('logos:', err))]);
+    const good = toTry(root, years);
     stage(root, 'prepare', { good: good.length });
     step(theirs ? 'Getting the one you came with ready' : 'Getting the best one ready');
     const tried = theirs ? [theirs] : good.slice(0, TRIES);
-    const ready = await firstReady(tried, root, { theirs: Boolean(theirs) });
+    const isTheirs = wantedIn(loadMeeting(root));
+    const ready = await firstReady(tried, root, { theirs: Boolean(theirs), wanted: (job) => isTheirs(job) || isNamed(job), ahead });
     await change(() => ({ first: firstOf(ready, tried, root, years) }), root);
     stage(root, 'ready');
   } catch (err) {
@@ -469,5 +508,5 @@ export function viewLook(root = getCallbackRoot()) {
   // Counted after the good ones: another post can come in between.
   const read = [...loadReads(now.carried ? root : lookDir(root)).values()].filter(({ state }) => state === 'read').length;
   const best = good.slice(0, 3).map(({ company, title }) => ({ company, title }));
-  return { stage: now.stage, best, found: now.found ?? 0, missed: now.missed ?? false, chosen: now.chosen ?? 0, read, good: good.length, boards: now.boards ?? null, now: now.now?.at(-1) ?? null, quiet: Math.max(0, Math.round((Date.now() - statSync(progressFile(root)).mtimeMs) / 1000)), posts: postsFor(loadMeeting(root), jobs), preparing, stopped };
+  return { stage: now.stage, best, found: now.found ?? 0, missed: now.missed ?? false, chosen: now.chosen ?? 0, read, good: now.good ?? good.length, boards: now.boards ?? null, now: now.now?.at(-1) ?? null, quiet: Math.max(0, Math.round((Date.now() - statSync(progressFile(root)).mtimeMs) / 1000)), posts: postsFor(loadMeeting(root), jobs), preparing, stopped };
 }

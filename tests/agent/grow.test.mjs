@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { countGaps, covered, findCourses, findMissing, firstCv, githubWork, hardened, importCv, leftOff, nearYears, onPage, placeEntry, planProblem, proposeEntries, proposeFromAnswers, readGaps, skillNamed, stillMissing, thinLines, whatWorked, dropped } from '../../agent/grow.mjs';
+import { countGaps, covered, findCourses, findMissing, firstCv, githubWork, hardened, importCv, leftOff, nearYears, onPage, placeEntry, planProblem, proposeEntries, proposeFromAnswers, readGaps, skillNamed, stillMissing, thinLines, whatWorked, dropped, withMarks } from '../../agent/grow.mjs';
 import { withLinks } from '../../web/src/lib/pdf-text.mjs';
 
 const CV = `# CV -- Asha Example
@@ -335,6 +335,15 @@ test('work they shared stays shared on every way into the CV, and nobody leads w
   assert.match(await give(told, '- Led the move of billing to Go', 'move billing to Go'), /says they led it/);
   assert.match(await give(told, '- Helped move billing to Go in 3 months', 'move billing to Go'), /3 as a rough figure/);
   assert.match(await give(told, '- Helped move billing to Go and Kafka', 'move billing to Go'), /never names "Kafka"/);
+});
+
+test('a good mark they told me since stands beside the studies it belongs to, and a low one or one of theirs stays as it is', () => {
+  const studies = [{ title: 'BSc Computer Science', org: 'Example College', year: '2023 - 2026', description: '' }];
+  const shown = (said, asked = 'What CGPA or percentage did you get in your BSc?', on = studies) => withMarks(on, `# More about them\n\n- BSc Computer Science, Example College (2023 - 2026): Asked "${asked}" Said by them on 2026-12-31: "${said}"`)[0].description;
+  assert.deepEqual(['7.6 cgpa', '7.6', '8.1/10', '78%', 'about 82 percent', '6.1', '58%', 'I do not remember'].map((said) => shown(said)), ['CGPA 7.6', 'CGPA 7.6', 'CGPA 8.1/10', '78%', '82%', '', '', '']);
+  assert.deepEqual([shown('3.6', 'What was your GPA?'), shown('3.0', 'What was your GPA?')], ['GPA 3.6', '']);
+  assert.equal(shown('7.6', 'What CGPA did you get?', [{ ...studies[0], description: 'CGPA 7.9' }]), 'CGPA 7.9');
+  assert.equal(shown('4', 'How many courses in databases did you take?'), '');
 });
 
 test('a line in place of one with bold words stands where that one stood, in bold too', () => {

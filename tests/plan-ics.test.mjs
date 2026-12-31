@@ -29,6 +29,13 @@ test('the calendar reads back through ics-interview.mjs', () => {
   assert.equal(read.display.start.time, '09:00');
 });
 
+test('the calendar rings an hour before, and with that alarm in it the event still reads back', () => {
+  const text = buildCalendar([event('interview-1@callback', 9, 45, 'Interview: Northwind Grocers', 'Ask about the team')], { now: 0 });
+  assert.match(text, /TRANSP:OPAQUE\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT1H\r\nDESCRIPTION:Interview: Northwind Grocers\r\nEND:VALARM\r\nEND:VEVENT\r\n/);
+  const { event: read } = parseIcs(text, { displayZone: 'Europe/Lisbon' });
+  assert.deepEqual([read.summary, read.durationMinutes], ['Interview: Northwind Grocers', 45]);
+});
+
 test('text is escaped and long lines are folded at 75 octets without splitting a character', () => {
   assert.equal(escapeText('a,b;c\\d\ne'), 'a\\,b\\;c\\\\d\\ne');
   const folded = (notes) => {

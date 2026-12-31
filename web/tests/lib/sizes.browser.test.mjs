@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { liveServerSkip } from "../helpers/live-server.mjs";
+import { liveServerSkip, openBrowser } from "../helpers/live-server.mjs";
 import { startPractice } from "../../../agent/interview.mjs";
 
 const [url, root] = [process.env.SIZES_TEST_URL, process.env.SIZES_TEST_ROOT];
@@ -68,8 +68,7 @@ function wrong({ finger }) {
 }
 
 test("every page at every size", { skip: liveServerSkip("SIZES_TEST_URL", "SIZES_TEST_ROOT"), timeout: 600_000 }, async (t) => {
-  const { chromium } = await import("playwright-core");
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await openBrowser();
   t.after(() => browser.close());
 
   const applications = fs.readdirSync(path.join(root, "data", "applications")).map((file) => parseInt(file, 10)).filter(Boolean);

@@ -241,6 +241,40 @@ test('every kind of question can be answered and taken back, and changes the rea
     saveKit(ready.n, { evaluation }, root);
   });
 
+  await t.test('a form that was open and that nobody said was sent is asked about, once for each time it was open', async () => {
+    const ago = (hours) => new Date(Date.now() - hours * 3_600_000).toISOString();
+    const yesterday = new Date(new Date().setHours(12, 0, 0, 0) - 86_400_000).toISOString();
+    const asks = async () => (await open()).filter(({ kind }) => kind === 'sent').map(({ what }) => what);
+    const stands = async () => { const { status, applied } = (await now()).applications.find((a) => a.n === ready.n); return [status, applied]; };
+    const day = new Date().setHours(0, 0, 0, 0);
+    saveKit(ready.n, { form: { at: new Date(Math.max(day, Date.now() - 60_000)).toISOString() } }, root);
+    assert.deepEqual(await asks(), [], 'its window may be open still');
+    saveKit(ready.n, ({ form }) => ({ form: { ...form, closed: ago(1) } }), root);
+    assert.deepEqual(await asks(), [], 'they closed it a moment ago');
+    saveKit(ready.n, ({ form }) => ({ form: { ...form, closed: ago(2.1) } }), root);
+    assert.deepEqual(await asks(), [`Did you send your application to ${ready.company}?`]);
+    saveKit(ready.n, { form: { at: yesterday } }, root);
+    const q = await show(`sent:${ready.n}`);
+    const before = await stands();
+    await answerQuestion(q.id, { value: 'yes' }, root);
+    assert.deepEqual([await stands(), await asks()], [['Applied', localToday(new Date(yesterday))], []], 'on the day the form was open');
+    await takeBack(q.id, root);
+    assert.deepEqual([(await stands())[0], (await asks()).length], [before[0], 1]);
+    await answerQuestion(q.id, { value: 'skip' }, root);
+    assert.equal((await stands())[0], 'SKIP');
+    await takeBack(q.id, root);
+    assert.doesNotMatch(file('data', 'applications.md'), /form was open/);
+    await answerQuestion(q.id, { value: 'no' }, root);
+    const waiting = async () => questionsNow(await now(), root).waiting.filter(({ kind }) => kind === 'sent').length;
+    assert.equal(await waiting(), 0);
+    saveKit(ready.n, { form: { at: new Date(Date.parse(yesterday) + 60_000).toISOString() } }, root);
+    assert.equal(await waiting(), 1, 'they opened it again since');
+    await setStatus(root, '--report', ready.n, 'Applied');
+    assert.equal(await waiting(), 0, 'saved in any other way, there is nothing to ask');
+    await setStatus(root, '--report', ready.n, '--undo');
+    saveKit(ready.n, { form: undefined }, root);
+  });
+
   await t.test('a job they bring back has the status it had', async () => {
     const status = async () => (await now()).applications.find((a) => a.n === ready.n).status;
     const was = await status();

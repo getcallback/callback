@@ -241,7 +241,7 @@ type SponsorModule = {
 };
 export const sponsor = () => agent<SponsorModule>("sponsor");
 
-type BackupModule = { shortPath(file: string): string; copies(): Copy[]; nextFolder(): string; compareCopy(folder: string): { missing: string[]; changed: string[] } };
+type BackupModule = { shortPath(file: string): string; weeklyFolder(): string; weeklyCopies(root: string): { made: { at: string }[]; failed: { at: string; why: string } | null }; lastCopy(root: string): string | null; copies(): Copy[]; nextFolder(): string; compareCopy(folder: string): { missing: string[]; changed: string[] } };
 export const backup = () => agent<BackupModule>("backup");
 
 const profileText = () => readOwn(getProfilePath(callbackRoot())) ?? "";

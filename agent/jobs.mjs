@@ -18,7 +18,7 @@ import { knownByJob, workedAt } from './network.mjs';
 import { belowMinimum, profileSections, readProfile, wherePerson } from './person.mjs';
 import { isAboveSenior, quality } from './quality.mjs';
 import { employerKey, hostOf, numberInUrl, openings, plainTitle, titleKey } from './same-job.mjs';
-import { DEALBREAKER_CAP, fitScore, fitWords, heldBy, mostAgainst, scoreChange, WORTH_APPLYING } from './score.mjs';
+import { DEALBREAKER_CAP, fitScore, fitWords, heldBy, mostAgainst, NEAR_MISS, scoreChange, WORTH_APPLYING } from './score.mjs';
 import { visaNeeded } from './sponsor.mjs';
 import { possible } from './too-new.mjs';
 import { ageOf, closingWords, hasClosed, judge, loadKnown, openedOn, ownPage, pastClosing, saidOf, signsOf } from './trust.mjs';
@@ -308,8 +308,6 @@ function makeJobs(root, { years, now, key }) {
   return [0, 1, 2].flatMap((group) => [false, true].flatMap((late) => byRank(list.filter((job) => groupOf(job) === group && waits(job) === late))));
 }
 
-/** Under the line and not far below it. From here a word from somebody inside, or one thing I did not find in their history, can change the answer. */
-const NEAR_MISS = 3.5;
 const isNear = ({ score, quality: { aside }, trust, tracked }) => score >= NEAR_MISS && score < WORTH_APPLYING && !aside && !/^(?:closed|fake)$/.test(trust.verdict) && (!tracked || /^(?:evaluated|speculative)$/i.test(tracked.status));
 /** Nobody is asked for a word about a job whose last day has passed, unless they told me that it is still open. */
 const asksFirst = (job, today) => (job.known.length > 0 || job.worked !== null) && isNear(job) && (job.said === 'open' || !hasClosed(job.read?.closes_on, today));

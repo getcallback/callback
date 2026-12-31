@@ -14,6 +14,7 @@ const { loadApplications } = await import('../../agent/applications.mjs');
 const { dueMessages, look } = await import('../../agent/follows.mjs');
 const { loadKit, saveKit } = await import('../../agent/kits.mjs');
 const { reasonsFor } = await import('../../agent/outcome.mjs');
+const { roomToPrepare } = await import('../../agent/prepare-best.mjs');
 const { setStatus } = await import('../../agent/status.mjs');
 const { plus } = await import('../../agent/timeline.mjs');
 const { listWork } = await import('../../agent/work.mjs');
@@ -97,6 +98,34 @@ test('jobs are looked at again when they have told me nothing more for ten minut
   await look(root, { start, rules });
   assert.equal(asks.length, 2);
   await setStatus(root, '--report', n, '--undo');
+});
+
+test('one that they sent makes room for the next best job, only when their mornings are on and only while there is room', { skip: process.platform !== 'darwin' }, async (t) => {
+  const home = mkdtempSync(path.join(os.tmpdir(), 'callback-follows-home-'));
+  const { HOME, XDG_CONFIG_HOME } = process.env;
+  t.after(() => { process.env.HOME = HOME; if (XDG_CONFIG_HOME) process.env.XDG_CONFIG_HOME = XDG_CONFIG_HOME; rmSync(home, { recursive: true, force: true }); });
+  delete process.env.XDG_CONFIG_HOME;
+  Object.assign(process.env, { HOME: home, USERPROFILE: home });
+  for (const { id, kind } of listWork(root)) if (kind === 'prepare') rmSync(file(id));
+  const chosen = () => listWork(root).filter(({ kind, input }) => kind === 'prepare' && input?.auto);
+  const { n } = loadApplications(root).find(({ status }) => /^evaluated$/i.test(status));
+  await setStatus(root, '--report', n, 'Applied');
+  await again();
+  assert.equal(chosen().length, 0, 'nobody asked me to work in the morning');
+  const { install } = await import('../../agent/morning.mjs');
+  writeFileSync(path.join(home, 'launchctl'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  const PATH = process.env.PATH;
+  process.env.PATH = home; // only the stand-in can be found, never the one of this computer
+  await install(root).finally(() => { process.env.PATH = PATH; });
+  await again();
+  assert.equal(chosen().length, 1);
+  await again();
+  assert.equal(chosen().length, 1, 'one for one');
+  const room = (ready) => roomToPrepare(Array(ready).fill({ stage: 'ready' }), root);
+  assert.deepEqual([room(0), room(4), room(5)], [2, 1, 0], 'three a day, and six at most that wait to be sent. What I am still on counts for both');
+  const [mine] = chosen();
+  writeFileSync(file(mine.id), JSON.stringify({ ...mine, status: 'done', result: { stopped: true } }));
+  assert.equal(room(0), 3, 'one that its study said no to gives its place to the next');
 });
 
 test('messages are written the day before, and not when one is there', () => {

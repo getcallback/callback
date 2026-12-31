@@ -9,7 +9,7 @@ import { cleanDesign, readable, styleOf, tighter } from "../../src/lib/cv-page/d
 import { addAfter, addBullet, addTo, afterSave, around, byFacts, canSay, cutAcross, factsIn, format, has, hide, joinWithPrevious, lineNear, lineSaying, moveItem, moveTogether, moveWords, onlyListed, opened, pastedLines, putIn, putLines, removeItem, removeTogether, runsAt, setAt, setRuns, splitBullet, strangerOn, textAt, together, withEdits, withLookOf, withoutFigure, withPlaces } from "../../src/lib/cv-page/edits.mjs";
 import { historyOf, inBold, namedIn, offPage, putBack, putOnPage, standing } from "../../src/lib/cv-page/left-out.mjs";
 import { orderOf, paperHtml, paperText, runsOf, toHtml, toMarkdown } from "../../src/lib/cv-page/paper.mjs";
-import { between, elsewhere, shownUrl, siteText } from "../../src/lib/cv-page/one-row.mjs";
+import { between, elsewhere, shortPlace, shownUrl, siteText } from "../../src/lib/cv-page/one-row.mjs";
 import { copiedHtml, dressed, runsFrom } from "../../src/lib/cv-page/pasted.mjs";
 import { inWords, missingOn } from "../../src/lib/cv-page/problems.mjs";
 import { factPutRight, rightAt, saidBefore, swaps, takeOut } from "../../src/lib/cv-page/your-word.mjs";
@@ -606,6 +606,10 @@ test("a failed check names the line and the reason", () => {
 test("a place with a hyphen stays one word of its row", () => {
   const html = paperHtml({ ...CV, candidate: { ...CV.candidate, location: "Dili, Timor-Leste" } });
   assert.match(html, /<span data-short="Timor-Leste"[^>]*>Dili, /);
+});
+
+test("a place that is too long for its row keeps its country, or its city when it ends with a state", () => {
+  for (const [place, short] of [["Bengaluru, India (moving to Berlin)", "India (moving to Berlin)"], ["Toronto, ON, Canada", "Canada"], ["Austin, TX, USA", "USA"], ["Baner, Pune, Maharashtra", "Pune"], ["Austin, TX (open to relocate)", "Austin (open to relocate)"], ["Pune", "Pune"], ["Halle (Saale), Germany", "Halle (Saale), Germany"]]) assert.equal(shortPlace(place), short);
 });
 
 test("the lines without a number are the ones about work that name no figure, in digits or in words", () => {

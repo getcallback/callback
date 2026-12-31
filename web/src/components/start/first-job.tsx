@@ -19,6 +19,7 @@ import { oneAtATime } from "@/lib/once.mjs";
 import { useCommand } from "@/lib/use-command";
 import { draftKey } from "@/lib/use-draft";
 import { doing, kept, some } from "./looking";
+import { Mornings } from "./mornings";
 import { Quick } from "./quick";
 import { asRead, Desk, Picture, Text } from "./sheet";
 import { Steps } from "./steps";
@@ -34,8 +35,8 @@ function stepsOf(look: Look) {
   const past = (name: string) => ORDER.indexOf(stage ?? "search") > ORDER.indexOf(name);
   const worth = good && `${some(good, "looks", "look")} worth your time`;
   const steps: { words: React.ReactNode; done: boolean }[] = [{ words: past("search") ? `Found ${some(found, "job", "jobs")} by title and place` : "Going through employers’ own job boards", done: past("search") }];
-  if (past("search")) steps.push({ words: past("read") ? `Read ${some(read, "post", "posts")}: ${worth || "none fits you well yet"}` : stage === "choose" ? "Choosing the best of them to read" : `Reading the best ${chosen}`, done: past("read") });
-  if (past("read")) steps.push({ words: past("again") ? "Checked the good ones against your limits and pay" : "Checking the good ones against your limits and pay", done: past("again") });
+  if (past("search")) steps.push({ words: past("read") ? `Read ${some(read, "post", "posts")}${good || past("again") ? "" : ": none fits you well yet"}` : stage === "choose" ? "Choosing the best of them to read" : `Reading the best ${chosen}`, done: past("read") });
+  if (past("read")) steps.push({ words: past("again") ? `Checked the good ones against your limits and pay${good ? `: ${good === 1 ? "1 holds" : `${good} hold`} up` : ""}` : "Checking the good ones against your limits and pay", done: past("again") });
   if (past("again")) {
     const names = preparing.map(({ company }) => unnamed(` ${company}`).trim());
     steps.push({ words: names.length ? <>Studying {names.join(" and ")}, and writing a CV, letter and answers for {names.length > 1 ? "each" : "it"}{preparing.map(({ company, step }) => step && <span key={company} className="mt-1 block text-sm text-quiet">{names.length > 1 && `${company}: `}{step}</span>)}</> : "Writing your CV for the best one", done: past("prepare") });
@@ -104,6 +105,7 @@ function Working({ look }: { look: Look }) {
       {stopped ? <Stopped stopped={stopped} again={["first", "first job", "Your first application"]}>{stopped.limit ? "What I found so far is saved. Leave the computer on, and it will be on Today." : kept("What I found so far", stopped)}</Stopped> : (
         <>
           <p className="mt-3 text-pretty text-quiet">This takes five to ten minutes, sometimes longer. You can close this page, but leave the computer on. It will be on Today.</p>
+          <Mornings />
           <Quick />
         </>
       )}
@@ -125,7 +127,7 @@ function Working({ look }: { look: Look }) {
 function Job({ first, look, wider, asked, act, onNo }: { first: First; look: Look; /** The button that looks in more places, when I can count what it brings. */ wider: React.ReactNode; asked: boolean; act: Act; onNo: () => Promise<string | null> }) {
   const { read, good: looked } = look;
   const looking = useLooking();
-  const { id, form, next, ready, unfinished, n, company, title, place, pay, permit, why, worry, url, study, cv, letter, weak, doing, stopped, others } = first;
+  const { id, form, next, ready, close, unfinished, n, company, title, place, pay, permit, why, worry, url, study, cv, letter, weak, doing, stopped, others } = first;
   const good = ready || unfinished;
   /** The job came while they were writing an answer about their work. */
   const [writing, setWriting] = useState(false);
@@ -171,7 +173,7 @@ function Job({ first, look, wider, asked, act, onNo }: { first: First; look: Loo
   );
   return (
     <div className="moment">
-      <p className="text-pretty text-quiet">{done && !doing && !halted && (weak ? "Your first application is written, and it needs a little more from you. " : "Your first application is ready. ")}{asked ? "This is the job you asked for." : `I read ${some(read, "post", "posts")}, and ${next ? "this one comes next" : "I would start with this one"}.`}</p>
+      <p className="text-pretty text-quiet">{done && !doing && !halted && (weak ? "Your first application is written, and it needs a little more from you. " : "Your first application is ready. ")}{asked ? "This is the job you asked for." : close ? `I read ${some(read, "post", "posts")}. None is a clear yes, and this one comes closest. I go on looking.` : `I read ${some(read, "post", "posts")}, and ${next ? "this one comes next" : "I would start with this one"}.`}</p>
       <div className="mt-6 flex items-start gap-4">
         <Tile name={company} className="mt-1 size-11 rounded-xl text-lg @reading:size-14 @reading:rounded-2xl @reading:text-2xl" />
         <div className="min-w-0">

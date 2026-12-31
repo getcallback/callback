@@ -3,6 +3,7 @@ import type { First, Look, Meeting, View } from "@/components/start/types";
 import { openOn, payWords, permitSaid } from "@/components/job-list/job-row";
 import { agent, kits, readApplications, readJobs, work } from "@/lib/agent/server";
 import type { AgentJob } from "@/lib/agent/types";
+import { WORTH_APPLYING } from "@/lib/applications.mjs";
 import { callbackRoot } from "@/lib/callback";
 import { typeset } from "@/lib/typeset.mjs";
 import { waitWords } from "@/lib/when-back.mjs";
@@ -81,7 +82,9 @@ async function firstJob(id: string, saved: { ready: boolean; unfinished?: boolea
   const ready = made || (unfinished && Boolean(kit?.cv));
   // A study that said no knows more about what is wrong than the first read did.
   const study = kit?.evaluation;
-  const against = ready || unfinished ? null : job.trust.verdict !== "verified" ? job.trust.reasons[0] ?? null : !study ? null : studyDoubt(kit!)?.what ?? study.verdict;
+  /** Nothing I studied was a clear yes, and this is the one that comes closest. */
+  const close = ready && Boolean(study) && study!.score < WORTH_APPLYING;
+  const against = close ? study!.verdict : ready || unfinished ? null : job.trust.verdict !== "verified" ? job.trust.reasons[0] ?? null : !study ? null : studyDoubt(kit!)?.what ?? study.verdict;
   // Nothing stands between them and the form, by the same rule as on every other page.
   const form = ready && (await readApplications()).find((entry) => entry.n === n)?.next === "Check it and apply";
   const item = (await work()).listWork(callbackRoot()).find((entry) => entry.kind === "prepare" && job.ids.includes(entry.subject));
@@ -90,7 +93,7 @@ async function firstJob(id: string, saved: { ready: boolean; unfinished?: boolea
     weak: kit?.cv?.review?.advance === "no", letter: kit?.letter != null, letter_unasked: kit?.letter === "" && Boolean(kit.letter_unasked), answers: kit?.answers?.length ?? 0, yours: kit?.answers?.filter((a) => a.needs_you && !a.answer).length ?? 0, stopped,
     doing: item?.status === "running" || item?.status === "queued" ? item.step ?? "Starting" : null,
     others: { view, count: others.filter((entry) => entry.view === view).length },
-    id: job.id, sent: job.view === "applied", next, whyNot: (await agent<{ likelyReasons(job: AgentJob): string[] }>("habits")).likelyReasons(job), ready, form, unfinished: unfinished && !ready, n, url: job.url, study: study ? { checked: study.checked, legitimacy: study.legitimacy } : null, company: job.company, title: job.title, place: job.place, pay: payWords(job), permit: job.visa && permitSaid(job.read?.permit), why: job.read?.top_reason ?? null, worry: against ?? job.read?.top_worry ?? null,
+    id: job.id, sent: job.view === "applied", next, whyNot: (await agent<{ likelyReasons(job: AgentJob): string[] }>("habits")).likelyReasons(job), ready, close, form, unfinished: unfinished && !ready, n, url: job.url, study: study ? { checked: study.checked, legitimacy: study.legitimacy } : null, company: job.company, title: job.title, place: job.place, pay: payWords(job), permit: job.visa && permitSaid(job.read?.permit), why: job.read?.top_reason ?? null, worry: against ?? job.read?.top_worry ?? null,
     cv: kit?.cv ? `/api/applications/${n}/file?picture&at=${encodeURIComponent(kit.at)}` : null,
   };
 }

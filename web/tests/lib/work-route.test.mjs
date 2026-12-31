@@ -1,6 +1,6 @@
 // The list of work on Activity. Everyone here is made up.
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import "../helpers/web-ts-alias-loader.mjs";
 import { jobId } from "../../../agent/job-reads.mjs";
 import { writeWhole } from "../../../agent/kits.mjs";
+import { IN_FRONT } from "../../src/lib/in-front.ts";
 
 process.chdir(fileURLToPath(new URL("../..", import.meta.url))); // the app finds the agent from the folder it runs in
 
@@ -25,6 +26,16 @@ test("work that is gone already counts as cleared, and work that has started sta
   const clear = async (id) => (await DELETE(new Request(`http://127.0.0.1/api/work?id=${id}`, { method: "DELETE" }))).status;
   assert.deepEqual([await clear("failed"), await clear("failed"), await clear("runs")], [200, 200, 409]);
   assert.deepEqual(readdirSync(folder).filter((name) => name.endsWith(".json")), ["runs.json"]);
+});
+
+test("only a page that is in front of them counts as seen, so an alert knows when to stay quiet", async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), "callback-seen-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  process.env.CALLBACK_ROOT = root;
+  mkdirSync(path.join(root, "data", "work"), { recursive: true });
+  const { GET } = await import("../../src/app/api/work/route.ts");
+  const seen = async (headers) => { await GET(new Request("http://127.0.0.1/api/work", { headers })); return existsSync(path.join(root, "data", "work", "seen")); };
+  assert.deepEqual([await seen({}), await seen({ [IN_FRONT]: "yes" })], [false, true]);
 });
 
 test("a job they want an application for waits on no list for later, and after a no to the first one it stays on the first page", async (t) => {

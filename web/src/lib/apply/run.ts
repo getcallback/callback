@@ -21,7 +21,7 @@ import { cvUploadName, letterUploadName } from "./upload-name.mjs";
 import { isUnsafeApplyUrlError } from "./url-guard.mjs";
 
 type Run = {
-  /** The number of the application. */ n: string; state: ApplyState; sessionId?: string; cvPath?: string; leaving?: ReturnType<typeof setTimeout>; ended?: boolean;
+  /** The number of the application. */ n: string; state: ApplyState; sessionId?: string; cvPath?: string; leaving?: ReturnType<typeof setTimeout>; ended?: boolean; /** I saved it as sent by myself. */ saved?: boolean;
   /** The page I filled in last, and how many of their jobs and schools the form had before it and with it. A later page goes on from there. */
   last?: { print: string; before?: Used; used: Used };
   /** The first page of the form that had their name. A name on any other one is somebody else's. */
@@ -253,6 +253,8 @@ async function known(n: string, fields: Fields, named: boolean, before?: Used) {
 /** Their notice, their pay or their phone can change under You while a form is open. What came from there follows, until I fill the form in. */
 export async function renewApply(n: string) {
   const run = RUNS.get(n);
+  // Saved as sent, and taken back since. What their page said then must not save it once more, so the next look starts from a new form.
+  if (run?.saved && (await readApplications()).some((entry) => entry.n === n && /^evaluated$/i.test(entry.status))) return void RUNS.delete(n);
   if (run?.state.phase !== "ready" || !run.told) return;
   try {
     const root = callbackRoot();
@@ -502,8 +504,20 @@ async function handOver(run: Run & { sessionId: string }) {
   clearTimeout(run.leaving); // they left this page while I filled in the form, and the form is theirs now
   await allowSending(run.sessionId); // from here on Submit is the user's to press
   await handoffSession(run.sessionId);
-  if (!run.state.shown) watch(run);
+  if (!run.state.shown) {
+    watch(run);
+    await noteForm(run.n, () => ({ at: new Date().toISOString() }));
+  }
   run.state.shown = true;
+}
+
+/** When their form was in front of them, for the one question I ask when no page said that it went in. A question less is better than a form that does not open. */
+async function noteForm(n: string, form: (was: Kit["form"]) => Kit["form"]) {
+  try {
+    (await kits()).saveKit(n, (kit) => ({ form: form(kit.form) }), callbackRoot(), { quiet: true });
+  } catch (err) {
+    console.error(`apply ${n}: I could not note that the form was open:`, err);
+  }
 }
 
 /** Anything a person could still fill in, so the next page of a form counts as the form. A search box does not. */
@@ -512,7 +526,7 @@ const TO_FILL_IN = "[data-co-field], textarea, input:not([type=hidden], [type=se
 /** Their page says that it went in, so it is saved here: nobody has to keep Callback's page open for that, or come back to it. One that has moved on since stays where it is. */
 async function saveSent(n: string) {
   const { setStatus } = await agent<{ setStatus(root: string, ...args: string[]): Promise<void> }>("status");
-  await setStatus(callbackRoot(), "--report", n, "Applied", "--expect-status", "Evaluated", "--source", "web").catch((err) => console.error(`Application ${n} went in, and I could not save that`, err));
+  return setStatus(callbackRoot(), "--report", n, "Applied", "--expect-status", "Evaluated", "--source", "web").then(() => true, (err) => { console.error(`Application ${n} went in, and I could not save that`, err); return false; });
 }
 
 /** Look, without touching anything, for the page that says the application went in: the form is gone, and they thank the user for it. */
@@ -520,7 +534,8 @@ function watch(run: Run & { sessionId: string }) {
   const page = getSession(run.sessionId)?.page;
   if (!page) return;
   const look = async () => {
-    if (run.ended || run.state.sent || page.isClosed()) return;
+    if (run.ended || run.state.sent) return;
+    if (page.isClosed()) return noteForm(run.n, (was) => was && { ...was, closed: new Date().toISOString() });
     try {
       const frames = await Promise.all((await awake(page)).map((frame) => frame.locator(TO_FILL_IN).evaluateAll((fields) => {
         const open = fields.filter((field) => field.getClientRects().length > 0);
@@ -530,7 +545,7 @@ function watch(run: Run & { sessionId: string }) {
       if (!frames.includes(null) && run.state.phase === "filled") {
         const form = frames.some((frame) => frame!.form);
         const sent = form ? null : saysSent(frames.map((frame) => frame!.text).join("\n"));
-        if (sent) await saveSent(run.n);
+        if (sent) run.saved = await saveSent(run.n);
         run.state.sent = sent;
         run.state.next = form && !frames.some((frame) => frame!.read); // none of its fields is one I have read
       }

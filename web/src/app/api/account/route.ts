@@ -24,6 +24,9 @@ async function look(env: NodeJS.ProcessEnv): Promise<{ installed: boolean; old?:
   return { installed: true, who, limits: limitsHere(limits, backWords), fable };
 }
 
+/** How much of their plan my own work leaves to them. */
+const planLeft = () => agent<{ shareOn(root: string): boolean; setShare(on: boolean, root: string): void; goOnAnyway(root: string): void }>("plan-left");
+
 /** `?fresh`: a step they sit and wait for stopped, so what I remember is not asked. */
 export async function GET(req?: Request) {
   const { readAccounts, claudeEnv, wasRefused, signedInAgain, byHand, fableOn } = await accountModule();
@@ -45,7 +48,8 @@ export async function GET(req?: Request) {
   keepClaude({ installed: body.installed, old: body.old, signedIn: now.email !== null });
   // It is for the first meeting only, so it goes when that is over.
   const fable = body.fable && now.email && !(await agent<{ isSettled(root: string): boolean }>("first-meeting")).isSettled(root) ? { on: fableOn(root) } : null;
-  return NextResponse.json({ ...body, ...now, fable, limits: now.email && body.limits, accounts: accounts.map((a) => ({ ...a, active: a.dir === active })), by_hand: byHand(await findClaude(), active) });
+  const [{ shareOn }, { callsToday }] = await Promise.all([planLeft(), agent<{ callsToday(root: string): { all: number; jobs: number } }>("claude-calls")]);
+  return NextResponse.json({ ...body, ...now, fable, share: { on: shareOn(root) }, today: callsToday(root), limits: now.email && body.limits, accounts: accounts.map((a) => ({ ...a, active: a.dir === active })), by_hand: byHand(await findClaude(), active) });
 }
 
 /** Another sign-in is in use, so what I know of the last one is old, and work that waited for Claude goes on. */
@@ -108,7 +112,7 @@ async function install() {
 
 /** Install Claude Code or update it, sign in to it, or use another of the sign-ins the user already added. */
 export async function POST(req: Request) {
-  const body = await readJsonObject<{ dir?: unknown; signIn?: unknown; /** Another account, beside the one in use. */ another?: unknown; /** The account of their work is all right. */ fine?: unknown; install?: unknown; fable?: unknown }>(req);
+  const body = await readJsonObject<{ dir?: unknown; signIn?: unknown; /** Another account, beside the one in use. */ another?: unknown; /** The account of their work is all right. */ fine?: unknown; install?: unknown; fable?: unknown; share?: unknown; anyway?: unknown }>(req);
   if (body?.install === true) return install();
   if (body?.signIn === true) return startSignIn(body.another === true);
   const { claudeEnv, sayFine, setFable, switchAccount } = await accountModule();
@@ -120,6 +124,13 @@ export async function POST(req: Request) {
   }
   if (typeof body?.fable === "boolean") {
     setFable(body.fable, callbackRoot());
+    return GET();
+  }
+  if (typeof body?.share === "boolean" || body?.anyway === true) {
+    const { setShare, goOnAnyway } = await planLeft();
+    if (typeof body.share === "boolean") setShare(body.share, callbackRoot());
+    else goOnAnyway(callbackRoot());
+    if (body.share !== true) (await work()).resumeWork(callbackRoot());
     return GET();
   }
   if (typeof body?.dir !== "string" || !switchAccount(body.dir, callbackRoot())) {

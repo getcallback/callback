@@ -16,7 +16,7 @@ import type { Work } from "@/lib/agent/types";
 import { clockAt } from "@/lib/applications.mjs";
 import { STOPPED } from "@/lib/stopped";
 import { useCommand } from "@/lib/use-command";
-import { whenBack } from "@/lib/when-back.mjs";
+import { isPaused, whenBack } from "@/lib/when-back.mjs";
 import { nameOf, resultOf, worthSaying } from "@/lib/work-result.mjs";
 import { dayOf, dayParts, howLong } from "./run-days.mjs";
 
@@ -144,9 +144,9 @@ export function ActivityScreen({ loaded, past, full, runs, morning, loadedAt }: 
               return (
                 <div key={why} className="[&+&]:mt-6">
                   <Note title={why}>
-                    {items.length === 1 ? "This waits" : `These ${items.length} wait`} for it. I continue by myself {whenBack(why)}.
+                    {items.length === 1 ? "This waits" : `These ${items.length} wait`} {isPaused(why) ? "until then. What you ask me for does not wait." : `for it. I continue by myself ${whenBack(why)}.`}
                     <span className="my-2 flex flex-wrap gap-3">
-                      <Button size="sm" variant="secondary" onClick={() => again(items[0])}>Try now</Button>
+                      {!isPaused(why) && <Button size="sm" variant="secondary" onClick={() => again(items[0])}>Try now</Button>}
                       <SwitchAccount />
                     </span>
                   </Note>

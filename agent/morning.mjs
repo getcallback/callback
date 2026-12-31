@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * The agent's morning: look for new jobs, read them, drop the ones that closed, get the best few ready,
- * write the messages whose day is near, and send at most one alert: before the search when something has its day today. The result is kept in data/morning.json.
+ * write the messages whose day is near, and say at most one thing: before the search when something has its day today. The result is kept in data/morning.json.
  * "Look for new jobs" in the app does the same at once, without the alert.
  *
  *   node agent/morning.mjs             do it now
@@ -16,10 +16,10 @@ import tls from 'node:tls';
 import { fileURLToPath } from 'node:url';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { validateFlags } from '../engine/lib/cli-flags.mjs';
-import { plist } from '../desktop/plist.mjs';
-import { appFile, MAC, MORNING, morningPlan, showToast, WIN } from '../engine/lib/computer.mjs';
+import { MAC, MORNING, morningPlan, startApart, WIN } from '../engine/lib/computer.mjs';
 import { isMainModule } from '../engine/lib/is-main-module.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
+import { alertText, dueToday, morningMaySay, newsWords, saidLately, sayInMorning } from './alerts.mjs';
 import { applicationsNow } from './applications.mjs';
 import { searchSettings } from './boards.mjs';
 import { awayIn, claudeIsAway, OUT, whyAway } from './claude.mjs';
@@ -32,7 +32,8 @@ import { loadJobs, viewOf } from './jobs.mjs';
 import { putAside } from './no-answer.mjs';
 import { toLookFor } from './people.mjs';
 import { yearsOfExperience } from './person.mjs';
-import { prepareBest } from './prepare-best.mjs';
+import { keepShare } from './plan-left.mjs';
+import { isReady, PREPARE_A_DAY, prepareBest, roomToPrepare } from './prepare-best.mjs';
 import { followByHand, openQuestions, printAgain } from './questions.mjs';
 import { askNewest } from './newest.mjs';
 import { isOnline, NO_LINE } from './online.mjs';
@@ -46,11 +47,11 @@ import { signedFor } from './settle.mjs';
 import { makeShortlist, toCompare } from './shortlist.mjs';
 import { givesLess, isOnFiles, isOnIndex, partOf } from './sources.mjs';
 import { plus } from './timeline.mjs';
-import { isAway, lastCall, lookedAt, pauseNow, screenNow } from './today.mjs';
+import { isAway, lookedAt, pauseNow, screenNow } from './today.mjs';
 import { aboutRows, rowsLeftOut } from './unread.mjs';
 import { wantedCompanies } from './wanted.mjs';
 import { checkBoards } from './watching.mjs';
-import { addWork, listWork, morningGoesOn, reasonFor, startWorker, takeOverMorning } from './work.mjs';
+import { addWork, atWork, listWork, morningGoesOn, reasonFor, startWorker, takeOverMorning } from './work.mjs';
 import { argsIn, carriedEnv, stableNodePath, systemdQuote } from '../web/src/lib/web-service.mjs';
 import { waitWords } from '../web/src/lib/when-back.mjs';
 
@@ -58,38 +59,9 @@ const HERE = fileURLToPath(import.meta.url);
 const CODE_ROOT = path.dirname(path.dirname(HERE));
 const LABEL = 'app.callback.morning';
 const HOUR = 7;
-const PREPARE_EACH_MORNING = 3;
-/** One that a close study says no to gives its place to the next. Each study costs a part of their Claude plan, so there is an end to it. */
-const STUDY_EACH_MORNING = 6;
 /** Longer than comparing the best jobs takes, with every try at it. */
 const COMPARE_MS = 30 * 60_000;
-/** With this many written and not sent, one more only makes the pile harder to start on. */
-const READY_AT_MOST = 6;
-/** Written, and nothing keeps them from sending it. */
-const isReady = ({ stage, doubt, after }) => stage === 'ready' && !doubt && !after;
 const morningFile = (root) => path.join(root, 'data', 'morning.json');
-
-/** An alert is not repeated within this many days. */
-const SAID_FOR_DAYS = 14;
-/** What can wait until they open the app, however long that is. */
-const CAN_WAIT = /^(first|asked|ready|looked|late|job|find|quiet|person|follow-ups?|chase|signed)$/;
-/** After signing one day cannot: their papers are easiest to get while they are still there. */
-const LAST_DAY = /^Your last day at .* is today\.$/;
-/**
- * One sentence worth being interrupted for, or null. Interviews and offers come before new jobs, and nothing is said twice.
- * `waiting`: the steps after `next`. `ask`: a question about leaving one job for the next, which has a day it is too late. `ready`: the companies I found and wrote for this morning. `newJobs`: good ones with nothing written yet.
- */
-export function alertText({ next, waiting = [], ready = [], newJobs = [], said = [], ask = null, away = false, signedOut = false }) {
-  const [names, what] = ready.length ? [ready, 'ready for you to send'] : [newJobs, 'worth your time'];
-  return [
-    ((!CAN_WAIT.test(next.kind) && !next.title.startsWith('You are waiting for ')) || LAST_DAY.test(next.title)) && next.title,
-    ask,
-    next.kind === 'ready' && next.closing && next.title,
-    waiting.find((step) => step.kind === 'ready' && lastCall(step))?.title,
-    signedOut && 'Claude is signed out, so I cannot look for jobs. Open Callback to sign in.',
-    !away && names.length && (names.length === 1 ? `One new job is ${what}: ${names[0].company}.` : `${names.length} new jobs are ${what}, starting with ${names[0].company}.`),
-  ].find((text) => text && !said.includes(text)) ?? null;
-}
 
 /** `Interactive`, because at background priority the pages it opens run out of time before they load. `RunAtLoad`: a Mac that was off at that hour starts at the login, when `isDue` says so. */
 export function launchdPlist({ node, script, workDir, root = workDir, log, hour = HOUR, more = [] }) {
@@ -136,6 +108,8 @@ const domain = () => `gui/${process.getuid()}`;
 export const rootIn = (text) => text.match(/<key>CALLBACK_ROOT<\/key><string>([^<]*)</)?.[1].replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&')
   ?? text.match(/"CALLBACK_ROOT=((?:[^"\\]|\\.)*)"/)?.[1].replaceAll('%%', '%').replace(/\\(.)/g, '$1') ?? null;
 const owner = () => (WIN ? readJson(MORNING)?.root ?? null : rootIn(readText(MAC ? plistFile() : unit('timer')) && readText(MAC ? plistFile() : unit('service'))));
+/** When it was switched on, in ms, or undefined. */
+const switchedOn = () => statSync(WIN ? MORNING : MAC ? plistFile() : unit('timer'), { throwIfNoEntry: false })?.mtimeMs;
 /** Whether this computer can start it by itself. Linux needs systemd for it. */
 const canRun = () => MAC || WIN || (process.platform === 'linux' && existsSync('/run/systemd/system'));
 
@@ -201,8 +175,19 @@ export function schedule(root = getCallbackRoot(), now = new Date()) {
   if (pause && localToday(next) < pause.until) next.setFullYear(...pause.until.split('-').map((part, at) => Number(part) - (at === 1 ? 1 : 0)));
   const can = canRun();
   const installed = can && owner() === path.resolve(root);
-  return { can, installed, time: `${String(HOUR).padStart(2, '0')}:00`, last: readJson(morningFile(root)), next: installed ? next.toISOString() : null, pause };
+  return { can, installed, time: `${String(HOUR).padStart(2, '0')}:00`, last: readJson(morningFile(root)), next: installed ? next.toISOString() : null, on: installed ? new Date(switchedOn()).toISOString() : null, pause };
 }
+
+/** The computer gets this long to start the morning by itself. */
+const LATE_MINUTES = 45;
+/** Whether the morning of today should have begun by now and did not: it is switched on, none has ended today, and none is running. */
+export function isMissed(root, now = new Date()) {
+  const { installed, last } = schedule(root, now);
+  return installed && now > new Date(now).setHours(HOUR, LATE_MINUTES, 0, 0) && isDue({ last: Date.parse(last?.at), on: switchedOn() }, now)
+    && !atWork('morning', root) && !listWork(root).some(({ kind, status }) => /^(morning|find)$/.test(kind) && /^(queued|running|waiting)$/.test(status));
+}
+/** Begin it as the computer would have. */
+export const startMissed = (root) => startApart([HERE, 'due'], path.join(root, 'data', 'work', 'morning.log'), { env: { ...process.env, CALLBACK_ROOT: path.resolve(root) } });
 
 /** When I last looked for new jobs, whoever started it, or null, and how many posts are `left` for the next look. A whole morning also says how many it `found`, and how many were `good`. */
 export function lastLook(root = getCallbackRoot()) {
@@ -234,23 +219,6 @@ export async function online({ reach = isOnline, everyMs = 20_000, forMs = 10 * 
     if (waited >= forMs) throw awayIn(NO_LINE);
     await new Promise((resolve) => setTimeout(resolve, everyMs));
   }
-}
-
-/** The words may begin with a company's name, which a stranger wrote. After `--` they are only words, never an option that runs something. */
-export const alertArgs = (text) => ['-e', 'on run argv', '-e', 'display notification (item 1 of argv) with title "Callback"', '-e', 'end run', '--', text];
-/** The program of Callback's own window, when it is there and was made from this version in this folder. An older one does not know `--notify`, and would open its window. */
-export const ourApp = (file = appFile) => {
-  const made = readText(path.join(file, 'Contents', 'Info.plist'));
-  return made && made === plist(made.match(/<key>CallbackPort<\/key><string>(\d+)</)?.[1]) ? path.join(file, 'Contents', 'MacOS', 'Callback') : null;
-};
-/** `place`: the page it is about. An alert of our own window opens it, and "Practise Now" is offered when that page is a practice. */
-async function showAlert(text, place) {
-  if (WIN) return showToast(text);
-  if (!MAC) return run('notify-send', ['--app-name=Callback', '--', 'Callback', text]);
-  const app = ourApp();
-  // It says no when they were never asked whether Callback may show alerts.
-  if (app && await run(app, ['--notify', text, place, place.startsWith('/interviews') ? 'practise' : 'day'], { timeout: 30_000 }).then(() => true, () => false)) return;
-  await run('osascript', alertArgs(text));
 }
 
 /** What the scan noticed that they would want to know: the places that stopped giving me jobs, a day without my largest one, a page they added that I could read only in part, and settings that do nothing. The rest is mine to sort out. */
@@ -322,11 +290,11 @@ export function runsNow(root = getCallbackRoot()) {
 }
 
 /**
- * `look`, `start`, `alert` and `ask` are the four things that reach outside this folder, so a test can stand in for them.
+ * `look`, `start`, `alert`, `running` and `ask` are the things that reach outside this folder, so a test can stand in for them.
  * `asked` and `step`: they pressed the button, so they read how far I am, and need no alert. `since`: when they did, for a morning that waited halfway for their Claude plan, or when one began that was cut off. `auto`: such a morning that nobody pressed for.
  * `tellOnly`: the morning itself was done, and it was ended before its alert was sent.
  */
-export async function morning(root = getCallbackRoot(), { look = lookOutside, start = startWorker, alert = showAlert, ask, everyMs = 5_000, asked, auto = !asked, since, tellOnly = false, step = () => {} } = {}) {
+export async function morning(root = getCallbackRoot(), { look = lookOutside, start = startWorker, alert, running, ask, everyMs = 5_000, asked, auto = !asked, since, tellOnly = false, step = () => {} } = {}) {
   const last = readJson(morningFile(root));
   const waited = asked || tellOnly ? null : takeOverMorning(root); // also when an older alert is still to be told, or the same day is searched twice
   since = last?.untold?.since ?? waited ?? since; // what an alert never told is still news, and is older
@@ -351,14 +319,9 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
   const known = () => [...loadReads(root)].filter(([, entry]) => entry.state !== 'unread');
   // What I read before a wait is part of the same morning, so it is new too.
   const before = new Set(known().filter(([, { at }]) => !(at >= since)).map(([id]) => id));
-  const said = (last?.said ?? []).filter(({ on }) => Date.parse(localToday()) - Date.parse(on) < SAID_FOR_DAYS * 86_400_000);
-  const mayTell = () => !asked && !said.some(({ on }) => on === localToday());
+  const mayTell = () => !asked && morningMaySay(root);
   const keep = (what) => writeWhole(morningFile(root), `${JSON.stringify(what, null, 2)}\n`);
-  const tell = async (text, steps) => {
-    if (!text) return false;
-    await part('Sending the alert', () => alert(text, steps.find(({ title }) => text.startsWith(title))?.href ?? '/'));
-    return said.push({ on: localToday(), text });
-  };
+  const tell = async (text, steps) => !text || sayInMorning(root, { text, place: steps.find(({ title }) => text.startsWith(title))?.href ?? '/' }, { show: alert, running });
   // Someone who has signed is not looking, so neither am I, and nor on a break they planned. They can sign while I look, and what I have not begun is then left out.
   const resting = async () => pauseNow(root) !== null || signedFor(await applicationsNow(root), root) !== null;
   // By every link I know it under: a job I have read does not become new when I meet a second page for it.
@@ -372,13 +335,13 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
     const jobs = jobsNow();
     const applications = await applicationsNow(root, jobs);
     const { next, waiting } = screenNow({ applications, jobs }, root);
-    await tell(alertText({
-      next, waiting, ask: rests ? openQuestions({ applications, jobs }, root).find((q) => q.kind === 'settle')?.what : null, ready: applications.filter((a) => isReady(a) && written.includes(a.job_id)), newJobs: newIn(jobs, rests).filter((job) => !job.tracked),
-      away: away(), signedOut: result.problems.some((line) => line.includes(OUT)), said: said.map((alerted) => alerted.text),
+    const told = await tell(alertText({
+      next, waiting, news: newsWords(applications, root), ask: rests ? openQuestions({ applications, jobs }, root).find((q) => q.kind === 'settle')?.what : null, ready: applications.filter((a) => isReady(a) && written.includes(a.job_id)), newJobs: newIn(jobs, rests).filter((job) => !job.tracked),
+      away: away(), signedOut: result.problems.some((line) => line.includes(OUT)), said: saidLately(root),
     }), [next, ...waiting]);
     const { untold, ...latest } = readJson(morningFile(root)) ?? result; // they may have looked by the button meanwhile
-    keep({ ...latest, said });
-    return { ...result, said };
+    if (told) keep(latest); // or the next start says it
+    return result;
   };
   if (tellOnly) {
     if (!mayTell()) return last;
@@ -391,17 +354,13 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
   if ((searches || pauseNow(root)) && mayTell()) {
     const { next, waiting } = screenNow({ applications: await applicationsNow(root), jobs: [] }, root);
     // An interview, an answer to an offer and a test say their day in the title. All that is today goes into the one alert.
-    const today = [next, ...waiting].filter(({ kind, title }) => !CAN_WAIT.test(kind) && /\btoday\b/.test(title)).map(({ title }) => title);
-    if (await tell(today.join(' '), [next, ...waiting]) && last) keep({ ...last, said });
+    await tell(dueToday([next, ...waiting]), [next, ...waiting]);
   }
   const prepared = [];
-  /** How many more I may write for by myself. What I am still on counts too. */
-  const room = async () => {
-    const written = (await applicationsNow(root)).filter(isReady).length + listWork(root).filter((item) => item.kind === 'prepare' && /^(queued|running|waiting)$/.test(item.status)).length;
-    return auto && away() ? 0 : Math.min(PREPARE_EACH_MORNING - prepared.filter((job) => !refused(job)).length, STUDY_EACH_MORNING - prepared.length, Math.max(0, READY_AT_MOST - written));
-  };
+  /** A look they asked for has its own three, whatever I chose earlier today. */
+  const room = async () => (auto && away() ? 0 : roomToPrepare(await applicationsNow(root), root, auto ? undefined : began));
   const refused = ({ ids }) => listWork(root).some((item) => item.kind === 'prepare' && ids.includes(item.subject) && item.result?.stopped === true);
-  const prepare = async (name, { most = PREPARE_EACH_MORNING, only } = {}) => {
+  const prepare = async (name, { most = PREPARE_A_DAY, only } = {}) => {
     if (searchWaits || await resting() || problems.some((line) => line.endsWith(KEEPS_FAILING))) return;
     prepared.push(...await part(name, async () => prepareBest({ limit: Math.min(most, await room()), root, start, only })) ?? []);
   };
@@ -446,14 +405,16 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
   if (!rests) await part('Finding who to write to', async () => findMissingPeople(await applicationsNow(root), root));
   // A permit that ended yesterday may stand on a CV, and one from before an update may lack a line, or still ask about one that I can prove today.
   if (!rests) await part('Looking over your CVs', async () => { await (await import('./cv.mjs')).checkMarksAgain(root); await printAgain(root); });
-  if (!rests && !problems.some((line) => line.startsWith(FINDING))) {
+  // What I learn from what they do asks Claude from here, and not through the queue, so it looks for itself whether the rest of their plan is theirs.
+  const kept = auto && !ask && await keepShare(root).then(() => false, () => true);
+  if (!rests && !kept && !problems.some((line) => line.startsWith(FINDING))) {
     await part(`${LEARNING} how you write`, () => lookForHabits(root, ask && { ask }));
     await part(`${LEARNING} what you pass on`, () => lookForLimits(root, ask && { ask }));
     if (auto && !away()) await part('Reading about the companies you want', async () => researchWanted(jobsNow(), root));
   }
   if (listWork(root).some((item) => item.status === 'queued' || item.status === 'waiting')) start(root);
   const at = new Date().toISOString();
-  const result = { at, looked_at: looked ? at : lookedAt(last), found: known().filter(([id]) => !before.has(id)).length, good, closed, quiet, old_settings, problems, said };
+  const result = { at, looked_at: looked ? at : lookedAt(last), found: known().filter(([id]) => !before.has(id)).length, good, closed, quiet, old_settings, problems, said: last?.said }; // a version before 1.11 kept here what it had told them, and that still counts
   if (!mayTell()) {
     keep(result);
     if (!asked && prepared.length) await fillPlaces();
@@ -479,8 +440,8 @@ if (isMainModule(import.meta.url)) {
   if (!work) throw new Error(usage);
   if (work === morning && !existsSync(getCallbackRoot())) throw new Error(`The folder ${getCallbackRoot()} is not there, so I did nothing.`); // on a disk that is not connected. A new one in its place would look like somebody who starts anew
   const last = readJson(morningFile(getCallbackRoot()));
-  const tellOnly = command === 'due' && !isDue({ last: Date.parse(last?.at), on: statSync(plistFile(), { throwIfNoEntry: false })?.mtimeMs });
-  if (tellOnly && !isUntold(last)) process.exit();
+  const tellOnly = command === 'due' && !isDue({ last: Date.parse(last?.at), on: switchedOn() });
+  if (command === 'due' && ((tellOnly && !isUntold(last)) || atWork('morning', getCallbackRoot()))) process.exit(); // the app may have begun it a moment ago
   if (!process.env.NODE_USE_SYSTEM_CA) { // as in web/server.mjs, because the computer starts this one by itself
     process.env.NODE_USE_SYSTEM_CA = '1';
     tls.setDefaultCACertificates?.([...tls.getCACertificates('default'), ...tls.getCACertificates('system')]);

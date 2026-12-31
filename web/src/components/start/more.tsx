@@ -22,7 +22,7 @@ const and = new Intl.ListFormat("en-GB");
 export type Extra = { github: string; ai: string };
 
 /** One quiet line under what I ask for first. Whoever has more for me to read opens it, and is asked less afterwards. The file is saved at once, and the rest goes with their CV. */
-export function More({ file, extra, busy, error, act, onExtra }: { /** The PDF I have. */ file: string | null; extra: Extra; busy: boolean; error: string | null; act: Act; onExtra: (extra: Extra) => void }) {
+export function More({ file, extra, busy, error, act, onExtra, children }: { /** The PDF I have. */ file: string | null; extra: Extra; busy: boolean; error: string | null; act: Act; onExtra: (extra: Extra) => void; children?: React.ReactNode }) {
   const [copied, setCopied] = useState(false);
   const [wrong, setWrong] = useState<{ copy?: string | null; file?: string | null }>({});
   const picker = useRef<HTMLInputElement>(null);
@@ -66,6 +66,7 @@ export function More({ file, extra, busy, error, act, onExtra }: { /** The PDF I
           {(wrong.file ?? (badAddress ? null : error)) && <p role="alert" className="mt-2 text-sm font-medium text-problem">{wrong.file ?? error}</p>}
         </div>
         <Field label="Your GitHub" hint="I read what everybody can see there." error={badAddress ?? undefined} className="max-w-field"><Input ref={address} inputMode="url" autoCapitalize="none" spellCheck={false} placeholder="github.com/your-name" value={extra.github} onChange={(event) => onExtra({ ...extra, github: event.target.value })} /></Field>
+        {children}
       </div>
     </details>
   );

@@ -446,7 +446,7 @@ export function runBackup({ dataRoot, dest, dryRun = false, includeContacts = fa
     const part = join(dirname(target), `.callback-${randomUUID()}.part`);
     try {
       mkdirSync(dirname(target), { recursive: true });
-      copyFileSync(source, part);
+      copyFileSync(source, part, fsConstants.COPYFILE_FICLONE); // on one disk a copy then takes no room until a file changes, where the disk can do that
       utimesSync(part, new Date(), new Date(file.mtimeMs));
       renameSyncWithRetry(part, target);
       result.copied++;

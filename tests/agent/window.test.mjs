@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { ourApp } from '../../agent/morning.mjs';
+import { ourApp, REFUSED } from '../../agent/alerts.mjs';
 import { plist } from '../../desktop/plist.mjs';
 import { MENU } from '../../web/src/lib/nav-destinations.mjs';
 import { markOf } from '../../web/src/lib/whose.mjs';
@@ -65,6 +65,7 @@ test('an alert goes through our own window only when that was made from this ver
   assert.equal(ourApp(app), null, 'an older one would open its window instead');
   writeFileSync(path.join(app, 'Contents', 'Info.plist'), plist('3210'));
   assert.equal(ourApp(app), path.join(app, 'Contents', 'MacOS', 'Callback'));
+  assert.ok(read('desktop/Alerts.swift').includes(`== .denied { exit(${REFUSED}) }`), 'it says that they refused the way I read it, or Settings never hears of it');
 });
 
 test('the program can be built for macOS 13, on both kinds of Mac', { skip: noSwift && "needs Apple's command line tools" }, () => {

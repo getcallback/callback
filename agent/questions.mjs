@@ -364,6 +364,9 @@ export const asOne = (lines) => ({
 const MORE_TIME = /\b(?:deadline|exten(?:d|sion)\w*|(?:more|extra|additional) (?:time|days?|weeks?)|longer|until|due|take your time|no (?:rush|hurry))\b/i;
 /** What the tracker says next to one they closed here. */
 const LET_GO = 'Let go after a doubt';
+const NOT_SENT_ON = 'Let go after its form was open';
+/** A form can be left for a while and gone back to, so I do not ask the moment its window closes. */
+const ASKED_AFTER_MS = 2 * 60 * 60_000;
 const KINDS = {
   /** What a form asks and only they know. Asked once for every form that asks it. */
   fact: {
@@ -529,6 +532,31 @@ const KINDS = {
       return { value };
     },
     back: ({ n, at }, { value }, root) => (value === 'no' ? keptAs(n, at, { scam: false, posed: undefined, kept: null }, root) : undoReply(n, at, root)),
+  },
+  /** Their form was filled in and in front of them, and I saw no page that said it went in. Unsaved, it would never be followed up, and I would tell them to send it once more. */
+  sent: {
+    weight: 78,
+    from: ({ applications, root }) => applications.filter(({ status }) => /^evaluated$/i.test(status)).flatMap((a) => {
+      const { at, closed } = seeKit(a.n, root)?.form ?? {};
+      if (!at) return [];
+      const day = localToday(new Date(at));
+      if (day === localToday() && !(Date.now() - Date.parse(closed) >= ASKED_AFTER_MS)) return [];
+      return [{
+        id: `sent:${a.n}-${at}`, now: true, by: null, company: a.company, href: `/applications/${a.n}`, link: 'See the application', what: `Did you send your application to ${a.company}?`,
+        why: `You had the form open ${day === localToday() ? 'today' : `on ${dayWords(day)}`}, for ${a.title}. I saw no page that said it went in.`,
+        choices: [yes('Yes, I sent it'), no('Not yet'), { value: 'skip', say: 'I do not want this one' }], otherwise: 'It stays with the ones ready to send.',
+        done: { yes: `It is saved as sent on ${dayWords(day)}.`, no: 'I ask again only once you have opened the form again.', skip: 'It is with the closed ones now.' }, to: { n: a.n, day },
+      }];
+    }),
+    async keep({ n, day }, { value }, root) {
+      if (value === 'yes') await setStatus(root, '--report', n, 'Applied', '--on', day, '--expect-status', 'Evaluated');
+      if (value === 'skip') await setStatus(root, '--report', n, 'SKIP', '--expect-status', 'Evaluated', '--note', NOT_SENT_ON);
+      return { value };
+    },
+    async back({ n }, { value }, root) {
+      if (value === 'yes') await setStatus(root, '--report', n, '--undo');
+      if (value === 'skip') await setStatus(root, '--report', n, '--undo', '--drop-note', NOT_SENT_ON);
+    },
   },
   /** I prepared or studied it, and something speaks against it. Theirs to weigh. */
   doubt: {
@@ -854,7 +882,7 @@ const KINDS = {
     weight: 55,
     // Once an application is out they know what I do for them, so this waits for no other question.
     from: ({ applications, root }) => (!schedule(root).can || !readJson(path.join(root, 'data', 'first-meeting.json'))?.done || schedule(root).installed ? [] : [{
-      id: 'morning', now: applications.some(({ stage }) => /^(?:applied|interview|offer)$/.test(stage)), by: null, company: '', href: '/settings#morning', what: 'Shall I look for new jobs every morning?', why: 'Then new jobs are ready when you get up. It adds a task to this computer, so you decide.',
+      id: 'morning', now: applications.some(({ stage }) => /^(?:applied|interview|offer)$/.test(stage)), by: null, company: '', href: '/settings#morning', what: 'Shall I look for new jobs every morning?', why: 'Then new jobs are ready when you get up, and I tell you when something matters. It adds a task to this computer, so you decide.',
       choices: [yes('Yes, every morning', { best: true }), no('Only when I ask')], otherwise: 'I look only when you ask.', done: { yes: `Every day at ${clock(schedule(root).time)}, if this computer is on. You can turn it off in Settings.`, no: 'You can turn it on in Settings.' }, to: {},
     }]),
     keep: (_, { value }, root) => (value === 'yes' ? install(root).then(() => ({ on: true })) : {}),
@@ -1540,7 +1568,7 @@ export async function takeBack(id, root = getCallbackRoot()) {
 }
 
 /** Changed where it stands: on the job it is about, in its own place under You, or in Settings. */
-const ON_THE_JOB = /^(doubt|stranger|when|asked|friend|ended|which|settle|sooner|others|visa|permit|morning|ten|leader|dream)$/;
+const ON_THE_JOB = /^(sent|doubt|stranger|when|asked|friend|ended|which|settle|sooner|others|visa|permit|morning|ten|leader|dream)$/;
 /** Is what they said yes to still in force? They can also change a limit or a way of writing by hand. */
 const holds = ({ kind, to }, root) => (kind === 'habit' ? voice(root).includes(to.rule) : to.company ? readText(path.join(root, 'data', 'blacklist.md')).split('\n').some((line) => line.startsWith('|') && line.includes(to.company)) : readNotes(readText(getProfilePath(root)), readText(YOU_FILES.notes(root))).rules.includes(to.rule));
 

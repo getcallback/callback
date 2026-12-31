@@ -63,7 +63,7 @@ In a trial on 25 December 2026, the first real job was ready about 10 minutes af
 - **A Mac, Windows 10 or 11, or Linux**, with about 2 GB of disk.
 - **Chrome, Edge or Brave**, on Windows and Linux, for a window of its own. With Firefox, Callback opens in a tab and works the same, only without the microphone.
 
-One application, from reading about the company to a finished CV, letter and answers, uses about 8 calls to Claude and takes about 4 minutes. That was measured with three made-up jobs on 25 December 2026, and includes one draft each that the checks sent back. Finding who to write to is about 2 more calls and 1 to 2 minutes, in the background. Settings shows how much of your plan is left.
+One application, from reading about the company to a finished CV, letter and answers, uses about 8 calls to Claude and takes about 4 minutes. That was measured with three made-up jobs on 25 December 2026, and includes one draft each that the checks sent back. Finding who to write to is about 2 more calls and 1 to 2 minutes, in the background. Settings shows how much of your plan is left. When it is less than 30%, the search and what Callback gets ready by itself wait. What you ask for does not, and nor does an answer from a company. You can turn that off.
 
 Git, Node.js and Claude Code are installed for you if they are missing, after you say yes. On Linux, you install git yourself, and it tells you how. Claude Code comes from Anthropic's own installer, which may replace another copy that was installed with npm. One that is too old is updated, also after you say yes. A copy of the Chromium browser is downloaded without asking, into the folder Playwright shares between programs.
 
@@ -76,7 +76,7 @@ Git, Node.js and Claude Code are installed for you if they are missing, after yo
 
 - **When your CV does not say it all**, it looks through your GitHub, private repositories too, and the folders you choose. It asks you about the rest, and shows you the exact lines to add. Nothing goes in without your yes.
 - **It says which job comes first, and why.** It lays the best ones side by side with everything you told it, and you can compare two or three of them yourself. A job that is close, at a company where you know somebody, is one to ask about first.
-- **Every morning at seven**, once you say yes to it, it looks for new jobs, reads the ones that suit you best and gets the best few ready, until six are waiting for you to send. When you have not opened Callback for more than three days, it gets no more of them ready until you are back. It alerts you at most once a day, and only when something needs you.
+- **Every morning at seven**, once you say yes to it, it looks for new jobs, reads the ones that suit you best and gets the best few ready, until six are waiting for you to send. When you have not opened Callback for more than three days, it gets no more of them ready until you are back. It also tells you by itself when a company wants something from you, an hour before an interview, and when a day after signing matters: at most three times a day, and at night only for an interview.
 - **When LinkedIn, Naukri or another site emails you new jobs**, give it the whole email. It looks for each job at the employer, reads the ones it finds, and tells you which ones to open yourself. It never opens the links to those sites.
 - **While you fill in a form**, it opens the employer's own page and puts in what it knows. It reads the form when you look at an application that is ready, so that there is less to wait for. You check it and press Submit. When their page thanks you, and Callback still shows the form, it saves that you applied.
 - **After you apply**, it keeps the days: when to write to somebody there, when to follow up, and when to stop. No follow-up falls on a weekend.
@@ -157,7 +157,7 @@ Everything Callback makes and downloads is in the folder `callback` in your user
 | The app, if you want it, and what its window stores | `~/Applications/Callback.app`, and files named `app.callback.desktop` in `~/Library` |
 | Starting at login, if you want it | `app.callback.web.plist` in `~/Library/LaunchAgents` |
 | The morning search, if you want it | `app.callback.morning.plist` in `~/Library/LaunchAgents` |
-| Copies of your files, if you ask for them | `~/Callback backup` |
+| Copies of your files, one each week and one when you ask for it | `~/Callback backup weekly` and `~/Callback backup` |
 | Claude Code, if you let Callback install it | `~/.local` and `~/.claude` |
 
 </details>
@@ -171,7 +171,7 @@ Everything Callback makes and downloads is in the folder `callback` in your user
 | The app, if you want it | `Callback` in the Start menu |
 | Starting at login, if you want it | `Callback` in the Startup folder |
 | The morning search, if you want it | `%LOCALAPPDATA%\Callback`, and the name of its alerts in the registry, at `HKCU\Software\Classes\AppUserModelId\app.callback` |
-| Copies of your files, if you ask for them | `%USERPROFILE%\Callback backup` |
+| Copies of your files, one each week and one when you ask for it | `%USERPROFILE%\Callback backup weekly` and `%USERPROFILE%\Callback backup` |
 | Claude Code, if you let Callback install it | `%USERPROFILE%\.local` and `%USERPROFILE%\.claude` |
 
 </details>
@@ -185,7 +185,7 @@ Everything Callback makes and downloads is in the folder `callback` in your user
 | The app, if you want it | `callback.desktop` in `~/.local/share/applications` |
 | Starting at login, if you want it | `callback-web.service` in `~/.config/systemd/user` |
 | The morning search, if you want it | Files named `callback-morning` in `~/.config/systemd/user` |
-| Copies of your files, if you ask for them | `~/Callback backup` |
+| Copies of your files, one each week and one when you ask for it | `~/Callback backup weekly` and `~/Callback backup` |
 | Claude Code, if you let Callback install it | `~/.local` and `~/.claude` |
 
 </details>

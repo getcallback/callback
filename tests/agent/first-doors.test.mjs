@@ -178,6 +178,23 @@ test('the job they came with is read before I look, and it is the one I get read
   assert.equal(did.filter(([what]) => what === 'add').length, 1, 'and it was read once');
 });
 
+test('a job at the company they dream of is read too when they named it after I had chosen', async (t) => {
+  const root = folder(t);
+  await begin({ text: CV }, root, nobody);
+  await read(root, { agreed: '2026-12-24T10:01:00Z' });
+  await answerAll(root);
+  const [other, dream] = [['https://jobs.example.com/other', 'Acme'], ['https://jobs.example.com/dream', 'Lumen Labs']];
+  await look(nobody, root, {
+    script: async (name) => { if (name === 'engine/scan.mjs') writeWhole(path.join(root, 'data', 'first-look', 'data', 'pipeline.md'), [other, dream].map(([url, company]) => `- [ ] ${url} | ${company} | ML Engineer\n`).join('')); },
+    pick: async () => [], research: async () => {},
+  });
+  await saveAnswer({ rows: [{ id: 'next:companies', picked: [], said: 'I would love to work at Lumen Labs.' }] }, root);
+  await settle({ start: nobody }, root);
+  const seen = [];
+  await firstJob(nobody, root, { start: nobody, research: async () => {}, read: async ({ company }) => { seen.push(company); } });
+  assert.deepEqual(seen, ['Lumen Labs']);
+});
+
 test('a job I cannot read is said on the page, and the rest goes on', async (t) => {
   const root = folder(t);
   await setDoor({ kind: 'job', post: 'https://jobs.example.com/gone' }, root);

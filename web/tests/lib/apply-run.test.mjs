@@ -246,6 +246,33 @@ test("a window stays for a while after they say it was sent, with the form as it
   assert.equal((await state()).closed, true, "and the page says that its window is gone");
 });
 
+test("when their form was open is noted for the question about it, and when they closed its window", async (t) => {
+  t.after(() => { clearTimeout(globalThis.__coIdleTimer); globalThis.__coApplySessions.delete("w7"); globalThis.__applyRuns.delete("7"); });
+  let closed = false;
+  const page = { isClosed: () => closed, bringToFront: async () => {}, url: () => "" };
+  globalThis.__coApplySessions.set("w7", { id: "w7", page, handedOff: true, context: { close: async () => {} }, createdAt: Date.now() });
+  globalThis.__applyRuns.set("7", { n: "7", state: { phase: "filled", shown: false, sent: null, questions: [] }, sessionId: "w7" });
+  const kit = () => JSON.parse(readFileSync(kitFile, "utf8"));
+  await post({ do: "show" });
+  const { form } = kit();
+  assert.ok(Date.now() - Date.parse(form.at) < 5_000 && !form.closed);
+  await post({ do: "show" });
+  assert.deepEqual(kit().form, form, "shown again, it is the same opening");
+  closed = true;
+  for (let tries = 0; !kit().form.closed && tries < 50; tries += 1) await new Promise((resolve) => { setTimeout(resolve, 100); });
+  assert.ok(kit().form.closed >= form.at);
+  assert.equal(kit().form.at, form.at);
+});
+
+test("one that I saved as sent and that they took back starts from a new form, and is not saved once more", async (t) => {
+  t.after(() => { writeFileSync(join(root, "data/applications.md"), tracker); globalThis.__applyRuns.delete("7"); });
+  globalThis.__applyRuns.set("7", { n: "7", state: { phase: "filled", shown: true, sent: "Thank you for applying", questions: [] }, saved: true });
+  writeFileSync(join(root, "data/applications.md"), tracker.replace("Evaluated", "Applied"));
+  assert.match((await state()).sent, /^Thank you/, "a page of Callback that is still open hears of it");
+  writeFileSync(join(root, "data/applications.md"), tracker);
+  assert.equal(await state(), null);
+});
+
 describe("with a real form", { skip: !process.env.APPLY_UPLOAD_BROWSER_TEST, concurrency: 1 }, () => {
   let browser;
   let page;

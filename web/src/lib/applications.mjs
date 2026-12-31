@@ -9,6 +9,8 @@ import { whenBack } from "./when-back.mjs";
 
 /** Below this I say to skip it. */
 export const WORTH_APPLYING = 4;
+/** A little under it I say that it comes close (`NEAR_MISS` in agent/score.mjs). */
+const COMES_CLOSE = 3.5;
 /** @param {number} n @param {string} one */
 const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
@@ -259,7 +261,7 @@ function written(kit, unanswered) {
  * @returns {{ title: string, why: string, act: "form" | "first" | "post" | "back" | "prepare" | "again" | "stuck" | "cv" | "add" | "choose" | "skip" | "doubt" | "better" | "none", ask?: string }} `ask`: `why` is a question for the employer
  */
 export function beforeApplying({ application, kit, ready, step = null, weighing = false, asks = false, away = null, failed = null, final = false }) {
-  const { company, score, late, late_why: lateWhy, after, found, doubt, check, question, asked, unanswered } = application;
+  const { company, score, late, late_why: lateWhy, after, found, doubt, check, maybe, question, asked, unanswered } = application;
   const untrue = kit?.cv?.untrue ?? [];
   if (application.signed_with && step === null) return { title: `${chosen({ company: application.signed_with, keeps: application.staying })}.`, why: `So there is nothing to do here.${kit?.cv || kit?.letter ? " What I wrote stays, if you ever want it." : ""}`, act: "none" };
   if (!ready) {
@@ -274,6 +276,7 @@ export function beforeApplying({ application, kit, ready, step = null, weighing 
     if (found) return { title: "Check this before you spend time on it.", why: found, act: "choose" };
     if (doubt || (score !== null && score < WORTH_APPLYING)) return { title: asks ? "As it stands, I would skip this one." : "I would skip this one.", why: `${score !== null && score < WORTH_APPLYING ? `It scores ${score.toFixed(1)}. Under ${WORTH_APPLYING.toFixed(1)} I would pick one that fits better.` : "“The job” below says why."} You decide.`, act: "choose" };
     if (check && question && !kit?.cv && !kit?.letter) return { title: `${company} fits you, with one thing to ask first.`, why: question, act: "prepare", ask: question };
+    if (maybe && application.job_id && !kit?.cv && !kit?.letter) return { title: `${company} is worth a try.`, why: maybe, act: "prepare" };
     if (!application.job_id) return { title: "I cannot read this post again.", why: "I have no link to it. Add the job once more with the text of its post, and I can write your CV for it.", act: "add" };
     const next = kit?.cv ? "Your CV is written. The letter and the answers come next." : kit?.letter ? "Your letter and answers are written. The CV comes next." : "I write the CV, the letter and the answers. You check all of it before you send anything.";
     return { title: score === null ? `Do you want to apply to ${company}?` : `${company} is worth applying to.`, why: next, act: "prepare" };
@@ -283,6 +286,7 @@ export function beforeApplying({ application, kit, ready, step = null, weighing 
     return { title: after.sent ? `You already applied to ${company}.` : after.chosen ? `You chose another job at ${company} first.` : `Send your best one to ${company} first.`, why: reason, act: "first" };
   }
   if (found) return { title: "Check this before you send it.", why: found, act: "doubt" };
+  if (doubt && score !== null && score >= COMES_CLOSE && score < WORTH_APPLYING && kit?.evaluation && kit.evaluation.decision !== "Skip") return { title: "This one comes close. It is no clear yes.", why: kit.evaluation.verdict, act: "doubt" };
   if (doubt && (kit?.evaluation?.decision === "Skip" || (score !== null && score < WORTH_APPLYING))) return { title: asks ? "As it stands, I would skip this one." : "I would skip this one.", why: whySkip(kit), act: "skip" };
   if (doubt) return question ? { title: "I would ask this before you send it.", why: question, act: "none", ask: question } : { title: "I would not send this one yet.", why: kit?.evaluation?.verdict ?? "“The job” below says why.", act: "none" };
   if (asked?.back) return { title: `${asked.name ?? "The one you wrote to there"} answered.`, why: "Send your reply before you apply. Some companies only count a referral that comes first.", act: "back" };

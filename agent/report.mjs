@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { MAC, WIN } from '../engine/lib/computer.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { versionNow } from './account.mjs';
-import { BEHIND, BUSY, MISSING, OLD, OUT } from './claude.mjs';
+import { BEHIND, BUSY, MISSING, OLD, OUT, PAUSED } from './claude.mjs';
 import { readText } from './kits.mjs';
 import { NO_LINE, OFFLINE } from './online.mjs';
 import { KINDS, listWork } from './work.mjs';
@@ -21,6 +21,7 @@ const ERRORS = Object.entries({
   'Claude Code is too old': [OLD],
   'Callback is too old for Claude': [BEHIND],
   'no connection to Claude': [NO_LINE, OFFLINE],
+  'a part of the Claude plan is kept for them': [PAUSED],
   'the Claude plan is used up': ['Claude plan is used up', 'Claude account is used up', 'ClaudeLimitError'],
   'Claude refused': ["Claude's own safety checks stopped this one"],
   'Claude answered in another form': ['Claude did not answer in the way I asked'],

@@ -54,7 +54,8 @@ export function buildCalendar(events, { now = Date.now() } = {}) {
       `SUMMARY:${escapeText(e.summary)}`,
     );
     if (e.description) lines.push(`DESCRIPTION:${escapeText(e.description)}`);
-    lines.push('TRANSP:OPAQUE', 'END:VEVENT');
+    // An hour is enough to read the plan once more, and it rings on the phone too when the calendar is there.
+    lines.push('TRANSP:OPAQUE', 'BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:-PT1H', `DESCRIPTION:${escapeText(e.summary)}`, 'END:VALARM', 'END:VEVENT');
   }
   lines.push('END:VCALENDAR');
   return `${lines.map(foldLine).join('\r\n')}\r\n`;

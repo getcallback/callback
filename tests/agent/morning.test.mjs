@@ -9,7 +9,8 @@ import { awayIn, ClaudeLimitError } from '../../agent/claude.mjs';
 import { loadEmployers } from '../../agent/employers.mjs';
 import { keepEdit } from '../../agent/habits.mjs';
 import { saveKit, writeWhole } from '../../agent/kits.mjs';
-import { alertArgs, alertText, findMissingPeople, install, isDue, isUntold, lastLook, launchdPlist, lookOutside, morning, online, renew, researchWanted, rootIn, runsNow, schedule, systemdUnits, throughQueue, uninstall, wentQuiet } from '../../agent/morning.mjs';
+import { alertArgs, alertText } from '../../agent/alerts.mjs';
+import { findMissingPeople, install, isDue, isUntold, lastLook, launchdPlist, lookOutside, morning, online, renew, researchWanted, rootIn, runsNow, schedule, systemdUnits, throughQueue, uninstall, wentQuiet } from '../../agent/morning.mjs';
 import { jobId, savePost } from '../../agent/job-reads.mjs';
 import { NO_LINE } from '../../agent/online.mjs';
 import { keepForLater } from '../../agent/later.mjs';
@@ -393,6 +394,8 @@ test('what has its day today is said before the search starts, and it is the onl
   const meet = (on) => saveKit('1', { company: 'Kitebird Labs', title: 'AI Engineer', interview_on: on, interview: { on, at: '23:59', starts: new Date(`${on}T23:59`).toISOString(), minutes: 45 } }, root);
   const file = path.join(root, 'data', 'morning.json');
   const before = { at: `${day(-1)}T07:00:00Z`, looked_at: `${day(-1)}T07:00:00Z`, problems: [], said: [] };
+  const told = path.join(root, 'data', 'told.json');
+  const anew = (last) => { rmSync(told, { force: true }); writeFileSync(file, JSON.stringify(last)); };
   const run = async (searching = () => {}) => {
     const heard = [];
     await morning(root, { start: () => rmSync(path.join(root, 'data', 'work'), { recursive: true, force: true }), ask: async () => ({ habits: [], limits: [] }), alert: async (text) => { heard.push(text); }, look: async () => {
@@ -408,23 +411,23 @@ test('what has its day today is said before the search starts, and it is the onl
   assert.match(later, /^Kitebird Labs interviews you on /);
 
   meet(day(0));
-  writeFileSync(file, JSON.stringify(before));
-  assert.deepEqual(await run(() => assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { ...before, said: [{ on: day(0), text: 'Kitebird Labs interviews you today at 11:59 pm.' }] })), ['Kitebird Labs interviews you today at 11:59 pm.', 'search']);
+  anew(before);
+  assert.deepEqual(await run(() => assert.deepEqual(JSON.parse(readFileSync(told, 'utf8')).said, [{ on: day(0), text: 'Kitebird Labs interviews you today at 11:59 pm.', about: 'morning' }])), ['Kitebird Labs interviews you today at 11:59 pm.', 'search']);
   assert.deepEqual(await run(), ['search'], 'and never twice, also when the morning starts again');
 
   appendFileSync(path.join(root, 'data', 'applications.md'), `| 2 | ${day(-9)} | Oakline | AI Engineer | 4.4/5 | Offer | x | [002](reports/002-o.md) | | https://b.example/2 |\n`);
   saveKit('2', { company: 'Oakline', title: 'AI Engineer', replies: [{ at: `${day(-3)}T09:00:00Z`, kept: true, answer_by: day(0) }] }, root);
-  writeFileSync(file, JSON.stringify({ ...before, said: [{ on: day(-3), text: 'Oakline made you an offer.' }] }));
+  anew({ ...before, said: [{ on: day(-3), text: 'Oakline made you an offer.' }] });
   assert.deepEqual(await run(), ['Oakline wants your answer today. Kitebird Labs interviews you today at 11:59 pm.', 'search'], 'all that is today, in one alert, also an offer they heard of before');
 
   setPause(day(5), root);
-  writeFileSync(file, JSON.stringify(before));
+  anew(before);
   assert.deepEqual(await run(), ['Oakline wants your answer today. Kitebird Labs interviews you today at 11:59 pm.'], 'on a break nothing is searched, and what has its day is still said');
   assert.equal(schedule(root).pause.until, day(5));
   setPause(null, root);
 
   writeFileSync(path.join(root, 'data', 'applications.md'), '');
-  writeFileSync(file, JSON.stringify(before));
+  anew(before);
   const find = () => appendFileSync(path.join(root, 'data', 'job-reads.jsonl'), `${JSON.stringify({ id: jobId('https://jobs.example.com/1'), url: 'https://jobs.example.com/1', company: 'Harbourline', title: 'AI Engineer', at: new Date().toISOString(), state: 'read', score: 4.4, trust: { verdict: 'verified', reasons: [] }, read: { company: 'Harbourline', title: 'AI Engineer', workplace: 'remote' } })}\n`);
   assert.deepEqual(await run(find), ['search', 'One new job is worth your time: Harbourline.'], 'with nothing said early, new jobs are still said');
 });
@@ -582,11 +585,12 @@ test('an alert that was not sent before the computer went off is sent at the nex
   let kept;
   await morning(root, { ...how, look, alert: async () => { kept = readFileSync(path.join(root, 'data', 'morning.json')); } });
   assert.equal(isUntold(last()), false, 'told, so nothing is left to tell');
-  writeFileSync(path.join(root, 'data', 'morning.json'), kept); // as it stood when the computer went off
+  const wentOff = () => { writeFileSync(path.join(root, 'data', 'morning.json'), kept); rmSync(path.join(root, 'data', 'told.json')); }; // as it stood when the computer went off
+  wentOff();
   assert.deepEqual([isUntold(last()), isUntold(last(), new Date(Date.now() + 86_400_000))], [true, false]);
   await morning(root, { ...how, tellOnly: true, look: () => assert.fail('it does not look for jobs again') });
   assert.deepEqual([alerts, isUntold(last()), last().good], [['One new job is worth your time: Newton.'], false, 1]);
-  writeFileSync(path.join(root, 'data', 'morning.json'), kept);
+  wentOff();
   await morning(root, { ...how, look: async () => ({ looked: true }) });
   assert.equal(alerts.length, 2, 'the next morning still tells it, when that is the next start');
 });
