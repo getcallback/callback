@@ -12,7 +12,7 @@ import "../helpers/web-ts-alias-loader.mjs";
 const codeRoot = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 const dataRoot = mkdtempSync(join(tmpdir(), "co-status-expect-"));
 const tracker = join(dataRoot, "data", "applications.md");
-const ENV_KEYS = ["CALLBACK_CODE_ROOT", "CALLBACK_ROOT", "CALLBACK_DATA_DIR", "CALLBACK_TRACKER"];
+const ENV_KEYS = ["CALLBACK_CODE_ROOT", "CALLBACK_ROOT", "CALLBACK_DATA_DIR", "CALLBACK_TRACKER", "NODE_OPTIONS"];
 const savedEnv = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
 
 before(() => {
@@ -20,6 +20,8 @@ before(() => {
   process.env.CALLBACK_ROOT = dataRoot;
   process.env.CALLBACK_DATA_DIR = "";
   process.env.CALLBACK_TRACKER = tracker;
+  // A changed status begins what follows it. No worker runs that here: it would hold this folder open.
+  process.env.NODE_OPTIONS = "--import=data:text/javascript,process.argv[1]?.endsWith('work.mjs')&&process.exit()";
 });
 
 after(() => {
