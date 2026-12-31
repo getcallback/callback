@@ -1,10 +1,13 @@
 /** Company logos for the lists. Each comes from the company's own site, found through its job board, and is kept in data/logos so no page of the app ever asks another server for a picture. */
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { validateUrlSecurity } from '../engine/liveness-browser.mjs';
 import '../engine/providers/_dns-cache.mjs'; // installs the address check that providerFetchContext switches on
 import { providerFetchContext } from '../engine/providers/_ip-guard.mjs';
 import { DEFAULT_USER_AGENT } from '../engine/user-agent.mjs';
+import { isAggregatorUrl } from '../engine/url-key.mjs';
 import { logoKey } from '../web/src/lib/logo-key.mjs';
 import { loadCompanies } from './companies.mjs';
 import { loadEmployers } from './employers.mjs';
@@ -31,7 +34,7 @@ const words = (html) => html.replaceAll('&#x2F;', '/').replaceAll('&amp;', '&');
 const siteOf = (url) => {
   try {
     const { protocol, hostname, origin } = new URL(url);
-    return /^https?:$/.test(protocol) && !NOT_THEIRS.test(hostname) && !HIRING_SYSTEMS.test(hostname) ? origin : null;
+    return /^https?:$/.test(protocol) && !NOT_THEIRS.test(hostname) && !HIRING_SYSTEMS.test(hostname) && !isAggregatorUrl(url) ? origin : null;
   } catch {
     return null;
   }
@@ -150,6 +153,19 @@ const readIndex = (root) => readJson(indexFile(root)) ?? {};
 /** The file saved for each company that has one. */
 export const loadLogos = (root = getCallbackRoot()) => Object.fromEntries(Object.entries(readIndex(root)).flatMap(([key, { file }]) => (file ? [[key, file]] : [])));
 
+/** Brindle and Brindle Health. */
+const oneName = (a, b) => a.includes(b.slice(0, 4)) || b.includes(a.slice(0, 4));
+/** One picture for two companies is the logo of neither: a job board's own, or what a site builder gives everybody. `shared` keeps it, so that a third company does not get it either. `sure`: the companies whose site is known by hand. */
+function dropShared(all, root, sure) {
+  const names = new Map();
+  for (const [key, { file, shared }] of Object.entries(all)) {
+    let picture = shared;
+    try { if (file) picture = createHash('sha256').update(readFileSync(path.join(root, 'data', 'logos', file))).digest('hex').slice(0, 16); } catch { /* the page shows the first letter then */ }
+    if (picture) names.set(picture, [...(names.get(picture) ?? []), key]);
+  }
+  for (const [shared, keys] of names) if (keys.some((key) => !oneName(key, keys[0]))) for (const key of keys) if (!sure.has(key)) all[key] = { at: all[key].at, file: null, shared };
+}
+
 /** Look for the logos still missing, for the jobs and companies on show. */
 export async function findLogos(root = getCallbackRoot(), { find = findLogo, reach = isOnline, now = Date.now() } = {}) {
   const jobs = loadJobs(root);
@@ -182,6 +198,7 @@ export async function findLogos(root = getCallbackRoot(), { find = findLogo, rea
   }));
   return asOneStep(indexFile(root), () => {
     const all = { ...readIndex(root), ...looked }; // read again: another look may have ended in the meantime
+    dropShared(all, root, sites);
     writeWhole(indexFile(root), `${JSON.stringify(all, null, 1)}\n`);
     return { looked: wanted.length, found: Object.values(looked).filter(({ file }) => file).length, have: Object.values(all).filter(({ file }) => file).length };
   });
