@@ -43,7 +43,7 @@ after(async () => {
 });
 
 /** Read the form, fill it as the app would, and say what is in it afterwards. */
-async function fill(name, answers = [], more = {}) {
+async function fill(name, answers = [], more = {}, before = {}) {
   const page = await browser.newPage();
   page.setDefaultTimeout(3000);
   page.setDefaultNavigationTimeout(30_000); // the first page of a cold browser is slow on a busy computer
@@ -51,7 +51,7 @@ async function fill(name, answers = [], more = {}) {
   seen.length = 0;
   const frame = page.frames().at(-1); // the form, also when it stands in a frame of the page
   const { fields } = await extractForm(frame);
-  const questions = matchFields({ fields, kit: { answers: [{ question: "Which of these have you used?", answer: "Python, Kafka" }, ...answers.map(([question, answer]) => ({ question, answer, from_you: true }))] }, profile: { ...profile, ...more }, history: pastAnswers(fields, past).answers });
+  const questions = matchFields({ fields, kit: { answers: [{ question: "Which of these have you used?", answer: "Python, Kafka" }, ...answers.map(([question, answer]) => ({ question, answer, from_you: true }))] }, profile: { ...profile, ...more }, history: pastAnswers(fields, { ...past, ...before }).answers });
   const id = `layout-${name}`;
   globalThis.__coApplySessions.set(id, { id, url: page.url(), title: "", fields, page, frame, createdAt: Date.now() });
   const { steps, issues } = await fillSession(id, fillValues({ questions, profile }), fields, cv, "Tara-Quill-CV.pdf");
@@ -63,7 +63,7 @@ async function fill(name, answers = [], more = {}) {
   await page.close();
   return { fields, questions, steps, issues, there, files, typed, asked: fields.map(({ label, type, required }) => `${label}${required ? " (needed)" : ""}: ${type}`) };
 }
-const layout = (name, about, check, answers, more) => test(`${name}: ${about}`, async (t) => (browser ? check(await fill(name, answers, more)) : t.skip("Chrome did not start")));
+const layout = (name, about, check, answers, more, before) => test(`${name}: ${about}`, async (t) => (browser ? check(await fill(name, answers, more, before)) : t.skip("Chrome did not start")));
 
 layout("greenhouse", "a button named Attach takes its group's name, and the CV goes to the CV only", ({ asked, files, typed }) => {
   assert.deepEqual(asked, ["First Name (needed): text", "Email (needed): text", "Resume/CV* (needed): file", "Cover Letter: file", "LinkedIn Profile: text"]);
@@ -161,9 +161,23 @@ layout("workable", "the box that hands on the choice of a list is no question, a
 });
 
 layout("units", "a unit beside a box is part of the question, and so is the name around the boxes of one pay", ({ asked, typed }) => {
-  assert.deepEqual(asked, ["Full name: text", "Email: email", "Notice period (weeks) * (needed): number", "Expected salary (€ per year): number", "Expected CTC (in LPA): number", "Years with Kafka: number", "Desired salary: amount* (needed): text", "Desired salary: currency* (needed): select", "Desired salary: payment period* (needed): select"]);
-  assert.deepEqual(typed, { n: "Tara Quill", m: "tara@example.test", w: "4", p: "60000", c: "EUR", t: "per year" }, "the two lists show their first choice by themselves");
+  assert.deepEqual(asked, ["Full name: text", "Email: email", "Notice period (weeks) * (needed): number", "Expected salary (€ per year): number", "Expected gross salary (€): number", "Expected CTC (in LPA): number", "Years with Kafka: number", "Country Code: text", "Phone Number (needed): text", "Desired salary: amount* (needed): text", "Desired salary: currency* (needed): select", "Desired salary: payment period* (needed): select"]);
+  assert.deepEqual(typed, { n: "Tara Quill", m: "tara@example.test", w: "4", p: "60000", g: "60000", d: "+91", h: "90000 00000", c: "EUR", t: "per year" }, "the two lists show their first choice by themselves");
 }, [], { cover_letter: { notice_period_days: 28 }, compensation: { target_range: "€60,000", currency: "EUR" } });
+
+layout("keka", "the CV goes in, a unit in its own box counts, and what only a calendar takes stays with the person", ({ asked, typed, files, questions, issues }) => {
+  assert.deepEqual(asked, ["Resume: file", "First Name * (needed): text", "Last Name * (needed): text", "Email * (needed): email", "Additional Documents: file", "Portfolio, 10MB max: file", "Date of Birth * (needed): text", "Experience (years) * (needed): number", "Experience (months)* (needed): select",
+    "Current Salary (INR) * (needed): number", "Expected Salary (INR) * (needed): number", "Last Salary: currency: select", "Last Salary (AED): number", "Available To Join (in days) * (needed): number", "Current Location * (needed): text",
+    "Company Name: text", "Designation: text", "Currently working here: checkbox", "Date of Joining: text", "Date of Relieving: text", "Location: text", "Course: text", "Branch/ Specialization: text", "Start of Course: text", "End of Course: text", "University/ College: text", "Location: text",
+    "Last/ Current Employer: text", "How soon you can join if selected? * (needed): text", "By applying, you hereby accept the data processing terms: checkbox"]);
+  assert.deepEqual(files, ["Tara-Quill-CV.pdf", null, null]);
+  assert.deepEqual(typed, { firstName: "Tara", lastName: "Quill", email: "tara@example.test", "workExperience.years": "5", "workExperience.months": "6", "": "Years, Months", "currentSalary.currency": "INR", "expectedSalary.currency": "INR", "expectedSalary.amount": "40,00,000", "lastSalary.currency": "AED", "fields.availability.answer": "60", "fields.currentLocation.answer": "Pune, India",
+    "ExperienceDetails[0].companyName": "Farco", "ExperienceDetails[0].designation": "Data Engineer", "ExperienceDetails[0].isCurrentlyWorking": "on", "ExperienceDetails[0].location": "Pune", "EducationDetails[0].degree": "B.Tech", "EducationDetails[0].branch": "Computer Science", "EducationDetails[0].university": "Pune Institute", q0: "Farco", q1: "After my notice period of 60 days" });
+  assert.deepEqual(questions.filter((q) => q.by_hand === "choose").map((q) => [q.label, q.note]), [["Date of Birth", "This is personal, so I never fill it in."], ["Date of Joining", "Your CV says March 2021, and the form wants a day too."], ["Start of Course", "Your CV says 2016, and the form wants a day too."]]);
+  assert.equal(questions.find((q) => q.label === "End of Course").note, "Your CV says 2020, and the form wants a day too.");
+  assert.deepEqual(issues.map(({ code }) => code), ["required-empty"], "their date of birth and their pay now are theirs to give");
+}, [], { candidate: { ...profile.candidate, years_of_experience: 5.5 }, cover_letter: { notice_period_days: 60 }, compensation: { target_range: "₹40 lakh", currency: "INR" } },
+  { schools: [{ school: "Pune Institute", degree: "B.Tech", subject: "Computer Science", result: "", from: { year: 2016, month: null }, to: { year: 2020, month: null }, now: false, dates: "2016 - 2020" }] });
 
 test("a file the page threw away is said not to be attached, and one it took and cleared is", async (t) => {
   if (!browser) return t.skip("Chrome did not start");
@@ -183,4 +197,10 @@ test("a question I could not read is left to the person, never answered", () => 
   const [question] = matchFields({ fields: [{ id: "co0", type: "radio", label: "", required: true, options: ["Yes", "No"] }], kit: {}, profile });
   assert.equal(question.label, "A question I could not read");
   assert.deepEqual(unwritten([question]), []);
+});
+
+layout("files", "the button of a file box or a label further out says which file it wants, and a label can say \"Enter\"", ({ asked, files, typed }) => {
+  assert.deepEqual(asked, ["Enter Full Name: text", "Email: email", "Enter Mobile No.: text", "What is your current location?: text", "Upload Resume: file", "Cover Letter: file", ": file"]);
+  assert.deepEqual(files, ["Tara-Quill-CV.pdf", null, null]);
+  assert.deepEqual(typed, { n: "Tara Quill", m: "tara@example.test", p: "+91 90000 00000", w: "Pune, India" });
 });

@@ -59,7 +59,7 @@ export function classifyApplyQuestion(field) {
   const visa = visaQuestionKind(q);
   if (visa) return visa;
   if (/salary|compensation|pay expectation|desired pay|\bwage\b/.test(q)) return "salary";
-  if (/how did you hear|where did you hear|how did you find|referral source/.test(q)) return "source";
+  if (/how did you (?:hear|find|learn|come across)|where did you (?:hear|find|learn|come across)|referral source|\bsource of (?:the )?(?:candidate|application)\b/.test(q)) return "source";
   if (asksYears(q, field.options ?? [])) return othersIn(q, ALL_YEARS).length || !/\b(?:experience|exp|yoe|work(?:ed|ing)?)\b/.test(q) ? "years-specific" : "years";
   if (/start date|earliest start|when can you start|date you can start/.test(q)) return "start-date";
   if (/relocat/.test(q)) return "relocation";

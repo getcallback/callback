@@ -157,7 +157,7 @@ function ByHand({ title, state, extra = [] }: { title: string; state: ApplyState
       <ul role="list" className="divide-y divide-line">
         {extra.map((q) => <Left key={q.id} question={q} />)}
         {own.map((q) => {
-          const todo = q.why === "unread" ? "Look at the form to see what goes there." : q.by_hand === "file" ? "A file only you have. Attach it in the form." : "Read it, then answer it yourself in the form.";
+          const todo = q.why === "unread" ? "Look at the form to see what goes there." : q.by_hand === "file" ? "A file only you have. Attach it in the form." : q.by_hand === "choose" ? `${q.note ? `${q.note} ` : ""}Choose it in the form, because nothing can be typed there.` : "Read it, then answer it yourself in the form.";
           return <Row key={q.id} label={spoken(q.label)} note={`${q.why === "ai_rule" ? `${AI_IS_THEIRS} ` : ""}${todo}${q.required ? "" : " The form does not mark it as needed."}`} />;
         })}
         {notes.map((code) => <Row key={code} label={NOTES[code]} />)}

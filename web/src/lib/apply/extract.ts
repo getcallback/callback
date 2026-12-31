@@ -15,6 +15,8 @@ export type ApplyField = {
   dial?: string; // "+91", when the page shows it beside a phone box
   dial_fixed?: boolean; // and nobody can change it there
   dial_list?: boolean; // the list for that code, whatever it is called
+  picked?: boolean; // it takes no letters: a calendar opens there
+  whole_day?: boolean; // the example in it is a day: "16 July 2018", "dd/mm/yyyy"
   nativeId?: string; // the live element's id or name, to match a job board's schema (Greenhouse)
   nativeName?: string;
 };
@@ -44,12 +46,15 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
     // A control's own name is a last resort: "linkedin_url" says something, "cards[1][field1]" and "upload_2" do not.
     const readable = (name: string) => (/\d|\[/.test(name) ? "" : named(name));
     // "Attach", "Upload file", "Drop files here": what to do with a file box, not what it is for.
-    const onlyUpload = (s: string) => !normalize(s).toLowerCase().replace(/\([^)]*\)/g, " ").replace(/\b(attach|upload|browse|choose|select|add|drop|drag|click|tap|or|and|to|from|here|a|an|the|your|files?|documents?|attachments?|computer|device|no|chosen|selected|max|manually|enter)\b/g, " ").replace(/[^\p{L}]+/gu, "");
+    const onlyUpload = (s: string) => !normalize(s).toLowerCase().replace(/\([^)]*\)/g, " ").replace(/\b(attach|upload|browse|choose|select|add|drop|drag|click|tap|or|and|to|from|here|a|an|the|your|files?|documents?|attachments?|computer|device|options?|on|no|chosen|selected|max|manually|enter)\b/g, " ").replace(/[^\p{L}]+/gu, "");
+    const A_CV = /r[eé]sum[eé]|\bcv\b|lebenslauf/i, OTHER_FILE = /letter|portfolio|sample|certificat|transcript|diploma|degree|photo|picture|passport|payslip|proof|\bids?\b/i;
     // A wrapping <label>Gender<select>…</select></label> would swallow all option text (Lever), so controls go first.
     const pure = (node: Element | null): string => {
       if (!node) return "";
       const c = node.cloneNode(true) as Element;
       c.querySelectorAll?.("input, select, textarea, option, button, a[class*='btn' i], [role=option], [role=radio], [role=checkbox], [role=switch], [class*='menu' i], [class*='select2' i]").forEach((n) => n.remove());
+      // A code that makes each label different for a screen reader, new at every visit (Clinch): "Last Name 673498e2".
+      c.querySelectorAll?.("span").forEach((n) => /^(?=\D*\d)[0-9a-f]{8}$/.test(n.textContent!.trim()) && n.remove());
       return normalize(c.textContent);
     };
     // A heading that also wraps the radios: drop each option's label, so a star after the question stays at the end.
@@ -126,8 +131,19 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
     }
 
     // A hidden trap or an autofill helper is not a second question, and must not knock out the wrapper's title.
-    /** A box that only says "Years" or "Months", beside the one it is about. */
-    const isUnit = (node: Element) => node.matches("input[readonly]") && /^(?:years?|months?|weeks?|days?)$/i.test((node as HTMLInputElement).value.trim());
+    /** A box that only says "Years", "Months" or "INR", beside the one it is about. */
+    const isUnit = (node: Element) => node.matches("input[readonly]") && ((said) => /^(?:years?|months?|weeks?|days?)$/i.test(said) || (/currency\]?$/i.test((node as HTMLInputElement).name) && /^(?:\p{L}{3}|[€$£₹])$/u.test(said)))((node as HTMLInputElement).value.trim());
+    /** What such a box beside this one says, and the part that holds the two. */
+    function unitBeside(el: Element): { part: Element | null; unit?: string } {
+      let part = el.parentElement;
+      for (let i = 0; i < 3 && part && !hasOtherControl(part, el) && !Array.from(part.querySelectorAll("input")).some(isUnit); i++) part = part.parentElement;
+      return { part, unit: part && !hasOtherControl(part, el) ? (Array.from(part.querySelectorAll("input")).find(isUnit) as HTMLInputElement | undefined)?.value.trim().replace(/^(?:\p{L}{4,}|day)$/iu, (time) => time.toLowerCase()) : undefined };
+    }
+    /** The other half of a pay with a name for each: "expectedSalary.amount" and "expectedSalary.currency". */
+    const otherHalf = (el: Element, half: "amount" | "currency") => {
+      const [, of, dot, which, end] = (el as HTMLInputElement).name?.match(/^(.*\w)([._[-]+)(amount|currency)(\]?)$/i) ?? [];
+      return which && which.toLowerCase() !== half ? deep("input, select").find((one) => (one as HTMLInputElement).name === `${of}${dot}${half}${end}`) : undefined;
+    };
 
     function isEligibleControl(node: Element): boolean {
       const tag = node.tagName.toLowerCase();
@@ -303,6 +319,7 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
       let words = "";
       for (let node = walk.previousNode(); node; node = walk.previousNode()) {
         const at = node.nodeType === Node.TEXT_NODE ? node.parentElement! : node as Element;
+        if (at.closest("svg")) continue; // a drawing can hold the name of its file
         if ((el as HTMLInputElement).type === "file" && at.closest("label, button") && onlyUpload(at.closest("label, button")!.textContent || "")) continue; // its own button
         if (at.closest("label, h1, h2, button, select, textarea, script, style, [contenteditable]") || (node === at && at.matches("input, form, table"))) break;
         if (node !== at && isVisibleNode(at)) words = (standsBy(node, el, over) ? node.textContent : "") + words;
@@ -390,6 +407,15 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
       }
       return near.label;
     }
+    /** One label over two boxes, "Country Code | Phone Number" (MyNextHire): the part that is meant for this one. */
+    function codeOrPhone(el: Element): string {
+      for (let i = 0, row = el.parentElement; i < 3 && row && row.tagName !== "FORM"; i++, row = row.parentElement) {
+        const boxes = Array.from(row.querySelectorAll("input, select, textarea")).filter(isEligibleControl);
+        const [, code, phone] = pure(row.querySelector("label")).match(/^((?:(?:country|isd|dial(?:l?ing)?) )?code)\s*(?:[|/&,+]|and\b)\s*((?:phone|mobile|contact)(?: (?:number|no\b))?)/i) ?? [];
+        if (code && boxes.length === 2) return el === boxes[0] ? code : phone;
+      }
+      return "";
+    }
     /** What a box says by itself that it is for. A heading over the first box of a part is the name of the part. */
     const SAYS = /^(?:your |enter (?:your )?|contact )?(?:(?:first|last|full|family|given|legal)?[ _-]?name|sur[ _-]?name|e[ _-]?mail(?:[ _-]?address)?|(?:phone|mobile|telephone)(?:[ _-]?number)?|city|country|location|(?:linked[ _-]?in|git[ _-]?hub)(?:[ _-]?(?:url|profile))?|website|portfolio)$/i;
     const ownWords = (el: Element) => [(el as HTMLInputElement).placeholder, readable((el as HTMLInputElement).name ?? "").replace(/([a-z])([A-Z])/g, "$1 $2"), readable(el.id).replace(/([a-z])([A-Z])/g, "$1 $2")].map((one) => normalize(one)).find((one) => SAYS.test(one)) ?? "";
@@ -455,14 +481,14 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
         if (outside) return outside;
       }
       // One label over a box for the years and a list for the months, each with its unit beside it.
-      let part = el.parentElement;
-      for (let i = 0; i < 3 && part && !hasOtherControl(part, el) && !Array.from(part.querySelectorAll("input")).some(isUnit); i++) part = part.parentElement;
-      const unit = part && !hasOtherControl(part, el) && (Array.from(part.querySelectorAll("input")).find(isUnit) as HTMLInputElement | undefined)?.value.trim().toLowerCase();
+      let { part, unit } = unitBeside(el);
       for (let i = 0; i < 5 && unit && part && part.tagName !== "FORM"; i++, part = part.parentElement) {
         const lab = pure(Array.from(part.querySelectorAll("label")).reverse().find((node) => el.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING && isVisibleNode(node) && ok(pure(node))) ?? null);
         if (lab) return `${lab.replace(/\s*[*\u2731]$/, "").replace(/\s*\((?:in )?(?:years?|months?|weeks?|days?)\)$/i, "")} (${unit})${starred(lab) ? "*" : ""}`;
       }
-      const beside = isFile ? "" : labelNear(el);
+      const amount = otherHalf(el, "amount");
+      if (amount) return `${labelFor(amount).replace(/\s*[*\u2731]$/, "")}: currency`;
+      const beside = isFile ? "" : codeOrPhone(el) || labelNear(el);
       if (ok(beside)) return beside;
       const ph = (el as HTMLInputElement).placeholder;
       if (ok(ph)) return ph;
@@ -475,6 +501,16 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
         }
       }
       const words = ["radio", "checkbox"].includes((el as HTMLInputElement).type) ? wordsAfter(el) : wordsBefore(el);
+      // "This will fill in the fields below" does not say which file, and the page's own name for the box does (Keka).
+      const own = `${id} ${(el as HTMLInputElement).name} ${el.getAttribute("data-field-identifier") ?? ""}`;
+      if (isFile && !A_CV.test(words) && !OTHER_FILE.test(words)) {
+        if (words && /(?<![a-z])(?:resume|cv)(?![a-z])/i.test(own) && !/letter|cover/i.test(own)) return "Resume";
+        // Its button can name the file too: "Upload Resume" (Phenom).
+        for (let i = 0, part = el.parentElement; i < 3 && part && !hasOtherControl(part, el); i++, part = part.parentElement) {
+          const says = normalize(part.innerText);
+          if (says.length < 40 && A_CV.test(says) && !OTHER_FILE.test(says)) return says;
+        }
+      }
       if (ok(words)) return words;
       return (el.matches("select") && ok((el as HTMLElement).title)) || ok(readable((el as HTMLInputElement).name)); // "": the page gives it no name
     }
@@ -483,7 +519,10 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
     /** "per month", "/ Monat", "hourly" and "in thousands", wherever they stand at a pay. */
     const BY_WHAT = /(?:(?<!\p{L})(?:per|a|an|pro|par|al|à l['’]|por|na|om)\s+|\/\s*)(?:hour|hr|h|day|week|month|mo|year|yr|annum|stunde|tag|woche|monat|jahr|heure|jour|semaine|mois|an|hora|d[ií]a|semana|mes|mês|año|ano|ora|giorno|settimana|mese|anno|uur|dag|maand|jaar|godzin\p{L}*|dzień|tydzień|miesiąc|rok)(?!\p{L})|(?<!\p{L})(?:hourly|daily|weekly|monthly|yearly|annual(?:ly)?|monatlich\p{L}*|jährlich\p{L}*|stündlich\p{L}*|mensuel\p{L}*|annuel\p{L}*|mensual\p{L}*|anual\p{L}*|mensal\p{L}*|mensile|annuo|maandelijks|jaarlijks|miesięczn\p{L}*|roczn\p{L}*|thousands?|(?<!\d)k)(?!\p{L})/giu;
     /** The question with the unit that stands beside its box: "weeks" behind it, or "€" in front. Only for a pay or a time, which mean nothing without one. For a pay, words that I do not know go in too: then nobody takes it for a year in euros. */
-    function withUnit(el: Element, label: string): string {
+    function withUnit(el: Element, asked: string): string {
+      const { unit } = unitBeside(el);
+      const behindIt = (text: string) => asked.trim().replace(/(\s*[*\u2731])?$/, (star) => ` (${text})${star}`);
+      const label = unit && !asked.toLowerCase().includes(unit.toLowerCase().replace(/s$/, "")) ? behindIt(unit) : asked;
       const isPay = /salar|\bpay\b|\bctc\b|compensation|remuneration|\bwages?\b|\bpackage\b/i.test(label);
       if ((!isPay && !/\bnotice\b|\bto (?:start|join)\b/i.test(label)) || /: amount\W*$/i.test(label)) return label; // the lists beside an amount are questions of their own
       const words = (text: string): string[] => normalize(text).toLowerCase().match(/[€$£₹]|\p{L}+/gu) ?? [];
@@ -873,6 +912,13 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
       el.setAttribute("data-co-field", fid);
 
       if (tag === "select") {
+        // "Current Salary (INR)" says it already. The first of a list that nobody chose from is no answer.
+        const chosen = (el as HTMLSelectElement).selectedOptions[0];
+        if (otherHalf(el, "amount") && chosen?.value && (chosen.defaultSelected || (el as HTMLSelectElement).selectedIndex > 0)) {
+          el.removeAttribute("data-co-field");
+          n--;
+          continue;
+        }
         const options = choices(el);
         const selectRaw = labelFor(el);
         const selectLabel = title(selectRaw);
@@ -880,10 +926,21 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
         fields.push({ id: fid, type: (el as HTMLSelectElement).multiple ? "checkbox" : "select", label: selectLabel, required: requiredFor(selectRaw), options, nativeId, nativeName, dial_list: isDialList(el) });
         continue;
       }
-      const type = tag === "textarea" || rich(el) ? "textarea" : ["email", "tel", "url", "number", "date", "checkbox", "file", "password"].includes(itype) ? itype : "text";
+      // Nobody can type there. With words in it, it asks nothing. Without any, a calendar or a list opens.
+      const fixed = tag === "input" && (el as HTMLInputElement).readOnly && !["checkbox", "file"].includes(itype);
+      if (fixed && (el as HTMLInputElement).value.trim() && !tagged.has(el)) {
+        el.removeAttribute("data-co-field");
+        n--;
+        continue;
+      }
+      // Where the unit has a box of its own, or "₹" stands in front, this one takes only digits.
+      const bare = labelFor(el);
+      const whole = withUnit(el, bare);
+      const digits = itype === "text" && (unitBeside(el).unit || otherHalf(el, "currency") || (whole !== bare && /\([€$£₹]\)\W*$/.test(whole)));
+      const type = digits ? "number" : tag === "textarea" || rich(el) ? "textarea" : ["email", "tel", "url", "number", "date", "checkbox", "file", "password"].includes(itype) ? itype : "text";
       // pattern="[0-9]{10}" says it too
       const ml = Math.max((el as HTMLInputElement).maxLength, 0) || Number((el as HTMLInputElement).pattern?.match(/^\^?(?:\[0-9\]|\\d)\{(?:\d+,)?(\d+)\}\$?$/)?.[1]);
-      const labelRaw = type === "number" || type === "text" ? withUnit(el, labelFor(el)) : labelFor(el);
+      const labelRaw = type === "number" || type === "text" ? whole : bare;
       const label = title(labelRaw);
       fields.push({
         id: fid,
@@ -894,6 +951,8 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
         value: (el as HTMLInputElement).value || undefined,
         nativeId,
         nativeName,
+        ...(fixed && { picked: true }),
+        ...(type === "text" && /^\d{1,2}[ ./-](?:\p{L}{3,}|\d{1,2})[ ,./-]+\d{4}$|^(?=.*d)(?=.*m)(?=.*y)[dmy]{1,4}(?:[ ./-]+[dmy]{1,4}){2}$/iu.test((el as HTMLInputElement).placeholder.trim()) && { whole_day: true }),
         ...(["text", "tel"].includes(type) && dialBeside(el)),
       });
     }

@@ -233,6 +233,8 @@ function codeOf(name, home) {
 /** Every currency a text names. @param {string} text @param {string | null} home */
 const namedIn = (text, home) => new Set([...text.matchAll(ANY_SIGN)].filter(({ 0: name, index }) => !ALSO_A_WORD.test(name) || /\d[\s\u00a0]?$/.test(text.slice(0, index)) || /^[\s\u00a0]?\d/.test(text.slice(index + name.length))).map(([name]) => codeOf(name, home)).concat(/lakh|(?<![a-zà-öø-ɏ])lacs?(?![a-zà-öø-ɏ])|crore|(?<![a-zà-öø-ɏ])lp[am](?![a-zà-öø-ɏ])|\d\s?lp[am](?![a-zà-öø-ɏ])/i.test(text) ? lakhsIn(home) : []).filter(Boolean));
 /** The one currency a text names, or null. "CTC" is how India says it. @param {string} text @param {string | null} [home] */
+/** "Salary (in EUR or GBP)" names more than one, and this says whether theirs is none of them. */
+export const namesOthers = (text, home, currency) => { const all = namedIn(text, home); return all.size > 1 && !all.has(currency); };
 export const currencyIn = (text, home = null) => { const all = [...namedIn(text, home)]; return all.length === 1 ? /** @type {string} */ (all[0]) : !all.length && !home && /(?<![a-zà-öø-ɏ])ctc(?![a-zà-öø-ɏ])/i.test(text) ? "INR" : null; };
 
 /**

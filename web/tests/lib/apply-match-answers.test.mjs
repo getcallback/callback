@@ -133,6 +133,12 @@ test("a form for a job without an application of its own is filled in from the p
   assert.equal(rightToWork(field("Do you have the right to work here?"), { profile }).about, true);
 });
 
+test("their country is given however a form asks for it, and never for the country of a job", () => {
+  const ask = (label) => match([field(label)], { kit: null, profile })[label].value;
+  assert.deepEqual(["Country", "What country do you currently live in?", "Where are you currently located? Please state the country."].map(ask), Array(3).fill("Testland"));
+  assert.deepEqual(["What country do you want to work in?", "Which country is your visa for?"].map(ask), ["", ""]);
+});
+
 test("whether they need a visa is said only for a country they told me about", () => {
   const answer = (label, location) => matchFields({ fields: [field(label, { type: "radio", options: ["Yes", "No"], required: true })], kit, profile: { ...profile, location: { ...profile.location, ...location } } })[0];
   const abroad = { needs_sponsorship: true, needs_visa_in: ["Farland"] };
@@ -423,6 +429,7 @@ test("their notice goes in by the unit that the form asks for, and only where it
   const list = (days, unit, ...options) => ask(days, `Notice period (${unit})`, { type: "select", options });
   assert.deepEqual([list(30, "months", "None", "1", "2", "3"), list(30, "months", "None", "1 month", "2 months"), list(7, "weeks", "None", "1", "2", "4"), list(0, "months", "None", "Less than 2", "2 or more")], ["1", "1 month", "1", "None"], "and only a number does");
   assert.equal(ask(28, "Notice period (in weeks or months)", number), "Your notice is 28 days. They name more than one unit, and I cannot tell which one they want.");
+  assert.equal(ask(30, "What is your anticipated start date/notice period?"), "30 days");
   assert.equal(ask(30, "Notice period (days or weeks)"), "30 days", "with two of them the words say which one it is");
 });
 
@@ -433,6 +440,7 @@ test("a month's pay goes in only from a month's pay, and a figure only in the cu
   for (const [figure, label, currency] of [["€60,000", "Desired monthly gross"], ["€4,500 a month", "Expected annual salary in EUR"], ["€4,500 a month", "Expected salary"], ["€60,000", "Expected salary in USD"], ["₹45 lakh", "Expected monthly salary", "INR"], ["€60,000", "Annual salary in EUR"], ["€4,500 net a month", "Desired monthly gross"], ["€4,500 a month", "Desired monthly net"], ["€60,000", "Current monthly gross"]]) assert.equal(said(figure, label, currency), "", `${figure}, ${label}`);
   assert.equal(ask("€60,000", "Desired monthly gross").suggestion, "€60,000", "it stands beside the box");
   for (const label of ["Expected monthly salary (in lakhs)", "Expected monthly salary (in lakhs) (₹)", "Expected monthly salary"]) for (const over of [{ type: "number" }, {}]) assert.equal(ask("₹2 lakh a month", label, "INR", over).value, label === "Expected monthly salary" && !over.type ? "₹2 lakh a month" : "", `${label}: lakhs are counted by the year, and without a sign it can be either`);
+  assert.deepEqual([said("₹40 lakh", "Expected salary (gross, annual, in EUR or GBP)", "INR", {}), said("€60,000", "Expected salary (gross, annual, in EUR or GBP)", "EUR", {})], ["", "€60,000"], "theirs has to be one of those the form names");
   assert.equal(said("€60,000", "Expected salary: amount", "EUR", {}), "", "a list beside this box says the currency, and I do not choose in it");
 });
 

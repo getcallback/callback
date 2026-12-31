@@ -6,7 +6,7 @@ import { extractForm, type ApplyField, type ExtractedForm } from "./extract";
 import { parseGreenhouse, fetchGreenhouseSchema } from "./greenhouse";
 import { awake, spoke, statusBlock, dismissConsent, applyControls, isSignIn, tryApplyTrigger, blockedAfterAction, waitForBlankPopup, dropNewTabs, giveNewTabsBack, classifyEmpty, captchaWarning, multiStepInfo, readAnswers, verifyFill, type ApplyIssue } from "./diagnose";
 import { interpretForm } from "./agent-interpret";
-import { asksOfWork, whatFor } from "./apply-link.mjs";
+import { asksOfWork, SAYS_APPLY, whatFor } from "./apply-link.mjs";
 import { asksWho } from "./match-answers.mjs";
 import type { Ask } from "./types";
 import { armSubmitBlock, factsOf, handOver, releaseSubmitBlock, SUBMIT_WORDING } from "./drive-action.mjs";
@@ -153,6 +153,14 @@ function siteOf(url: string): string {
 const isOwn = (url: string, page: string) => !siteOf(url) || siteOf(url) === siteOf(page);
 /** The site a form is on, when it is neither the one of the post nor a job board I know: they decide whether it gets their details. */
 export const otherSite = async (form: string, post: string) => (isOwn(form, post) || (await isJobBoard(form)) ? null : new URL(form).hostname.replace(/^www\./, ""));
+
+/** Does its Apply lead to a job board? Then a name and an email on the post itself are for something else, such as "stay in touch" (G-Research). */
+async function appliesElsewhere(page: Page, form: ExtractedForm): Promise<boolean> {
+  if (isFor(form) === "job") return false;
+  // By what can be seen: the name for a screen reader can be only "Link opens in new tab".
+  const links = await page.locator("a[href]").filter({ hasText: SAYS_APPLY, visible: true }).evaluateAll((all) => all.map((el) => (el as HTMLAnchorElement).href)).catch(() => []);
+  return (await Promise.all(links.map(async (href) => !isOwn(href, page.url()) && (await isJobBoard(href))))).some(Boolean);
+}
 
 /** How sure it is that this is the form for the job. One of the page itself or of a job board comes before one of a site I do not know, such as an advertisement.
  *  Boxes on the page that do not say what they are for can be a message to the company, so a form for the job in a frame comes before those. */
@@ -387,7 +395,7 @@ export async function openSession(url: string, onPageOpen?: () => void): Promise
     if (moved) return moved;
     if (formHasPassword(form)) return abort("login-wall");
   }
-  if (!surelyApplicationForm(form)) {
+  if (!surelyApplicationForm(form) || (await appliesElsewhere(page, form))) {
     const trigger = await tryApplyTrigger(page, handoffHosts);
     // The Apply control points at a refused host. Close this window instead of following it.
     if (trigger && typeof trigger === "object" && "blocked" in trigger) {

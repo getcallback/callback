@@ -2,7 +2,7 @@
  * What they told me once, held against a question on a form: the office they would work from, their notice and the pay they want.
  * `value` is written the way this field takes it. Without one, `note` says in a few words why it is still theirs. Null when the question is about something else.
  */
-import { currencyIn, readPay } from "../money.mjs";
+import { currencyIn, namesOthers, readPay } from "../money.mjs";
 
 const words = (value) => (typeof value === "string" ? value.trim() : "");
 const COUNT = "\\d|one|two|three|four|five";
@@ -54,12 +54,12 @@ export function officeAnswer({ label }, profile, { place = "", company = "" } = 
 }
 
 /** The words that ask how long their notice is or when they can start, and nothing else: no buying out, no other job, no year alone. */
-const START_WORDS = "what is s your the a an my current currently official standard contractual total notice period duration length how long much many in of days weeks months day week month number require required requires do does you need give have to must with at from for and or if when soon can could would will be able start starting join joining date earliest possible available availability expected preferred ideal desired tentative approximate approximately please specify mention state enter provide share tell us our team company employer organization organisation role position job this new selected offered hired offer accepted earlier";
+const START_WORDS = "what is s your the a an my current currently official standard contractual total notice period duration length how long much many in of days weeks months day week month number require required requires do does you need give have to must with at from for and or if when soon can could would will be able start starting join joining date earliest possible available availability expected anticipated preferred ideal desired tentative approximate approximately please specify mention state enter provide share tell us our team company employer organization organisation role position job this new selected offered hired offer accepted earlier";
 /** Asked for a yes or no: "Do you have a notice period?" */
 const YES_OR_NO = /^\W*(?:are|can|could|do|does|has|have|is|will|would)\b/i;
 const plainly = (question) => !YES_OR_NO.test(question) && !othersIn(question, START_WORDS).length;
 export const asksNotice = (question) => /notice period/i.test(question) && plainly(question);
-const ASKS_START = /\b(?:how soon|when) (?:can|could|would) you (?:be able to )?(?:start|join)\b|\bearliest (?:possible )?(?:start|joining)\b|\bdate you can (?:start|join)\b|^\W*(?:start|joining) date\b|^\W*available to (?:start|join)\b/i;
+const ASKS_START = /\b(?:how (?:soon|early|quickly)|when) (?:(?:can|could|would) you|you (?:can|could|would)) (?:be able to )?(?:start|join)\b|\bearliest (?:possible )?(?:start|joining)\b|\bdate you can (?:start|join)\b|^\W*(?:start|joining) date\b|^\W*available to (?:start|join)\b/i;
 /** The day they started where they are now. */
 const ANOTHER_START = /\bcurrent|\bemployer\b/i;
 
@@ -135,7 +135,7 @@ function payFor({ label, type, options = [] }, said, home, wrote = false) {
   const pay = readPay(said, { home, own: true });
   if (per === "month" && (pay?.per !== per || options.length)) return null;
   const wants = currencyIn(label, home) ?? currencyIn(label); // the second knows that "CTC" is India's word
-  if (wants && pay && pay.currency !== wants) return null;
+  if (pay && (wants ? pay.currency !== wants : namesOthers(label, home, pay.currency))) return null;
   if (options.length) {
     // "$200,000+" is no place for ₹38 lakh, and neither is a "200k+" that may be dollars.
     const holds = options.filter((option) => { const range = readPay(option, { home, own: true }); return pay?.low && range?.low && range.currency === pay.currency && range.low <= pay.low && pay.low <= (range.open ? (pay.currency === "INR" && !(wants ?? currencyIn(option)) ? 0 : Infinity) : range.high); });

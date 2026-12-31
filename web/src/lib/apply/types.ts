@@ -18,7 +18,7 @@ export type ApplyQuestion = {
   caution?: string;
   /** The form cannot be filled without it. */
   must?: boolean;
-  by_hand?: "file" | "consent";
+  by_hand?: "file" | "consent" | "choose";
   /** The form takes the letter as a file here, and I have one. */
   letter?: "waiting" | "attached" | "refused";
   /** After filling: it is not in the form as shown here. */
