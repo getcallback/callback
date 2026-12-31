@@ -1,0 +1,47 @@
+<!doctype html>
+<title>Data Engineer at Tolva</title>
+<!-- As Keka builds it: the box for the CV says only what the site does with it, a unit stands beside its number in a box of its own,
+     a calendar takes no letters, and the site writes what it reads in the CV into the form. -->
+<style>.hide { display: none } .row { display: flex }</style>
+<form action="/submitted" method="post">
+  <div id="drop"><span><a>Upload resume</a><span>*</span></span><div><p>This will fill in the fields below. 10MB max file size (.doc, .pdf).</p></div>
+    <input type="file" id="resume-upload" data-field-identifier="resume" name=""></div>
+  <div><label for="firstName">First Name <span>*</span></label><input type="text" id="firstName" name="firstName" required></div>
+  <div><label for="lastName">Last Name <span>*</span></label><input type="text" id="lastName" name="lastName" required></div>
+  <div><label for="email">Email <span>*</span></label><input type="email" id="email" name="email" required></div>
+  <div><div><label> Additional Documents </label><div class="row"><a><p>Add attachment</p><p>10MB max size</p><input type="file" hidden name=""></a></div></div></div>
+  <div><p>Portfolio, 10MB max</p><input type="file" name="resume_2"></div>
+  <div><label for="dateOfBirth">Date of Birth <span>*</span></label><div><input type="text" readonly id="dateOfBirth" name="fields.dateOfBirth.answer" required></div></div>
+  <div><label for="workExperience">Experience <span>*</span></label><div class="row">
+    <div><div class="row"><div><input type="text" id="workExperience" name="workExperience.years" required></div><div><div><input value="Years" readonly></div></div></div></div>
+    <div><div class="row"><div><select name="workExperience.months" required><option value="0">0</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option><option value="11">11</option></select></div><div><div><input value="Months" readonly></div></div></div></div></div></div>
+  <div><label for="currentSalary">Current Salary <span>*</span></label><div class="row"><div><select name="currentSalary.currency" id="currentSalary.currency"><option></option><option value="EUR">EUR</option><option value="INR" selected>INR</option><option value="USD">USD</option></select></div><div><input type="text" name="currentSalary.amount" id="currentSalary" required></div></div></div>
+  <div><label for="expectedSalary">Expected Salary <span>*</span></label><div class="row"><div><input name="expectedSalary.currency" id="expectedSalary.currency" value="INR" readonly></div><div><input type="text" name="expectedSalary.amount" id="expectedSalary" required></div></div></div>
+  <div><label for="lastSalary">Last Salary</label><div class="row"><div><select name="lastSalary.currency"><option value="AED">AED</option><option value="INR">INR</option></select></div><div><input type="text" name="lastSalary.amount" id="lastSalary"></div></div></div>
+  <div><label for="availability">Available To Join (in days) <span>*</span></label><input type="number" step="1" id="availability" name="fields.availability.answer" required></div>
+  <div><label for="currentLocation">Current Location <span>*</span></label><input type="text" id="currentLocation" name="fields.currentLocation.answer" required></div>
+  <div><label>Experience Details</label><div>
+    <div><label for="companyName">Company Name</label><input type="text" name="ExperienceDetails[0].companyName" placeholder="Tolva"></div>
+    <div><label for="designation">Designation</label><input type="text" name="ExperienceDetails[0].designation"></div>
+    <div><input type="checkbox" name="ExperienceDetails[0].isCurrentlyWorking" id="now_0"><label for="now_0">Currently working here</label></div>
+    <div><label for="dateOfJoining">Date of Joining</label><div><input type="text" readonly name="ExperienceDetails[0].dateOfJoining" placeholder="16 June 2014"></div></div>
+    <div><label for="dateOfRelieving">Date of Relieving</label><div><input type="text" readonly name="ExperienceDetails[0].dateOfRelieving" placeholder="16 July 2018"></div></div>
+    <div><label for="location">Location</label><input type="text" name="ExperienceDetails[0].location"></div></div></div>
+  <div><label>Education Details</label><div>
+    <div><label for="degree">Course</label><input type="text" name="EducationDetails[0].degree"></div>
+    <div><label for="branch">Branch/ Specialization</label><input type="text" name="EducationDetails[0].branch"></div>
+    <div><label for="dateOfJoining">Start of Course</label><div><input type="text" readonly name="EducationDetails[0].dateOfJoining" placeholder="16 June 2014"></div></div>
+    <div><label for="dateOfCompletion">End of Course</label><div><input type="text" name="EducationDetails[0].dateOfCompletion" placeholder="16 July 2018"></div></div>
+    <div><label for="university">University/ College</label><input type="text" name="EducationDetails[0].university"></div>
+    <div><label for="location">Location</label><input type="text" name="EducationDetails[0].location"></div></div></div>
+  <div><label for="q0">Last/ Current Employer</label><input type="text" id="q0" name="q0"></div>
+  <div><label for="q1">How soon you can join if selected? <span>*</span></label><input type="text" id="q1" name="q1" required></div>
+  <div><input type="checkbox" name="consent" id="consent" value="1"><label for="consent">By applying, you hereby accept the data processing terms</label></div>
+  <button type="submit">Submit application</button>
+</form>
+<script>
+  const box = (name) => document.querySelector(`[name="${name}"]`);
+  document.querySelector("#resume-upload").addEventListener("change", () => setTimeout(() => { box("firstName").value = "TARA"; box("workExperience.years").value = "11"; }, 150));
+  box("workExperience.years").addEventListener("input", ({ target }) => { target.value = target.value.replace(/[^0-9]/g, ""); });
+  for (const name of ["currentSalary.amount", "expectedSalary.amount"]) box(name).addEventListener("input", ({ target }) => { target.value = target.value.replace(/[^\d,.]/, "").replace(/\B(?=(\d{2})*\d{3}$)/g, ","); });
+</script>

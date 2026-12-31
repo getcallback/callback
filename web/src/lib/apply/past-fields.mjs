@@ -16,11 +16,11 @@ export const questionKey = (text) => String(text ?? "").normalize("NFC").toLower
 export const monthName = (month) => new Date(Date.UTC(2000, month - 1)).toLocaleDateString("en", { month: "long", timeZone: "UTC" });
 export const twoDigits = (month) => String(month).padStart(2, "0");
 
-const FROM = /^(?:start(?:ed|ing)?|from)(?: date)?(?: (?:month|year|mm yyyy))?$|^(?:month|year|date) (?:started|from)$/;
-const TO = /^(?:end(?:ed)?|to|until|left)(?: date)?(?: (?:month|year|mm yyyy))?$|^(?:month|year|date) (?:ended|left|to)$/;
+const FROM = /^(?:start(?:ed|ing)?|from)(?: date)?(?: (?:month|year|mm yyyy))?$|^(?:month|year|date) (?:started|from)$|^(?:date of joining|joining date|start of course)$/;
+const TO = /^(?:end(?:ed)?|to|until|left)(?: date)?(?: (?:month|year|mm yyyy))?$|^(?:month|year|date) (?:ended|left|to)$|^(?:date of (?:relieving|leaving)|relieving date|end of course)$/;
 const PARTS = {
   jobs: {
-    title: /^(?:job|position|role)(?: title)?$|^title$/,
+    title: /^(?:job|position|role)(?: title)?$|^(?:title|designation)$/,
     company: /^(?:company|employer|organi[sz]ation)(?: name)?$/,
     place: /^(?:job |work |office )?(?:location|city)$/,
     from: FROM, to: TO,
@@ -29,8 +29,8 @@ const PARTS = {
   },
   schools: {
     school: /^(?:school|college|university|institution|institute)(?: (?:or )?(?:university|college|institution))?(?: name)?$/,
-    degree: /^(?:degree|qualification)(?: (?:type|name|obtained|earned))?$/,
-    subject: /^(?:field of study|major|discipline|subject|area of study|course of study|specialization|specialisation)$/,
+    degree: /^(?:degree|qualification)(?: (?:type|name|obtained|earned))?$|^course$/,
+    subject: /^(?:field of study|major|discipline|subject|area of study|course of study|(?:branch )?speciali[sz]ation|branch)$/,
     result: /^(?:c?gpa|grade|overall result)(?: gpa)?$/,
     from: FROM, to: new RegExp(`${TO.source}|^(?:expected )?graduation(?: (?:date|year|month))?$|^(?:year|date) of (?:graduation|passing|completion)$`),
   },
@@ -61,13 +61,15 @@ function blocksOf(fields) {
     } else between(block);
     block.fields.push({ field, key, part });
   }
-  for (const one of blocks) one.fields.push(...one.where.filter(({ key }) => blocks.some((other) => other !== one && other.kind === one.kind && other.fields.some((field) => field.key === key))));
+  // "EducationDetails[0].location" says itself that it is of the school that "EducationDetails[0].degree" is of.
+  const row = ({ field }) => field.nativeName?.match(/^.+\[\d+\]/)?.[0];
+  for (const one of blocks) one.fields.push(...one.where.filter((last) => (row(last) && row(last) === row(one.fields[0])) || blocks.some((other) => other !== one && other.kind === one.kind && other.fields.some((field) => field.key === last.key))));
   // "Position" and "Start date" alone are the job they apply for, and when they could start.
   return blocks.filter(({ kind, fields: own }) => (kind === "schools" || own.some(({ part }) => ["company", "to", "now", "did"].includes(part))) && own.some(({ part }) => (kind === "jobs" ? ["from", "to", "now", "did"] : ["subject", "from", "to", "result"]).includes(part)) || (kind === "schools" && own.length > 1));
 }
 
 /** A day of theirs as this field takes it. Without a value, `note` says what the CV has. */
-function day({ type, options = [] }, key, at) {
+function day({ type, options = [], whole_day: wants }, key, at) {
   if (!at) return {};
   const whole = at.month ? `${monthName(at.month)} ${at.year}` : String(at.year);
   if (/\byear\b|^graduation$/.test(key)) return { value: String(at.year) };
@@ -77,7 +79,7 @@ function day({ type, options = [] }, key, at) {
     const listed = options.find((option) => { const said = option.toLowerCase(); return said.includes(name) || said === short || Number(said) === at.month; });
     return options.length ? { value: listed, note: `Your CV says ${whole}.` } : { value: type === "select" ? monthName(at.month) : type === "number" ? String(at.month) : twoDigits(at.month) };
   }
-  if (type === "date") return { note: `Your CV says ${whole}, and the form wants a day too.` };
+  if (type === "date" || wants) return { note: `Your CV says ${whole}, and the form wants a day too.` };
   return { value: /\bmm yyyy$/.test(key) && at.month ? `${twoDigits(at.month)}/${at.year}` : whole };
 }
 
@@ -93,21 +95,37 @@ function lines({ type, maxLength = Infinity }, did) {
   return text ? { value: text } : did.length ? { note: `${maxLength} characters here, and your CV says more.` } : {};
 }
 
-const NOW = /^(?:your )?(?:current|present|most recent|latest)(?: (?:or|and) (?:most recent|last|previous))? (?:(company|employer|organi[sz]ation)(?: name)?|(?:job |role )?(?:title|role|position|designation))$/;
+const NOW = /^(?:your )?(?:(?:current|present|most recent|latest)(?: (?:(?:or|and) )?(?:most recent|last|previous))?|last (?:(?:or|and) )?(?:current|present)) (?:(company|employer|organi[sz]ation)(?: name)?|(?:job |role )?(?:title|role|position|designation))$/;
+
+const HIGHEST = /^(?:what (?:is|s) )?(?:your |the )?highest (?:(?:level|degree) of )?(?:(?:educational?|academic) )?(?:qualification|degree|education)(?: (?:level|held|obtained|earned|attained|completed|achieved)| you (?:have |ve )?(?:held|obtained|earned|attained|completed|achieved))?$|^level of education$/;
+/** In a survey about who they are, "Decline to self-identify" stands beside the degrees, and that is theirs to answer. */
+const SURVEY = /\b(?:decline|(?:prefer|rather|choose) not|self[- ]?identify)\b/i;
+const LEVELS = [/\b(?:ph\.? ?d|doctor)/i, /\b(?:master|m\.? ?(?:tech|sc|eng|e|com|ca|ba|a|s)\b)/i, /\b(?:bachelor|b\.? ?(?:tech|sc|eng|e|com|ca|ba|a|s)\b)/i];
+const levelOf = (text) => LEVELS.findIndex((level) => level.test(text));
+/** The school of their highest degree, among those they finished. Null when a degree is of a kind I cannot place beside another. @param {Past["schools"]} schools */
+function highest(schools, today = new Date()) {
+  const held = schools.filter(({ degree, now, to }) => degree && !now && !(to && new Date(to.year, (to.month ?? 1) - 1) > today));
+  return held.length < 2 ? held[0] : held.some(({ degree }) => levelOf(degree) < 0) ? null : held.sort((a, b) => levelOf(a.degree) - levelOf(b.degree))[0];
+}
 
 /**
- * @param {{ id: string, label: string, type: string, options?: string[], maxLength?: number }[]} fields @param {Past | null} past @param {Used} [used] what earlier pages of the form have
+ * @param {{ id: string, label: string, type: string, options?: string[], maxLength?: number, nativeName?: string, whole_day?: boolean }[]} fields @param {Past | null} past @param {Used} [used] what earlier pages of the form have
  * @returns {{ answers: Map<string, { value?: string, note?: string, blank?: boolean }>, used: Used }} `blank`: it is right to leave it empty
  */
 export function pastAnswers(fields, past, used = { jobs: 0, schools: 0 }) {
   const answers = new Map();
   const after = { ...used };
   if (!past) return { answers, used: after };
+  const top = highest(past.schools);
   for (const field of fields) {
     const key = questionKey(field.label);
     const [asked, company] = key.match(NOW) ?? [];
     const job = asked && (past.jobs.find((one) => one.now) ?? (/recent|latest|last|previous/.test(key) ? past.jobs[0] : null));
     if (job && field.type !== "checkbox") answers.set(field.id, { value: company ? job.company : job.title });
+    if (top && HIGHEST.test(key) && !field.options?.some((option) => SURVEY.test(option))) {
+      const same = (field.options ?? []).filter((option) => levelOf(option) >= 0 && levelOf(option) === levelOf(top.degree));
+      answers.set(field.id, { value: same.length === 1 ? same[0] : top.degree });
+    } else if (top && PARTS.schools.school.test(key) && fields.some(({ label }) => HIGHEST.test(questionKey(label)))) answers.set(field.id, { value: top.school });
     if (/^(?:your |key |technical )?skills$/.test(key) && past.skills) answers.set(field.id, { value: past.skills });
   }
   for (const { kind, fields: own } of blocksOf(fields)) {

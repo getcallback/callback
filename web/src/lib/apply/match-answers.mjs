@@ -62,7 +62,7 @@ const ASKS = {
   phone: new RegExp(`^${YOUR}(?:(?:contact|mobile|cell|primary|best|preferred) )?(?:phone|mobile|telephone|cell(?:phone)?)(?: phone)?(?: (?:number|no|nr))?(?: (?:(?:with|incl(?:uding)?) )?(?:country|dial(?:l?ing)?) code)?$|^contact (?:number|no)$|^(?:best |phone |mobile |contact )*number (?:where )?(?:we can |to )?(?:call|reach|contact) you(?: (?:on|at))?$|^best number to (?:call|reach)$|^(?:you can )?call me (?:on|at)$|^${YOUR}(?:tel|telefon|handy|mobil|ruf|telefoon|mobiel|gsm)(?: ?(?:nummer|telefon|nr|no|mobil)){0,2}$|^(?:mobiel nummer|mobiele telefoon)$|^(?:(?:numéro|número|numero|n) d[ei] )?(?:téléphone|teléfono|telefone|telefono)(?: (?:portable|mobile|móvil|celular|de conta[ct]to))?$|^(?:portable|móvil|celular|telemóvel|cellulare)$`),
   location: /^(?:your )?(?:current )?location(?: city| city country)?$|^where (?:are you|do you) (?:currently )?(?:based|located|live)$|^(?:current )?city (?:and )?country$|^(?:aktueller )?(?:standort|wohnort)$|^lieu de résidence$|^ubicación(?: actual)?$|^localização(?: atual)?$/,
   city: /^(?:your |current )?(?:city|town|town (?:or )?city|city (?:or )?town)$|^(?:what|which) city (?:are you|do you) (?:currently |now )?(?:based|located|live)(?: in)?(?: now| currently| today)?$|^(?:stadt|ort|ville|ciudad|cidade|stad|woonplaats|città)$/,
-  country: /^(?:your |current )?country(?: of residence| (?:or )?region)?$|^(?:land|pays|país|paese)(?: (?:de|di) (?:résidence|residencia|residência|residenza))?$/,
+  country: /^(?:your |current )?country(?: of residence| (?:or )?region)?$|^(?:in )?(?:what|which) country (?:are you|do you) (?:currently |now )?(?:based|located|live|living|reside|residing)(?: in)?(?: now| currently| today)?$|^where (?:are you|do you) (?:currently |now )?(?:based|located|live)(?: in)? please (?:state|specify|name|enter|provide|mention) (?:the |your )?country$|^(?:land|pays|país|paese)(?: (?:de|di) (?:résidence|residencia|residência|residenza))?$/,
 };
 /** "Name" beside "Vorname" asks for the last name, and "Nombre" beside "Apellidos" for the first. WordPress says only "First" and "Last". */
 const HALF = [[/^first$/, /^last$/, ASKS.first, "first name"], [/^last$/, /^first$/, ASKS.last, "last name"], [/^(?:name|nom|naam)$/, /^(?:vornamen?|prénoms?|prenoms?|voorna(?:am|men))$/, ASKS.last, "last name"], [/^(?:nombres?|nome)$/, /^(?:apellidos?|sobrenome|cognome|apelido)$/, ASKS.first, "first name"]];
@@ -263,6 +263,18 @@ function whyTheirs(field, category) {
 
 const asksPay = (text) => (sensitiveCategory(text) === "salary" || /\bwages?\b/i.test(text)) && !asksPresentPay(text);
 
+const HALF_OF_YEARS = /^(.*?)\W*\((?:in )?(year|month)s?\)\W*$/i;
+/** Years in one box and months in the next are one answer: 5.5 is five years and six months. Null for any other question. */
+function yearsAndMonths(field, fields, profile) {
+  const half = ({ label }) => label.match(HALF_OF_YEARS) ?? [];
+  const [, about, unit] = half(field);
+  if (!unit || !fields.some((one) => half(one)[1] === about && half(one)[2].toLowerCase() !== unit.toLowerCase())) return null;
+  const whole = { type: "text", label: `${about} (years)` };
+  const years = classifyApplyQuestion(whole) === "years" ? statedAnswer("years", whole, profile) : null;
+  const months = Math.round(Number(years) * 12);
+  return years === null ? null : String(/year/i.test(unit) ? Math.floor(months / 12) : months % 12);
+}
+
 /** What the post says about where the job is. */
 const placeOf = (kit) => [kit?.evaluation?.where?.quote, kit?.evaluation?.role?.place, ...kit?.evaluation?.where?.countries ?? []].filter(Boolean).join(". ");
 
@@ -300,6 +312,9 @@ export function matchFields({ fields: read, kit, profile, asks = null, history =
   const [can, needed] = [profile?.location?.authorized_in ?? [], profile?.location?.needs_visa_in ?? []];
   // A permit tied to one employer stands in both lists, and it is one country.
   const beside = [...new Set([...can, ...needed])].filter((place) => fields.some((field) => RIGHT_TO_WORK.test(classifyApplyQuestion(field) ?? "") && (namesPlace(field.label, place) || namesPlace(spelled(field.label), place))));
+  // A calendar takes no letters, so what I know goes beside it. What is right to leave empty is no work.
+  const picked = new Set(fields.filter((field) => field.picked).map(({ id }) => id));
+  const byHand = (q) => (!picked.has(q.id) || q.by_hand || (q.from && !q.value) ? q : { ...q, value: "", from: null, yours: true, by_hand: "choose", note: q.value || q.suggestion ? `${q.from === "cv" ? "Your CV says" : "I have"} “${q.value || q.suggestion}”.` : q.note });
   return fields.filter((field) => !(field.type === "file" && isResumeLabel(field.label))).map((field) => {
     const { id, type, label, required, options = [], maxLength } = field;
     const question = { id, type, label: label || (type === "file" ? "A file with no name" : "A question I could not read"), required: Boolean(required), options, maxLength, value: "", from: null, yours: true, ...(others.has(id) && { another: true }) };
@@ -330,7 +345,7 @@ export function matchFields({ fields: read, kit, profile, asks = null, history =
       : asksPay(label) ? payAnswer(field, profile, { answers: answers.filter((a) => asksPay(a.question)), asks })
       : visa ? visaAnswer(category, asksFor, profile, { ...kit, beside }) : officeAnswer(field, profile, { place: placeOf(kit), company: kit?.company }) ?? noticeAnswer(asksFor, profile, today) ?? homeAnswer(field, city, home);
     const once = abroad && told ? abroad.back(told) : told;
-    const said = once ? once.value : category && !/^(?:salary|start-date)$/.test(category) ? statedAnswer(category, field, profile) : null;
+    const said = once ? once.value : yearsAndMonths(field, fields, profile) ?? (category && !/^(?:salary|start-date)$/.test(category) ? statedAnswer(category, field, profile) : null);
     const stated = fitted(field, said);
     const isLetter = isLetterLabel(label);
     const draft = saved?.answer || (isLetter ? fullLetter(kit, profile) : "");
@@ -357,7 +372,7 @@ export function matchFields({ fields: read, kit, profile, asks = null, history =
     }
     const fact = fitted(field, known);
     return fact ? answered(fact, "profile") : question;
-  });
+  }).map(byHand);
 }
 
 /**

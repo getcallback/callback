@@ -33,6 +33,20 @@ test("a job they told me they left is not where they work now, whatever the CV s
   assert.deepEqual([...answers.values()].map(({ value, note }) => value ?? note), ["Farco", "No", "You told me that you left, and your CV does not say when."]);
 });
 
+test("their highest degree is one they finished, and of a kind I can place", () => {
+  const [bachelor] = past.schools;
+  const school = (degree, more = {}) => ({ ...bachelor, school: `${degree} School`, degree, ...more });
+  const asked = fields("Highest Qualification Held *", { label: "Highest level of education", type: "select", options: ["High school", "Bachelor’s degree", "Master’s degree", "PhD"] }, "College/ University Name");
+  const answered = (...schools) => [...pastAnswers(asked, { ...past, schools }).answers.values()].map(({ value }) => value);
+  assert.deepEqual(answered(bachelor), ["BSc", "Bachelor’s degree", "Example Institute"]);
+  assert.deepEqual(answered(bachelor, school("M.Tech")), ["M.Tech", "Master’s degree", "M.Tech School"]);
+  assert.deepEqual(answered(school("MBA", { now: true }), school("PhD", { to: { year: 2999, month: null } }), bachelor), ["BSc", "Bachelor’s degree", "Example Institute"], "one they are still at is not held");
+  assert.deepEqual(answered(bachelor, school("Diploma in Design")), [], "nobody can say which is higher");
+  assert.deepEqual(said(fields("College/ University Name")), [undefined], "which one, the form does not say");
+  const survey = { label: "What is your highest level of education completed?", type: "radio", options: ["BSc or BA", "Advanced degree", "Decline to self-identify"] };
+  assert.deepEqual(said(fields(survey, { ...survey, options: survey.options.slice(0, 2) })), [undefined, "BSc or BA"], "a survey about who they are stays theirs");
+});
+
 test("the same words about something else are left alone", () => {
   assert.deepEqual(said(fields("Referee name", "Company", "Title", "Email")), Array(4).fill(undefined), "a referee has a company too");
   assert.deepEqual(said(fields("Start date", "Location", "Current company", "Skills")), [undefined, undefined, "Farco", "Python, Docker"]);
