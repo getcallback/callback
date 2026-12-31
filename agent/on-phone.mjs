@@ -34,13 +34,25 @@ const OTHER_PAY = /\b(?:ctc|total|package|bonus|variable|stock|shares|options|es
 /** What a letter has words on, beside pay and days. */
 const LETTER = /\b(?:clause|contract|letter|remove\w*|take out|notice|probation|relocat\w*|visa|title|(?:paid )?leave|holidays?)\b/i;
 const NO = /\b(?:cannot|can not|will not|no longer|not possible|refuse\w*)\b/i;
-/** The new fixed pay for a year in their own words, or null when it is not plain. "3 lakh more" is a rise and no new pay, so an amount far under the letter's is none. shortcut: such a rise is shown in words, without a sum, until code adds it up. */
+/** The new fixed pay for a year in their own words, or null when it is not plain. "3 lakh more" is a rise and no new pay, so an amount far under the letter's is none here. */
 function fixedIn({ says, quote }, was, currency) {
   if (!FIXED.test(`${says} ${quote}`) || !was) return null;
   const amounts = (text) => [...new Set(moneyIn(text).filter((one) => !one.currency || one.currency === currency).flatMap(({ could, low, high }) => [...could, low, high]).filter((amount) => amount !== was && amount >= was * 0.7 && amount <= was * 3))];
   const near = amounts(quote.split(/[,;.](?=\s)|\band\b/).filter((part) => FIXED.test(part)).join('; '));
   const all = near.length || OTHER_PAY.test(`${says} ${quote}`) ? near : amounts(quote);
   return all.length === 1 ? all[0] : null;
+}
+
+const MORE = /\b(?:more|extra|additional|another|on top|up by|goes? up|higher|add\w*|increas\w*|rais\w*)\b/i;
+/** Not agreed, or not for a year. */
+const NOT_SO = /\b(?:may|maybe|perhaps|might|could|would|try|tries|ask\w*|up to|around|about|not|no|less|lower|month\w*|week\w*)\b/i;
+/** The fixed pay with the rise they told, such as "3 lakh more fixed" on top of the letter's, or null when the words leave anything open. */
+function raisedIn({ says, quote }, was, currency) {
+  const all = `${says} ${quote}`;
+  if (!was || !FIXED.test(all) || !MORE.test(all) || NOT_SO.test(all) || NO.test(all) || OTHER_PAY.test(all)) return null;
+  const sums = moneyIn(quote);
+  const [{ low, high, could, currency: theirs } = {}] = sums;
+  return sums.length === 1 && low === high && could.length === 1 && (!theirs || theirs === currency) && low < was * 0.7 ? was + low : null;
 }
 
 /** The offer as it would be in writing: with that fixed pay, and that first day. */
@@ -67,7 +79,10 @@ export function onPhone(offer, replies = [], figures) {
   const read = (of) => { for (const fact of facts) { const found = of(fact); if (found) return found; } return null; };
   const used = new Set();
   const using = (of) => (fact) => { const found = of(fact); if (found) used.add(fact); return found; };
-  const fixed = read(using((fact) => (fact.about === 'pay' ? fixedIn(fact, letter.fixed, letter.currency) : null)));
+  const pay = (of) => (fact) => (fact.about === 'pay' ? of(fact, letter.fixed, letter.currency) : null);
+  // Two different rises can be one on top of the other, or the second in place of the first, so they stay in words.
+  const oneRise = new Set(facts.map(pay(raisedIn)).filter(Boolean)).size === 1;
+  const fixed = read(using(pay(fixedIn))) ?? (oneRise ? read(using(pay(raisedIn))) : null);
   const start = read(using(({ says, quote, from }) => (/\b(?:start\w*|join(?:ing)?|begin|first day)\b(?! bonus)/i.test(`${says} ${quote}`) ? daysNamed(quote, from)[0] ?? daysNamed(says, from)[0] : null)));
   const office = read(using(({ quote, says }) => { const { office: days } = weekIn(quote); return days ?? weekIn(says).office; }));
   // A figure the letter does not have, or a change to its words. "They cannot go higher" changes nothing.
