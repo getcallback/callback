@@ -8,7 +8,7 @@ import { toWriters } from './before.mjs';
 import { untrue } from './claims.mjs';
 import { askClaude } from './claude.mjs';
 import { sameCompany, whoHires } from './companies.mjs';
-import { formQuestions } from './form.mjs';
+import { formQuestions, pastOf } from './form.mjs';
 import { bannedPhrase, employerLinks, flat, foreignLines, historyLines, isBlank, leakedPay, plainPauses, problems, repeatedRun, tooWordy, within } from './grounding.mjs';
 import { pageText } from './cv-text.mjs';
 import { allKits, cvOf, openAnswers, sameQuestion, saveKit } from './kits.mjs';
@@ -17,13 +17,14 @@ import { choiceWithoutProof, claimsWithoutProof } from './letter.mjs';
 import { marketRules } from './market.mjs';
 import { firstName } from './network.mjs';
 import { paidIn } from './pay-range.mjs';
-import { forbiddenPhrases, neverSay, noticeWords, privatePay, readProfile, theirPay, underMinimum, voice } from './person.mjs';
+import { approvedCv, forbiddenPhrases, neverSay, noticeWords, privatePay, readProfile, theirPay, underMinimum, voice } from './person.mjs';
 import { tellable } from './research.mjs';
 import { shape } from './schema.mjs';
 import { letterWithPermit, permitTold, permitWords } from './sponsor.mjs';
 import { aboutThem, didThere, theirWords, wishes } from './told.mjs';
 import { AI_IS_THEIRS, isAboutAiHere, isAiDirectedField } from '../web/src/lib/apply/ai-directed-field.mjs';
 import { rightToWork } from '../web/src/lib/apply/match-answers.mjs';
+import { jobAsked } from '../web/src/lib/apply/past-fields.mjs';
 import { aboutPay, asksAddress, asksPresentPay, sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { whoReads } from '../web/src/lib/apply/where-to-write.mjs';
 import { readPay } from '../web/src/lib/money.mjs';
@@ -167,6 +168,9 @@ function mine({ question, options, under }, { evaluation, company, said = '' }) 
   if (now || (note && sensitiveCategory(question) === 'salary')) return { answer: '', needs_you: true, ...(note && (!now || /expect|desire/i.test(question)) && { note }) };
   // So is how often they would come in, until they told me.
   if (ASKS_DAYS.test(question) && !GIVES_DAYS.test(`${theirWords(aboutThem())}\n${said}`)) return { answer: '', needs_you: true };
+  // Where they work is a name on a form, and Claude makes a paragraph of it.
+  const job = !options?.length && jobAsked(question, pastOf(approvedCv() ?? {}, readProfile()).jobs);
+  if (job) return { answer: job, needs_you: false };
   // They told me where they may work. What they did not tell is theirs to say, whatever was written here.
   const permit = rightToWork({ label: question, options }, { profile: readProfile(), kit: { evaluation, company } });
   return permit.about ? { answer: permit.answer ?? '', needs_you: permit.answer === null, ...(permit.answer === null && permit.note && { note: permit.note }) } : null;

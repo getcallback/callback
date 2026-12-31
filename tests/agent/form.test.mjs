@@ -40,6 +40,19 @@ test('the small text under a question is read, cleaned like a post, and is no pr
   assert.deepEqual(answers.map((a) => [a.answer, a.needs_you]), [['I like it.', false], ['', true], ['', true]]);
 });
 
+test('a form that asks where they work gets the name from their CV, whatever Claude writes there', async (t) => {
+  const { writeAnswers } = await import('../../agent/application.mjs');
+  const root = mkdtempSync(path.join(tmpdir(), 'cb-where-'));
+  const before = process.env.CALLBACK_ROOT;
+  process.env.CALLBACK_ROOT = root;
+  t.after(() => { rmSync(root, { recursive: true, force: true }); if (before === undefined) delete process.env.CALLBACK_ROOT; else process.env.CALLBACK_ROOT = before; });
+  mkdirSync(path.join(root, 'data'));
+  writeFileSync(path.join(root, 'data', 'cv-approved.json'), JSON.stringify({ name: 'Tara Quill', experience: [{ role: 'Engineer', company: 'Kitebird Labs', dates: 'Mar 2024 - Now', bullets: ['Built a search'] }] }));
+  const questions = ['Where have you most recently worked?', 'Why us?'].map((question) => ({ question, options: [] }));
+  const answers = await writeAnswers({ kit: { company: 'Acme', title: 'Engineer', evaluation: { needs: [], gaps: [], strengths: [] } }, post: '', questions, ask: async () => ({ answers: questions.map(() => ({ question: 'x', answer: 'At Kitebird Labs, where I built it all.', needs_you: false })) }) });
+  assert.deepEqual(answers.map((a) => a.answer), ['Kitebird Labs', 'At Kitebird Labs, where I built it all.']);
+});
+
 test('the writer is told when a form has no place for a letter', async () => {
   const { writeApplication } = await import('../../agent/application.mjs');
   const form = (...titles) => ({ data: { jobPosting: { applicationForm: { sections: [{ fieldEntries: titles.map((title) => ({ field: { title, type: title === 'Why us?' ? 'LongText' : 'File' } })) }] } } } });
