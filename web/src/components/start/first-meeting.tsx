@@ -190,7 +190,7 @@ export function FirstMeeting({ initial, claude, copies, rounds }: { /** The kind
   const anew = (way: "file" | "tell") => go(view.told ? "tell" : way);
   // Their own page as they gave it, for as long as this window has it. After that, what I read in it.
   const sheet = (
-    <Desk under={`${view.told ? "Your first CV" : view.file ?? "What you pasted"}, saved on this computer`}>
+    <Desk under={`${view.told ? "Your first CV" : view.file ?? (view.intro ? "The CV I work from" : "What you pasted")}, saved on this computer`}>
       {paper !== null ? <Picture src={paper || null} label="Your CV" /> : <Text>{view.cv ? asRead(view.cv.markdown) : ""}</Text>}
     </Desk>
   );

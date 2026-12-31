@@ -31,7 +31,7 @@ An interviewer can ask about any line, so each is compared with their history be
 
 ## Open with what changed
 
-People write down their duties and leave the result at the end, or out. The reader sees the first words of each line, so put there what is different because of this person, then how they did it. Each line is one piece of work told whole, in the form that recruiters teach: accomplished X, as measured by Y, by doing Z. X is what changed or what now exists, Y is the figure or the people who use it, and Z is how they did it, which makes the other two believed. When their history gives only two of the three, the line has those two.
+People write down their duties and leave the result at the end, or out. The reader sees the first words of each line, so put there what is different because of this person, then how they did it. Each line is one piece of work told whole, in the form that recruiters teach: accomplished X, as measured by Y, by doing Z. X is what changed or what now exists, Y is the figure or the people who use it, and Z is how they did it, which makes the other two believed. Z keeps its verbs: "by splitting the table by month and adding two indexes". "With the table split by month and two indexes" hides that they did it. When their history gives only two of the three, the line has those two.
 
 A figure alone does not say whether it is good. Beside it goes what their history gives to judge it by: what it was before, how large the thing is, what others got, or out of how many. "91% recall" is a number, and "91% recall against 84% for the older tool, over 40,000 records" is a result.
 

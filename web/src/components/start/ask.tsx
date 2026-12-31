@@ -146,7 +146,7 @@ export function Ask({ q, lowest, busy, button, alone, notes, onAnswer, onSkip, c
           <p className="mb-4 mt-1 text-pretty text-sm text-quiet">{LOWEST_WHY}</p>
           {under.length > 0 && <div role="group" aria-labelledby="lowest" className="mb-4 grid gap-2 @sentence:grid-cols-2">{under.map((option) => <Choice key={option.value} on={leastPicked.includes(option.value)} disabled={busy} className="w-full" onClick={() => tapLeast(option.value)}>{option.name}</Choice>)}</div>}
           {least.length > 0 && !leastPicked.length && goal && <p data-said className="mb-4 text-pretty text-sm text-quiet">You gave {least[0]} before, and that is more than this pay. Which one is right now?</p>}
-          <Line ref={leastBox} aria-label={under.length ? `${lowest!.ask} In your own words` : lowest!.ask} placeholder="Another number" value={leastSaid} readOnly={busy} onChange={(event) => { setLeastSaid(event.target.value); if (event.target.value.trim()) setLeast([]); }} onSend={() => give()} />
+          <Line ref={leastBox} aria-label={under.length ? `${lowest!.ask} In your own words` : lowest!.ask} placeholder={under.length ? "Another number" : "The number"} value={leastSaid} readOnly={busy} onChange={(event) => { setLeastSaid(event.target.value); if (event.target.value.trim()) setLeast([]); }} onSend={() => give()} />
         </section>
       )}
       {notes}

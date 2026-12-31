@@ -624,6 +624,8 @@ test('of many jobs the ones least alike are shown, the better one first', () => 
 test('one tap never shuts out every product company, because that is most of them', () => {
   const reasons = (employer_type) => reasonsAgainst({ company: 'Alder', title: 'Backend Engineer', read: { employer_type, workplace: 'remote' } });
   assert.deepEqual([reasons('product_company'), reasons('startup')], [['Not this kind of work', 'Not this company'], ['No startups', 'Not this kind of work', 'Not this company']]);
+  const level = (min_years) => reasonsAgainst({ company: 'Alder', title: 'SDE2', read: { employer_type: 'product_company', workplace: 'remote', min_years } }, 5)[0];
+  assert.deepEqual([level(3), level(5), level(7)], ['Too junior for me', 'Not this kind of work', 'Too senior for me']);
 });
 
 test('a free answer fills every field it speaks of, and what it answered in passing is not asked again', async (t) => {
