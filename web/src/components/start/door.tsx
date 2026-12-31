@@ -97,7 +97,7 @@ export function AtDoor({ door, busy, act, onRest }: { door: Door; busy: boolean;
       {door.n ? <p className="mt-3 text-pretty text-lg text-quiet">{ahead ? "It comes first. What you look for next can wait until it is over." : "Now tell me what you look for next, and I start looking."}</p>
         : <Note kind="problem" title={door.problem!} className="mt-4" action={<Button size="sm" variant="secondary" disabled={busy} onClick={() => void act({ do: "retry" })}>Try again</Button>}>I could not set it up yet.</Note>}
       <Foot>
-        {door.n && <Link href={href} aria-keyshortcuts={main === "prepare" ? keys : undefined} className={buttonVariants({ variant: main === "prepare" ? "primary" : "ghost", className: main === "prepare" ? undefined : "order-last" })}>{ahead ? "Prepare for it" : "Go over the interview"}</Link>}
+        {door.n && <Link href={href} aria-keyshortcuts={main === "prepare" ? keys : undefined} className={buttonVariants({ variant: main === "prepare" ? "primary" : "ghost", className: main === "prepare" ? undefined : "order-last" })}>{ahead ? "Prepare for it" : "Tell me how it went"}</Link>}
         <Button variant={main === "rest" ? "primary" : "ghost"} aria-keyshortcuts={main === "rest" ? keys : undefined} disabled={busy} onClick={onRest}>Tell me what you look for</Button>
       </Foot>
     </>

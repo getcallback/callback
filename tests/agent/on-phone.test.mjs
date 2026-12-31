@@ -14,6 +14,7 @@ const { offerFigures } = await import('../../agent/ctc.mjs');
 const { loadKit, saveKit, writeWhole } = await import('../../agent/kits.mjs');
 const { writeMessage } = await import('../../agent/message.mjs');
 const { readOffer } = await import('../../agent/offer.mjs');
+const { loadTarget } = await import('../../agent/interview.mjs');
 const { daysNamed, heldAgainst, onPhone, weekClash, weekIn } = await import('../../agent/on-phone.mjs');
 const { answerDay, keepReply, undoReply } = await import('../../agent/reply.mjs');
 const { screenNow } = await import('../../agent/today.mjs');
@@ -48,6 +49,16 @@ test('days of a week and named days are read from the words, and two that make n
   assert.deepEqual([daysNamed('by Friday 8 January', '2026-12-31'), daysNamed('by Friday', '2026-12-31')], [['2027-01-08'], []]);
   assert.deepEqual(weekClash({ offer: LETTER, said: 'Kavya said I can work from home two days a week' }), { office: 2, home: 2, from: 'The letter says', home_from: 'you were told' });
   assert.equal(weekClash({ offer: LETTER, said: 'three days a week at home' }), null);
+});
+
+test('a practice of the call about the offer knows what they said since the letter, and what that settled is not open any more', () => {
+  tracker([1, 'Brindle', 'Offer']);
+  saveKit('1', kit({ evaluation: { ...kit().evaluation, interview: { rounds: [], questions: [] } } }), root);
+  const { offer } = loadTarget('1', root);
+  assert.match(offer.text, /two days a week in our office[\s\S]+after this letter, and not in writing yet:\n- Fixed pay: ₹44 lakh a year, and no longer ₹40 lakh a year\.\n- First day: Monday 8 March, and no longer/);
+  assert.deepEqual(offer.open, []);
+  saveKit('1', { replies: [] }, root);
+  assert.deepEqual([loadTarget('1', root).offer.text, loadTarget('1', root).offer.open], [LETTER, OFFER.settle.map(({ what }) => what)]);
 });
 
 test('until the new letter comes the next step is to ask for it, here and on Today, and Today keeps the last day after that', () => {

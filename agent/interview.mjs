@@ -28,6 +28,7 @@ import { aboutTalk, dayWords, plus } from './timeline.mjs';
 import { addWork, alive, isBack, listWork, TRY_AGAIN_MS, workId } from './work.mjs';
 import { atWords } from '../web/src/lib/applications.mjs';
 import { byQuestion } from '../web/src/lib/interviews/words.mjs';
+import { settledOnPhone } from '../web/src/lib/offers.mjs';
 import { waitWords } from '../web/src/lib/when-back.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -198,6 +199,9 @@ export function meetsOn(replies = []) {
   return said ? APPS[said.toLowerCase()] : null;
 }
 
+/** What the company said on a call after its letter. Whoever plays it in a practice knows that too, or it goes back to the older figures. */
+const sinceLetter = (phone) => (phone ? `\n\nSaid by the company on a call after this letter, and not in writing yet:\n${[...phone.terms.map(({ what, says, letter }) => `${what}: ${says}${letter ? `, and no longer ${letter}` : ''}.`), ...phone.also].map((line) => `- ${line}`).join('\n')}` : '');
+
 /** One application, with everything known about its interviews. `n` is the report number. */
 export function loadTarget(n, root) {
   const entry = loadApplications(root).find((application) => application.n === String(Number.parseInt(n, 10)));
@@ -227,7 +231,7 @@ export function loadTarget(n, root) {
     n: entry.n, job_id: entry.job_id, company: entry.company, title: entry.title, status: entry.status,
     rounds: kit?.evaluation?.interview.rounds ?? [], questions: kit?.evaluation?.interview.questions ?? [], gaps: kit?.evaluation?.gaps ?? [],
     // An offer I have read, for the call about it, and a test I have checked, for the talk about it.
-    offer: /^offer$/i.test(entry.status) && kit?.offer ? { text: kit.offer.text, open: [...kit.offer.promised.filter((p) => p.state !== 'in the offer').map((p) => p.promise), ...(kit.offer.disagree ?? []).map((one) => one.says), ...(kit.offer.settle ?? []).map((s) => s.what)] } : null,
+    offer: /^offer$/i.test(entry.status) && kit?.offer ? { text: kit.offer.text + sinceLetter(entry.offer?.phone), open: [...kit.offer.promised.filter((p) => p.state !== 'in the offer').map((p) => p.promise), ...(kit.offer.disagree ?? []).map((one) => one.says), ...(kit.offer.settle ?? []).map((s) => s.what)].filter((what) => !settledOnPhone(entry.offer?.phone)({ what })) } : null,
     asks, told_pay, with: next?.with ?? [],
     ask_first: kit?.evaluation?.ask_first ?? [],
     // What lies in front of the interviewer: the page and the letter for this job, and what its first reader doubted.
