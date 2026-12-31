@@ -213,7 +213,8 @@ export function today({ applications, jobs, looks = null, daily = true, now = Da
   const again = at('looked').filter((entry) => entry.untrue === 'stopped').map((a) => step('looked', `${a.company} needs a new CV.`, `You told me a line on the one for ${a.title} is not true, and the new one is not written yet.`, a.next, `/applications/${a.n}`, a.company, a.title, a.closing));
   if (!waits.length) steps.push(...again);
   const good = at('looked').filter((entry) => entry.score >= WORTH_APPLYING && !entry.doubt && !entry.untrue).sort((a, b) => Number(Boolean(a.check)) - Number(Boolean(b.check)));
-  for (const a of good.filter((entry) => !mine.has(entry.job_id))) steps.push(a.check && !a.written ? step('looked', `${a.company} fits you, with one thing to ask first.`, a.question, 'See the application', `/applications/${a.n}`, a.company, a.title, a.closing, closesOn(a)) : step('looked', a.closing ? `${a.company} is worth applying to, and the job ${a.closing.replace('C', 'c')}.` : `${a.company} is worth applying to.`, { cv: `Your CV for ${a.title} is written. The letter and answers come next.`, letter: `Your letter and answers for ${a.title} are written. The CV comes next.` }[a.written] ?? `I studied ${a.title}, and I would apply. Nothing is written yet.`, 'Get my application ready', `/applications/${a.n}`, a.company, a.title, a.closing, closesOn(a)));
+  const free = good.filter((entry) => !mine.has(entry.job_id));
+  for (const a of free.filter((entry) => !entry.maybe || entry.written)) steps.push(a.check && !a.written ? step('looked', `${a.company} fits you, with one thing to ask first.`, a.question, 'Read what I found', `/applications/${a.n}`, a.company, a.title, a.closing, closesOn(a)) : step('looked', a.closing ? `${a.company} is worth applying to, and the job ${a.closing.replace('C', 'c')}.` : `${a.company} is worth applying to.`, { cv: `Your CV for ${a.title} is written. The letter and answers come next.`, letter: `Your letter and answers for ${a.title} are written. The CV comes next.` }[a.written] ?? `I studied ${a.title}, and I would apply. Nothing is written yet.`, 'Get my application ready', `/applications/${a.n}`, a.company, a.title, a.closing, closesOn(a)));
   if (preparing) {
     const [next, ...waiting] = [...steps.filter(({ kind }) => STILL_COUNTS.test(kind)), preparing];
     return { next, waiting, list: [], list_is: 'best', ready: 0 };
@@ -230,6 +231,8 @@ export function today({ applications, jobs, looks = null, daily = true, now = Da
   // A good job tops the page when it is new. An older one only when nobody is getting it ready: every morning I do that myself.
   const lead = best.find((job) => isNew(job, now)) ?? (applications.length && looks ? null : best[0]);
   if (!steps.length && lead) steps.push(step('job', `${lead.company} looks right for you.`, lead.why_here ?? lead.read?.top_reason ?? lead.title, 'Read the job', `/jobs?job=${lead.id}`));
+  // A new job that fits better comes before one with a real chance of a no.
+  for (const a of free.filter((entry) => entry.maybe && !entry.written)) steps.push(step('looked', `${a.company} is worth a try.`, a.maybe, 'Read what I found', `/applications/${a.n}`, a.company, a.title, a.closing, closesOn(a)));
   if (!steps.length && !applications.length && first?.status === 'failed') steps.push(step('first', 'Your first application is not ready yet.', first.error, 'See why it stopped', '/start'));
   if (!steps.length && !applications.length && !jobs.length) steps.push(step('find', "Time to find you some jobs.", "I go through companies' careers pages and job boards, and read the ones that fit you best.", 'Get started', '/start'));
   const out = underway(applications, day);

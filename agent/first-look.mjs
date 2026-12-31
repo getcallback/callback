@@ -496,5 +496,5 @@ export function viewLook(root = getCallbackRoot()) {
   // Counted after the good ones: another post can come in between.
   const read = [...loadReads(now.carried ? root : lookDir(root)).values()].filter(({ state }) => state === 'read').length;
   const best = good.slice(0, 3).map(({ company, title }) => ({ company, title }));
-  return { stage: now.stage, best, found: now.found ?? 0, missed: now.missed ?? false, chosen: now.chosen ?? 0, read, good: good.length, boards: now.boards ?? null, now: now.now?.at(-1) ?? null, quiet: Math.max(0, Math.round((Date.now() - statSync(progressFile(root)).mtimeMs) / 1000)), posts: postsFor(loadMeeting(root), jobs), preparing, stopped };
+  return { stage: now.stage, best, found: now.found ?? 0, missed: now.missed ?? false, chosen: now.chosen ?? 0, read, good: now.good ?? good.length, boards: now.boards ?? null, now: now.now?.at(-1) ?? null, quiet: Math.max(0, Math.round((Date.now() - statSync(progressFile(root)).mtimeMs) / 1000)), posts: postsFor(loadMeeting(root), jobs), preparing, stopped };
 }

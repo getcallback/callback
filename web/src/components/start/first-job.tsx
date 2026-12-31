@@ -35,8 +35,8 @@ function stepsOf(look: Look) {
   const past = (name: string) => ORDER.indexOf(stage ?? "search") > ORDER.indexOf(name);
   const worth = good && `${some(good, "looks", "look")} worth your time`;
   const steps: { words: React.ReactNode; done: boolean }[] = [{ words: past("search") ? `Found ${some(found, "job", "jobs")} by title and place` : "Going through employers’ own job boards", done: past("search") }];
-  if (past("search")) steps.push({ words: past("read") ? `Read ${some(read, "post", "posts")}: ${worth || "none fits you well yet"}` : stage === "choose" ? "Choosing the best of them to read" : `Reading the best ${chosen}`, done: past("read") });
-  if (past("read")) steps.push({ words: past("again") ? "Checked the good ones against your limits and pay" : "Checking the good ones against your limits and pay", done: past("again") });
+  if (past("search")) steps.push({ words: past("read") ? `Read ${some(read, "post", "posts")}${good || past("again") ? "" : ": none fits you well yet"}` : stage === "choose" ? "Choosing the best of them to read" : `Reading the best ${chosen}`, done: past("read") });
+  if (past("read")) steps.push({ words: past("again") ? `Checked the good ones against your limits and pay${good ? `: ${good === 1 ? "1 holds" : `${good} hold`} up` : ""}` : "Checking the good ones against your limits and pay", done: past("again") });
   if (past("again")) {
     const names = preparing.map(({ company }) => unnamed(` ${company}`).trim());
     steps.push({ words: names.length ? <>Studying {names.join(" and ")}, and writing a CV, letter and answers for {names.length > 1 ? "each" : "it"}{preparing.map(({ company, step }) => step && <span key={company} className="mt-1 block text-sm text-quiet">{names.length > 1 && `${company}: `}{step}</span>)}</> : "Writing your CV for the best one", done: past("prepare") });

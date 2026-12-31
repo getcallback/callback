@@ -4,8 +4,15 @@
 /** The room between the margins of a sheet, in px. A browser that prints cuts each margin to a 64th of a pixel, and makes the room whole and always larger: a row can end on that part of a pixel, and a page too. @param {number} paper @param {number} margins both of them */
 export const between = (paper, margins) => Math.ceil(paper - Math.floor(margins * 32 + 0.01) / 32);
 
-/** What the place becomes when the row is too long: without its city. "Bengaluru, India (moving to Berlin)" is "India (moving to Berlin)". @param {string} place */
-export const shortPlace = (place) => place.replace(/^[^(]*,\s*(?=[^,(]+(?:\(|$))/, "");
+const named = new Intl.DisplayNames("en", { type: "region", fallback: "none" });
+const letters = [...Array(26).keys()].map((n) => String.fromCharCode(65 + n));
+const COUNTRIES = new Set(["USA", "US", "UK", "UAE", ...letters.flatMap((one) => letters.map((two) => named.of(one + two)))]);
+/** What the place becomes when the row is too long: its country, or its city where the last part is only a state. "Bengaluru, India (moving to Berlin)" is "India (moving to Berlin)", and "Baner, Pune, Maharashtra" is "Pune". @param {string} place */
+export const shortPlace = (place) => {
+  const [, names = "", after = ""] = place.match(/^([^(]*?)(\s*\(.*)?$/s) ?? [];
+  const parts = names.split(/,\s*/);
+  return parts.length < 2 ? place : `${COUNTRIES.has(parts.at(-1)) ? parts.at(-1) : parts.at(-2)}${after}`;
+};
 
 /** A link as people say it: "linkedin/tara", "github/tara" and "tara.dev". The whole address is behind it. @param {string} url */
 export const shownUrl = (url) => url.replace(/^(?:https?:\/\/)?(?:www\.)?/i, "").replace(/\/$/, "").replace(/^(?:[a-z]{2}\.)?linkedin\.com\/in\//i, "linkedin/").replace(/^(github|gitlab|medium)\.com\//i, (_, name) => `${name.toLowerCase()}/`);

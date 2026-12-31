@@ -75,6 +75,8 @@ test("before it is ready there is one button, and none while I am at work or Cla
   assert.deepEqual([says({}, { step: "" }), says({}, { away: "Claude is signed out." }), says({}, { failed: "The page did not open." }), says({}, { failed: "They have closed this job.", final: true })], ["none", "none", "again", "stuck"], "what Claude refuses still has a way on");
   const ask = beforeApplying({ application: entry({ stage: "looked", check: true, question: "Which country is it for?" }), kit: null, ready: false });
   assert.deepEqual([ask.title, ask.why, ask.act], ["Lumen Labs fits you, with one thing to ask first.", "Which country is it for?", "prepare"]);
+  const hard = beforeApplying({ application: entry({ stage: "looked", maybe: "The work is what you want. They ask for two years more than you have." }), kit: null, ready: false });
+  assert.deepEqual([hard.title, hard.why, hard.act], ["Lumen Labs is worth a try.", "The work is what you want. They ask for two years more than you have.", "prepare"]);
   const low = (more) => beforeApplying({ application: entry({ stage: "looked", score: 3.3 }), kit: null, ready: false, ...more });
   assert.equal(low({ asks: true }).title, "As it stands, I would skip this one.", "their answer above can still change it");
   assert.deepEqual([low({ weighing: true }).title, low({ weighing: true }).act], ["I am weighing Lumen Labs again.", "none"]);

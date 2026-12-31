@@ -259,7 +259,7 @@ function written(kit, unanswered) {
  * @returns {{ title: string, why: string, act: "form" | "first" | "post" | "back" | "prepare" | "again" | "stuck" | "cv" | "add" | "choose" | "skip" | "doubt" | "better" | "none", ask?: string }} `ask`: `why` is a question for the employer
  */
 export function beforeApplying({ application, kit, ready, step = null, weighing = false, asks = false, away = null, failed = null, final = false }) {
-  const { company, score, late, late_why: lateWhy, after, found, doubt, check, question, asked, unanswered } = application;
+  const { company, score, late, late_why: lateWhy, after, found, doubt, check, maybe, question, asked, unanswered } = application;
   const untrue = kit?.cv?.untrue ?? [];
   if (application.signed_with && step === null) return { title: `${chosen({ company: application.signed_with, keeps: application.staying })}.`, why: `So there is nothing to do here.${kit?.cv || kit?.letter ? " What I wrote stays, if you ever want it." : ""}`, act: "none" };
   if (!ready) {
@@ -274,6 +274,7 @@ export function beforeApplying({ application, kit, ready, step = null, weighing 
     if (found) return { title: "Check this before you spend time on it.", why: found, act: "choose" };
     if (doubt || (score !== null && score < WORTH_APPLYING)) return { title: asks ? "As it stands, I would skip this one." : "I would skip this one.", why: `${score !== null && score < WORTH_APPLYING ? `It scores ${score.toFixed(1)}. Under ${WORTH_APPLYING.toFixed(1)} I would pick one that fits better.` : "“The job” below says why."} You decide.`, act: "choose" };
     if (check && question && !kit?.cv && !kit?.letter) return { title: `${company} fits you, with one thing to ask first.`, why: question, act: "prepare", ask: question };
+    if (maybe && application.job_id && !kit?.cv && !kit?.letter) return { title: `${company} is worth a try.`, why: maybe, act: "prepare" };
     if (!application.job_id) return { title: "I cannot read this post again.", why: "I have no link to it. Add the job once more with the text of its post, and I can write your CV for it.", act: "add" };
     const next = kit?.cv ? "Your CV is written. The letter and the answers come next." : kit?.letter ? "Your letter and answers are written. The CV comes next." : "I write the CV, the letter and the answers. You check all of it before you send anything.";
     return { title: score === null ? `Do you want to apply to ${company}?` : `${company} is worth applying to.`, why: next, act: "prepare" };
