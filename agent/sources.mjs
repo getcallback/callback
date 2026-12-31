@@ -35,7 +35,7 @@ import { boardsFound } from './found-boards.mjs';
 import { readJson, writeWhole } from './kits.mjs';
 import { NO_BOARDS } from './online.mjs';
 import { wherePerson } from './person.mjs';
-import { KEEP_OUT, loadSources, refusedEntry, refusesSoftware } from './refused.mjs';
+import { KEEP_OUT, loadSources, refusedEntry, refusesSoftware } from '../engine/lib/refused.mjs';
 import { sayWhy } from './work.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));

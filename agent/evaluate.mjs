@@ -23,7 +23,7 @@ import { paidIn } from './pay-range.mjs';
 import { aboveGoal, hidePrivatePay, houseRules, profileSections, readProfile, theirPay, underMinimum } from './person.mjs';
 import { list, shape } from './schema.mjs';
 import { workAuth, workRights } from './sponsor.mjs';
-import { titleKey } from './same-job.mjs';
+import { titleKey } from '../engine/lib/same-job.mjs';
 import { fitScore, LOW_PAY, mostAgainst, WORTH_APPLYING } from './score.mjs';
 import { passedBecause } from './corrections.mjs';
 import { lessons } from './outcome.mjs';

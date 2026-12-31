@@ -15,7 +15,7 @@ import { sameCompany } from './companies.mjs';
 import { mailWords } from './email.mjs';
 import { jobId } from './job-reads.mjs';
 import { seeKit } from './kits.mjs';
-import { refusedJobSite, refusesSoftware } from './refused.mjs';
+import { refusedJobSite, refusesSoftware } from '../engine/lib/refused.mjs';
 import { fromWhereTheyWork, onlyAWord, whoWrote } from './reply.mjs';
 import { isFreeMail } from './signs.mjs';
 import { HIRING_SYSTEMS, isJobBoard, loadKnown, ownPage } from './trust.mjs';

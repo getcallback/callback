@@ -9,7 +9,7 @@ import { SYSTEMS } from '../../engine/providers/stapply.mjs';
 import { jobId, saveRead } from '../../agent/job-reads.mjs';
 import { writeWhole } from '../../agent/kits.mjs';
 import { linksNow, linksPage, lookForLinks, PARTS, passLink } from '../../agent/links.mjs';
-import { loadSources, refusesSoftware } from '../../agent/refused.mjs';
+import { loadSources, refusesSoftware } from '../../engine/lib/refused.mjs';
 
 const ago = (days) => Date.now() - days * 86_400_000;
 const day = (days) => new Date(ago(days)).toISOString().slice(0, 10);

@@ -10,7 +10,7 @@
  * postings gives nothing, and a posting past its `validThrough` or behind a 404 or 410 is closed.
  */
 
-import { refusesSoftware } from '../../agent/refused.mjs';
+import { refusesSoftware } from './refused.mjs';
 import { rejectPrivateOrInvalid, validateUrlSecurity } from '../liveness-browser.mjs';
 import { DEFAULT_USER_AGENT } from '../user-agent.mjs';
 import { asciiLower, fromLdJson, fromEmbeddedDescription, embeddedDescriptionStrings, jobPostingNodes, wordCount } from './jd-parse.mjs';

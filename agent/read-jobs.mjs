@@ -47,7 +47,7 @@ import { inDigits, paysByDay } from '../web/src/lib/money.mjs';
 import { codesOf, experienceOf, hidePrivatePay, history, noticeWords, PROFILE_SECTIONS, profileSections, readProfile, underMinimum, wherePerson, WHY_THEY_LEAVE, yearsOfExperience } from './person.mjs';
 import { knownOf, theirWords } from './told.mjs';
 import { isOnline } from './online.mjs';
-import { closedToRobots, KEEP_OUT, refusesSoftware } from './refused.mjs';
+import { closedToRobots, KEEP_OUT, refusesSoftware } from '../engine/lib/refused.mjs';
 import { shape } from './schema.mjs';
 import { fitScore } from './score.mjs';
 import { postSigns, saysPosted } from './signs.mjs';

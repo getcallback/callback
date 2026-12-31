@@ -166,8 +166,6 @@ type QuestionsModule = {
   studyQuestion(application: Application, root: string): Question | null;
   applicationQuestion(application: Application, root: string): Question | null;
   leaveOut(lines: string[], root: string): Promise<void>;
-  formsFollow(before: string, root: string): FormChanged[];
-  followByHand(root: string): void;
   toldOnForm(said: { question: string; options?: string[]; company: string; answer: string }, root: string): void;
   tellOnCv(said: { n: string; need: string | null; doubt: string | null; words: string }, root: string): Promise<Question>;
   tellOfLine(said: { line: string; of: string; words: string }, root: string): Promise<Question>;
@@ -176,6 +174,8 @@ type QuestionsModule = {
   told(root: string): Told;
 };
 export const questions = () => agent<QuestionsModule>("questions");
+/** What is written into their own files, and the forms that go by it. */
+export const theirFiles = () => agent<{ formsFollow(before: string, root: string): FormChanged[]; followByHand(root: string): void }>("their-files");
 /** What to say beside an answer they typed that gives away pay they keep to themselves. Their words are saved also when this check fails. */
 export async function givesAway(question: string, answer: string): Promise<string | undefined> {
   try {

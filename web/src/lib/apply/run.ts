@@ -1,7 +1,7 @@
 import path from "node:path";
 import type { Browser } from "playwright-core";
 import { existsSync } from "node:fs";
-import { agent, givesAway, kits, questions, readApplications } from "@/lib/agent/server";
+import { agent, givesAway, kits, readApplications, theirFiles } from "@/lib/agent/server";
 import type { Kit } from "@/lib/agent/types";
 import { callbackRoot } from "@/lib/callback";
 import { getProfilePath } from "@/lib/core/profile-path.mjs";
@@ -199,7 +199,7 @@ async function read(run: Run, n: string, hidden?: Browser) {
   const root = callbackRoot();
   const application = (await readApplications()).find((entry) => entry.n === n);
   const right = await mayLeave(n);
-  (await questions()).followByHand(root);
+  (await theirFiles()).followByHand(root);
   const kit = (await kits()).loadKit(n, root);
   const url = kit?.url || application?.url;
   if (!application || !url) return stop(run, n, { code: "no-link" });

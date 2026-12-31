@@ -18,7 +18,7 @@ import { bestEmployers, citiesIn, loadEmployers } from './employers.mjs';
 import { loadReads } from './job-reads.mjs';
 import { readText } from './kits.mjs';
 import { firstNamed } from './network.mjs';
-import { refusesSoftware } from './refused.mjs';
+import { refusesSoftware } from '../engine/lib/refused.mjs';
 import { boardFor, changeList, watchCompanies } from './watching.mjs';
 import { lookingFor, newSkips, skippedOver, wordFor } from './wishes.mjs';
 import { listWork } from './work.mjs';

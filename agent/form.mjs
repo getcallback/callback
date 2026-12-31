@@ -10,7 +10,7 @@ import { onPage } from '../web/src/lib/cv-page/paper.mjs';
 import { goesOn, plain } from './cv-text.mjs';
 import { oneOf } from './network.mjs';
 import { isBreak, noNotice } from './person.mjs';
-import { refusesSoftware } from './refused.mjs';
+import { refusesSoftware } from '../engine/lib/refused.mjs';
 
 const GREENHOUSE = /(?:boards|job-boards)(?:\.eu)?\.greenhouse\.io\/(?:embed\/job_app\?for=)?([a-z0-9_-]+)\/jobs\/(\d+)/i;
 // Filled in from the profile or by hand, so there is nothing to write.

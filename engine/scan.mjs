@@ -13,8 +13,8 @@
  *   node engine/scan.mjs --help           # print the usage and exit
  */
 
-import { loadSources, refusedEntry, refusesSoftware } from '../agent/refused.mjs';
-import { countryCodeOf, countryKeywordCodes, countryName, countrySlot, homeCountryCodes, isCountryKeyword, isLongerName, isPlaceIn, isRemoteAtHome, knownCity, namesHome, namesPlaceOutsideHome, placeCountryCodes, withUsStateComma, withoutCityCountryCode, withoutForeignRegionCode, withoutLongerNames, withoutNamesakesOf, withoutOwnRegion } from './providers/_country.mjs';
+import { loadSources, refusedEntry, refusesSoftware } from './lib/refused.mjs';
+import { countryCodeOf, countryKeywordCodes, countryName, countrySlot, homeCountryCodes, isCountryKeyword, isLongerName, isPlaceIn, isRemoteAtHome, knownCity, namesHome, namesPlaceOutsideHome, placeCountryCodes, withUsStateComma, withoutCityCountryCode, withoutForeignRegionCode, withoutNamesakesOf, withoutOwnRegion } from './providers/_country.mjs';
 import {
   closeSync,
   existsSync,
@@ -1063,7 +1063,7 @@ export function normalizeLocationForDedup(location) {
 }
 
 /**
- * The key of company, title and places. One title in two cities is two jobs, and agent/same-job.mjs joins the copies of one job after both were read.
+ * The key of company, title and places. One title in two cities is two jobs, and engine/lib/same-job.mjs joins the copies of one job after both were read.
  * A key without a place matches every city: applications.md usually has no Location column, and a job the person applied to must not come back once per city.
  *
  * @param {unknown} company
@@ -2503,8 +2503,8 @@ async function main() {
 }
 
 if (isMainModule(import.meta.url)) {
-  // The agent loads this list ahead of the scan (KEEP_OUT in agent/refused.mjs). A person who starts it by hand does not.
-  import('../agent/keep-out.mjs').then(() => main()).catch(err => {
+  // The agent loads this list ahead of the scan (KEEP_OUT in engine/lib/refused.mjs). A person who starts it by hand does not.
+  import('./lib/keep-out.mjs').then(() => main()).catch(err => {
     console.error('Fatal:', err.message);
     process.exitCode = 1;
   });

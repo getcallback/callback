@@ -23,8 +23,8 @@ import { isOnline, NO_LINE } from './online.mjs';
 import { yearsOfExperience } from './person.mjs';
 import { prepareBest } from './prepare-best.mjs';
 import { A_LOOK, bestToRead, fetchPost, jobReader, profileNotes, sortTitles, waitingJobs } from './read-jobs.mjs';
-import { refusedJobSite, refusesSoftware } from './refused.mjs';
-import { titleKey } from './same-job.mjs';
+import { refusedJobSite, refusesSoftware } from '../engine/lib/refused.mjs';
+import { titleKey } from '../engine/lib/same-job.mjs';
 import { list, shape } from './schema.mjs';
 import { isJobBoard, loadKnown, ownPage } from './trust.mjs';
 

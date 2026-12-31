@@ -834,7 +834,7 @@ async function main() {
 }
 
 if (isMainModule(import.meta.url)) {
-  import('../agent/keep-out.mjs').then(() => main()).catch((err) => { // no refused site gets an address, as in scan.mjs
+  import('./lib/keep-out.mjs').then(() => main()).catch((err) => { // no refused site gets an address, as in scan.mjs
     console.error(`discover-ats: ${err?.stack || err?.message || err}`);
     process.exitCode = 1; // not process.exit(1), see the end of main()
   });

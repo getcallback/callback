@@ -16,7 +16,7 @@ import { loadJobs } from './jobs.mjs';
 import { asOneStep, readJson, writeWhole } from './kits.mjs';
 import { isOnline } from './online.mjs';
 import { loadResearch } from './research.mjs';
-import { closedToRobots, refusesSoftware } from './refused.mjs';
+import { closedToRobots, refusesSoftware } from '../engine/lib/refused.mjs';
 import { HIRING_SYSTEMS } from './trust.mjs';
 
 export { logoKey };

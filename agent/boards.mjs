@@ -8,7 +8,7 @@ import { loadYaml } from '../engine/lib/yaml-document.mjs';
 import { asMeant } from '../web/src/lib/as-meant.mjs';
 import { howToMend, mistakeIn } from '../web/src/lib/portals-config.mjs';
 import { asOneStep, readJson, readShared, readText, writeWhole } from './kits.mjs';
-import { hostOf } from './same-job.mjs';
+import { hostOf } from '../engine/lib/same-job.mjs';
 
 const EMPLOYERS = fileURLToPath(new URL('./employers/list.json', import.meta.url));
 

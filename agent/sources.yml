@@ -133,7 +133,7 @@ sources:
     quality: 2
     read: { provider: nodesk }
 
-# The one list of places whose rules keep software out. agent/refused.mjs reads it before anything opens a
+# The one list of places whose rules keep software out. engine/lib/refused.mjs reads it before anything opens a
 # link, follows a redirect, starts a browser or fills in a form. Such a link stays a link the person opens.
 # What counts is the site that is read. An employer that keeps software off its own website can have its jobs on a
 # hiring system that is open, and then its board is only here when its careers page points to those terms too.

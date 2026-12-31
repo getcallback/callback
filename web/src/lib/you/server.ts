@@ -2,7 +2,7 @@ import "server-only";
 import fs from "node:fs";
 import path from "node:path";
 import { readDesk } from "@/app/api/companies/load";
-import { agent, engine, questions, readJobs, work } from "@/lib/agent/server";
+import { agent, engine, readJobs, theirFiles, work } from "@/lib/agent/server";
 import type { CompanyRecord } from "@/components/companies/company-row";
 import type { AgentJob, Evaluation, Person } from "@/lib/agent/types";
 import { asMeant } from "@/lib/as-meant.mjs";
@@ -136,7 +136,7 @@ export async function readPerson(): Promise<Notes | null> {
 export const payCurrency = () => ((loadYaml(readOwn(getProfilePath(callbackRoot())) ?? "") ?? {}) as { compensation?: { currency?: string } }).compensation?.currency || null;
 
 /** What I put on a form from their profile says what the profile says now, until that form goes out. `before`: the text of the profile before the change. */
-const formsFollow = async (before: string) => (await questions()).formsFollow(before, callbackRoot());
+const formsFollow = async (before: string) => (await theirFiles()).formsFollow(before, callbackRoot());
 
 export async function saveNote(key: NoteKey, value: string | number | string[]) {
   const profileFile = getProfilePath(callbackRoot());

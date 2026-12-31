@@ -7,7 +7,7 @@ import { guardPosting, unmarked } from '../engine/posting-guard.mjs';
 import { appendLedgerRows } from '../engine/tracker-utils.mjs';
 import { normalizeUrl } from '../engine/url-key.mjs';
 import { asOneStep, readShared, readText, writeWhole } from './kits.mjs';
-import { inPost } from './same-job.mjs';
+import { inPost } from '../engine/lib/same-job.mjs';
 import { fromFile, toFile, WEIGHTS } from './score.mjs';
 
 const dataDir = (root) => path.join(root ?? getCallbackRoot(), 'data');

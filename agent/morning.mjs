@@ -34,7 +34,8 @@ import { toLookFor } from './people.mjs';
 import { yearsOfExperience } from './person.mjs';
 import { keepShare } from './plan-left.mjs';
 import { isReady, PREPARE_A_DAY, prepareBest, roomToPrepare } from './prepare-best.mjs';
-import { followByHand, openQuestions, printAgain } from './questions.mjs';
+import { openQuestions } from './questions.mjs';
+import { followByHand, printAgain } from './their-files.mjs';
 import { askNewest } from './newest.mjs';
 import { isOnline, NO_LINE } from './online.mjs';
 import { KEEPS_FAILING, leftToRead, toReadAgain } from './read-jobs.mjs';
@@ -46,7 +47,6 @@ import { WORTH_APPLYING } from './score.mjs';
 import { signedFor } from './settle.mjs';
 import { makeShortlist, toCompare } from './shortlist.mjs';
 import { givesLess, isOnFiles, isOnIndex, partOf } from './sources.mjs';
-import { plus } from './timeline.mjs';
 import { isAway, lookedAt, pauseNow, screenNow } from './today.mjs';
 import { aboutRows, rowsLeftOut } from './unread.mjs';
 import { wantedCompanies } from './wanted.mjs';
@@ -446,7 +446,7 @@ if (isMainModule(import.meta.url)) {
     process.env.NODE_USE_SYSTEM_CA = '1';
     tls.setDefaultCACertificates?.([...tls.getCACertificates('default'), ...tls.getCACertificates('system')]);
   }
-  await import('./keep-out.mjs');
+  await import('../engine/lib/keep-out.mjs');
   await (work === morning ? morning(getCallbackRoot(), { since: runsNow(), tellOnly }) : work());
   console.log('Done.'); // what came of it is in data/morning.json, and its words are about them
 }

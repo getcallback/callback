@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ApplicationScreen } from "@/components/applications/application-screen";
 import { readEmployer } from "@/app/api/companies/load";
-import { agent, kits, questions, readApplications, readJobs } from "@/lib/agent/server";
+import { agent, kits, questions, readApplications, readJobs, theirFiles } from "@/lib/agent/server";
 import { callbackRoot } from "@/lib/callback";
 import { referenceNote, unnamed } from "@/lib/applications.mjs";
 import { forReading } from "@/lib/old-study.mjs";
@@ -35,7 +35,7 @@ export default async function ApplicationPage({ params, searchParams }: Props) {
   const figures = offered && application.offer ? (application.offer.phone ?? application.offer).figures : null;
   const notes = offered ? readUser() : null;
   const pay = notes && { ...notes, now: earnsNow(callbackRoot()) ?? undefined };
-  (await questions()).followByHand(callbackRoot());
+  (await theirFiles()).followByHand(callbackRoot());
   const { withDrafts } = await agent<{ withDrafts(kit: Kit | null, root: string): Kit | null }>("gmail");
   const kit = withDrafts(loadKit(n, callbackRoot()), callbackRoot());
   // I choose jobs by myself too. One that they did not ask for is still a choice.
