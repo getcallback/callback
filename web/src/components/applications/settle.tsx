@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "@/lib/use-router";
 import { askAgent, useWorkItem } from "@/components/job-list/use-work";
@@ -12,6 +12,7 @@ import { Press } from "@/components/ui/press";
 import type { FirstDays, Settling } from "@/lib/agent/types";
 import { chosen, unnamed } from "@/lib/applications.mjs";
 import { cn } from "@/lib/cn";
+import { focusHere, showHere } from "@/lib/use-opener";
 import { dayWords, longDay, midSentence } from "@/lib/interviews/words.mjs";
 import { Band, send, today } from "./band";
 import { aboutCheck, beforeNotice, dayOff } from "@/lib/offers.mjs";
@@ -50,6 +51,8 @@ const over90 = ({ start_on: start }: Settling) => Boolean(start) && Date.parse(t
 export function Settle({ n, settling: s, dates }: { n: string; settling: Settling; /** Their dates are listed further down. */ dates: boolean }) {
   const router = useRouter();
   const [problem, setProblem] = useState<string | null>(null);
+  /** What comes next. A press further down changes it, so they are brought back to it. */
+  const now = useRef<HTMLDivElement>(null);
   const put = async (path: string, method: string, body: object) => {
     const wrong = await send(path, method, body);
     setProblem(wrong);
@@ -69,15 +72,15 @@ export function Settle({ n, settling: s, dates }: { n: string; settling: Settlin
   return (
     <div className="space-y-10">
       {problem && <Note kind="problem" title={problem} />}
-      <Now s={s} save={save} onNoJob={() => put("/api/you/note", "POST", { key: "notice", value: "0" })}>{unknown && (s.stage === "resign" ? (
+      <div ref={now} tabIndex={-1} className="outline-none"><Now s={s} save={save} onNoJob={() => put("/api/you/note", "POST", { key: "notice", value: "0" })}>{unknown && (s.stage === "resign" ? (
         <details>
           <summary className="text-sm font-medium">Tell me {unknown}, and I work out the day to resign by</summary>
           <div className="flex flex-wrap gap-x-10 gap-y-4 pt-3">{askNotice}{askStart}</div>
         </details>
-      ) : askStart)}</Now>
+      ) : askStart)}</Now></div>
       {s.start_on && s.start_on >= today() && dayOff(s.start_on) && <p className="text-quiet">{unnamed(`${longDay(s.start_on)} is ${dayOff(s.start_on)}. Ask ${s.company} on which day they expect you.`)}</p>}
       <div>
-        {s.letters.map((letter) => <Part key={letter.id} id={letter.id} title={letter.name} open={letter.id === (s.gap !== null && s.gap < 0 ? "start" : s.check ? (s.check_asked ? "" : "check") : "resign")}><Letter letter={letter} onSent={letter.id === "check" && !s.check_asked ? () => save({ check_asked_on: today() }) : undefined} /></Part>)}
+        {s.letters.map((letter) => <Part key={letter.id} id={letter.id} title={letter.name} open={letter.id === (s.gap !== null && s.gap < 0 ? "start" : s.check ? (s.check_asked ? "" : "check") : "resign")}><Letter letter={letter} onSent={letter.id === "check" && !s.check_asked ? async () => { if (await save({ check_asked_on: today() })) { focusHere(now.current); showHere(now.current); } } : undefined} /></Part>)}
         {s.stage === "start" && (s.plan || !over90(s)) && <Plan n={n} s={s} />}
         <Papers s={s} save={save} dates={dates} />
         {s.careful.length > 0 && s.stage !== "start" && (
