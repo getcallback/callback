@@ -7,12 +7,12 @@ import { readJsonObject } from "@/lib/json-body";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const DAYS = ["resigned_on", "last_day", "start_on", "checked_on"] as const;
+const DAYS = ["resigned_on", "last_day", "start_on", "checked_on", "check_asked_on"] as const;
 
 /** The days of moving from one job to the next, what is ticked off, and whether they are looking again. */
 export async function PATCH(req: Request, { params }: { params: Promise<{ n: string }> }) {
   const { n } = await params;
-  const body = await readJsonObject<{ resigned_on?: unknown; last_day?: unknown; start_on?: unknown; checked_on?: unknown; looking?: unknown; done?: { id?: unknown; on?: unknown } }>(req);
+  const body = await readJsonObject<{ resigned_on?: unknown; last_day?: unknown; start_on?: unknown; checked_on?: unknown; check_asked_on?: unknown; looking?: unknown; done?: { id?: unknown; on?: unknown } }>(req);
   const application = (await readApplications()).find((entry) => entry.n === n);
   if (!application) return NextResponse.json({ error: "This application is no longer in your list." }, { status: 404 });
   const change: Record<string, unknown> = {};

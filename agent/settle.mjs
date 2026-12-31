@@ -114,6 +114,8 @@ const askedWithOffer = ({ replies = [] }) => (replies.find(({ kind, scam, call }
 /** Days between today and the day they can resign: to agree on a start, and for a check that is still open. */
 const TO_AGREE = 7;
 const TO_CHECK = 21;
+/** Days to wait for an answer about the check before I say to ask again. */
+const TO_ANSWER = 7;
 
 /** The letters, in plain templates: nothing in them can be made up, and none says where they are going. */
 function letters({ country, now, company, name, dates: { last_day: last, gap }, start, resigned, hello, there, today, days, check, asked, pays }) {
@@ -208,6 +210,7 @@ export function settling(n, company, root = getCallbackRoot(), today = localToda
   const visa = visaAnswers(profile.location).find(({ name, needs }) => needs && ruleCountry(name) === there)?.where ?? null;
   const months = kit.offer?.package?.probation?.months;
   const check = Boolean(now) && stage === 'resign' && !saved.checked_on && onACheck(kit.offer?.text);
+  const asked_on = check && saved.check_asked_on && plus(saved.check_asked_on, TO_ANSWER) > today ? saved.check_asked_on : null;
   const asked = askedWithOffer(kit);
   const pays = paysNotice(kit);
   return {
@@ -215,7 +218,7 @@ export function settling(n, company, root = getCallbackRoot(), today = localToda
     letters: now && stage !== 'start' ? letters({ country, now, company, name, dates: begun ? { ...when, gap: null } : when, start, resigned: saved.resigned_on, hello: kit.offer?.reply?.match(GREETING)?.[0], there: countriesOf(kit), today, days, check, asked, pays }) : [], // nobody asks for a later start once that day has come
     // No day to resign holds while one of these can still fall through. A yes on the phone is not signed either.
     wait: check && !visa ? `Their offer depends on a background check, so do not resign before it is done.${when.resign_by ? ` To start on ${dayOf(start)} you have to resign by ${dayOf(when.resign_by)}. If the check takes longer, ask for a later start.` : ''}`
-      : `Do not resign while a signature${saved.checked_on ? '' : ', a background check'} or ${visa ? 'your' : 'a'} visa is still open.${when.resign_by ? ` If that takes longer${visa ? ` than ${dayOf(when.resign_by)}` : ''}, ask ${company} for a later start.` : ''}`, visa, check,
+      : `Do not resign while a signature${saved.checked_on ? '' : ', a background check'} or ${visa ? 'your' : 'a'} visa is still open.${when.resign_by ? ` If that takes longer${visa ? ` than ${dayOf(when.resign_by)}` : ''}, ask ${company} for a later start.` : ''}`, visa, check, check_asked: asked_on,
     probation_ends: start && months ? monthsOn(start, months) : null,
     papers: [...(kit.promised ?? []).flatMap((one, i) => (one.done ? [] : [{ id: `promise-${i + 1}`, when: 'new', what: one.what.replace(/[.!]$/, ''), why: `You promised ${company} this.`, link: null, ...(one.by && { by: one.by }) }])),
       ...asked.map((ask, i) => ({ id: `asked-${i + 1}`, when: 'new', what: ask, why: `${company} asked for it with the offer.`, link: null })), ...papersLeftOut(kit.offer).map((name) => ({ id: name, when: 'new', what: `${name} of your offer`, why: `The offer points to it, and I have not seen it. If you do not have it, ask ${whoHires(company)} for it, and keep it with your contract.`, link: null })), ...(now ? rules.papers.filter(({ when: at }) => at !== 'new') : []),
@@ -328,7 +331,7 @@ export function itTook(applications, root = getCallbackRoot()) {
 export function saveSettle(n, change, root = getCallbackRoot()) {
   return saveKit(n, (kit) => {
     const settle = { ...kit.settle };
-    for (const key of ['resigned_on', 'last_day', 'start_on', 'checked_on']) {
+    for (const key of ['resigned_on', 'last_day', 'start_on', 'checked_on', 'check_asked_on']) {
       if (change[key] === undefined) continue;
       if (change[key] !== null && !isDay(change[key])) throw new Error('Give the day as a date.');
       settle[key] = change[key];

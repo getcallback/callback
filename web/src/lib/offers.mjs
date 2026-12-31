@@ -242,3 +242,6 @@ export const beforeNotice = ({ company, now, pays, last_day, start_on }, day) =>
   title: pays === "phone" ? `Get it in writing that ${company} pays for your notice.` : pays ? `Ask ${company} if you can start later too.` : `Agree on a later start with ${company} first.`,
   why: `If you resign today, your last day is ${day(last_day ?? "")}, and they want you on ${day(start_on ?? "")}.${pays ? ` They ${pays === "phone" ? "told you" : "wrote"} that they pay for the rest of your notice, but ${now?.company} can still say no.` : ""}`,
 });
+
+/** While the background check is open: ask them, and once they have asked, wait. `check_asked`: the day they asked, for as long as an answer can still be on its way. @param {{ company: string, check_asked?: string | null, wait: string }} settling @param {(day: string) => string} day how that page writes a day */
+export const aboutCheck = ({ company, check_asked: asked, wait }, day) => ({ title: asked ? `Wait for what ${company} says about the check.` : `Ask ${company} about the check.`, why: `${asked ? `You asked on ${day(asked)}. ` : ""}${wait}` });
