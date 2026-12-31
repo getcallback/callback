@@ -66,7 +66,10 @@ test('they can let me go on for this time, or turn it off', async (t) => {
   assert.equal(shareOn(root), true);
 });
 
-test('the work looks at it before it asks Claude, a search only once it has the pages, and what follows from a press or what a company waits for never', async () => {
+test('the work looks at it before it asks Claude, a search only once it has the pages, and what follows from a press or what a company waits for never', async (t) => {
+  const before = process.env.CALLBACK_ROOT;
+  t.after(() => { if (before === undefined) delete process.env.CALLBACK_ROOT; else process.env.CALLBACK_ROOT = before; });
+  process.env.CALLBACK_ROOT = scratch(t); // and not the files of whoever runs this
   const stop = async () => { throw Object.assign(new Error('kept'), { paused: true }); };
   const [steps, step] = [[], (text) => steps.push(text)];
   await assert.rejects(doWork({ kind: 'research', subject: 'Harbour', input: { auto: true } }, step, { share: stop }), /kept/);

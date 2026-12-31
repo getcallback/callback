@@ -13,6 +13,8 @@ import { standIn } from "../../../tests/agent/stand-in.mjs";
 import { matchFields } from "../../src/lib/apply/match-answers.mjs";
 
 process.chdir(fileURLToPath(new URL("../..", import.meta.url))); // the app finds the agent from the folder it runs in
+// The worker that a route starts would still write in a folder that a test has removed.
+process.env.NODE_OPTIONS = "--import=data:text/javascript,process.argv.some((a)=>a.endsWith('work.mjs'))&&process.exit()";
 
 test("when the check fails, the words are saved and the earlier doubts that still stand stay", async (t) => {
   const root = path.join(mkdtempSync(path.join(tmpdir(), "callback-typed-")), "files");
