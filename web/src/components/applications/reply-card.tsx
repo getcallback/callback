@@ -8,7 +8,7 @@ import { Field, Input, Textarea } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
 import { sends } from "@/components/ui/press";
 import type { Application, Interview, Reply } from "@/lib/agent/types";
-import { passedWords, unnamed } from "@/lib/applications.mjs";
+import { asksTime, passedWords, unnamed, whoComes } from "@/lib/applications.mjs";
 import { leftOpen } from "@/lib/calls.mjs";
 import { longDay } from "@/lib/interviews/words.mjs";
 import { onlyPromises } from "@/lib/money.mjs";
@@ -38,7 +38,8 @@ const ASK = { day: "Which day did you agree on?", time: "At what time do you tal
 
 /** What is known about a call: who, how long, where and what to have ready. */
 export function Meeting({ interview }: { interview: Interview }) {
-  const facts = [["Round", interview.round_name], ["With", interview.with.join(", ")], ["Their jobs", interview.roles?.join(", ")], ["How long", interview.minutes && `${interview.minutes} minutes`], ["Where", interview.link && <a href={interview.link} target="_blank" rel="noreferrer" className="link inline-flex min-h-5 items-center [overflow-wrap:anywhere] finger:min-h-11">{interview.link.replace(/^https?:\/\//, "")}</a>]].filter(([, value]) => value) as [string, React.ReactNode][];
+  const people = whoComes(interview);
+  const facts = [["Round", interview.round_name], ["With", people.length > 0 && people.map(({ name, does }) => <span key={name} className="block">{name}{does && `, ${does}`}</span>)], ["Their jobs", !interview.does && people.length !== 1 && interview.roles?.join(", ")], ["How long", interview.minutes && `${interview.minutes} minutes`], ["Where", interview.link && <a href={interview.link} target="_blank" rel="noreferrer" className="link inline-flex min-h-5 items-center [overflow-wrap:anywhere] finger:min-h-11">{interview.link.replace(/^https?:\/\//, "")}</a>]].filter(([, value]) => value) as [string, React.ReactNode][];
   if (!facts.length && !interview.notes.length) return null;
   return (
     <div className="max-w-reading space-y-4 text-sm">
@@ -115,6 +116,8 @@ export function ReplyCard({ n, company, keeps, reply, passed, clash, times, stat
   const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const calendar = Boolean(reply.interview && date >= today() && time && !clash);
+  // The times stand above as buttons, so the list does not say them a second time.
+  const asks = times?.length ? reply.asks.filter((ask) => !asksTime(ask, times)) : reply.asks;
   const moves = reply.status && reply.status !== status ? statusName(reply.status) : null;
   /** `picked`: one of the times they offer. `none`: no time they offer works, so the reply asks for others. `start`: the first day they name is the one from now on. */
   const keep = async ({ picked, none, start }: { picked?: { on: string; at: string }; none?: boolean; start?: boolean } = {}) => {
@@ -169,7 +172,7 @@ export function ReplyCard({ n, company, keeps, reply, passed, clash, times, stat
     <Band title={headline(reply, company, keeps, passed !== null)} why={passed ? passedWords(passed, undefined, true) : reply.unsure ? `It came from ${reply.from}, and I do not know that address.` : reply.meaning}>
       {reply.interview && <Meeting interview={reply.interview} />}
       {times && times.length > 0 && <Times times={times} disabled={saving} onPick={(picked) => keep({ picked })} />}
-      {reply.asks.length > 0 && <div className="max-w-reading"><h3 className="text-sm font-semibold">They ask you to</h3><ul className="mt-1 list-disc space-y-1 pl-5 text-sm marker:text-quiet">{reply.asks.map((ask) => <li key={ask}>{ask}</li>)}</ul></div>}
+      {asks.length > 0 && <div className="max-w-reading"><h3 className="text-sm font-semibold">They ask you to</h3><ul className="mt-1 list-disc space-y-1 pl-5 text-sm marker:text-quiet">{asks.map((ask) => <li key={ask}>{ask}</li>)}</ul></div>}
       {reply.facts && reply.facts.length > 0 && <div className="max-w-reading"><h3 className="text-sm font-semibold">What they told you</h3><ul className="mt-1 list-disc space-y-1 pl-5 text-sm marker:text-quiet">{reply.facts.map(({ says }) => <li key={says}>{says}</li>)}</ul></div>}
       {reply.told_pay && <p className="text-sm">You told them that you want {reply.told_pay}.</p>}
       {reply.against && reply.against.length > 0 && <Note title="This goes against what you told me.">{reply.against.map((line) => <p key={line}>{line}</p>)}</Note>}
@@ -195,7 +198,7 @@ export function ReplyCard({ n, company, keeps, reply, passed, clash, times, stat
       <div>
         <div className="flex flex-wrap items-center gap-2">
           {reply.elsewhere && <Button variant="primary" disabled={saving} onClick={takeAlong}>{`Take my notes to ${reply.elsewhere}`}</Button>}
-          {times ? <Button variant={times.length ? "secondary" : "primary"} disabled={saving} onClick={() => keep({ none: true })}>{saving ? "Saving" : times.length ? "None of these work" : "Ask for other times"}</Button>
+          {times ? <Button variant={times.length ? "ghost" : "primary"} disabled={saving} onClick={() => keep({ none: true })}>{saving ? "Saving" : times.length ? "None of these work" : "Ask for other times"}</Button>
             : start ? <><Button variant="primary" disabled={saving} onClick={() => keep({ start: true })}>{saving ? "Saving" : "Save this first day"}</Button><Button variant="ghost" disabled={saving} onClick={() => keep()}>{first ? `Leave it at ${longDay(first)}` : "Leave the day open"}</Button></>
             : <Button variant={reply.elsewhere ? "ghost" : "primary"} disabled={saving} onClick={() => keep()}>{saving ? "Saving" : calendar ? "Save it and add it to my calendar" : reply.unsure ? "It is a no" : reply.answer && !reply.call && (reply.kind !== "offer" || onlyPromises(reply.text)) ? "Save it and see my reply" : "Save it"}</Button>}
           {passed?.what === "talk" && !changing && <Button variant="secondary" disabled={saving} onClick={() => keep({ none: true })}>Ask for a new day</Button>}

@@ -61,6 +61,9 @@ export type PayNotes = { goal: string; happy: string; floor: string; /** What th
 /** What they pressed can be far below this note, and then nothing would seem to happen. */
 const intoView = (note: HTMLElement | null) => note?.scrollIntoView({ block: "center" });
 
+/** How much they have done here: messages that went out, promises they kept, and the test. */
+const doneHere = ({ sent }: Application, kit: Kit | null) => sent.length + (kit?.promised ?? []).filter(({ done }) => done).length + Number(Boolean(kit?.test?.sent)) + Number(Boolean(kit?.no_test));
+
 /** One place it can go to, for "Change Stage" in the menu bar of the Mac window. */
 function Stage({ id, name, onPick }: { id: string; name: string; onPick: (id: string) => unknown }) {
   useCommand({ id: `stage:${id}`, title: name, run: () => onPick(id) });
@@ -81,6 +84,13 @@ export function ApplicationScreen({ application, kit, past, connected, people, s
   const [moved, setMoved] = useState<string | null>(justApplied ? "Applied" : null);
   /** The message they just saved, for as long. */
   const [kept, setKept] = useState<string | null>(null);
+  // The bar with Undo is about the last thing they did, so an older one goes once they did more.
+  const did = doneHere(application, kit);
+  const [doneThen, setDoneThen] = useState(did);
+  if (doneThen !== did) {
+    setDoneThen(did);
+    if (did > doneThen) [setMoved, setKept].forEach((set) => set(null));
+  }
   // The page says it once, so an address they come back to, or keep, does not say it again.
   useEffect(() => { if (justApplied) window.history.replaceState(null, "", `/applications/${n}`); }, [justApplied, n]);
   const busy = [prepare, redoCv, redoLetter].find(isRunning);
@@ -227,12 +237,14 @@ export function ApplicationScreen({ application, kit, past, connected, people, s
       <section id="job" className="scroll-mt-6"><h3 className="mb-3 text-lg font-semibold">The job</h3>{job}</section>
     </div>
   ) };
+  /** They want to meet, so a first note to somebody else there would only cross their own. */
+  const invited = Boolean(kit?.replies?.some(({ interview, scam, unsure }) => interview && !scam && !unsure));
   // Only what this stage needs, under the same few names wherever it stands.
   const lines: Part[] = before ? [...(client ? [] : [someone]), ...(count ? [wrote] : []), ...(ready ? [jobLine] : [])]
     : deciding || stage === "closed" ? [...(naming ? [{ id: "people", name: "People", about: unnamed(`${company} asked for references`), body: naming }] : []), wrote, all]
     : [
       ...(talks ? [{ id: "interview", name: "What they will ask", open: application.ahead || Boolean(talk.on && status === "Responded"), body: <div className="space-y-10">{plan && <InterviewPart n={n} kit={kit} practise={status !== "Interview"} />}<section id="pay" className="scroll-mt-6"><h3 className="mb-3 text-lg font-semibold">What pay to ask for</h3>{payPart}</section></div> }] : []),
-      ...(naming ? [{ id: "people", name: "People", about: unnamed(`${company} asked for references`), body: naming }] : status === "Applied" && !out && (!client || known.length > 0) ? [someone] : []),
+      ...(naming ? [{ id: "people", name: "People", about: unnamed(`${company} asked for references`), body: naming }] : status === "Applied" && !out && !invited && (!client || known.length > 0) ? [someone] : []),
       // It can be the better one, so what it says stays here, and so does their yes.
       ...(status === "Offer" && !keeps ? [{ id: "offer", name: "Their offer", about: application.offer ? "What it pays, and what is in it" : null, body: offer }] : []),
       wrote,

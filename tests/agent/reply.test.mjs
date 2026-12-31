@@ -12,7 +12,7 @@ const { makeDemo } = await import('../../agent/demo.mjs');
 const { emailText, inLetters } = await import('../../agent/email.mjs');
 const { applicationsNow, loadApplications } = await import('../../agent/applications.mjs');
 const { loadKit, saveKit } = await import('../../agent/kits.mjs');
-const { answerReply, asChosen, checkReply, dayClash, dropReply, interviewCalendar, fromWhereTheyWork, keepReply, markScam, momentOf, noShowAt, readReply, setInterview, undoNoShow, undoReply, whoWrote, writtenOn } = await import('../../agent/reply.mjs');
+const { answerReply, asChosen, asTheyWrote, checkReply, dayClash, dropReply, interviewCalendar, fromWhereTheyWork, keepReply, markScam, momentOf, noShowAt, readReply, setInterview, undoNoShow, undoReply, whoWrote, writtenOn } = await import('../../agent/reply.mjs');
 const { writeMessage } = await import('../../agent/message.mjs');
 const { unsaved } = await import('../../web/src/lib/applications.mjs');
 const { run } = await import('../../agent/evaluate.mjs');
@@ -48,6 +48,26 @@ test('an invite says what the people do who will be there, in its own words and 
   assert.deepEqual((await read(said, made(['Engineering Manager', 'Head of Security', 'Mina Rao, our Engineering Manager', 'Mina, Engineering Manager']))).interview.roles, ['Engineering Manager', 'Head of Security']);
   assert.match(checkReply({ ...nothing, ...made(['Data Protection Officer']) }, said), /"Data Protection Officer" is not named in the message/);
   assert.equal('roles' in (await read(said, made(undefined))).interview, false, 'nothing is guessed from a name');
+});
+
+test('an invite says what each person does, names both parts of the talk, and leaves room for what is still open', async () => {
+  const said = 'Hi Tara,\nOn Wednesday 6 January at 10:00 you will meet Imran Vale, who leads the data team. We talk about your last two projects, and then you write some SQL for 20 minutes.\nMina Rao\nTalent Partner';
+  const does = [{ who: 'Imran Vale', what: 'leads the data team' }, { who: 'Mina Rao', what: 'Talent Partner' }];
+  const made = (more) => ({ kind: 'interview', meaning: 'They want to meet you.', quote: 'you will meet Imran Vale', interview: { date: '2027-01-06', time: '10:00', zone: null, round: 'projects', with: ['Imran Vale', 'Mina Rao'], does, parts: ['your last two projects', '20 minutes of SQL'], to_ask: ['Which two projects?', 'Which editor?', 'Is the documentation open?'], ...more } });
+  const { interview } = await read(said, made());
+  assert.deepEqual([interview.does, interview.round_name, interview.to_ask], [does, 'Your last two projects, then 20 minutes of SQL', ['Which two projects?', 'Which editor?']]);
+  assert.deepEqual((await read(said, made({ with: ['Imran Vale'] }))).interview.does, [does[0]], 'only of who will be there');
+  assert.equal((await read(said, made({ parts: ['your last two projects'] }))).interview.round_name, 'Your projects', 'one part is the round as I know it');
+  assert.match(checkReply({ ...nothing, ...made({ does: [{ who: 'Imran Vale', what: 'leads the fraud team' }] }) }, said), /"leads the fraud team" is not named in the message/);
+  assert.match(checkReply({ ...nothing, ...made({ parts: ['your projects', '45 minutes of SQL'] }) }, said), /uses the number 45/);
+});
+
+test('what a company writes of its people is newer than what I found about them', () => {
+  const found = [{ name: 'Rhea Sund', type: 'lead', title: 'Engineering Manager, Data', notes: 'Rhea leads the data team, as their team page says.' }, { name: 'Milo Farr', type: 'recruiter', title: 'Talent Partner', notes: 'Milo hires engineers.' }, { name: 'Imran Vale', type: 'peer', title: 'Engineer', notes: 'Imran wrote their post on search.' }];
+  const kit = { replies: [{ kept: '2027-01-02T00:00:00Z', interview: { does: [{ who: 'Imran Vale', what: 'leads the data team' }, { who: 'Mina Rao', what: 'Talent Partner' }] } }] };
+  assert.deepEqual(asTheyWrote(found, kit).map(({ title, notes }) => [title, notes]), [['Engineering Manager, Data', ''], ['Talent Partner', 'Milo hires engineers.'], ['leads the data team', '']]);
+  assert.deepEqual(asTheyWrote(found, { replies: [{ ...kit.replies[0], kept: null }] }), found, 'not before they have saved the message');
+  assert.deepEqual(asTheyWrote(found, null), found);
 });
 
 test('an invitation that names what the job pays before tax is no scam', async () => {
@@ -315,6 +335,9 @@ test('a call that moves keeps its people, notes and round, and a call of another
   first.roles = ['Engineering Manager'];
   assert.deepEqual((await save(call(day(5), { with: ['Imran'] }))).roles, first.roles);
   assert.equal((await save(call(day(5), { with: ['Ana Ruiz'] }))).roles, undefined, 'somebody else can have another job');
+  Object.assign(first, { round_name: 'Your projects, then 20 minutes of SQL', does: [{ who: 'Imran Vale', what: 'Engineering Manager' }] });
+  const moved = await save(call(day(5), { round: 'manager', round_name: 'Hiring manager', with: ['Imran'] }));
+  assert.deepEqual([moved.round_name, moved.does], [first.round_name, first.does], 'the name of the round alone says less than its parts');
 });
 
 test('two calls at the same hour are said on both, and your reply asks for another time', async () => {

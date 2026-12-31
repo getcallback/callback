@@ -15,7 +15,7 @@ import { onLeaving } from "@/lib/offers.mjs";
 import { useCommand } from "@/lib/use-command";
 import { atWords, Band, onDay, send, today } from "./band";
 import { Done } from "./done";
-import { Send, SentToday, unsent, waitFor, Write } from "./message";
+import { lastToday, Send, SentToday, unsent, waitFor, Write } from "./message";
 import { PasteReply } from "./paste-reply";
 import { Meeting, Overlap } from "./reply-card";
 import { NoTest, TestPart } from "./their-test";
@@ -126,6 +126,8 @@ function Coming({ application, kit, draft, people, practice, planned, main }: { 
   const green = main && !no && (read || !now);
   const router = useRouter();
   const keys = useCommand(green && { id: "open", title: words, main: true, run: () => router.push(href) });
+  // From the day on they can tell me that it is over. Before it, this is only for a talk that came early.
+  const tell = <Link href={`/interviews?open=real&job=${n}`} className={buttonVariants({ variant: now ? "secondary" : "ghost" })}>Tell me how it went</Link>;
   const practise = <Link href={href} aria-keyshortcuts={keys} className={buttonVariants({ variant: green ? "primary" : "secondary" })}>{words}</Link>;
   return (
     <Band title={day ? `You meet ${company} ${onDay(day)}${call?.at ? ` at ${atWords(call.at, call.there)}` : ""}.` : `You have an interview with ${company}.`} why={application.signed_with ? application.checking ? `${application.signed_with} still checks your background, so going keeps this one open.` : `${chosen({ company: application.signed_with, keeps: application.staying })}. If you do not go, tell them soon, so the time is free for someone else.` : day ? undefined : "Give me the day and I will remind you, and tell you when to thank them."}>
@@ -135,14 +137,16 @@ function Coming({ application, kit, draft, people, practice, planned, main }: { 
       {/* They had said yes already, so nothing above waits for it. */}
       {!application.owes && draft?.purpose === "reply" && <Send key={draft.at} application={application} replies={kit?.replies} message={draft} people={people} main={false} />}
       {call && <Meeting interview={call} />}
-      {met && <p className="text-sm text-quiet">You met {new Intl.ListFormat("en").format(met.with) || "them"} {onDay(met.on)}.{kit?.review?.on !== met.on && <> <Link href={`/interviews?open=real&job=${n}`} className="link">Go over what they asked</Link></>}</p>}
+      {met && <p className="text-sm text-quiet">You met {new Intl.ListFormat("en").format(met.with) || "them"} {onDay(met.on)}.</p>}
       {changing && <DayForm n={n} day={day ?? ""} at={call?.at ?? ""} onSaved={() => setChanging(false)} />}
       <div className="flex flex-wrap items-center gap-2">
         {application.signed_with && no && <SayNo application={{ ...application, out: false }} main={main} />}
         {practise}
         {application.signed_with && !no && <SayNo application={{ ...application, out: false }} main={false} />}
+        {now && tell}
         {call?.starts && !application.may_be_no_show && <a href={`/api/applications/${n}/calendar`} className={buttonVariants({ variant: "secondary" })}>Add it to my calendar</a>}
         {!changing && <Button variant="ghost" onClick={() => setChanging(true)}>Change the day</Button>}
+        {!now && tell}
         {application.may_be_no_show && <NoShow n={n} />}
       </div>
     </Band>
@@ -203,7 +207,7 @@ export function NextPart({ application, kit, people, practice, planned, saving, 
   const went = !coming && day && day <= today() ? day : application.met?.on;
   const named = status === "Interview" && !coming && <NextDay n={n} />;
   // Before the note to them, because what they promised goes into it. And after it, because the day they promised to write by is only asked there.
-  const goOver = went && status !== "Offer" && now?.purpose !== "withdraw" && kit?.review?.on !== went && <p className="text-sm"><Link href={`/interviews?open=real&job=${n}`} className="link">Go over what they asked</Link> while you still remember it.{now?.purpose === "thank_you" && " What you promised them then goes into this note."}</p>;
+  const goOver = went && status !== "Offer" && now?.purpose !== "withdraw" && kit?.review?.on !== went && (kit?.interview?.told === went ? <p className="text-sm"><Link href="/interviews?view=past" className="link">You told me how it went.</Link> I go through it first{now?.purpose === "thank_you" && ", and then I write this note with what is worth saying"}.</p> : <p className="text-sm"><Link href={`/interviews?open=real&job=${n}`} className="link">Tell me how it went</Link> while you still remember it.{now?.purpose === "thank_you" && " What you promised them then goes into this note."}</p>);
   const absent = !coming && application.may_be_no_show && <div className="-ml-4"><NoShow n={n} /></div>;
   const note = now && (
     <Band title={status === "Hired" ? `Tell ${company} that you will not start there.` : WRITE[now.purpose](company)} why={now.why}>
@@ -220,6 +224,14 @@ export function NextPart({ application, kit, people, practice, planned, saving, 
   const owed = application.promised.length > 0 && <Promised application={application} />;
   const noteFirst = Boolean(answer || coming || test || (now && now.purpose !== "chase"));
   const comes = coming && <Coming application={application} kit={kit} draft={draft} people={people} practice={practice} planned={planned} main={meeting || (!first && (!test || Boolean(later)))} />;
+  /** One way back at a time, because two green bars with Undo leave them guessing which is which. What went out is the last, and what they promised goes with it. */
+  const did = [
+    now?.purpose === "new_time" && <Done key="absent" title="You said that they did not come." path={`/api/applications/${n}`} method="PATCH" body={{ no_show: false }} />,
+    kit?.test?.sent === today() && <Done key="test" title="You sent the test in." path={`/api/applications/${n}/test`} />,
+    !refused && kit?.no_test === today() && <Done key="no-test" title="You said no to the test." path={`/api/applications/${n}/test`} method="PATCH" body={{ declined: false }} />,
+    ...(kit?.promised ?? []).filter(({ done }) => done === today()).map(({ what }) => <Done key={what} title={`Done: ${what}`} path={`/api/applications/${n}`} method="PATCH" body={{ promised: what, done: false }} />),
+    !now && !answer && lastToday(application) && <SentToday key="sent" application={application} />,
+  ].filter(Boolean).at(-1);
 
   return (
     <div className="space-y-6">
@@ -237,12 +249,8 @@ export function NextPart({ application, kit, people, practice, planned, saving, 
         : person ? <Band title={`Now ${company} has to answer.`} why={`Only ${person.written ? "the" : "a"} message to ${person.name} is left for you.`}><a href="#note" className={buttonVariants()}>{person.written ? "Read your message and send it" : "See who it is"}</a></Band>
         : <Band title={owed ? `After that, ${company} has to answer.` : waiting && !goOver ? waitFor(message.on, company) : `Now ${company} has to answer.`} why={waiting ? (kit?.hear_by ? message.why : `If they do not answer by ${goOver ? onDay(message.on).replace(/^on /, "") : "then"}, I will help you write a short note.`) : "I will tell you when it is time to write."}>{goOver}{absent}{named}{!application.spoken && <a href="#wrote" onClick={toPaste} className={buttonVariants({ variant: "secondary" })}>{pasteName(company)}</a>}</Band>}
       {meeting && first}
-      {now?.purpose === "new_time" && <Done title="You said that they did not come." path={`/api/applications/${n}`} method="PATCH" body={{ no_show: false }} />}
       {noteFirst && owed}
-      {kit?.promised?.filter(({ done }) => done === today()).map(({ what }) => <Done key={what} title={`Done: ${what}`} path={`/api/applications/${n}`} method="PATCH" body={{ promised: what, done: false }} />)}
-      {kit?.test?.sent === today() && <Done title="You sent the test in." path={`/api/applications/${n}/test`} />}
-      {!refused && kit?.no_test === today() && <Done title="You said no to the test." path={`/api/applications/${n}/test`} method="PATCH" body={{ declined: false }} />}
-      {!now && !answer && <SentToday application={application} />}
+      {did}
     </div>
   );
 }

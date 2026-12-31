@@ -2,8 +2,8 @@ import { NextResponse } from "next/server";
 import { callbackRoot } from "@/lib/callback";
 import { applicationIn, type CompanyDetailData } from "@/components/companies/company-row";
 import { network, readLocation, readPortals, sponsor } from "@/lib/you/server";
-import { agent, didOf } from "@/lib/agent/server";
-import type { DidFirst } from "@/lib/agent/types";
+import { agent, didOf, kits } from "@/lib/agent/server";
+import type { DidFirst, Kit, Person } from "@/lib/agent/types";
 import { readJsonObject } from "@/lib/json-body";
 import { companiesModule, findCompany, readDesk, readPitch, readResearch } from "./load";
 
@@ -30,11 +30,13 @@ export async function GET(req: Request) {
   const company = await findCompany(companies, name);
   const ids = new Set(company.jobs);
   const here = jobs.filter((job) => ids.has(job.id));
-  const [{ knownAt, othersAt }, { visaFor }] = await Promise.all([network(), sponsor()]);
+  const application = applicationIn(here);
+  const [{ knownAt, othersAt }, { visaFor }, { loadKit }, { asTheyWrote }, { invitations }] = await Promise.all([network(), sponsor(), kits(), agent<{ asTheyWrote(people: Person[], kit: Kit | null): Person[] }>("reply"), agent<{ invitations(kit: Kit | null): object[] }>("timeline")]);
+  const kit = application ? loadKit(application, callbackRoot()) : null;
   return NextResponse.json({
     company,
     jobs: here.filter((job) => SHOWN.has(job.view)).map(({ id, title, place, score, words, view }) => ({ id, title, place, score, words, view })),
-    people: company.avoid ? company.people : othersAt(company, callbackRoot()),
+    people: asTheyWrote(company.avoid ? company.people : othersAt(company, callbackRoot()), kit),
     known: knownAt(company, callbackRoot()),
     visa: visaFor(here, readLocation()),
     passed: here.some((job) => job.view === "passed"),
@@ -43,7 +45,7 @@ export async function GET(req: Request) {
     research: await readResearch(company.name),
     pitch: await readPitch(company.name),
     ...(await onTheirList((entry) => companyKey(entry.name) === company.key)),
-    application: applicationIn(here),
+    application, invited: invitations(kit).length > 0,
   } satisfies CompanyDetailData);
 }
 

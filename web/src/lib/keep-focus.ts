@@ -60,9 +60,13 @@ export function keepFocus() {
   let waited: Gap | null = null;
   let fresh = new WeakSet<Node>();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let byHand = false;
+  const hand = ({ type }: Event) => { byHand = type === "pointerdown"; };
   const took = () => {
     if (nowhere()) return;
     on = document.activeElement as HTMLElement;
+    // Who came with the mouse sees no mark beside the heading. The browser would draw it at the next key, also when that only scrolls.
+    if (on.matches(HEADINGS)) on.toggleAttribute("data-by-hand", byHand);
     gap = null;
     fresh = new WeakSet();
   };
@@ -111,11 +115,15 @@ export function keepFocus() {
     if (hidden) gap = { parent: hidden.parentElement!, before: hidden.previousElementSibling };
     timer ??= setTimeout(goOn, SETTLE_MS);
   });
+  document.addEventListener("pointerdown", hand, true);
+  document.addEventListener("keydown", hand, true);
   document.addEventListener("focusin", took);
   document.addEventListener("focusout", left);
   changes.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
   return () => {
     clearTimeout(timer);
+    document.removeEventListener("pointerdown", hand, true);
+    document.removeEventListener("keydown", hand, true);
     document.removeEventListener("focusin", took);
     document.removeEventListener("focusout", left);
     changes.disconnect();

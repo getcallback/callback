@@ -136,7 +136,7 @@ export function CompanyDetail({ row, country, onAvoid, onStudied }: { row: Compa
   );
 }
 
-function Reading({ detail: { company, jobs, fake, passed, people, known, visa, research, pitch, watched, closed, unchecked, application }, country, avoided, failed, onAgain, onChange }: { detail: CompanyDetailData; country: string; avoided: boolean; failed: boolean; onAgain?: () => void; onChange: () => void }) {
+function Reading({ detail: { company, jobs, fake, passed, people, known, visa, research, pitch, watched, closed, unchecked, application, invited }, country, avoided, failed, onAgain, onChange }: { detail: CompanyDetailData; country: string; avoided: boolean; failed: boolean; onAgain?: () => void; onChange: () => void }) {
   const why = company.why || company.signals.find((signal) => signal.why)?.why;
   const warning = research?.warnings?.[0];
   const careful = company.watch || (warning && <>{warning.fact} <Source href={warning.source} /></>);
@@ -162,7 +162,7 @@ function Reading({ detail: { company, jobs, fake, passed, people, known, visa, r
       {!company.client && !avoided && !fake.length && (pitch || !jobs.some((job) => job.view === "best" || job.view === "applied")) && <PitchPart company={company.name} pitch={pitch} onChange={onChange} />}
       {!company.client && !avoided && visa && <VisaPart key={`visa-${company.name}`} company={company.name} need={visa} />}
       {!company.client && !avoided && <KnownPeople key={company.name} company={company.name} n={application} known={known} />}
-      {people.length > 0 && <People people={people} company={company.name} application={company.client ? null : application} />}
+      {people.length > 0 && <People people={people} company={company.name} application={company.client || invited ? null : application} />}
       {research && <Found research={warning && !company.watch ? { ...research, warnings: research.warnings!.slice(1) } : research} onAgain={onAgain} />}
     </>
   );

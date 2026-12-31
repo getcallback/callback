@@ -17,8 +17,8 @@ import { askClaude } from './claude.mjs';
 import { onThisClock, placeOf, zoneOf } from './clocks.mjs';
 import { sameCompany, whoHires } from './companies.mjs';
 import { isSame, marksOf } from './email.mjs';
-import { flat, guessedPronoun, inventedQuote, plainDigits, plainPauses, problems, sharedWords, within } from './grounding.mjs';
-import { planAhead, ROUNDS } from './interview.mjs';
+import { flat, guessedPronoun, inventedNumber, inventedQuote, plainDigits, plainPauses, problems, sharedWords, within } from './grounding.mjs';
+import { planAhead, planIsOver, ROUNDS } from './interview.mjs';
 import { loadPost } from './job-reads.mjs';
 import { loadKit, neverAnswered, readText, saveKit } from './kits.mjs';
 import { daysIn, languageOf } from '../web/src/lib/their-language.mjs';
@@ -74,6 +74,9 @@ const REPLY_SCHEMA = shape({
     times: { ...list(8, shape({ date: text('YYYY-MM-DD'), time: text('HH:MM, 24 hours') })), description: 'Every start time they offer when the engineer can choose from several, in their time zone. Empty when one time is set, when they name only a part of a day, and when they send a page to choose on' },
     minutes: { type: ['integer', 'null'] }, round: { enum: [...Object.keys(ROUNDS).filter((round) => round !== 'full'), null], description: `The closest kind of round, or null when the message gives no clue. ${Object.entries(ROUNDS).filter(([id]) => id !== 'full').map(([id, { name }]) => `${id}: ${name}`).join('. ')}` }, with: { type: 'array', maxItems: 5, items: text('The name of a person who will be there, as written. An AI that asks the questions is none') },
     roles: { type: 'array', maxItems: 5, items: text('The job of one person from the company who will be there, copied exactly from the message, such as "Engineering Manager". Never a name'), description: 'Who will be there by their jobs, also when the message gives no names. Empty when it does not say what they do' },
+    does: { ...list(5, shape({ who: text('One name from `with`'), what: text('What the message says that this person does at the company, copied exactly, such as "Talent Partner" or "leads the data team"') })), description: 'One entry for each person in `with` whose job the message names, also under their name at its end' },
+    parts: { ...list(3, text('One part in at most 8 words, written to the engineer as it stands in the middle of a sentence, such as "your last two projects" or "20 minutes of SQL on a shared screen"')), description: 'The parts of the talk in their order, when the message names two or more. Empty when it names one or none' },
+    to_ask: { ...list(2, text('One short question to the company, such as "Which editor do we use?"')), description: 'What the engineer has to know to get ready for it and the message leaves open, such as which projects to bring, where they write the code, or whether they may look things up. The answer to the company asks it, so leave out what can wait for the talk, and pay. Empty when the message says enough' },
     says: { ...list(6, text('One sentence, copied exactly')), description: 'Each sentence that says what will happen in it or what to get ready for it, in their order. None about pay, and none that only gives the day or the place. Empty when the message does not say' },
   }),
   test: orNull('A task or online test to do alone, also beside a call in the same message. Questions to answer on video are an interview, and no test. Null when the message only speaks of one they sent before', { what: text('What they have to do, in one sentence'), ...WHEN, hand_in: { enum: ['link', 'file', 'video', null], description: 'What they send back, when it is said' } }),
@@ -113,12 +116,13 @@ export function checkReply(data, said, call = false) {
   const times = [data.interview?.time, ...offered.map(({ time }) => time), data.test?.time, data.answer_at].filter(Boolean);
   const zones = [data.interview?.zone, data.test?.zone].filter(Boolean);
   const [source, unsaid] = call ? ['notes', [...(data.facts ?? []).map(({ quote }) => quote), data.when, data.told_pay]] : ['message', []];
-  const people = [...(data.interview?.with ?? []), ...(data.interview?.roles ?? []), data.signed, data.elsewhere].find((name) => name && inventedQuote([name], said));
+  const people = [...(data.interview?.with ?? []), ...(data.interview?.roles ?? []), ...(data.interview?.does ?? []).flatMap(({ who, what }) => [who, what]), data.signed, data.elsewhere].find((name) => name && inventedQuote([name], said));
   return problems(
     inventedQuote([data.quote, data.permit_by?.quote ?? null, data.start_on?.quote ?? null, data.ended?.quote ?? null, ...(data.against ?? []).map(({ quote }) => quote), ...(data.interview?.says ?? []), ...unsaid], said)?.replace('not in the post', `not in the ${source}`).replace(', or use null', ''),
     people && `"${people}" is not named in the ${source}.`,
     call && (data.interview?.date || data.test?.date || offered.length > 0) && !data.when && 'a day for the next step needs the words of the notes that give it, in `when`. Without them the day is null.',
     call && times.length > 0 && data.when && !/\d/.test(inDigits(plainDigits(data.when))) && !NOON.test(data.when) && 'the words in `when` give no time, so leave the time null.',
+    inventedNumber({ '`parts`': (data.interview?.parts ?? []).join(', ') }, said),
     guessedPronoun([data.meaning, ...(data.asks ?? []), ...(data.against ?? []).map(({ says }) => says)].join('\n'), said),
     days.some((day) => !isDay(day)) && 'every date must be a real day, written YYYY-MM-DD, or null.',
     times.some((time) => !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) && 'every time must be HH:MM on a 24 hour clock, or null.',
@@ -260,7 +264,7 @@ export async function readReply({ company, title, status, received, call = false
   const task = data.test && momentOf(data.test, true);
   const [both, had] = [data.kind === 'interview' && task && !(task.on < today), kit?.test];
   const meets = data.kind === 'interview' || (data.kind === 'test' && Boolean(data.interview && (data.interview.date || data.interview.off || data.interview.times?.length)));
-  const interview = meets && !scam ? { ...momentOf(data.interview ?? {}), off: data.interview?.off === true, times: offeredTimes(data.interview ?? {}, today), was: data.interview?.was ?? null, minutes: data.interview?.minutes ?? null, link: findMeetingUrl(said), ...fromInvite(said, data.interview?.zone), round: data.interview?.round ?? null, round_name: ROUNDS[data.interview?.round]?.name ?? null, with: data.interview?.with ?? [], ...rolesIn(data.interview), says: (data.interview?.says ?? []).filter((line) => hidePrivatePay(line) === line), notes: [isAIInterviewerPlatform(said) && 'The interviewer is a program, not a person.', ...extractConstraints(said).filter((key) => key !== 'panel' || data.interview?.with.length > 1).map((key) => WARNINGS[key])].filter(Boolean) } : null;
+  const interview = meets && !scam ? { ...momentOf(data.interview ?? {}), off: data.interview?.off === true, times: offeredTimes(data.interview ?? {}, today), was: data.interview?.was ?? null, minutes: data.interview?.minutes ?? null, link: findMeetingUrl(said), ...fromInvite(said, data.interview?.zone), round: data.interview?.round ?? null, round_name: namedParts(data.interview?.parts) ?? ROUNDS[data.interview?.round]?.name ?? null, with: data.interview?.with ?? [], ...rolesIn(data.interview), ...(data.interview?.to_ask?.length && { to_ask: data.interview.to_ask.slice(0, 2).map(plainPauses) }), says: (data.interview?.says ?? []).filter((line) => hidePrivatePay(line) === line), notes: [isAIInterviewerPlatform(said) && 'The interviewer is a program, not a person.', ...extractConstraints(said).filter((key) => key !== 'panel' || data.interview?.with.length > 1).map((key) => WARNINGS[key])].filter(Boolean) } : null;
   const test = (data.kind === 'test' || (both && (!had || (task.on ? task.on !== had.on : had.sent)))) && !scam ? { what: data.test.what, hand_in: data.test.hand_in, ...task, ...(call && data.test_comes > today && { comes: data.test_comes }) } : null;
   // Only the company they signed with moves their first day, and only they put it down.
   const start = !scam && !kit?.keeps && /^hired$/i.test(status) && data.start_on?.date >= today && data.start_on.date !== (kit?.settle?.start_on ?? kit?.offer?.package?.start_on) && settledIn(data.start_on, said) ? { on: data.start_on.date, quote: data.start_on.quote } : null;
@@ -332,20 +336,38 @@ const waitFor = (row, day, root, kit) => replaceNextPin(Number(row.num), { date:
 /** Where they meet. Another link, such as one under their name, does not take the place of the room they gave. */
 const roomOf = (now, before) => (isMeetingUrl(before.link) && !isMeetingUrl(now.link) ? before.link : now.link ?? before.link);
 
-/** What the people who will be there do at the company, for the practice. Without a name, because that is all it needs. */
+/** "Your last two projects, then 20 minutes of Python": a talk with two parts is more than the round I know it as. */
+function namedParts(parts = []) {
+  const name = parts.map((part) => plainPauses(part).trim().replace(/[.,;]+$/, '')).filter(Boolean).join(', then ');
+  return parts.length > 1 && name.length <= 120 ? name[0].toUpperCase() + name.slice(1) : null;
+}
+/** What the people who will be there do at the company: for the practice without a name, because that is all it needs, and for the page beside each name. */
 function rolesIn(interview) {
-  const { roles = [], with: names = [] } = interview ?? {};
+  const { roles = [], with: names = [], does = [] } = interview ?? {};
   const parts = names.flatMap((name) => name.split(/\s+/)); // a first name alone is a name too
   const jobs = roles.map((role) => role.replace(/\s+/g, ' ').trim()).filter((role) => role && role.length < 80 && !role.split(/[\s,()]+/).some((word) => parts.includes(word)));
-  return jobs.length ? { roles: [...new Set(jobs)] } : {};
+  const each = does.filter(({ who }, i) => names.includes(who) && does.findIndex((one) => one.who === who) === i);
+  return { ...(jobs.length && { roles: [...new Set(jobs)] }), ...(each.length && { does: each }) };
 }
 /** The same people do the same jobs, also in a message that no longer says so. */
-const sameRoles = (now, before) => (!now.roles && before.roles && now.with.every((name) => before.with.some((full) => full === name || full.startsWith(`${name} `))) ? { roles: before.roles } : {});
+const sameRoles = (now, before) => (now.with.every((name) => before.with.some((full) => full === name || full.startsWith(`${name} `))) ? { ...(!now.roles && before.roles && { roles: before.roles }), ...(!now.does && before.does && { does: before.does }) } : {});
+
+const LEADS = /\b(?:leads?|leading|heads?|runs?|manages?)\b/i;
+/** The people I found at a company, once it has written who is who. Its message is newer than a page about its team, so what it says of somebody stands, and a line of mine that gives the same work to another person goes. */
+export function asTheyWrote(people, kit) {
+  const does = invitations(kit).flatMap(({ interview }) => interview.does ?? []);
+  return people.map((person) => {
+    const theirs = does.find(({ who }) => flat(who) === flat(person.name));
+    if (theirs) return { ...person, type: '', title: theirs.what, notes: '' };
+    const line = `${person.title}. ${person.notes ?? ''}`;
+    return does.some(({ what }) => LEADS.test(what) && LEADS.test(line) && sharedWords(what, line) > 1) ? { ...person, type: '', notes: '' } : person;
+  });
+}
 
 /** A call that moves keeps what I knew about it, until the new message says otherwise. After an earlier one, or for another kind of round, it is a new call. */
 function carriedOver(before, now) {
   if (!(before?.on >= localToday()) || (before.round && now.round && before.round !== now.round)) return now;
-  return { ...now, ...(now.on === before.on && !now.at && { at: before.at, starts: before.starts, zone: before.zone, there: before.there }), minutes: now.minutes ?? before.minutes, link: roomOf(now, before), round: now.round ?? before.round, round_name: now.round_name ?? before.round_name, with: now.with.length ? now.with.map((name) => before.with.find((full) => full.startsWith(`${name} `)) ?? name) : before.with, ...sameRoles(now, before), notes: now.notes.length ? now.notes : before.notes };
+  return { ...now, ...(now.on === before.on && !now.at && { at: before.at, starts: before.starts, zone: before.zone, there: before.there }), minutes: now.minutes ?? before.minutes, link: roomOf(now, before), round: now.round ?? before.round, round_name: now.round_name && now.round_name !== ROUNDS[now.round]?.name ? now.round_name : before.round_name ?? now.round_name, with: now.with.length ? now.with.map((name) => before.with.find((full) => full.startsWith(`${name} `)) ?? name) : before.with, ...sameRoles(now, before), notes: now.notes.length ? now.notes : before.notes };
 }
 
 /** The talk they had, once the next one takes its place: its day, its kind and who was there stay known. One that a no took away was none. */
@@ -439,7 +461,7 @@ function stillToDo(before, found, on) {
 }
 
 /**
- * Keep what going over a real interview showed: the day they promised to write by, what the thank-you should carry, the pay they named, and what the person promised them. True when a thank-you I wrote before the interview has to be written again, because it still has a gap where the talk belongs.
+ * Keep what going over a real interview showed: the day they promised to write by, what the thank-you should carry, the pay they named, and what the person promised them. True when I write the thank-you now: there is none yet, or the one from before the interview still has a gap where the talk belongs.
  * @param {{ on: string, hear_by: string | null, thank_you: string[], pay?: string | null, promised?: { what: string, by: string | null }[] }} read `on`: the day of the interview
  */
 export async function keepReview(n, { on, hear_by, thank_you, pay, promised = [] }, root = getCallbackRoot()) {
@@ -457,10 +479,11 @@ export async function keepReview(n, { on, hear_by, thank_you, pay, promised = []
   }
   if (hear_by) await waitFor(row, hear_by, root, kit);
   saveKit(n, { review, ...(hear_by && { hear_by }) }, root);
+  if (kit?.interview_on === on) tookPlace(n, on, root);
   const entry = (await applicationsNow(root)).find((one) => one.n === String(Number(n)));
   const [draft] = kit?.messages ?? [];
-  if (!thank_you.length || !entry?.drafted || draft.purpose !== 'thank_you' || !/\[[^\]]+\]/.test(draft.body)) return false;
-  addWork({ kind: 'message', subject: entry.n, label: `${entry.company}: message`, input: { purpose: 'thank_you', channel: draft.channel, auto: true } }, root);
+  if (!thank_you.length || entry?.message?.purpose !== 'thank_you' || (entry.drafted && !/\[[^\]]+\]/.test(draft.body))) return false;
+  addWork({ kind: 'message', subject: entry.n, label: `${entry.company}: message`, input: { purpose: 'thank_you', channel: entry.drafted ? draft.channel : 'Email', auto: true } }, root);
   return true;
 }
 
@@ -484,6 +507,15 @@ export function setInterview(n, { date, time = null }, root = getCallbackRoot())
   const saved = saveKit(n, { ...(next && heldBefore(kit)), ...(date && { no_show: undefined }), interview_on: date, interview: date ? sameRound(kit, { minutes: null, link: null, round: null, round_name: null, with: [], notes: [], ...before, ...momentOf({ date, time }), told_at: new Date().toISOString() }) : null }, root);
   planIt(n, root);
   return saved;
+}
+
+/** They told me how this talk went, so it is over, also before the day I had for it and when I had none. Its people and its round stay for the thank-you. */
+export function tookPlace(n, date, root = getCallbackRoot()) {
+  const kit = loadKit(n, root);
+  if (kit?.interview_on ? !isBooked(kit) && kit.interview_on !== date : kit?.met?.on >= date || !/^interview$/i.test(rowOf(n, root)?.status)) return;
+  if (kit?.interview_on !== date) setInterview(n, { date }, root);
+  saveKit(n, ({ interview }) => ({ interview: { ...interview, told: date } }), root);
+  planIsOver(n, date, root);
 }
 
 /** Nobody from the company came to the interview. Its round waits for a day again, and a note that asks for one takes the place of the thank-you. */

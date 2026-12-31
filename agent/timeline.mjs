@@ -19,7 +19,7 @@ const MOST_UNANSWERED = 3;
 const GOODBYE = /^Withdrawing your application$/;
 /** What the log says about a note that asked them to decide sooner, and about a thank-you (`MESSAGE_NAMES` in applications.mjs of the app). */
 const SOONER = /^Asking them to (?:answer faster|decide sooner)$/; // the second stands in older logs
-const THANKS = 'Your thank-you';
+export const THANKS = 'Your thank-you';
 /** The note that goes out after a phone call. It thanks them for the call. */
 const AFTER_CALL = 'Your note after the call';
 /** What it says about a note that asks for more time. It answers nothing. */

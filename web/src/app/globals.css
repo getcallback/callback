@@ -294,7 +294,7 @@ nav.bar > * { font-size: min(var(--text-xs), 4.1vw); }
   next-route-announcer { display: none; }
   /* A heading is no control. The keyboard only goes on from there, so a short line beside it says where that is. */
   :is(h1, h2, h3)[tabindex="-1"]:focus-visible { outline: none; position: relative; }
-  :is(h1, h2, h3)[tabindex="-1"]:focus-visible::before { content: ""; position: absolute; inset: 0.25rem auto 0.25rem -0.625rem; border-left: 2px solid var(--accent); }
+  :is(h1, h2, h3)[tabindex="-1"]:focus-visible:not([data-by-hand])::before { content: ""; position: absolute; inset: 0.25rem auto 0.25rem -0.625rem; border-left: 2px solid var(--accent); }
   strong { font-weight: 600; }
   /* A command or a name in a sentence is in the font of the sentence. Only `.code`, the editor, has the one for code. */
   code { font-family: inherit; font-weight: 500; }

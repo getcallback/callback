@@ -137,6 +137,9 @@ const ASK_FOR = 14;
  */
 export const isUntold = ({ n, met }, past, today = new Date()) => Boolean(met) && placed(/** @type {string} */ (met), today).away >= -ASK_FOR && !past.some((entry) => entry.kind === "real" && entry.n === n && entry.at >= /** @type {string} */ (met));
 
+/** Their thank-you after a talk: the day of the talk it is still due for, and the last day one went out. @param {{ message: object | null, sent: { date: string, thanks?: boolean }[] }} application @returns {import("./types").Thanks} */
+export const thanksOf = ({ message, sent }) => ({ due: message && "purpose" in message && message.purpose === "thank_you" && "on" in message ? String(message.on) : null, sent: sent.findLast(({ thanks }) => thanks)?.date ?? null });
+
 /** What to do with the hours that are left before an interview, or null while it is further away. Today says the same. @param {string | null} day @param {boolean} practised they have finished a practice for it today */
 export function restWords(day, practised, today = new Date()) {
   const { away } = day ? placed(day, today) : { away: null };
@@ -192,5 +195,5 @@ export function openTitle(address, { jobs, past, rounds }) {
   const round = [...rounds.likely, ...rounds.others].find(({ id }) => id === address.get("round"));
   const before = past.find(({ id }) => id === address.get("past"));
   const open = job ?? before;
-  return [open ? [open.title, open.company === "?" ? null : open.company] : round?.name ?? address.get("story") ?? { wrote: "Paste what a company wrote", real: "Go over what they asked", plan: "Practice plan" }[address.get("open") ?? ""] ?? (address.get("view") === "applications" && "Your applications"), "Interviews"].flat().filter(Boolean).join(", ");
+  return [open ? [open.title, open.company === "?" ? null : open.company] : round?.name ?? address.get("story") ?? { wrote: "Paste what a company wrote", real: "Tell me how it went", plan: "Practice plan" }[address.get("open") ?? ""] ?? (address.get("view") === "applications" && "Your applications"), "Interviews"].flat().filter(Boolean).join(", ");
 }

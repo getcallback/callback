@@ -7,15 +7,16 @@ import { test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { awayIn, BUSY, ClaudeLimitError } from '../../agent/claude.mjs';
 import {
-  addStory, change, answerAgain, answerScore, choosePace, editStory, exerciseNow, finish, freshTurn, listSessions, loadSession, loadStories, loadTarget, meetsOn, nextQuestion, planAhead, planId, removeStory, renameStory, resumeSession, roundsFor, saveAnswer, sessionScore, startPlan, startPractice, startReal, unconfirmedNumbers, viewSession, withoutUnconfirmed,
+  addStory, change, answerAgain, answerScore, choosePace, editStory, exerciseNow, finish, freshTurn, listSessions, loadSession, loadStories, loadTarget, meetsOn, nextQuestion, otherDates, planAhead, planId, removeStory, renameStory, resumeSession, roundsFor, saveAnswer, sessionScore, startPlan, startPractice, startReal, unconfirmedNumbers, viewSession, withoutUnconfirmed,
 } from '../../agent/interview.mjs';
-import { loadApplications } from '../../agent/applications.mjs';
+import { applicationsNow, loadApplications } from '../../agent/applications.mjs';
 import { cannotRun, checkCodeFeedback, checksFor, checkTested, proveTests, UNTESTED } from '../../agent/interview-code.mjs';
+import { look } from '../../agent/follows.mjs';
 import { loadKit, saveKit } from '../../agent/kits.mjs';
 import { asksAbout } from '../../agent/rounds.mjs';
 import { writeMessage } from '../../agent/message.mjs';
 import { namedPay, payToAsk } from '../../agent/offer.mjs';
-import { wentOut } from '../../agent/reply.mjs';
+import { keepReview, tookPlace, wentOut } from '../../agent/reply.mjs';
 import { plus } from '../../agent/timeline.mjs';
 import { restWords } from '../../web/src/lib/interviews/words.mjs';
 import { listWork, removeWork, runQueue } from '../../agent/work.mjs';
@@ -729,6 +730,54 @@ test('why they look, from when they can start and which permit they need reach t
   assert.equal(heard[2], null);
 });
 
+test('feedback puts only their own words in quotation marks, and a stronger answer opens with what they know', async (t) => {
+  const root = rootWith(t);
+  const answer = 'Hmm, I do not really remember, sorry. We just took some questions that were there.';
+  const [sorry, knows] = [said('I do not remember every detail of it, sorry.', 'I do not really remember'), said('My search service is used by 12 teams.', 'search service used by 12 teams')];
+  const made = (more) => ({ ...feedback, quote: 'We just took some questions', stronger: { asks_about: 'them', sentences: [knows, sorry] }, ...more });
+  const check = (more, attempt = 0) => checkFeedback(made(more), { answer, forbidden: [] }, attempt);
+  const wrong = { fix: 'Keep "I do not remember every detail", then say “The 12 teams chose them.” right after "some questions that were there".', stronger: { asks_about: 'them', sentences: [sorry, knows] } };
+  assert.equal(check({}), null, 'where their knowledge ends can come later');
+  assert.match(check(wrong), /^"I do not remember every detail" stands in quotation marks as their words[^"]+`stronger` begins with "I do not remember/, 'the words to say are no quote of theirs');
+  assert.equal(check({ verdict: 'You said “I do not really remember ... We just took some questions,” and stopped.' }), null);
+  assert.equal(check(wrong, 2), null);
+  const { id } = startPractice({ round: 'projects' }, root);
+  await thinkOfQuestion(id, root, asks('How did you choose them?'));
+  await saveAnswer(id, { text: answer }, root);
+  await judgeAnswer(id, root, async () => made(wrong));
+  const kept = loadSession(id, root).turns[0].feedback;
+  assert.match(kept.fix, /^Keep I do not remember every detail, then say “The 12 teams/);
+  assert.equal(kept.stronger, 'My search service is used by 12 teams.');
+});
+
+test('a plan writes to the company no second time, and holds back no pay the company knows already', async (t) => {
+  const root = rootWith(t);
+  tracked(root, 'Interview');
+  const day = plus(localToday(), 2);
+  mkdirSync(path.join(root, 'config'));
+  writeFileSync(path.join(root, 'config', 'profile.yml'), 'compensation:\n  target_range: £38,000\n  currency: GBP\n');
+  const talk = { company: 'Lumen Labs', title: 'Engineer', interview_on: day, interview: { on: day, round: 'manager', with: ['Mina Rao'] } };
+  const pay = 'Get the reason for £38,000 ready. Practise asking for the budget first, and name your number only if they press.';
+  const tasks = ['Send the company a short message with two questions.', 'Write a short email to Mina and ask about the editor.', 'Ask Lumen Labs which editor they use.', 'Send Lumen Labs your two questions.', pay, 'Write two questions to ask them, and say your reason for Lumen Labs out loud.'];
+  const plan = { days: [{ date: localToday(), focus: 'First', tasks: tasks.map((task) => ({ do: task, minutes: 5, round: null })) }, { date: plus(day, -1), focus: 'Only a message', tasks: [{ do: 'Email the recruiter.', minutes: 5, round: null }] }, { date: day, focus: 'The day', tasks: [{ do: 'Ask Mina your two questions.', minutes: 5, round: null }] }], anchor: { asks_about: 'them', sentences: [said('I am [your line].')] }, remember: [], likely: [], ask_them: [] };
+  const write = async (kit) => {
+    saveKit('7', { ...talk, ...kit }, root);
+    startPlan({ n: '7', date: day, round: 'manager', hours: 1 }, root);
+    let heard;
+    await writePlan(planId('7'), root, async ({ system, check }) => { heard = { system, first: check(plan, 0), last: check(plan, 2) }; return plan; });
+    return { ...heard, days: loadSession(planId('7'), root).plan.days.map(({ tasks: list }) => list.map((task) => task.do)) };
+  };
+  const quiet = await write({});
+  assert.equal((quiet.first.match(/writes to the company/g) ?? []).length, 5);
+  assert.doesNotMatch(quiet.first, /holds back/, 'nobody named a figure to them yet');
+  assert.equal(quiet.last, null, 'the last try stands, and what is wrong in it is left out');
+  assert.deepEqual(quiet.days, [[pay, tasks[5]], ['Ask Mina your two questions.']], 'on the day itself they do ask, and a day with nothing left is gone');
+  const told = await write({ messages: [{ purpose: 'reply', at: new Date().toISOString(), logged: 0, body: 'Hello Mina,\n\nThursday suits me. On pay, I am looking for £38,000 a year.' }] });
+  assert.match(told.system, /They named their pay to this company already: £38,000/);
+  assert.match(told.first, /holds back their pay, and this company knows it already: £38,000/);
+  assert.deepEqual(told.days, [[tasks[5]], ['Ask Mina your two questions.']]);
+});
+
 test('a comment they wrote in their code is their word, and one they were given is not', async (t) => {
   const root = rootWith(t);
   const { id } = startPractice({ round: 'coding' }, root);
@@ -888,6 +937,49 @@ test('going over a real interview keeps the day they promised, and writes a than
   assert.deepEqual(kit.promised, [{ what: 'Send the design note', by: later, on: day, done: null }]);
   assert.match(readFileSync(path.join(root, 'data', 'follow-ups.md'), 'utf8'), /next #1 /);
   assert.deepEqual([listWork(root).map(({ kind, subject, input }) => [kind, subject, input.purpose]), started], [[['message', '7', 'thank_you']], 1]);
+});
+
+test('the plan knows the days of other companies, and puts half as much on them', async (t) => {
+  const root = rootWith(t);
+  tracked(root, 'Interview');
+  const [now, soon, far] = [0, 2, 5].map((days) => plus(localToday(), days));
+  const rows = path.join(root, 'data', 'applications.md');
+  writeFileSync(rows, `${readFileSync(rows, 'utf8').trimEnd()}\n${readFileSync(rows, 'utf8').trim().split('\n').at(-1).replaceAll('Lumen Labs', 'Kestrel Bay').replace(/\| 7 \|/, '| 8 |').replace(/\[0*7\]\([^)]*\)/, '[8](../reports/008-kestrel-bay.md)').replace(/^\| \d+ /, '| 8 ')}\n`);
+  saveKit('7', { company: 'Lumen Labs', title: 'Engineer', interview_on: far }, root);
+  saveKit('8', { company: 'Kestrel Bay', title: 'Engineer', interview_on: soon, interview: { on: soon, at: '15:30', starts: new Date(`${soon}T15:30`).toISOString(), with: [], notes: [] } }, root);
+  const others = otherDates('7', far, root);
+  assert.deepEqual(others, [{ date: soon, what: 'You meet Kestrel Bay at 3:30 pm.' }]);
+  assert.deepEqual(otherDates('7', now, root), [], 'only those before this talk');
+  const day = (date, minutes) => ({ date, focus: 'Python', tasks: [{ do: 'Write a function.', minutes, round: null }] });
+  const checked = (...days) => checkPlan({ days, anchor: { asks_about: 'them', sentences: [] }, likely: [], remember: [], ask_them: [] }, { from: now, to: far, minutes: 120, sources: '', given: '', job: '', busy: others.map(({ date }) => date) }, 2);
+  assert.equal(checked(day(now, 120), day(soon, 60)), null);
+  assert.match(checked(day(now, 120), day(soon, 90)), /adds up to more than 60 minutes, and another company has them on that day/);
+});
+
+test('a talk they had before the day I knew is over once they say so, and its thank-you is written with room for the link they promised', async (t) => {
+  const root = rootWith(t);
+  tracked(root, 'Interview');
+  const [day, later] = [localToday(), localToday(new Date(Date.now() + 7 * 86_400_000))];
+  const ahead = { on: later, at: '11:00', starts: new Date(Date.now() + 7 * 86_400_000).toISOString(), minutes: 45, round: 'projects', round_name: 'Your projects', with: ['Mina Rao'], notes: [], link: null };
+  const promised = [{ what: 'Send the link to your demo', by: null }];
+  const review = { on: day, hear_by: null, thank_you: ['Name the story they liked.'], promised };
+  const now = async () => (await applicationsNow(root)).find(({ n }) => n === '7');
+  const start = () => { saveKit('7', { company: 'Lumen Labs', title: 'Engineer', interview_on: later, interview: ahead, messages: [], review: undefined, promised: undefined }, root); planAhead('7', root); };
+  start();
+  assert.equal(await keepReview('7', review, root), false, 'it was another talk');
+  assert.deepEqual([(await now()).interview_on, (await now()).next], [later, 'Practise for the interview']);
+  start();
+  tookPlace('7', day, root);
+  const kit = loadKit('7', root);
+  assert.deepEqual([kit.interview_on, kit.interview.starts, kit.interview.with, kit.interview.round], [day, null, ['Mina Rao'], 'projects']);
+  assert.deepEqual([(await now()).next, loadTarget('7', root).day, loadTarget('7', root).booked, loadSession(planId('7'), root).date], ['Thank them', null, null, day], 'nothing announces it, and no practice is asked for');
+  assert.equal((await look(root, { start() {} })).includes('message 7'), false, 'the thank-you waits for what comes out of the talk');
+  assert.equal(await keepReview('7', review, root), true);
+  assert.deepEqual(listWork(root).filter(({ kind }) => kind === 'message').map(({ subject, input }) => [subject, input.purpose, input.channel]), [['7', 'thank_you', 'Email']]);
+  const says = [];
+  await writeMessage({ job: loadKit('7', root), purpose: 'thank_you', channel: 'Email', ask: async ({ check }) => { const body = (end) => ({ subject: 'Thank you', note: null, body: `Hello Mina,\n\nThank you for the talk today.${end}\n\nTara` }); says.push(check(body(''), 0), check(body('\n\nHere is the demo: [link to the demo].'), 0)); return body(''); } });
+  assert.match(says[0], /they promised a link/);
+  assert.doesNotMatch(says[1] ?? '', /they promised a link/);
 });
 
 test('a promise is kept by the note they sent when its gap is filled in, and is owed again when they take the note back', async (t) => {

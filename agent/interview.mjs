@@ -18,13 +18,15 @@ import { loadPost } from './job-reads.mjs';
 import { loadLibrary, turnedDown } from './library.mjs';
 import { pageText } from './cv-text.mjs';
 import { cvOf, loadKit, openAnswers, readJson, readText, writeWhole } from './kits.mjs';
-import { approvedCv, history, onBreak, readProfile } from './person.mjs';
+import { approvedCv, history, onBreak, readProfile, theirPay } from './person.mjs';
 import { checksFor, runTests } from './interview-code.mjs';
-import { payToAsk } from './offer.mjs';
+import { namedPay, payToAsk } from './offer.mjs';
+import { paysNamed } from './pay-range.mjs';
 import { languageFor, languagesFor, levelOf, likelyRounds, panelFor, ROUNDS, roundFor, startWith, trackOf, TRACKS } from './rounds.mjs';
 import { OLD } from './claude.mjs';
 import { aboutTalk, dayWords, plus } from './timeline.mjs';
 import { addWork, alive, isBack, listWork, TRY_AGAIN_MS, workId } from './work.mjs';
+import { atWords } from '../web/src/lib/applications.mjs';
 import { byQuestion } from '../web/src/lib/interviews/words.mjs';
 import { waitWords } from '../web/src/lib/when-back.mjs';
 
@@ -204,7 +206,11 @@ export function loadTarget(n, root) {
   const { track, years } = person(root);
   // Once they signed with this company, no talk with it is ahead.
   const hired = /^hired$/i.test(entry.status);
-  const next = hired ? null : kit?.interview;
+  const next = hired || (kit?.interview?.told && kit.interview.told === kit.interview_on) ? null : kit?.interview; // one they told me about is behind them
+  const asks = payToAsk(kit, entry.row, root);
+  // The pay this company has from them. The plan is written while the answer to an invitation waits to be sent, so the figure in it counts too.
+  const inDraft = paysNamed(kit?.messages?.[0]?.body, asks?.currency);
+  const told_pay = asks && [theirPay(namedPay(kit, entry.row, root) ?? '', asks.currency), ...inDraft].some((pay) => pay?.low === asks.low) ? asks.words : inDraft.at(-1)?.words ?? null;
   return {
     // The round their own message named, until its day has passed.
     booked: next?.on >= localToday() && next.round !== 'full' ? next.round : null,
@@ -222,7 +228,7 @@ export function loadTarget(n, root) {
     rounds: kit?.evaluation?.interview.rounds ?? [], questions: kit?.evaluation?.interview.questions ?? [], gaps: kit?.evaluation?.gaps ?? [],
     // An offer I have read, for the call about it, and a test I have checked, for the talk about it.
     offer: /^offer$/i.test(entry.status) && kit?.offer ? { text: kit.offer.text, open: [...kit.offer.promised.filter((p) => p.state !== 'in the offer').map((p) => p.promise), ...(kit.offer.disagree ?? []).map((one) => one.says), ...(kit.offer.settle ?? []).map((s) => s.what)] } : null,
-    asks: payToAsk(kit, entry.row, root),
+    asks, told_pay, with: next?.with ?? [],
     ask_first: kit?.evaluation?.ask_first ?? [],
     // What lies in front of the interviewer: the page and the letter for this job, and what its first reader doubted.
     cv: pageText(cvOf(kit, root)), letter: [kit?.letter, ...openAnswers(kit).map((a) => `On the form: ${a.question}\n${a.answer}`)].filter(Boolean).join('\n\n'), doubts: kit?.cv?.review ? [...kit.cv.review.doubts.map(({ doubt }) => doubt), `They would ask first: ${kit.cv.review.first_question}`] : [],
@@ -441,6 +447,21 @@ export function planAhead(n, root) {
   const theirs = before && !before.auto && before.date >= localToday() ? before : null;
   const hours = theirs?.hours ?? (day <= plus(localToday(), 1) ? 1 : 2);
   return startPlan({ n: target.n, date: day, round: named ?? theirs?.round ?? roundsFor({ target }, root).start.id, hours, notes: theirs?.notes, auto: !theirs }, root);
+}
+
+/** What other companies have put on the days until this talk: a talk with them, or a test that is due. Such a day has less room for practice. @returns {{ date: string, what: string }[]} */
+export function otherDates(n, until, root) {
+  const today = localToday();
+  return loadApplications(root).filter((entry) => entry.n !== n && entry.stage !== 'closed' && !entry.signed_with && !entry.scam).flatMap(({ company, interview_on: on, interview_at: time, interview_there: there, ahead, test }) => [
+    ...(on > today || (on === today && ahead) ? [{ date: on, what: `You meet ${company}${time ? ` at ${atWords(time, there)}` : ''}.` }] : []),
+    ...(test?.on ? [{ date: test.on, what: `The test for ${company} is due.` }] : []),
+  ]).filter(({ date }) => date >= today && date <= until).sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/** They had this talk before the day I planned for, so the plan ends with it and asks for no more practice. */
+export function planIsOver(n, date, root) {
+  const plan = loadSession(planId(n), root);
+  if (plan?.date > date) save({ ...plan, date }, root);
 }
 
 /** I know more about this interview since I planned for it by myself, so that plan is made again. */

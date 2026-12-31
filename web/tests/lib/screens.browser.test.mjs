@@ -267,6 +267,8 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await page.locator("[data-row]").first().click();
     await page.waitForFunction(() => document.activeElement.tagName === "H2");
     assert.deepEqual(await on(), ["H2", "0px"], "no line for a mouse");
+    await page.keyboard.press("PageDown");
+    assert.deepEqual(await on(), ["H2", "0px"], "nor when a key only scrolls after it");
     await page.close();
   });
 

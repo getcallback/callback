@@ -98,7 +98,7 @@ const OTHERS = "Your applications";
 /** What each view can be given, always in the same place. */
 const ADD: Record<Exclude<View, "applications">, { id: string; title: string }> = {
   practise: { id: "wrote", title: "Paste what a company wrote" },
-  past: { id: "real", title: "Go over what they asked" },
+  past: { id: "real", title: "Tell me how it went" },
   stories: { id: "round-behaviour", title: "Practise telling a story" },
 };
 const NONE: Record<View, string> = {
@@ -158,6 +158,9 @@ export function InterviewsScreen(data: InterviewsData) {
     backTo(document.body, `round-${rounds.others.find((other) => other.id !== "full")!.id}`);
   };
   const add = view !== "applications" && ADD[view];
+  // What they tell me next is about the company they were at. The first row of what is ahead opens by itself, so it says nothing.
+  const about = address.get("job") ?? (kind === "past" ? past.find((entry) => entry.id === value)?.n : picked?.startsWith("job-") && value) ?? null;
+  const adding: Record<string, string> = add ? { ...addressOf(add.id), ...(add.id === "real" && about && { job: about }) } : {};
   return (
     <PickList
       label={VIEWS.find(([id]) => id === view)?.[1] ?? OTHERS} back={add ? "Interviews" : OTHERS} chosenId={chosen} open={picked !== null} hrefOf={(id) => (id ? hrefOf(id) : `/interviews?view=${view}`)} onPick={pick}
@@ -170,8 +173,8 @@ export function InterviewsScreen(data: InterviewsData) {
       head={!add ? <ListHead title={OTHERS} about="Practise for one of these, with questions from its post and your CV." back={{ href: to({ view: "practise" }), label: "Interviews" }} /> : <>
         <h1 className="text-2xl font-semibold finger:min-h-11 finger:content-center in-data-[window=mac]:sr-only">Interviews</h1>
         <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2">
-          <Tabs label="Show" value={view} options={VIEWS} onChange={(id) => change({ ...NOTHING, view: id })} />
-          <a href={hrefOf(add.id)} aria-current={chosen === add.id ? "true" : undefined} onClick={(event) => { if (event.metaKey || event.ctrlKey || event.shiftKey) return; event.preventDefault(); pick(add.id); }} className={buttonVariants({ variant: "secondary", size: "sm", className: "aria-current:bg-fill-strong" })}>{add.title}</a>
+          <Tabs label="Show" value={view} options={VIEWS} onChange={(id) => change({ ...NOTHING, view: id, ...(id === "past" && about && { job: about }) })} />
+          <a href={to(adding)} aria-current={chosen === add.id ? "true" : undefined} onClick={(event) => { if (event.metaKey || event.ctrlKey || event.shiftKey) return; event.preventDefault(); change({ ...NOTHING, ...adding }); }} className={buttonVariants({ variant: "secondary", size: "sm", className: "aria-current:bg-fill-strong" })}>{add.title}</a>
         </div>
       </>}
       empty={<p className="text-sm text-quiet">{NONE[view]}</p>}
@@ -182,7 +185,7 @@ export function InterviewsScreen(data: InterviewsData) {
       {picked && <h1 className="sr-only @two/page:hidden">Interviews</h1>}
       {round && <RoundPane key={round.id} round={round} past={past} jobs={jobs} problem={problem} onStart={start} onPick={pick} />}
       {kind === "job" && <JobPane key={value} n={value} round={address.get("round")} jobs={jobs} past={past.filter((entry) => entry.n === value)} tracks={tracks} problem={problem} onStart={start} onDebrief={() => change({ ...NOTHING, open: "real", job: value })} />}
-      {kind === "past" && <PastPane key={value} id={value} name={past.find((entry) => entry.id === value)?.title ?? null} days={Object.fromEntries(jobs.map((job) => [job.n, job.date]))} onGone={() => reopen({ view: "past" })} />}
+      {kind === "past" && <PastPane key={value} id={value} name={past.find((entry) => entry.id === value)?.title ?? null} jobs={jobs} onGone={() => reopen({ view: "past" })} />}
       {chosen === "wrote" && <Pane title="Paste what a company wrote" facts={<span className="letters">When they invite you to an interview, I keep the day and plan your practice.</span>}><PasteReply applications={data.applications} main asked /></Pane>}
       {chosen === "real" && <RealForm rounds={every} jobs={jobs} job={address.get("job")} />}
       {story && <StoryPane key={story.title} story={story} round={every.find((r) => r.id === "behaviour")!} problem={problem} onStart={() => start("behaviour", null, { story: story.title })} onMoved={(title) => reopen(title ? { story: title } : { view: "stories" })} />}

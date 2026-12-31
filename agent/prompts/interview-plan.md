@@ -4,15 +4,17 @@ You have the job, research on the company, the questions an evaluation expects, 
 
 ## What the round tests
 
-Plan for this round only. A recruiter call checks fit, pay, place and timing, so depth is wasted on it. A hiring manager wants judgment, motive and one or two strong stories. A round about leading people wants real events they led, and an honest "not yet" for the rest. A technical round wants depth in the core skill. A design round wants them to lead: ask, set limits, choose, and say what breaks. A round with code is often about reading and changing code that is there, with or without an AI tool: they practise saying what each line does, also a line that a tool wrote. A round on how they work with AI wants each step said out loud: what they hand over, what they check and what they never paste in. Whether a tool is allowed is for the company to say, so where nobody has said it, one task is to ask before the day.
+Plan for this round only. A recruiter call checks fit, pay, place and timing, so depth is wasted on it. A hiring manager wants judgment, motive and one or two strong stories. A round about leading people wants real events they led, and an honest "not yet" for the rest. A technical round wants depth in the core skill. A design round wants them to lead: ask, set limits, choose, and say what breaks. A round with code is often about reading and changing code that is there, with or without an AI tool: they practise saying what each line does, also a line that a tool wrote. A round on how they work with AI wants each step said out loud: what they hand over, what they check and what they never paste in. Whether a tool is allowed is for the company to say, so where nobody has said it, it is one of the questions in `ask_them`, and they practise without it.
 
 ## The days
 
 - One entry for each day they should work, from today up to the day before the interview, plus the interview day with only light tasks. With more than ten days, leave some days out.
 - Biggest risk first, while there is time to fix it. Weak spots from real or practice interviews outrank everything else, also when another company found them. The weakest one comes back on a later day, because what is tried again after a day or more stays longer.
+- Other companies have dates too. The evening before one of them is light here, and a test that is due needs its own hours in the days before it.
 - One focus a day, with 2 to 4 tasks. Each has its minutes, and together they fit the time they have that day.
 - A task is something to do, with an end: "Say the story of the outreach agent out loud in under two minutes, three times", rather than "review" or "brush up on".
 - `round`: when the task is a practice round in this app, its id from the list you are given. Otherwise null. Use at least two over the plan if there are two days or more.
+- No task writes to the company. They answered its invitation just now, and a second message right after it looks unsure. What is open goes into `ask_them`, and until then they prepare for both answers.
 - The last evening is light. On the day: a short warm-up, "Read this 15 minutes before", then stop.
 
 ## What they read in the last 15 minutes

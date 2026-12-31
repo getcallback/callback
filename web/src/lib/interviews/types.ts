@@ -83,7 +83,7 @@ export type Target = {
 };
 
 /** What they set for the talk. Null where nobody named it. */
-export type Meeting = { starts: string | null; there?: string | null; minutes: number | null; link: string | null; round_name: string | null; with: string[]; notes: string[] };
+export type Meeting = { starts: string | null; there?: string | null; minutes: number | null; link: string | null; round_name: string | null; with: string[]; /** What each of them does, and their jobs in a reading from before I kept that by name. */ does?: { who: string; what: string }[]; roles?: string[]; notes: string[] };
 /** What they can say when pay comes up: what they want, and in place of what they earn. Never the least they would take. */
 export type PayWords = { say: string; now: string };
 
@@ -94,5 +94,8 @@ export type Exercise = { id: string | null; n: string | null; round: RoundId; sp
 export type Start = (round: RoundId, n: string | null, more?: { story?: string; write?: string }) => Promise<void>;
 
 /** What the lists need. The rest is fetched when a row is opened. */
-export type JobRow = { n: string; company: string; title: string; status: string; booked: boolean; date: string | null; time: string | null; there: string | null; /** What Today says of another one at the same hour. */ clash: string | null; /** The day of the last one they had, and the kind of round. */ met: string | null; round: RoundId | null; closed: boolean };
+export type JobRow = { n: string; company: string; title: string; status: string; booked: boolean; date: string | null; time: string | null; there: string | null; /** What Today says of another one at the same hour. */ clash: string | null; /** The day of the last one they had, and the kind of round. */ met: string | null; round: RoundId | null; closed: boolean; thanks: Thanks };
+/** What another company has put on a day of the plan. */
+export type OtherDate = { date: string; what: string };
+export type Thanks = { due: string | null; sent: string | null };
 export type PastRow = { id: string; kind: "practice" | "real"; round: RoundId | null; title: string; n: string | null; company: string | null; at: string; score: number | null; verdict: Verdict | null; /** The questions they have answered. */ answers: number; /** The day it was over. */ ended: string | null; /** Over, and I have read what they said. */ done: boolean };

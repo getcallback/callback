@@ -72,6 +72,7 @@ export function Send({ application, replies, message, people, main = true, name 
   return (
     <div className="rounded-2xl bg-page px-5 py-4 shadow-ring">
       {message.left_out && <p className="mb-3 text-sm font-medium">{leftUnsaid(message.left_out)}</p>}
+      {message.pay_aside && <p className="mb-3 text-sm text-quiet">{message.pay_aside}</p>}
       <Written message={message}><Textarea aria-label="Your message" value={text} onChange={(e) => change(e.target.value)} onBlur={flush} onKeyDown={onKeyDown} className="field-sizing-content mt-3 min-h-24" /></Written>
       <Doubts claims={message.doubts?.filter((doubt) => text.includes(typeof doubt === "string" ? doubt : doubt.claim))} />
       <NotSaved of={saved} />
@@ -90,9 +91,12 @@ export function Send({ application, replies, message, people, main = true, name 
   );
 }
 
+/** What they wrote to them today, if it can be taken back. */
+export const lastToday = ({ sent }: Application, test = false) => sent.findLast((one) => one.num !== null && one.date === today() && Boolean(one.test) === test);
+
 /** `test`: only my reply about a test beside an offer, and without it only the rest. */
 export function SentToday({ application, test = false }: { application: Application; test?: boolean }) {
-  const last = [...application.sent].reverse().find((sent) => sent.num !== null && sent.date === today() && Boolean(sent.test) === test);
+  const last = lastToday(application, test);
   return last ? <Done title="You wrote to them today." path="/api/followups/log" body={{ num: last.num, n: application.n }} /> : null;
 }
 

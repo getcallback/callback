@@ -3,8 +3,8 @@ import { cache as oncePerPage } from "react";
 import { callbackRoot } from "@/lib/callback";
 import { agent, readApplications } from "@/lib/agent/server";
 import type { Application } from "@/lib/agent/types";
-import { byQuestion } from "./words.mjs";
-import type { Code, Exercise, JobRow, NewStory, PastRow, Ran, Round, RoundId, RoundSet, Session, Story, Target, Tracks } from "./types";
+import { byQuestion, thanksOf } from "./words.mjs";
+import type { Code, Exercise, JobRow, NewStory, OtherDate, PastRow, Ran, Round, RoundId, RoundSet, Session, Story, Target, Tracks } from "./types";
 
 type StepName = "question" | "feedback" | "debrief";
 type InterviewModule = {
@@ -25,6 +25,7 @@ type InterviewModule = {
   exerciseNow(applications: Application[], root: string): Exercise | null;
   comesBack(session: Session, root: string): string | null;
   planAhead(n: string, root: string): Session | null;
+  otherDates(n: string, until: string, root: string): OtherDate[];
   startPractice(input: { round: string | null; after: string | null; n: string | null; story: string | null; short: boolean; spot: string | null; track: string | null; write: string | null }, root: string): Session;
   startReal(input: { n: string | null; company: string; round: string | null; date: string; told: string }, root: string): Session;
   startPlan(input: { n: string; date: string; round: string; hours: number; notes: string; auto: boolean }, root: string): Session;
@@ -75,12 +76,13 @@ export const readInterviews = oncePerPage(async (track: string | null = null): P
   const nameOf = (session: Session) => (session.kind === "practice" && session.spot) || session.round && module.roundFor(session.round, session).name;
   return {
     rounds: module.roundsFor({ track }, root), tracks: module.TRACKS, stories: module.loadStories(root), plan: module.practicePlan(root), exercise: module.exerciseNow(applications, root), applications: applications.map(({ n, company, title, stage }) => ({ n, company, title, stage })),
-    jobs: applications.filter((entry) => entry.stage !== "closed" || entry.status === "Rejected").map(({ n, company, title, status, stage, off, signed_with, test, waits, interview_on: day, interview_at: time, interview_there: there, interview_round: next, met, clash }) => {
+    jobs: applications.filter((entry) => entry.stage !== "closed" || entry.status === "Rejected").map(({ n, company, title, status, stage, off, signed_with, test, waits, ahead: open, message, sent, interview_on: day, interview_at: time, interview_there: there, interview_round: next, met, clash }) => {
       const hired = status === "Hired"; // once they signed there, no talk is ahead and nothing is left to practise
-      const told = sessions.some((s) => s.kind === "real" && s.job?.n === n && s.date === day && [next, null, "full"].includes(s.round)); // it is ahead until they tell me how it went, even on its own day
+      const told = sessions.some((s) => s.kind === "real" && s.job?.n === n && s.date === day && (!open || [next, null, "full"].includes(s.round))); // it is ahead until they tell me how it went, even on its own day
       const date = hired || told ? null : ahead(day);
+      const toldBefore = Boolean(date && met) && sessions.some((s) => s.kind === "real" && s.job?.n === n && s.date === met!.on); // so what they tell me next is about the one ahead
       const testOver = status === "Assessment" && (test ? (test.hours_left ?? 0) < 0 : waits?.on === "them"); // sent in, or past its day
-      return { n, company, title, status, booked: !signed_with && (Boolean(date) || (stage === "interview" && !day && !off && !testOver)), date, time, there, clash: date && clash ? clash.sent ?? `Overlaps with ${clash.company}` : null, ...(day && day <= today ? { met: day, round: next as RoundId | null } : { met: met?.on ?? null, round: (met ? met.round : next) as RoundId | null }), closed: hired || stage === "closed" };
+      return { n, company, title, status, booked: !signed_with && (Boolean(date) || (stage === "interview" && !day && !off && !testOver)), date, time, there, clash: date && clash ? clash.sent ?? `Overlaps with ${clash.company}` : null, ...(day && day <= today ? { met: day, round: next as RoundId | null } : toldBefore ? { met: null, round: next as RoundId | null } : { met: met?.on ?? null, round: (met ? met.round : next) as RoundId | null }), closed: hired || stage === "closed", thanks: thanksOf({ message, sent }) };
     })
       .sort((a, b) => Number(b.booked) - Number(a.booked) || (a.date ?? "9").localeCompare(b.date ?? "9") || (a.time ?? "").localeCompare(b.time ?? "")),
     past: sessions.flatMap((s): PastRow[] => {

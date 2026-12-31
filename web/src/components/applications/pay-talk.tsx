@@ -45,7 +45,7 @@ export function PayPart({ n, company, talk, named }: { n: string; company: strin
   const sentence = said ? wants && `${wants} Does that fit your budget for this role?` : talk.sentence;
   const nowLine = said ? talk.now_line && wants && `I would rather talk about what this role is worth. ${wants}` : talk.now_line;
   const told = said && <Note title={unnamed(`You told ${company} ${figure ?? said}.`)}>I use that figure in every letter and practice for them, and never a lower one.</Note>;
-  if (!talk.on) return <div className="max-w-reading space-y-4">{told}<p>{unnamed(`I can look up what ${company} pays for this job in that place,`)} and tell you one number to say on the first call. It takes about a minute.</p>{wrong}{again}</div>;
+  if (!talk.on) return <div className="max-w-reading space-y-4">{told}{!busy && <p>{unnamed(`I can look up what ${company} pays for this job in that place,`)} and tell you one number to say on the first call. It takes about a minute.</p>}{wrong}{again}</div>;
   const { say, currency, fixed, total, figures, links, must_tell: law, warn, too_far: tooFar, post } = talk;
   const others = links.filter(({ site }) => !figures.some((figure) => figure.site === site));
   return (
@@ -61,7 +61,8 @@ export function PayPart({ n, company, talk, named }: { n: string; company: strin
       {post && !post.say && <Note title="I cannot tell what the post pays in a year.">It says &ldquo;{post.words.replace(/[.,;]$/, "")}&rdquo;. Ask them what that comes to for you in a year, before tax.</Note>}
       {!tooFar && !said && (say || !post || post.say) && <p>{unnamed(howSure(talk, company))}</p>}
       {warn === "under" && <Note title={`The most ${post?.heard ? "they named" : post?.say ? "the post names" : "I found"} is below the lowest you would take.`}>{post?.heard ? "Ask whether it can be more" : "Ask for their budget"} before you spend time on interviews. I do not tell them your lowest.</Note>}
-      {warn === "over" && !tooFar && <Note title={`You ask for more than ${post?.heard ? "they named" : post?.say ? "the post says" : "anything I found"}.`}>You can still ask for it. Have a reason ready{post?.heard ? "" : ", and ask for their budget first"}.</Note>}
+      {/* Once they have said it, the line over that message has said this too. */}
+      {warn === "over" && !tooFar && !said && <Note title={`You ask for more than ${post?.heard ? "they named" : post?.say ? "the post says" : "anything I found"}.`}>You can still ask for it. Have a reason ready{post?.heard ? "" : ", and ask for their budget first"}.</Note>}
       {(fixed || total) && (
         <dl className="grid gap-x-6 gap-y-4 @sentence:grid-cols-2">
           {fixed && <div><dt className="text-xs text-quiet">{currency === "INR" ? "Fixed, a year" : "Base salary, a year"}</dt><dd className="font-medium tabular-nums">{sayMoney(fixed.low, currency!, fixed.high)}</dd></div>}

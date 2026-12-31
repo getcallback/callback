@@ -6,7 +6,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Note } from "@/components/ui/note";
 import { read } from "@/lib/ahead";
 import { byQuestion, dayWords } from "@/lib/interviews/words.mjs";
-import type { Practice, Real } from "@/lib/interviews/types";
+import type { JobRow, Practice, Real } from "@/lib/interviews/types";
 import { unnamed } from "@/lib/applications.mjs";
 import { useCommand } from "@/lib/use-command";
 import { useRouter } from "@/lib/use-router";
@@ -17,8 +17,8 @@ import { Pane, PaneLoading } from "./pane";
 import { SessionReading } from "./session-reading";
 import { DID_NOT_WORK, useSession } from "./use-session";
 
-/** One past round or interview, opened from the list. `days`: when they meet each company, by the number of its application. */
-export function PastPane({ id, name, days, onGone }: { id: string; name: string | null; days: Record<string, string | null>; onGone: () => void }) {
+/** One past round or interview, opened from the list. */
+export function PastPane({ id, name, jobs, onGone }: { id: string; name: string | null; jobs: JobRow[]; onGone: () => void }) {
   const [session, setSession] = useState<Practice | Real | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [tries, setTries] = useState(0);
@@ -30,12 +30,12 @@ export function PastPane({ id, name, days, onGone }: { id: string; name: string 
   }, [id, tries]);
   if (problem) return <div className="page-edge page-top"><Note kind="problem" title={problem} action={<Button size="sm" variant="secondary" onClick={() => setTries((n) => n + 1)}>Try again</Button>} /></div>;
   if (!session) return <PaneLoading />;
-  return session.kind === "practice" && !session.ended ? <Unfinished session={session} name={name ?? "Practice"} onGone={onGone} /> : <Finished session={session} name={name} day={days[session.job?.n ?? ""] ?? null} onGone={onGone} />;
+  return session.kind === "practice" && !session.ended ? <Unfinished session={session} name={name ?? "Practice"} onGone={onGone} /> : <Finished session={session} name={name} row={jobs.find((job) => job.n === session.job?.n)} onGone={onGone} />;
 }
 
-function Finished({ session: initial, name, day, onGone }: { session: Practice | Real; name: string | null; day: string | null; onGone: () => void }) {
+function Finished({ session: initial, name, row, onGone }: { session: Practice | Real; name: string | null; row: JobRow | undefined; onGone: () => void }) {
   const { session, error, gone, act } = useSession(initial);
-  return <SessionReading session={session} day={day} roundName={name} act={act} error={error} gone={gone} inList onDeleted={onGone} />;
+  return <SessionReading session={session} day={row?.date} thanks={row?.thanks} roundName={name} act={act} error={error} gone={gone} inList onDeleted={onGone} />;
 }
 
 function Unfinished({ session, name, onGone }: { session: Practice; name: string; onGone: () => void }) {

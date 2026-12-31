@@ -4,13 +4,15 @@ import { useState } from "react";
 import { useRouter } from "@/lib/use-router";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/field";
+import { Note } from "@/components/ui/note";
 import { useDictation } from "@/components/ui/use-dictation";
 import { today } from "@/components/applications/band";
-import { dayWords, midSentence } from "@/lib/interviews/words.mjs";
+import { dayWords, midSentence, onDay } from "@/lib/interviews/words.mjs";
 import type { JobRow, Round } from "@/lib/interviews/types";
 import { useCommand } from "@/lib/use-command";
 import { useDraft } from "@/lib/use-draft";
 import { useOnce } from "@/lib/use-once";
+import { showHere } from "@/lib/use-opener";
 import { unnamed } from "@/lib/applications.mjs";
 import { AnswerBox } from "./answer-box";
 import { Pane } from "./pane";
@@ -26,7 +28,7 @@ function useTold(name: string) {
 }
 
 /** Tell the agent about a real interview, on a page of its own. */
-export const RealForm = (props: Props) => <Pane title="Go over what they asked" facts={<span className="letters">I will find the gaps, write stronger answers and tell you what comes next.</span>}><HowItWent {...props} /></Pane>;
+export const RealForm = (props: Props) => <Pane title="Tell me how it went" facts={<span className="letters">I will find the gaps, write stronger answers and tell you what comes next.</span>}><HowItWent {...props} /></Pane>;
 
 const ASK = "How did it go, and what did they say?";
 /** The one question after an interview: by voice, from memory or as a pasted transcript. */
@@ -54,10 +56,16 @@ export function HowItWent({ rounds, jobs, job, titled = false }: Props) {
   const [sending, setSending] = useState(false);
   const dictation = useDictation();
   const once = useOnce();
-  const debrief = () => once(async () => {
+  // A talk I have for a later day may be this one, held early or with the wrong day here. Only they know, so I ask once, when they are done telling.
+  const [asking, setAsking] = useState(false);
+  const early = Boolean(row?.date && row.date > date && date !== row.met);
+  const debrief = (same?: boolean) => once(async () => {
     dictation.finish();
+    if (early && same === undefined) return setAsking(true);
     setSending(true);
-    const { data, error } = await send<{ id: string }>("/api/interviews", { do: "real", n: n || null, company, round: round || null, date, told });
+    // The talk of today, and one I had no day for, are over once they tell me of them.
+    const { data, error } = await send<{ id: string }>("/api/interviews", { do: "real", n: n || null, company, round: round || null, date, told, same: same ?? (row?.met === date || Boolean(row?.booked && (!row.date || row.date === date))) });
+    setAsking(false);
     setSending(false);
     setProblem(error);
     if (!data) return;
@@ -66,11 +74,11 @@ export function HowItWent({ rounds, jobs, job, titled = false }: Props) {
     router.push(`/interviews/${data.id}`);
   });
   const ready = Boolean(told.trim()) && !sending;
-  const keys = useCommand(ready && { id: "tell", title: "Go over what they asked", main: true, run: debrief });
+  const keys = useCommand(ready && { id: "tell", title: "Go over what they asked", main: true, run: () => debrief() });
   return (
     <>
       {row && !changing ? (
-        <p className="text-sm">{!(titled && n === job) && <span className="font-medium">{unnamed(`${row.company}, ${row.title}`)}. </span>}{named ? `${named}, ${midSentence(dayWords(date))}` : dayWords(date)}. <button type="button" onClick={() => setChanging(true)} className="link">Change</button></p>
+        <p className="text-sm">{!(titled && n === job) && <span className="font-medium">{unnamed(`${row.company}, ${row.title}`)}. </span>}{named ? `${named}, ${midSentence(dayWords(date))}` : dayWords(date)}. <button type="button" onClick={() => setChanging(true)} className="link finger:-my-3 finger:min-h-11">Change</button></p>
       ) : <div className="grid gap-4 @sentence:grid-cols-2">
         <Field label="Which job">
           <Select autoFocus={sure} value={n} onChange={(event) => change(known(jobs.find((row) => row.n === event.target.value)))}>
@@ -94,9 +102,12 @@ export function HowItWent({ rounds, jobs, job, titled = false }: Props) {
           <li>Where they disagreed or got interested.</li>
           <li>What comes next, and anything you promised to send.</li>
         </ul>
-        <AnswerBox label={ASK} placeholder="First they asked me to walk through my background. I said…" value={told} onChange={tell} dictation={dictation} onSend={debrief}>
-          <Button onClick={debrief} disabled={!ready} aria-keyshortcuts={keys}>{sending ? "Saving" : "Go over what they asked"}</Button>
+        <AnswerBox label={ASK} placeholder="First they asked me to walk through my background. I said…" value={told} onChange={tell} dictation={dictation} onSend={() => debrief()}>
+          <Button onClick={() => debrief()} disabled={!ready} aria-keyshortcuts={keys}>{sending ? "Saving" : "Go over what they asked"}</Button>
         </AnswerBox>
+        {asking && early && (
+          <div ref={showHere} className="mt-4"><Note title={`Was this the talk ${onDay(row!.date!).replace(/^tomorrow/, "set for tomorrow")}?`} action={<span className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" disabled={sending} onClick={() => debrief(true)}>Yes</Button><Button size="sm" variant="secondary" disabled={sending} onClick={() => debrief(false)}>No, another one</Button></span>} /></div>
+        )}
         {problem && <p role="alert" className="mt-3 text-sm font-medium text-problem">{problem}</p>}
       </section>
     </>

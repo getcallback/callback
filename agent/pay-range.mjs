@@ -12,9 +12,10 @@ import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { askClaude, inParallel } from './claude.mjs';
 import { companyKey, sameCompany, whoHires } from './companies.mjs';
 import { boardReader } from './confirm.mjs';
-import { currencyIn, likely, moneyAt, moneyIn, paysByDay, readPay, sayMoney, sayPay } from '../web/src/lib/money.mjs';
+import { currencyIn, likely, moneyAt, moneyIn, namesPay, paysByDay, readPay, sayMoney, sayPay } from '../web/src/lib/money.mjs';
+import { asksPresentPay } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { placeName } from '../web/src/lib/you/start.mjs';
-import { flat, inventedQuote, leakedPay, nameIn } from './grounding.mjs';
+import { flat, inventedQuote, leakedPay, nameIn, sentences } from './grounding.mjs';
 import { jobId } from './job-reads.mjs';
 import { get } from './logos.mjs';
 import { loadJobs } from './jobs.mjs';
@@ -218,7 +219,11 @@ export function payTalk(kit, root = getCallbackRoot(), secret = privatePay(root)
   const wanted = [Math.max(roundTo(aim / times, currency, per) * times, least), least].filter((year) => year > 0 && !(inOurs && floor && year <= floor.low) && !leakedPay(sentenceFor(year), secret));
   const year = most && wanted[0] > most ? null : wanted[0] ?? null;
   // "From ₹45 lakh" has no top. Without a post it is the highest figure they see in the list, and not the middle of the highest ones.
-  const top = post ? (post.open ? 0 : post.high) : Math.max(0, ...figures.filter((entry) => entry.currency === currency).map(({ high }) => high));
+  // A post with one figure says where the pay is and not where it ends, so what I found beside it counts too.
+  const highest = Math.max(0, ...figures.filter((entry) => entry.currency === currency).map(({ high }) => high));
+  const one = Boolean(post) && !heard && post.low === post.high;
+  const top = !post ? highest : post.open ? 0 : one ? Math.max(post.high, highest) : post.high;
+  const market = fixed ?? total;
   return {
     number: year && year / times, say: year && (per === 'year' ? sayMoney(year, currency) : sayPay([year / times, year / times], currency, per)), currency, sure,
     post: said && { ...(heard && { heard: true }), words: heard?.words ?? found.post_says.words, say: post && `${post.open ? 'from ' : ''}${sayPay(per === 'year' ? [post.low, post.high] : post.said, currency, per)}` },
@@ -229,5 +234,24 @@ export function payTalk(kit, root = getCallbackRoot(), secret = privatePay(root)
     // For their eyes only, on their own page. `too_far`: a figure was there, and more than one and a half times this.
     too_far: wanted.length && !year ? (post ? 'post' : 'goal') : null,
     warn: top && inOurs && floor && (post?.most ?? top) < floor.low ? 'under' : top && least > top ? 'over' : null,
+    known: post ? { low: one && market ? Math.min(post.low, market.low) : post.low, high: top, from: heard ? 'heard' : 'post', say: sayPay(per === 'year' ? [post.low, post.high] : post.said, currency, per) }
+      : market ? { low: market.low, high: top, from: market.who, say: sayPay([market.low, market.high], currency, 'year') } : null,
   };
+}
+
+/** Each pay that a sentence of a message names, not counting what they earn now. */
+export const paysNamed = (body, currency) => sentences(String(body ?? '').replaceAll('\n', '\n\n')).filter((said) => namesPay(said) && !asksPresentPay(said)).map((said) => readPay(said, { home: currency, own: true })).filter((pay) => pay?.low);
+
+const KNOWN_FROM = { heard: 'they told you', post: 'the post says', company: 'I found for this job', similar: 'similar jobs pay' };
+/**
+ * One line for their eyes over a message that names a pay outside what I know, with where that comes from: "₹55 lakh is more than the post says: ₹50 lakh a year."
+ * Null when the pay is inside it, when I know none, and when no sentence names one pay alone. Before I looked the pay up, the post is all there is.
+ */
+export function payAside(kit, body, root = getCallbackRoot()) {
+  const stated = kit?.evaluation?.pay?.stated;
+  const { known, currency } = payTalk(kit?.pay_range || !stated ? kit : { ...kit, pay_range: { on: null, post_says: { words: stated }, figures: [], links: [] } }, root);
+  const named = paysNamed(body, currency).at(-1);
+  if (!known || named?.currency !== currency) return null;
+  const more = known.high > 0 && named.low > known.high;
+  return more || named.high < known.low ? `${named.words} is ${more ? 'more' : 'less'} than ${KNOWN_FROM[known.from]}: ${known.say}.` : null;
 }
