@@ -197,6 +197,7 @@ test("one job that is posted under several names is looked for by all of them", 
 });
 
 test("ten figures of a phone number in a row get spaces, and any other number stays", () => {
+  assert.deepEqual(["9000000001", "900 000 0001", "90000 00001", "+919000000001", "080 4000 0001"].map((phone) => spacedPhone(phone, "India")), ["90000 00001", "90000 00001", "90000 00001", "+91 90000 00001", "080 4000 0001"]);
   assert.deepEqual(["4165550142", "+14165550142", "+919000000001", "+91 90000 00001", "+49 1512 0004170", "0123456789", "(416) 555-0142"].map(spacedPhone), ["416 555 0142", "+1 416 555 0142", "+91 90000 00001", "+91 90000 00001", "+49 1512 0004170", "0123456789", "(416) 555-0142"]);
 });
 

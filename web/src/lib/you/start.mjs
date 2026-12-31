@@ -164,8 +164,9 @@ export function contactFrom(cv) {
   };
 }
 
-/** Ten figures in a row are hard to read and to dial: "4165550142" is "416 555 0142". A number in groups stays as it is. @param {string} phone */
-export const spacedPhone = (phone) => phone.replace(/^(\+1|\+91)?-?([2-9]\d{2})(\d{3})(\d{4})$/, (_, code, ...parts) => [code, ...(code === "+91" ? [`${parts[0]}${parts[1].slice(0, 2)}`, `${parts[1].slice(2)}${parts[2]}`] : parts.slice(0, 3))].filter(Boolean).join(" "));
+/** Ten figures in a row are hard to read and to dial: "4165550142" is "416 555 0142", and in India "9000000001" is "90000 00001". A number in groups stays as it is, but for one from India that I grouped the American way before 1.11.2. @param {string} phone @param {unknown} [country] where they live */
+export const spacedPhone = (phone, country) => (/^india$/i.test(String(country ?? "")) ? phone.replace(/^([6-9]\d{2}) ?(\d{2})(\d) ?(\d{4})$/, "$1$2 $3$4") : phone)
+  .replace(/^(\+1|\+91)?-?([2-9]\d{2})(\d{3})(\d{4})$/, (_, code, ...parts) => [code, ...(code === "+91" ? [`${parts[0]}${parts[1].slice(0, 2)}`, `${parts[1].slice(2)}${parts[2]}`] : parts.slice(0, 3))].filter(Boolean).join(" "));
 
 const text = (/** @type {unknown} */ value, max = 200) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "");
 const list = (/** @type {unknown} */ value) => (Array.isArray(value) ? [...new Set(value.map((entry) => text(entry)).filter(Boolean))].slice(0, 20) : []);
@@ -220,7 +221,7 @@ export function looser(title) {
  */
 export function readForm(form) {
   const want = {
-    name: text(form.name), email: tidyLink(text(form.email), "email"), phone: spacedPhone(text(form.phone)), linkedin: text(form.linkedin), github: text(form.github), portfolio: text(form.portfolio), location: text(form.location),
+    name: text(form.name), email: tidyLink(text(form.email), "email"), phone: spacedPhone(text(form.phone), text(form.country)), linkedin: text(form.linkedin), github: text(form.github), portfolio: text(form.portfolio), location: text(form.location),
     country: text(form.country), /** Which of RIGHTS they gave for each country. */ permits: /** @type {Record<string, string>} */ (form.permits ?? {}), permitEnds: isDay(text(form.permitEnds)) ? text(form.permitEnds) : null, cities: list(form.cities), remote: form.remote === true, /** The countries their remote work would be done from. */ from: form.remote === true ? (list(form.from).length ? list(form.from) : [text(form.country)]) : [], /** The one their pay is asked for in. */ base: text(form.base) || text(form.country),
     tracks: list(form.tracks).flatMap((id) => TRACKS.filter((track) => track.id === id)), years: Number(form.years), /** How many of them were doctoral research. Null without a doctorate. */ doctorate: typeof form.doctorate === "number" ? form.doctorate : null, goal: text(form.goal), payWords: text(form.payWords, 300), floor: text(form.floor), office: days(form.office),
     // Worded like the ones habits.mjs adds, so a job is held to it in the same way.

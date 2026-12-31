@@ -20,6 +20,11 @@ test('a change written with an arrow claims both ends, with the noun', () => {
   assert.deepEqual(claims('Grew pipeline 40 -> 400 deals.'), ['40 deals', '400 deals']);
 });
 
+test('a percentage in words counts none of the things after it', () => {
+  assert.deepEqual(claims('Raised test coverage from 20 to 70 percent by writing unit tests using Jest.'), claims('Raised test coverage from 20 to 70 percent.'));
+  assert.deepEqual(claims('Wrote 70 unit tests.'), ['70 tests']);
+});
+
 test('a latency, a storage size and a throughput are claims', () => {
   assert.deepEqual(claims('Cut p99 latency to 80 ms.'), ['80 ms']);
   assert.deepEqual(claims('Cut p99 latency to 80ms.'), ['80 ms']);

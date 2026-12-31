@@ -117,12 +117,18 @@ const SORT_SCHEMA = {
   properties: { drop: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['n', 'why'], properties: { n: { type: 'integer' }, why: { type: 'string' } } } } },
 };
 
+/** "Your last job ended in 2026, only recently" is nothing against a job, and hurts whoever has just lost theirs. Two years without work is what an employer asks about first. */
+function shortAway(worry) {
+  const [, year] = worry?.match(/\b(?:job|work|role)\b[^.]*\bended (?:in|on|around)\b[^.]*?\b((?:19|20)\d\d)\b/i) ?? [];
+  return Number(year) > new Date().getFullYear() - 2 ? `\`top_worry\` says that their work ended in ${year}. That is no long time away, so it is nothing against this job. Give the main thing against it, or the main thing to ask about.` : null;
+}
+
 /** What is wrong with a reading, in words the model can act on, or null. `job`: what the listing says beside the post. */
 export function checkRead(read, post, notes, { title = '', company = '', place = '', posted = null } = {}) {
   const { summary, top_reason, top_worry } = read;
   return inventedQuote([read.no_real_opening, read.asks_for_money, read.off_platform_contact, read.aimed_at_ai, read.scam_sign, read.other_employer, read.permit, ...read.dealbreakers.map((d) => d.quote)], post)
     ?? inventedQuote([read.contract?.quote, read.hours?.quote], `${title}\n${post}`)
-    ?? inventedNumber({ summary, top_reason, top_worry }, `${post} ${notes} ${title} ${company} ${place}`, [posted]) ?? inventedNumber({ pay: read.pay ?? '' }, post);
+    ?? shortAway(top_worry) ?? inventedNumber({ summary, top_reason, top_worry }, `${post} ${notes} ${title} ${company} ${place}`, [posted]) ?? inventedNumber({ pay: read.pay ?? '' }, post);
 }
 
 /** What they said about the job they want: the parts of their profile that decide fit, and their notice. */

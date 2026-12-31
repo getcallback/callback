@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { awardsForRoom, buildCv, changesWork, countedThere, cvPayload, cvSchema, draftFiles, factFixes, headlineProblem, isMade, joined, largerType, longHeadline, lookOf, mixed, notProven, overTwoLines, publishCv, roomFor, roomForMore, saidInAnswer, saidTwice, sameNeeds, sameOpening, toldAfter, unheldTitles, withLinks, unproven, unprovenVerbs, whyNoCv, withAwards, withoutLines, withoutLong, withTold, workLeft, writeCv, yearsOfTools } from '../../agent/cv.mjs';
-import { newNames, unknownName } from '../../agent/grounding.mjs';
+import { historyParts, inOnePart, newNames, unknownName } from '../../agent/grounding.mjs';
 import { firstCv, sectionOrder, withDates } from '../../agent/grow.mjs';
 import { approvedCv, pagesFor, pagesOf } from '../../agent/person.mjs';
 import { datedJob, goesOn, jobsOf, pageText } from '../../agent/cv-text.mjs';
@@ -539,6 +539,33 @@ test('ordinary words for what they did open a line: held with a team, took part 
   assert.deepEqual([left('Cut the page from 9 seconds to under 1 second at noon', 0, 'cut'), left('Raised the page from 9 seconds to under 1 second at noon', 0, 'raised')], [[], ['raised']]);
   assert.deepEqual([left('Mentored 2 juniors and took part in code reviews', 1, 'took'), left('Led code reviews and took part in mentoring of 2 juniors', 1, 'led', 'took')], [[], ['led']]);
   assert.deepEqual([left('Brought failover time from 47 minutes to 6 in the yearly exercise held with the SRE team', 2, 'held'), left('Held the SRE team together', 2, 'held')], [[], ['held']]);
+});
+
+test('"Responsible for" makes "Owned" and "Contributed to" true, of all that they were responsible for and of nothing else', () => {
+  const own = ['- Responsible for the parcel dashboard used by 1,200 depot staff every day', '- Was in charge of the rota', '- Responsible for tests of the billing API', '- Responsible for the yearly recovery exercise with the SRE team', '- Worked on the billing API'];
+  const left = (line, i) => unprovenVerbs({ line, sourceLine: own[i].slice(2), added: [line.split(' ')[0].toLowerCase()] }, own);
+  for (const [line, i] of [['Owned the **parcel dashboard** used by 1,200 depot staff every day', 0], ['Owned the parcel dashboard that 1,200 depot staff use every day', 0], ['Contributed to the parcel dashboard used by 1,200 depot staff', 0], ['Owned the rota', 1], ['Owned tests of the billing API', 2],
+    ['Owned the yearly recovery exercise with the SRE team', 3]]) assert.deepEqual(left(line, i), [], line);
+  for (const [line, i] of [['Built the parcel dashboard used by 1,200 depot staff every day', 0], ['Owned the dashboard used by 1,200 depot staff', 0], ['Owned the billing API', 2], ['Owned the yearly recovery exercise', 3], ['Owned the billing API', 4]]) assert.deepEqual(left(line, i), [line.split(' ')[0].toLowerCase()], line);
+});
+
+test('"Contributed to" may join two lines of theirs, and what it joins has to be theirs too', () => {
+  const [own, line] = [['- Worked on 3 client projects in React', '- Fixed bugs and did code reviews'], 'Contributed to 3 client projects in React, fixed bugs and did code reviews'];
+  const left = unprovenVerbs({ line, sourceLine: own[0].slice(2), added: ['contributed', 'fixed', 'did'] }, own);
+  assert.deepEqual([left, joined({ kind: 'drift', line, added: left }, `# CV\n\n${own.join('\n')}`), inOnePart(line, historyParts(own.join('\n')))], [['fixed', 'did'], true, true]);
+  assert.deepEqual(unprovenVerbs({ line: 'Contributed to 3 client projects in React, architected the platform', sourceLine: own[0].slice(2), added: ['contributed', 'architected'] }, own), ['architected']);
+});
+
+test('a line of theirs with "6 sec" is found, though the engine quotes it as "6 seconds"', () => {
+  const [own, sourceLine] = [['- Worked on moving the shop from Vue to React, page load went from 6 sec to 1.8 sec'], 'Worked on moving the shop from Vue to React, page load went from 6 seconds to 1.8 seconds'];
+  assert.deepEqual(unprovenVerbs({ line: 'Contributed to cutting page load from 6 to 1.8 seconds by moving the shop from Vue to React', sourceLine, added: ['contributed'] }, own), []);
+});
+
+test('a unit said once counts for both figures, and a part in the work can stand at the end of their line', () => {
+  const own = ['- The menu page was taking 9 seconds at noon. I changed one query for each guest to one query, after that it took under 1 second', '- Move of the rating database to PostgreSQL, participated'];
+  const left = (line, i, verb) => unprovenVerbs({ line, sourceLine: own[i].slice(2), added: [verb] }, own);
+  assert.deepEqual([left('Cut the menu page from 9 seconds to under 1 at noon with one query', 0, 'cut'), left('Raised the menu page from 9 seconds to under 1 at noon with one query', 0, 'raised')], [[], ['raised']]);
+  assert.deepEqual([left('Contributed to the move of the rating database to PostgreSQL', 1, 'contributed'), left('Led the move of the rating database to PostgreSQL', 1, 'led')], [[], ['led']]);
 });
 
 test('a page whose lines open with the same word is sent back once, and two may', () => {

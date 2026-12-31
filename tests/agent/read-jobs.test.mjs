@@ -103,6 +103,9 @@ test('a reading may only quote the post and use numbers from the post or the not
   const closing = async (closes_on) => (await readPost({ company: 'Lumen Labs', title: 'Engineer' }, post, { country: 'India', system: '', notes: '6 agents', ask: async () => read({ fit: fit(4), closes_on }) })).read.closes_on;
   assert.deepEqual([await closing('2027-02-31'), await closing('2027-02-28')], [null, '2027-02-28'], 'a day that no calendar has');
   assert.equal(checkRead(read({ no_real_opening: 'It\'s in "Pune"' }), post, '6 agents'), null);
+  const [year, ended] = [new Date().getFullYear(), (when) => checkRead(read({ top_worry: `Your last software job ended in ${when}, but the post gives no pay.` }), post, `6 agents ${when}`)];
+  assert.match(ended(year), /no long time away/, 'nothing against a job, and no kind word to whoever lost theirs last month');
+  assert.equal(ended(year - 3), null);
   const listed = (top_worry) => checkRead(read({ top_worry }), post, '6 agents', { company: 'Studio 54', title: 'Software Engineer 2', place: 'Pune', posted: '2025-10-03' });
   assert.deepEqual(['It was posted on 3 October 2025.', 'Software Engineer 2 is a step down.', 'Studio 54 is small.'].map(listed), [null, null, null], 'what the listing says is given too');
   assert.match(listed('It was posted on 4 October 2025.'), /number 4/);

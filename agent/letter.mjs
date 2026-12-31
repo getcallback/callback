@@ -29,11 +29,11 @@ const LETTER_STYLE = 'body{line-height:1.5}.page{padding:.5in .55in}.contact{mar
 
 const escape = (text) => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-export function letterHtml({ company, title, letter, letter_to: to }, { full_name: name, email, phone, linkedin } = {}, paper = 'a4', size = 11) {
+export function letterHtml({ company, title, letter, letter_to: to }, { full_name: name, email, phone, linkedin, country } = {}, paper = 'a4', size = 11) {
   const style = readFileSync(TEMPLATE, 'utf8').match(/<style>([\s\S]*?)<\/style>/)[1].replace('{{PAGE_WIDTH}}', PAGE_WIDTHS[paper]);
   // "linkedin/ada" is no address, so the whole one is behind it, as on the CV.
   const site = linkedin && `<a href="https://${escape(linkedin.replace(/^https?:\/\//i, '')).replace(/"/g, '&quot;')}">${escape(shownUrl(linkedin))}</a>`;
-  const [bar, reach] = [' &nbsp;|&nbsp; ', [email && escape(email), phone && escape(spacedPhone(String(phone)))].filter(Boolean)];
+  const [bar, reach] = [' &nbsp;|&nbsp; ', [email && escape(email), phone && escape(spacedPhone(String(phone), country))].filter(Boolean)];
   const contact = reach.join(bar) + (site ? `<span class="last">${reach.length ? bar : ''}${site}</span>` : '');
   const { lang, subject, greeting, close } = aroundLetter({ letter, letter_to: to, company });
   const body = [title && `${subject} ${title}`, greeting, ...letter.trim().split(/\n{2,}/), `${close}\n${name ?? ''}`].filter(Boolean).map((part) => `<p>${escape(part).replace(/\n/g, '<br>')}</p>`).join('\n');
@@ -163,7 +163,7 @@ export async function letterPdf(n, root = getCallbackRoot()) {
   mkdirSync(path.dirname(base), { recursive: true });
   const [profile, paper] = [readProfile(), paperFor(kit.evaluation?.where)];
   for (const size of [11, 10, 9.2]) {
-    writeFileSync(`${base}.html`, letterHtml(kit, profile.candidate, paper, size));
+    writeFileSync(`${base}.html`, letterHtml(kit, { ...profile.candidate, country: profile.location?.country }, paper, size));
     try {
       await printPdf(`${base}.html`, `${base}.pdf`, `--format=${paper}`, '--kind=cover', `--report=${n}`, '--max-pages=1', '--strict-pages', '--skip-fact-check');
       return `${base}.pdf`;

@@ -91,7 +91,7 @@ function outdated(root, only = null) {
     const now = cv && withDetails(cv, asWritten, evaluation, root);
     const is = now ? detailsOf(now) : [];
     const pairs = (cv ? detailsOf(cv) : []).map((was, i) => [was, is[i]]).filter((both) => new Set(both.map((one) => JSON.stringify(one))).size > 1);
-    const untrue = pairs.filter(([was, now]) => was && spacedPhone(String(was)) !== now).map((both) => { const [line, instead] = both.map((one) => one?.display ?? one?.url ?? one); return { line, instead }; }).filter(({ line, instead }) => !instead || !sameButForm(line, instead)); // the old page is still true then
+    const untrue = pairs.filter(([was, now]) => was && spacedPhone(String(was), location?.country) !== now).map((both) => { const [line, instead] = both.map((one) => one?.display ?? one?.url ?? one); return { line, instead }; }).filter(({ line, instead }) => !instead || !sameButForm(line, instead)); // the old page is still true then
     const old = pairs.length > 0;
     return !old && !letter ? [] : [{ n: entry.n, letter, ...(old && { files: { json: file(made.json), html: file(made.html), pdf: file(made.pdf) }, was, cv: now, untrue, name: `Your CV for ${entry.company}`, most: pagesFor(made) }) }];
   })];

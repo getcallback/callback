@@ -446,6 +446,11 @@ export const stillAsked = (answers, questions) => answers.filter((a) => a.answer
 /** A page of their own on the web: "LinkedIn Profile", "Website", "Portfolio URL". */
 export const isOwnPage = (label) => /^(?:your |personal )?(?:linked ?in|git ?hub|twitter|x|web ?site|portfolio|blog|home ?page)(?: (?:profile|page|account))?(?: ?\(?(?:url|link)\)?)?$/i.test(plainLabel(label).trim());
 
+/** A part of a name that most people leave empty. Nobody has to be asked for it while the form does not ask for it. */
+const isSpareName = (label) => /^(?:your )?(?:(?:middle|second|preferred|nick|maiden)[ -]?(?:first )?name|middle initial|(?:name )?suffix)$/i.test(plainLabel(label).trim());
+/** A box that nobody must fill in, for a page of theirs or for such a name, is no question for them. */
+export const canStayEmpty = ({ label, required }) => !required && (isOwnPage(label) || isSpareName(label));
+
 /** The open questions the agent can write an answer to: not the personal ones, and not one a prepared answer nearly fits. No real form has so many, and a page that asks thousands would use up their Claude plan. */
 export const unwritten = (questions) => questions.filter((q) => q.yours && !q.why && !q.by_hand && !q.value && (q.type !== "checkbox" || q.options.length)).slice(0, 80);
 

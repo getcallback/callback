@@ -13,7 +13,7 @@ import { withPipelineLock } from '../engine/pipeline-lock.mjs';
 import { injectThemeStyle, readStyleTokens } from '../engine/theme-style.mjs';
 import { resolvePdfIndexPath, writeFileAtomic } from '../engine/tracker-utils.mjs';
 import { auditAts, isPass } from '../engine/verify-ats.mjs';
-import { runCli as checkFacts } from '../engine/verify-cv-facts.mjs';
+import { runCli as checkFacts, stripMarkup } from '../engine/verify-cv-facts.mjs';
 import { byFacts, lineSaying, loose, projectLines } from '../web/src/lib/cv-page/edits.mjs';
 import { askClaude } from './claude.mjs';
 import { loadPost } from './job-reads.mjs';
@@ -435,9 +435,9 @@ function direction(line, own) {
     const [, ...said] = (share && from.match(new RegExp(BY_SHARE.replaceAll('N', share.replaceAll('.', '\\.'))))) || [];
     return said.some(Boolean) ? (DOWN.test(said.find(Boolean)) ? -1 : 1) : null;
   }
-  // The 1 of "it took under 1 second" is not that of "changed it to one query", so I look for it with its unit first.
-  const at = (n, unit) => { const said = String.raw`(?<![\d.])${n.replaceAll('.', '\\.')}(?![.\d]*\d)`; const there = unit ? from.search(new RegExp(`${said}\\s?${unit}`)) : -1; return there < 0 ? from.search(new RegExp(said)) : there; };
-  const [first, second] = [at(before, unit), at(after, unitAfter)];
+  // The 1 of "it took under 1 second" is not that of "changed it to one query", so I look for it with its unit first: its own, or that of the figure before it in "from 9 seconds to under 1 at noon".
+  const at = (n, ...units) => { const said = String.raw`(?<![\d.])${n.replaceAll('.', '\\.')}(?![.\d]*\d)`; return [...units.filter(Boolean).map((unit) => `${said}\\s?${unit.replace(/(?<=.)s$/, '')}`), said].map((way) => from.search(new RegExp(way))).find((there) => there >= 0) ?? -1; };
+  const [first, second] = [at(before, unit), at(after, unitAfter, unit)];
   if (first < 0 || second < 0) return null;
   const between = from.slice(Math.min(first, second), Math.max(first, second));
   // "4 minutes against 50 by hand" and "87% (was 0)" give what it was second. "91% against 84% for the older tool" is another tool, and no before.
@@ -464,6 +464,13 @@ const ENDED = /^(?:fixed|solved|resolved|ended|stopped)$/;
 /** "I changed it to send less often. After that the drivers stopped complaining" says that they fixed it. */
 const THEN_IT_ENDED = /\bi (?:changed|fixed|rewrote|added|removed|replaced|moved)\b.*\b(?:after (?:that|this)|since(?: then)?|now)\b[^.;]*\b(?:stop(?:s|ped)?|no (?:more|longer)|gone|(?:not|never)(?: \p{L}+)? again)\b/u;
 
+/** A line of theirs in the words of the engine, which quotes "6 sec" as "6 seconds". Without this no line of their history is the one it quotes. */
+const asQuoted = (text) => flat(stripMarkup(text));
+
+const IN_CHARGE_OF = '(?:was )?(?:responsible for|in charge of)';
+/** "Responsible for the booking page" says that they owned it. "Responsible for tests of the booking page" says that of the tests alone, so what they owned is named whole. */
+const ownedIt = (line, from) => { const [mine, theirs] = [whatWas('owned', line), whatWas(IN_CHARGE_OF, from)]; return Boolean(mine) && [mine, `${mine} used`].includes(theirs); };
+
 /** Whoever ran an A/B test tested, compared and measured. */
 const TRIED = /^(?:tested|compared|measured)$/;
 const AB_TEST = /\ba\W?b[- ]test/;
@@ -475,7 +482,7 @@ const CUT = new RegExp(`\\b(?:${Object.keys(MOVES).filter((verb) => MOVES[verb] 
  * @returns {string[]} the verbs their line does not prove
  */
 export function unprovenVerbs({ line = '', sourceLine = '', added = [] }, own) {
-  const plain = (words) => inDigits(flat(words)).replace(/(?<=\d),(?=\d)|~(?=\d)/g, '');
+  const plain = (words) => inDigits(asQuoted(words)).replace(/(?<=\d),(?=\d)|~(?=\d)/g, '');
   // The engine reads the file, where an answer still has my question in front of it.
   const from = own.map(plain).find((said) => sourceLine && said.includes(plain(theirWords(sourceLine))));
   // "Helped raise coverage" shares the credit itself, so what is left to prove is that coverage was raised.
@@ -487,10 +494,11 @@ export function unprovenVerbs({ line = '', sourceLine = '', added = [] }, own) {
   // "Worked on the booking system: I rewrote the search page" says who rewrote the page.
   const byThem = [...from?.matchAll(/\bi (?:did|made|built|coded|created|(?:re)?(?:wrote|designed)|developed|implemented)\b([^.;:]*)/gu) ?? []].some(([, what]) => sharedWords(line, what) > 0);
   const shared = [...withoutUsers(from ?? '').matchAll(new RegExp(NOT_ALONE, 'giu'))].map(([word]) => word).filter((word) => !(word === 'our' && sameVerb) && !(word === 'worked on' && byThem));
-  // "Contributed to the billing system" claims no more than "Worked on the billing system". Whom they did it with has to stay.
-  const partOf = /^contributed to\b/.test(plain(line)) && /^[-*\s]*(?:i )?(?:was )?(?:worked (?:on|with)|helped|assisted|supported|involved|participated)\b/.test(from ?? '');
+  // "Contributed to the billing system" claims no more than "Worked on the billing system" or "Responsible for" it. Whom they did it with has to stay.
+  const partOf = /^contributed to\b/.test(plain(line)) && /^[-*\s]*(?:i )?(?:was )?(?:worked (?:on|with)|helped|assisted|supported|involved|participated|responsible for|in charge of|tasked with)\b|[,;(] ?(?:participated|involved|helped|assisted|supported)\)?\.?$/.test(from ?? '');
   const taken = shared.length && !shared.every((word) => plain(line).includes(word) || (partOf && /^(?:involved|participated|helped|assisted|supported|worked (?:on|with))$/.test(word)));
-  if (!from || (!next && !tookPart && taken) || saysMore(line, from)) return added;
+  // "Contributed to 3 projects, fixed bugs and did code reviews" joins two lines of theirs. The rest of it has verbs of its own, which are looked at below.
+  if (!from || (!next && !tookPart && taken) || saysMore(partOf ? line.split(/[,;]\s/)[0] : line, from)) return added;
   // "62% to 90% exact match" may be a range. Another line of theirs about the same work, their approved CV included, can say that it went from one to the other.
   const way = direction(plain(line), from) ?? own.filter((other) => !NOT_ALONE.test(withoutUsers(plain(other))) && sharedWords(line, other, added) >= 2).map((other) => direction(plain(line), plain(other))).find(Boolean);
   const duty = from.match(/^[-*\s]*(?:responsible for|in charge of|handled) ([^.;:]+)/)?.[1] ?? '';
@@ -500,7 +508,7 @@ export function unprovenVerbs({ line = '', sourceLine = '', added = [] }, own) {
   // "The exercise done with the SRE team", or held with them, is their "exercise with the SRE team".
   const withWhom = plain(line).match(/\b(?:done|held) (with (?:\p{L}+ ){1,2}\p{L}+)/u)?.[1];
   // "Doubled" and "halved" are figures, and stand when their history gives them for the same thing.
-  const proven = (verb) => (/^(?:doubl|tripl|quadrupl|halv)/.test(verb) && !wrongFigures([line], own.join('\n'), own).wrong) || (/^(?:done|held)$/.test(verb) && withWhom && from.includes(withWhom)) || (MOVES[verb] === 0 && (way || (moved && from.includes(moved)) || (new RegExp(`\\b${verb} [^.;]*\\bdown (?:by|to)\\b`).test(plain(line)) && CUT.test(from)))) || (way && MOVES[verb] === way) || (MOVES[verb] && Object.keys(MOVES).some((other) => MOVES[other] === MOVES[verb] && new RegExp(`\\b${other}\\b`).test(from))) || named(verb) || from.includes(`-${verb}`) || (MADE.test(verb) && [from, plain(sourceLine)].some((said) => MADE.test(said) || (whatWas('wrote|coded', said) ?? '-') === whatWas(verb, plain(line))))
+  const proven = (verb) => (verb === 'owned' && ownedIt(plain(line), from)) || (/^(?:doubl|tripl|quadrupl|halv)/.test(verb) && !wrongFigures([line], own.join('\n'), own).wrong) || (/^(?:done|held)$/.test(verb) && withWhom && from.includes(withWhom)) || (MOVES[verb] === 0 && (way || (moved && from.includes(moved)) || (new RegExp(`\\b${verb} [^.;]*\\bdown (?:by|to)\\b`).test(plain(line)) && CUT.test(from)))) || (way && MOVES[verb] === way) || (MOVES[verb] && Object.keys(MOVES).some((other) => MOVES[other] === MOVES[verb] && new RegExp(`\\b${other}\\b`).test(from))) || named(verb) || from.includes(`-${verb}`) || (MADE.test(verb) && [from, plain(sourceLine)].some((said) => MADE.test(said) || (whatWas('wrote|coded', said) ?? '-') === whatWas(verb, plain(line))))
     || (MADE.test(from) && tookItsPlace(verb, plain(line), from)) || (ENDED.test(verb) && THEN_IT_ENDED.test(from)) || (TRIED.test(verb) && AB_TEST.test(from) && AB_TEST.test(plain(line)))
     || [...from.matchAll(/\bi (\p{L}+)\b([^.;]*)/gu)].some(([, did, what]) => did === verb && sharedWords(line, what) > 0);
   return added.filter((verb) => !(tookPart && /^t(?:ook|ake)$/.test(verb)) && !(partOf && verb === 'contributed') && !(verb === 'helped' && next ? inHistory([next], from) || [next, `${next}d`, `${next}ed`].some(proven) : proven(verb)));
@@ -537,7 +545,7 @@ export const joined = ({ kind, value, line, added }, own) => {
 
 /** "You designed the tables. Why that way?": their answer is about what they designed, and has no word for it. It is asked again only when no other line of theirs holds that verb, which `joined` looks at. @param {string} told with my questions in it */
 export const saidInAnswer = ({ sourceLine, added = [] }, told) => Boolean(sourceLine) && added.length > 0
-  && told.split('\n').some((line) => flat(line).includes(flat(sourceLine)) && added.every((verb) => new RegExp(`\\byou ${verb}\\b`).test(flat(line.match(/\bAsked "([^"]*)"/)?.[1] ?? ''))));
+  && told.split('\n').some((line) => asQuoted(line).includes(asQuoted(sourceLine)) && added.every((verb) => new RegExp(`\\byou ${verb}\\b`).test(flat(line.match(/\bAsked "([^"]*)"/)?.[1] ?? ''))));
 
 /** What the engine has against a page, without what a line of their history proves in other words. */
 export function notProven(found, payload, own, approved = null) {
@@ -546,7 +554,7 @@ export function notProven(found, payload, own, approved = null) {
   const facts = found.unsupportedFacts.filter((fact) => !isTheirTool(fact, own.join('\n')));
   const isTrue = (verb, fact) => {
     const mine = (approved?.projects ?? []).filter((project) => isMade(fact, { projects: [project] }, payload)).map((project) => `${project.name} ${project.description}`);
-    const from = own.filter((line) => fact.sourceLine && flat(line).includes(flat(theirWords(fact.sourceLine))));
+    const from = own.filter((line) => fact.sourceLine && asQuoted(line).includes(asQuoted(theirWords(fact.sourceLine))));
     return (mine.length > 0 && (MADE.test(verb) || tookItsPlace(verb, flat(fact.line ?? ''), flat([...from, ...mine].join('\n'))))) || (payload.summary && fact.line && standsIn(fact.line, payload.summary) && saidOfIt(verb, fact.line, own));
   };
   return {
