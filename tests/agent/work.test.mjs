@@ -211,6 +211,20 @@ test('work that ends the worker each time is left after three times, and says so
   assert.match(listWork(root)[0].error, /cut off in the middle of this 3 times/);
 });
 
+test('work that was cut off yesterday goes on this morning, and counts from new', async (t) => {
+  const root = scratch(t);
+  const { id } = addWork({ kind: 'find', subject: 'all' }, root);
+  const file = path.join(root, 'data', 'work', `${id}.json`);
+  const cutOff = (startedAt) => writeFileSync(file, JSON.stringify({ ...listWork(root)[0], status: 'running', startedAt, cut: 2 }));
+  cutOff(new Date(Date.now() - 86_400_000).toISOString());
+  let seen;
+  await runQueue(async (item) => { seen = item.cut; }, root, { idleMs: 1 });
+  assert.deepEqual([listWork(root)[0].status, seen], ['done', undefined]);
+  cutOff(new Date().toISOString());
+  await runQueue(async () => {}, root, { idleMs: 1 });
+  assert.equal(listWork(root)[0].status, 'failed', 'three times in one day still stop it');
+});
+
 test('when the work cannot be written down, nothing new begins, and the queue is let go only once the rest has ended', async (t) => {
   const root = scratch(t);
   for (const subject of ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']) addWork({ kind: 'cv', subject }, root);
