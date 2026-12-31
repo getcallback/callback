@@ -264,7 +264,7 @@ const WORK = {
   },
   /**
    * Everything needed to apply. Each part is saved as it finishes, and a retry carries on from there. "Not for me", said while it waits or while I am at it, ends it before the next part.
-   * When the agent chose the job itself (`auto`), a study that ends in anything but Apply, that finds the pay too low, or that doubts the employer or the opening, stops it there.
+   * When the agent chose the job itself (`auto`), a study that ends in anything but Apply, that finds the pay too low, or that doubts the employer or the opening, stops it there. One they said yes to (`wanted`) goes on when it is worth a try.
    */
   async prepare(id, step, input) {
     const { job, post } = findJob(id);
@@ -277,7 +277,8 @@ const WORK = {
     }
     const kit = await study(id, step);
     if (!job.tracked && findJob(id).job.let_go) return void await setStatus(getCallbackRoot(), '--report', String(Number(kit.n)), 'SKIP');
-    if (input?.auto && !holdsUp(kit)) return { report: String(Number(kit.n)), stopped: kit.evaluation.score >= WORTH_APPLYING && kit.evaluation.decision !== 'Skip' && !studyDoubt(kit) ? 'ask' : true };
+    const maybe = kit.evaluation.score >= WORTH_APPLYING && kit.evaluation.decision !== 'Skip' && !studyDoubt(kit);
+    if (input?.auto && !holdsUp(kit) && !(input.wanted && maybe && !kit.evaluation.pay_below_floor)) return { report: String(Number(kit.n)), stopped: maybe ? 'ask' : true };
     const n = String(Number(kit.n));
     const let_go = { report: n, stopped: 'passed' };
     if (await passedOn(n)) return let_go;

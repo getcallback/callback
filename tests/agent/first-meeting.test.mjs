@@ -1367,7 +1367,6 @@ test('of one job in two cities the one near them is weighed, and no copy is lost
   const root = await meeting(t);
   await saveAnswer({ id: 'work', picked: ['backend'] }, root);
   await saveAnswer({ id: 'where', picked: ['city:Bengaluru'] }, root);
-  await saveAnswer({ rows: [{ id: 'next:companies', picked: [], said: 'Sarvam, or somebody like them' }] }, root);
   const dir = path.join(root, 'data', 'first-look');
   const list = path.join(dir, 'data', 'pipeline.md');
   const found = [['1', 'Backend Engineer', 'Bengaluru, India', '2026-12-20'], ['2', 'Backend Engineer', 'Hyderabad, India', '2026-12-28'], ['3', 'C++ Developer', 'Bengaluru, India', '2026-12-20'], ['4', 'C# Developer', 'Bengaluru, India', '2026-12-21']];
@@ -1375,6 +1374,7 @@ test('of one job in two cities the one near them is weighed, and no copy is lost
   await look(() => {}, root, {
     script: async (name) => {
       if (name !== 'engine/scan.mjs') return;
+      await saveAnswer({ rows: [{ id: 'next:companies', picked: [], said: 'Sarvam, or somebody like them' }] }, root);
       mkdirSync(path.dirname(list), { recursive: true });
       writeFileSync(list, found.map(([n, title, place, posted]) => `- [ ] https://acme.example.com/jobs/${n} | Acme | ${title} | ${place} | posted: ${posted}\n`).join(''));
     },
@@ -1382,7 +1382,7 @@ test('of one job in two cities the one near them is weighed, and no copy is lost
     research: async () => {},
   });
   assert.deepEqual(weighed, ['1', '3', '4']);
-  assert.equal(wanted, '"Sarvam, or somebody like them"', 'a company they dream of counts from the first pick on');
+  assert.equal(wanted, '"Sarvam, or somebody like them"', 'a company they dream of counts from the first pick on, also when they name it while I search');
   assert.deepEqual([...readFileSync(list, 'utf8').matchAll(/jobs\/(\d)/g)].map(([, n]) => n).sort(), ['1', '2', '3', '4'], 'a scan never finds one again that it has seen');
 });
 
@@ -1518,6 +1518,29 @@ test('one application at a time for the first job, and the next only when the on
     throw Object.assign(new Error('Your CV has no email address.'), { theirs: true });
   }, root, { idleMs: 1 });
   assert.deepEqual([ready, firstOf(ready, [last], root, 5).unfinished], [null, true]);
+});
+
+test('my "worth a try" is enough for a job they want, and better than nothing when no other one held up', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'first-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  await makeDemo(root, { pdfs: false });
+  const jobs = ['Orrery Science', 'Quillstack', 'Lumen Labs'].map((name) => loadJobs(root, { years: 5 }).find(({ company }) => company === name));
+  const [weak, maybe, other] = jobs;
+  const go = async (options) => {
+    const [asked, ahead] = [[], []];
+    let ready;
+    addWork({ kind: 'first', subject: 'first job' }, root);
+    await runQueue(async ({ kind, subject, input }) => {
+      if (kind === 'first') { ready = await firstReady(jobs, root, { wait: 1, ahead: (job) => ahead.push(job?.company), ...options }); return; }
+      const job = jobs.find(({ id }) => id === subject);
+      asked.push([job.company, Boolean(input.wanted)]);
+      if (job !== maybe || !input.wanted) return { stopped: job === maybe ? 'ask' : true }; // as `prepare` in tasks.mjs
+      saveKit(job.tracked.report, { evaluation: { score: 4 }, cv: { json: 'output/cv.json' } }, root);
+    }, root, { idleMs: 1 });
+    return [ready?.company, asked, ahead];
+  };
+  assert.deepEqual(await go({}), [maybe.company, [[weak.company, false], [maybe.company, false], [other.company, false], [maybe.company, true]], [maybe.company, other.company, undefined]]);
+  assert.deepEqual((await go({ wanted: (job) => job === maybe })).slice(0, 2), [maybe.company, [[weak.company, false], [maybe.company, true]]], 'and I look no further');
 });
 
 test('the first search shows the boards it has checked and the job it is on, from what its scripts print', (t) => {

@@ -138,7 +138,7 @@ function takePlace(item, known, root) {
 }
 
 /** Who asked, me or them, makes no difference to the work. */
-const wordsOf = (input) => JSON.stringify({ ...input, auto: undefined, pressed: undefined });
+const wordsOf = (input) => JSON.stringify({ ...input, auto: undefined, pressed: undefined, wanted: undefined });
 /** I chose it myself and said nothing more, so any request about the same covers it. */
 const isBare = (input) => Boolean(input?.auto) && wordsOf(input) === '{}';
 /** What they wrote or chose with their request is in no other place. */

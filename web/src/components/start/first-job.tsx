@@ -19,6 +19,7 @@ import { oneAtATime } from "@/lib/once.mjs";
 import { useCommand } from "@/lib/use-command";
 import { draftKey } from "@/lib/use-draft";
 import { doing, kept, some } from "./looking";
+import { Mornings } from "./mornings";
 import { Quick } from "./quick";
 import { asRead, Desk, Picture, Text } from "./sheet";
 import { Steps } from "./steps";
@@ -104,6 +105,7 @@ function Working({ look }: { look: Look }) {
       {stopped ? <Stopped stopped={stopped} again={["first", "first job", "Your first application"]}>{stopped.limit ? "What I found so far is saved. Leave the computer on, and it will be on Today." : kept("What I found so far", stopped)}</Stopped> : (
         <>
           <p className="mt-3 text-pretty text-quiet">This takes five to ten minutes, sometimes longer. You can close this page, but leave the computer on. It will be on Today.</p>
+          <Mornings />
           <Quick />
         </>
       )}

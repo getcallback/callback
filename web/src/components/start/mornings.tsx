@@ -10,7 +10,7 @@ import { focusHere } from "@/lib/use-opener";
 /** They said that I look only when they ask. Going back and on again does not ask anew. */
 let declined = false;
 
-/** The one question at the end of the first meeting that is about me. A yes is the switch in Settings, and only then does a Mac ask whether I may show alerts. After a no, or no answer, Today asks later. */
+/** The one question about me, asked while they wait for their first application. A yes is the switch in Settings, and only then does a Mac ask whether I may show alerts. After a no, or no answer, Today asks later. */
 export function Mornings() {
   const [schedule, setSchedule] = useState<Schedule | null>(null);
   const [said, setSaid] = useState<"yes" | "no" | null>(null);
@@ -27,11 +27,11 @@ export function Mornings() {
   };
   if (said) return <Said>{`I look every day at ${clock(schedule.time)}, if this computer is on. You can turn it off in Settings.`}</Said>;
   return (
-    <section aria-labelledby="mornings" className="mt-6 rounded-2xl bg-soft px-5 py-4 [&_button]:scroll-mb-40">
-      <h2 id="mornings" className="text-pretty font-medium">Shall I look for new jobs every morning and tell you when something matters?</h2>
-      <p className="mb-3 mt-1 text-pretty text-sm text-quiet">Then new jobs are ready when you get up. I interrupt you at most three times a day, and before an interview.</p>
+    <section aria-labelledby="mornings" className="mt-6 rounded-2xl bg-soft px-5 py-4">
+      <h2 id="mornings" className="text-pretty font-medium">Shall I tell you when it is ready, and look for new jobs every morning?</h2>
+      <p className="mb-3 mt-1 text-pretty text-sm text-quiet">I interrupt you at most three times a day, and before an interview.</p>
       <div className="flex flex-wrap gap-2">
-        <Button variant="secondary" disabled={saving} onClick={yes}>{saving ? "One moment" : "Yes, every morning"}</Button>
+        <Button variant="secondary" disabled={saving} onClick={yes}>{saving ? "One moment" : "Yes, do that"}</Button>
         <Button variant="ghost" disabled={saving} onClick={() => { declined = true; setSaid("no"); }}>Only when I ask</Button>
       </div>
       {problem && <p role="alert" className="mt-2 text-sm font-medium text-problem">{problem}</p>}

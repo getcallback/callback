@@ -80,9 +80,8 @@ export function WorkAccount({ email, place, onCheck, onFine }: { email: string; 
   return (
     <div className="space-y-4">
       <p>You are signed in as <strong className="[overflow-wrap:anywhere]">{email}</strong>. Is that all right for your job search? Your CV and all that I write go through this account, and whoever looks after it at your work may be able to read them.</p>
-      <Button disabled={busy} onClick={fine}>Yes, use it</Button>
+      <div className="flex flex-wrap gap-2"><Button disabled={busy} onClick={fine}>Yes, use it</Button><UseAnother place={place} onCheck={onCheck} /></div>
       {problem && <p role="alert" className="text-sm font-medium text-problem">{problem}</p>}
-      <UseAnother place={place} onCheck={onCheck} />
     </div>
   );
 }
