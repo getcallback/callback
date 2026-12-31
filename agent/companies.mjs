@@ -7,7 +7,7 @@ import { parseContacts } from '../engine/contacts.mjs';
 import { asciiFold } from '../engine/lib/ascii-fold.mjs';
 import { canonicalCountryName, hasWholeWord, isCountryKeyword } from '../engine/providers/_country.mjs';
 import { locationNameVariants } from '../engine/providers/_location-names.mjs';
-import { GENERIC_DESCRIPTORS, LEGAL_SUFFIXES, companiesMatchIgnoringCorporateForm, normalizeCompany } from '../engine/tracker-utils.mjs';
+import { GENERIC_DESCRIPTORS, LEGAL_SUFFIXES, companiesMatchIgnoringCorporateForm, foldPrivateLimited, normalizeCompany } from '../engine/tracker-utils.mjs';
 import { readShared, readText, writeWhole } from './kits.mjs';
 import { wherePerson } from './person.mjs';
 
@@ -16,10 +16,8 @@ const loadPeople = (root = getCallbackRoot()) => parseContacts(readText(path.joi
 
 /** "Acme (listed as Beta)" is Acme. */
 export const companyKey = (name) => normalizeCompany(String(name ?? '').replace(/\s*\([^()]*\)\s*$/, '')) || normalizeCompany(String(name ?? ''));
-/** "Private Limited" as the engine knows it. "Private" alone can be part of a name. */
-const shortForm = (name) => String(name ?? '').replace(/\bprivate\s+(?=(?:limited|ltd)\b)/i, 'Pvt ');
 /** Two employers without a name are never the same one. */
-export const sameCompany = (a, b) => Boolean(companyKey(a)) && (companyKey(a) === companyKey(b) || companiesMatchIgnoringCorporateForm(shortForm(a), shortForm(b)));
+export const sameCompany = (a, b) => Boolean(companyKey(a)) && (companyKey(a) === companyKey(b) || companiesMatchIgnoringCorporateForm(a, b));
 
 /** The employer in what I ask Claude. A post can leave it out, and "Engineer at ." tells it nothing. */
 export const whoHires = (name) => (companyKey(name) ? name : 'an employer that the post does not name');
@@ -71,7 +69,7 @@ const LOOSE = new Set([...GENERIC_DESCRIPTORS, 'ai', 'global', 'labs', 'software
 
 /** Shorter names this one may be written as: "Acme Technologies India" is also "Acme Technologies" and "Acme". */
 function shorterKeys(name) {
-  const words = shortForm(name).replace(/\s*\([^()]*\)\s*$/, '').split(/[\s,]+/).map((word) => word.replace(/\./g, '').toLowerCase()).filter(Boolean);
+  const words = foldPrivateLimited(name).replace(/\s*\([^()]*\)\s*$/, '').split(/[\s,]+/).map((word) => word.replace(/\./g, '').toLowerCase()).filter(Boolean);
   const keys = [];
   let onlyLegal = true;
   while (words.length > 1 && !/^(?:&|and|und)$/.test(words.at(-2)) && (LEGAL.has(words.at(-1)) || LOOSE.has(words.at(-1)) || isCountryKeyword(words.at(-1)))) {

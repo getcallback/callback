@@ -3,7 +3,7 @@
  * reports what the text says.
  */
 
-import { LEGAL_SUFFIXES, GENERIC_DESCRIPTORS, CJK_LEGAL_FORMS, foldCompanyText, foldLatin1Accents, stripNationalAssociation } from './tracker-utils.mjs';
+import { LEGAL_SUFFIXES, GENERIC_DESCRIPTORS, CJK_LEGAL_FORMS, foldCompanyText, foldLatin1Accents, foldPrivateLimited, stripNationalAssociation } from './tracker-utils.mjs';
 
 const CJK_PAREN_FORMS = [
   ['(株)', '株式会社'],
@@ -68,7 +68,7 @@ function stripDottedForm(key, groups) {
 }
 
 function stripEdgeFormsAndCollect(name) {
-  const folded = foldCompanyText(name);
+  const folded = foldCompanyText(foldPrivateLimited(name));
   const articleFolded = /^the(?:\s+|[^\p{L}\p{N}\p{Ps}]+)(?=\S)/iu.test(foldLatin1Accents(name));
   // "The (US)" would become empty, so then the original stays.
   const pre = (folded.replace(/\([^)]*\)/g, '').trim() ? folded : String(name ?? ''))
