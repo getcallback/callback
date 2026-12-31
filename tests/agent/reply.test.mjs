@@ -493,6 +493,25 @@ test('a message I had read when I was stopped is on the page once, and only the 
   assert.equal(loadKit('4', root).replies.filter((reply) => reply.text === text).length, 1);
 });
 
+test('a reply that has to name a pay waits until I looked up what the job pays, and no other one does', async () => {
+  const asks = ['Share your notice period', 'Share your current CTC and expected CTC'];
+  let [looked, prompts] = [0, []];
+  const write = async (text, wanted, figure = async () => { looked += 1; return { words: '₹35 lakh fixed a year', low: 3_500_000, currency: 'INR' }; }) => {
+    saveKit('4', { messages: [] }, root);
+    await answerReply('4', { n: '4', ...loadKit('4', root) }, () => {}, { text }, async ({ schema, prompt }) => {
+      if (schema.properties.quote) return { ...nothing, kind: 'question', meaning: 'They ask about you.', quote: text, answer: true, scam: false, asks: wanted };
+      prompts.push(prompt);
+      return { subject: null, body: 'Hello,\n\nMy notice period is one month.\n\nTara' };
+    }, figure);
+  };
+  await write('Please share your notice period.', asks.slice(0, 1));
+  assert.deepEqual([looked, /35 lakh/.test(prompts.pop())], [0, false]);
+  await write('Please share your notice period, current CTC and expected CTC.', asks);
+  assert.deepEqual([looked, /35 lakh fixed a year/.test(prompts.pop())], [1, true]);
+  await write('Please share your CTC details and notice period.', asks, async () => undefined);
+  assert.equal(prompts.length, 1, 'when I find nothing out, it is written all the same');
+});
+
 test('from the day it goes out to the offer, Today and the application say who waits for whom, and nothing I wrote hides', async (t) => {
   const start = new Date();
   start.setHours(20, 0, 0, 0);

@@ -123,6 +123,11 @@ async function tracked(n) {
   return { job_id: row.job_id, url: row.url, company: row.company, title: row.title, ...loadKit(n), applied: ['ready', 'looked'].includes(row.stage) ? null : row.unsent ? undefined : row.applied, gone: row.sent.length, offered: row.stage === 'offer', leaves: /^hired$/i.test(row.status) && Boolean(row.signed_with), ask_letter: row.ask_letter, clash: row.clash, answer_by: row.answer_by, in_hand: row.in_hand, staying: row.staying, on_phone: row.offer?.phone, asks: payToAsk(loadKit(n), row.row) };
 }
 
+async function lookUpPay(n, kit, step) {
+  step('Looking up what this job pays');
+  saveKit(n, { pay_range: await findPay(kit, { post: loadPost(kit.job_id) ?? '' }) });
+}
+
 const historyNow = () => readText(path.join(getCallbackRoot(), 'cv.md'));
 /** What they put right in their history while I wrote. Nobody was shown the lines I have just written (`fresh`), so all of those wait that may say it the old way. */
 const markNew = (n, history, fresh) => markThese(stillOld(history, historyNow()).filter((one) => one.n === String(Number(n)) && fresh(one.line)));
@@ -361,9 +366,7 @@ const WORK = {
   },
   /** What this job pays, for the first call about it. */
   async pay(n, step) {
-    const kit = await tracked(n);
-    step('Looking up what this job pays');
-    saveKit(n, { pay_range: await findPay(kit, { post: loadPost(kit.job_id) ?? '' }) });
+    await lookUpPay(n, await tracked(n), step);
   },
   async settle(n, step) {
     const { company, title } = await tracked(n);
@@ -377,7 +380,10 @@ const WORK = {
     await writeProfiles();
   },
   async reply(n, step, input) {
-    return answerReply(n, await tracked(n), step, input);
+    const kit = await tracked(n);
+    // Without it, a reply to "What do you expect?" has a gap where the figure belongs. It is written in any case.
+    const figure = () => lookUpPay(n, kit, step).then(() => tracked(n)).then(({ asks }) => asks, (err) => console.error('The pay for this reply was not looked up:', err));
+    return answerReply(n, kit, step, input, undefined, kit.pay_range ? undefined : figure);
   },
   /** The days before their interview. */
   async plan(n, step) {

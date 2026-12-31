@@ -36,6 +36,7 @@ import { addTest, dropTest } from './test-task.mjs';
 import { countriesOf, dayWords, invitations, plus, standing, standsAt, workingDayAfter } from './timeline.mjs';
 import { addWork, startWorker } from './work.mjs';
 import { addressIn, theirNo } from '../web/src/lib/applications.mjs';
+import { sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { MAX_CV_SOURCE_CHARS, TOO_LONG } from '../web/src/lib/cv/upload.mjs';
 import { holdsOffer, inDigits, onlyPromises } from '../web/src/lib/money.mjs';
 import { onThePhone } from '../web/src/lib/offers.mjs';
@@ -289,9 +290,10 @@ const without = ({ replies = [], messages = [] }, at) => ({ replies: replies.fil
 /**
  * Read what they wrote and keep it, so the page can show it at once. Then draft the answer, when they wait for one.
  * @param {{ text: string, call?: boolean, wrong?: string, instead?: string, real?: boolean }} input `instead`: the reading this one replaces. `call`: `text` is their notes of a phone call. What to write after it waits until they have saved what was agreed. `auto`: it comes from the folder where they save emails, so nobody has looked at it. `sure`: its sender is surely the company. `mail`: where it is in their Gmail
+ * @param {() => Promise<object | null>} [figure] the pay to ask for, when I have not looked it up yet: only a reply that has to name it waits for that
  * @returns {Promise<{ no: true } | undefined>} `no`: it was a clear no that nobody has seen, and it is saved
  */
-export async function answerReply(n, kit, step, { text: received, call = false, wrong, instead, real, auto = false, sure = !auto, mail = kit.replies?.find(({ at }) => at === instead)?.mail }, ask = askClaude) {
+export async function answerReply(n, kit, step, { text: received, call = false, wrong, instead, real, auto = false, sure = !auto, mail = kit.replies?.find(({ at }) => at === instead)?.mail }, ask = askClaude, figure) {
   if (!received?.trim()) throw new Error(call ? 'Write down what they said first.' : 'Paste what they wrote first.');
   if (received.trim().length > MAX_CV_SOURCE_CHARS) throw new Error(TOO_LONG);
   if (real) markScam(n, instead, { scam: false }); // their word holds, even when I cannot read it again now
@@ -319,11 +321,12 @@ export async function answerReply(n, kit, step, { text: received, call = false, 
     return;
   }
   if (!reply.answer) return;
+  const asks = figure && reply.asks?.some((one) => sensitiveCategory(one) === 'salary') ? await figure() : kit.asks;
   step('Writing your reply');
   const { clash } = await here();
   const asRead = (now) => now?.replies?.find((entry) => entry.at === reply.at)?.interview;
   const choice = asRead(loadKit(n));
-  const message = await writeMessage({ job: { ...kit, ...without(kit, instead), clash, ask_letter, against: reply.against, wants: reply.asks, choice }, post: loadPost(kit.job_id) ?? '', answers: kit.answers, purpose: 'reply', channel: 'Email', received: reply.text, ask });
+  const message = await writeMessage({ job: { ...kit, ...without(kit, instead), asks, clash, ask_letter, against: reply.against, wants: reply.asks, choice }, post: loadPost(kit.job_id) ?? '', answers: kit.answers, purpose: 'reply', channel: 'Email', received: reply.text, ask });
   // They may have picked a time while I wrote. When none works for them, the answer that says so is on its way.
   saveKit(n, (now) => { const fits = asChosen(message, asRead(now), choice); return fits ? { messages: [{ ...fits, logged: sent.length }, ...(now.messages ?? [])] } : {}; });
 }
