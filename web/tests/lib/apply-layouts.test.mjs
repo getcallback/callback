@@ -161,8 +161,8 @@ layout("workable", "the box that hands on the choice of a list is no question, a
 });
 
 layout("units", "a unit beside a box is part of the question, and so is the name around the boxes of one pay", ({ asked, typed }) => {
-  assert.deepEqual(asked, ["Full name: text", "Email: email", "Notice period (weeks) * (needed): number", "Expected salary (€ per year): number", "Expected gross salary (€): number", "Expected CTC (in LPA): number", "Years with Kafka: number", "Desired salary: amount* (needed): text", "Desired salary: currency* (needed): select", "Desired salary: payment period* (needed): select"]);
-  assert.deepEqual(typed, { n: "Tara Quill", m: "tara@example.test", w: "4", p: "60000", g: "60000", c: "EUR", t: "per year" }, "the two lists show their first choice by themselves");
+  assert.deepEqual(asked, ["Full name: text", "Email: email", "Notice period (weeks) * (needed): number", "Expected salary (€ per year): number", "Expected gross salary (€): number", "Expected CTC (in LPA): number", "Years with Kafka: number", "Country Code: text", "Phone Number (needed): text", "Desired salary: amount* (needed): text", "Desired salary: currency* (needed): select", "Desired salary: payment period* (needed): select"]);
+  assert.deepEqual(typed, { n: "Tara Quill", m: "tara@example.test", w: "4", p: "60000", g: "60000", d: "+91", h: "90000 00000", c: "EUR", t: "per year" }, "the two lists show their first choice by themselves");
 }, [], { cover_letter: { notice_period_days: 28 }, compensation: { target_range: "€60,000", currency: "EUR" } });
 
 layout("keka", "the CV goes in, a unit in its own box counts, and what only a calendar takes stays with the person", ({ asked, typed, files, questions, issues }) => {
@@ -197,4 +197,10 @@ test("a question I could not read is left to the person, never answered", () => 
   const [question] = matchFields({ fields: [{ id: "co0", type: "radio", label: "", required: true, options: ["Yes", "No"] }], kit: {}, profile });
   assert.equal(question.label, "A question I could not read");
   assert.deepEqual(unwritten([question]), []);
+});
+
+layout("files", "the button of a file box or a label further out says which file it wants, and a label can say \"Enter\"", ({ asked, files, typed }) => {
+  assert.deepEqual(asked, ["Enter Full Name: text", "Email: email", "Enter Mobile No.: text", "What is your current location?: text", "Upload Resume: file", "Cover Letter: file", ": file"]);
+  assert.deepEqual(files, ["Tara-Quill-CV.pdf", null, null]);
+  assert.deepEqual(typed, { n: "Tara Quill", m: "tara@example.test", p: "+91 90000 00000", w: "Pune, India" });
 });

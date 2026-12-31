@@ -6,7 +6,7 @@ import { asksPlace, ONLY_A_START, pickOption, pickPlace, sameAnswer, sameChoices
 import { phoneParts } from "./phone.mjs";
 import { checkboxSelections } from "./checkbox-options.mjs";
 import { unsupportedInAppAts } from "./unsupported-ats.mjs";
-import { pickApplicationHref, pickApplyControl, SAYS_APPLY } from "./apply-link.mjs";
+import { FORM_TAB, pickApplicationHref, pickApplyControl, SAYS_APPLY } from "./apply-link.mjs";
 import { armSubmitBlock, factsOf, SUBMIT_WORDING } from "./drive-action.mjs";
 import { isSubmitControl } from "./submit-guard.mjs";
 
@@ -49,6 +49,21 @@ async function clickToOpen(control: Locator, timeout: number): Promise<boolean |
   const facts = armed && (await control.evaluate(factsOf, null).catch(() => null));
   if (!facts || isSubmitControl(facts)) return false;
   return control.click({ timeout }).then(() => true, () => null);
+}
+
+/** Take away a box about cookies that lies over a control: one that came late, or one that I do not know. Nothing is pressed in it, so what they allow stays theirs. */
+function uncover(control: Element): boolean {
+  control.scrollIntoView({ block: "center" });
+  const { x, y, width, height } = control.getBoundingClientRect();
+  let over = document.elementFromPoint(x + width / 2, y + height / 2) as HTMLElement | null, floats = false;
+  if (!over || control.contains(over) || over.contains(control)) return false;
+  for (; ; over = over.parentElement) {
+    floats ||= getComputedStyle(over).position === "fixed";
+    if (!over.parentElement || over.parentElement.contains(control)) break;
+  }
+  if (!floats || !/cookie/i.test(over.textContent ?? "")) return false;
+  over.style.setProperty("display", "none", "important");
+  return true;
 }
 
 /** Close a cookie overlay that covers the form. Looks inside the banner only, and refuses the cookies when it can. */
@@ -96,8 +111,11 @@ export async function dropNewTabs(page: Page): Promise<void> {
         try {
           const own = window as unknown as { open: unknown; __coOpen?: unknown };
           own.__coOpen ??= own.open;
+          // A new window has the whole of it, and in a small frame the page can stay empty (MyNextHire).
           own.open = (u?: string) => {
-            if (u) location.href = u;
+            if (!u) return null;
+            const to = new URL(u, document.baseURI).href;
+            try { window.top!.location.href = to; } catch { location.href = to; }
             return null;
           };
         } catch {
@@ -209,7 +227,7 @@ export async function waitForBlankPopup(page: Page, before: Map<OpenPage, string
 }
 
 /** The buttons and links in a frame that may open the form, visible ones only. pickApplyControl says which one does. */
-export const applyControls = (frame: Page | Frame): Locator => frame.getByRole("button", { name: SAYS_APPLY }).or(frame.getByRole("link", { name: SAYS_APPLY })).filter({ visible: true });
+export const applyControls = (frame: Page | Frame): Locator => frame.getByRole("button", { name: SAYS_APPLY }).or(frame.getByRole("link", { name: SAYS_APPLY })).or(frame.getByRole("tab", { name: FORM_TAB })).filter({ visible: true });
 
 /** No form yet: go to the application link, or click the Apply control (NEVER a submit). A link to a refused host is
  *  returned as `{ blocked }` and is not opened. */
@@ -251,10 +269,11 @@ export async function tryApplyTrigger(page: Page, handoffHosts?: string[]): Prom
       if (blocked) return { blocked };
       const before = urlSnapshot(page);
       // The wording test misses a form's own <button type="submit">Apply</button>.
-      const pressed = await clickToOpen(control, 3000);
+      let pressed = await clickToOpen(control, 3000);
+      if (pressed === null && (await control.evaluate(uncover).catch(() => false))) pressed = await clickToOpen(control, 3000);
       if (pressed === false) return false;
       const link = href && /^(?:https?:|[/?.])/i.test(href) ? new URL(href, frame.url()).href : undefined;
-      // A cookie banner can lie over it. A link opens without a click.
+      // Something else can lie over it. A link opens without a click.
       if (pressed === null) return (await follow(link ?? null)) ?? false;
       const landed = await blockedAfterAction(page, before, true, handoffHosts);
       return landed ? { blocked: landed } : { followed: before, link };
@@ -300,7 +319,7 @@ export async function classifyEmpty(page: Page, url: string, handoffHosts?: stri
     return { level: "block", code: "login-wall" };
   }
   // "job not found" is how Ashby shows a closed posting: its page title stays the company name.
-  if (/no longer accepting|position has been filled|posting is closed|no longer available|job (listing )?not found|this (job|position|posting) (is |has )?(closed|expired|been filled)/.test(sig.body) || closedInTitle(sig.t)) {
+  if (/no longer accepting|(?:job|position|role)[^.]{0,40} may have (?:been )?(?:closed|filled|expired)|position has been filled|posting is closed|no longer available|job (listing )?not found|this (job|position|posting) (is |has )?(closed|expired|been filled)/.test(sig.body) || closedInTitle(sig.t)) {
     return { level: "block", code: "expired" };
   }
   let landedUrl = "";

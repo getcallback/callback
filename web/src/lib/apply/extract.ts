@@ -46,7 +46,8 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
     // A control's own name is a last resort: "linkedin_url" says something, "cards[1][field1]" and "upload_2" do not.
     const readable = (name: string) => (/\d|\[/.test(name) ? "" : named(name));
     // "Attach", "Upload file", "Drop files here": what to do with a file box, not what it is for.
-    const onlyUpload = (s: string) => !normalize(s).toLowerCase().replace(/\([^)]*\)/g, " ").replace(/\b(attach|upload|browse|choose|select|add|drop|drag|click|tap|or|and|to|from|here|a|an|the|your|files?|documents?|attachments?|computer|device|no|chosen|selected|max|manually|enter)\b/g, " ").replace(/[^\p{L}]+/gu, "");
+    const onlyUpload = (s: string) => !normalize(s).toLowerCase().replace(/\([^)]*\)/g, " ").replace(/\b(attach|upload|browse|choose|select|add|drop|drag|click|tap|or|and|to|from|here|a|an|the|your|files?|documents?|attachments?|computer|device|options?|on|no|chosen|selected|max|manually|enter)\b/g, " ").replace(/[^\p{L}]+/gu, "");
+    const A_CV = /r[eé]sum[eé]|\bcv\b|lebenslauf/i, OTHER_FILE = /letter|portfolio|sample|certificat|transcript|diploma|degree|photo|picture|passport|payslip|proof|\bids?\b/i;
     // A wrapping <label>Gender<select>…</select></label> would swallow all option text (Lever), so controls go first.
     const pure = (node: Element | null): string => {
       if (!node) return "";
@@ -318,6 +319,7 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
       let words = "";
       for (let node = walk.previousNode(); node; node = walk.previousNode()) {
         const at = node.nodeType === Node.TEXT_NODE ? node.parentElement! : node as Element;
+        if (at.closest("svg")) continue; // a drawing can hold the name of its file
         if ((el as HTMLInputElement).type === "file" && at.closest("label, button") && onlyUpload(at.closest("label, button")!.textContent || "")) continue; // its own button
         if (at.closest("label, h1, h2, button, select, textarea, script, style, [contenteditable]") || (node === at && at.matches("input, form, table"))) break;
         if (node !== at && isVisibleNode(at)) words = (standsBy(node, el, over) ? node.textContent : "") + words;
@@ -405,6 +407,15 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
       }
       return near.label;
     }
+    /** One label over two boxes, "Country Code | Phone Number" (MyNextHire): the part that is meant for this one. */
+    function codeOrPhone(el: Element): string {
+      for (let i = 0, row = el.parentElement; i < 3 && row && row.tagName !== "FORM"; i++, row = row.parentElement) {
+        const boxes = Array.from(row.querySelectorAll("input, select, textarea")).filter(isEligibleControl);
+        const [, code, phone] = pure(row.querySelector("label")).match(/^((?:(?:country|isd|dial(?:l?ing)?) )?code)\s*(?:[|/&,+]|and\b)\s*((?:phone|mobile|contact)(?: (?:number|no\b))?)/i) ?? [];
+        if (code && boxes.length === 2) return el === boxes[0] ? code : phone;
+      }
+      return "";
+    }
     /** What a box says by itself that it is for. A heading over the first box of a part is the name of the part. */
     const SAYS = /^(?:your |enter (?:your )?|contact )?(?:(?:first|last|full|family|given|legal)?[ _-]?name|sur[ _-]?name|e[ _-]?mail(?:[ _-]?address)?|(?:phone|mobile|telephone)(?:[ _-]?number)?|city|country|location|(?:linked[ _-]?in|git[ _-]?hub)(?:[ _-]?(?:url|profile))?|website|portfolio)$/i;
     const ownWords = (el: Element) => [(el as HTMLInputElement).placeholder, readable((el as HTMLInputElement).name ?? "").replace(/([a-z])([A-Z])/g, "$1 $2"), readable(el.id).replace(/([a-z])([A-Z])/g, "$1 $2")].map((one) => normalize(one)).find((one) => SAYS.test(one)) ?? "";
@@ -477,7 +488,7 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
       }
       const amount = otherHalf(el, "amount");
       if (amount) return `${labelFor(amount).replace(/\s*[*\u2731]$/, "")}: currency`;
-      const beside = isFile ? "" : labelNear(el);
+      const beside = isFile ? "" : codeOrPhone(el) || labelNear(el);
       if (ok(beside)) return beside;
       const ph = (el as HTMLInputElement).placeholder;
       if (ok(ph)) return ph;
@@ -492,7 +503,14 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
       const words = ["radio", "checkbox"].includes((el as HTMLInputElement).type) ? wordsAfter(el) : wordsBefore(el);
       // "This will fill in the fields below" does not say which file, and the page's own name for the box does (Keka).
       const own = `${id} ${(el as HTMLInputElement).name} ${el.getAttribute("data-field-identifier") ?? ""}`;
-      if (isFile && words && /(?<![a-z])(?:resume|cv)(?![a-z])/i.test(own) && !/letter|cover/i.test(own) && !/resume|résumé|\bcv\b|lebenslauf|letter|portfolio|sample|certificat|transcript|diploma|degree|photo|picture|passport|payslip|proof|\bids?\b/i.test(words)) return "Resume";
+      if (isFile && !A_CV.test(words) && !OTHER_FILE.test(words)) {
+        if (words && /(?<![a-z])(?:resume|cv)(?![a-z])/i.test(own) && !/letter|cover/i.test(own)) return "Resume";
+        // Its button can name the file too: "Upload Resume" (Phenom).
+        for (let i = 0, part = el.parentElement; i < 3 && part && !hasOtherControl(part, el); i++, part = part.parentElement) {
+          const says = normalize(part.innerText);
+          if (says.length < 40 && A_CV.test(says) && !OTHER_FILE.test(says)) return says;
+        }
+      }
       if (ok(words)) return words;
       return (el.matches("select") && ok((el as HTMLElement).title)) || ok(readable((el as HTMLInputElement).name)); // "": the page gives it no name
     }

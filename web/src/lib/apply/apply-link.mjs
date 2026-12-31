@@ -52,17 +52,20 @@ export function pickApplicationHref(hrefs, pageUrl) {
 
 /** What the control says that opens a form, in the languages of the jobs I find. Zoho Recruit has "interested" on its button. */
 export const SAYS_APPLY = /\bapply\b|\b(?:start|begin) (?:your |the |my )?application\b|^\W*i.?m interested\b|\bbewerben\b|zur bewerbung|\bpostuler?\b|\bje postule\b|\bcandidater\b|\bsollicite(?:er|ren)\b|\baplicar\b|\bpost[uú]late\b|\bpostular(?:me|se)?\b|\bcandidat(?:ar|e)-se\b|\bcandidati\b|ansök|ansøg|\bsøg (?:jobbet|stillingen)|\bsøk (?:på )?(?:jobben|stilling)|sök (?:jobbet|tjänsten)|\bhae (?:työ)?(?:paikkaa|tehtävää)|\baplikuj|\baplică|başvur|応募|지원하기|申请|應徵|应聘|ứng tuyển|\blamar\b/i;
+/** The tab that HiBob keeps its form behind. */
+export const FORM_TAB = /^\W*application\W*$/i;
 /** "Apply with Indeed" opens another company's form, "Apply later" none, and "Apply filters" belongs to a list of jobs. */
 const OTHER_WAY = /\b(?:with|via|using|through|on) (?:your )?(?:indeed|linked ?in|seek|xing|google|facebook|naukri|glassdoor|monster|ziprecruiter|stepstone|whatsapp)\b|\blater\b|\bhow to\b|filt(?:er|r)/i;
 const NOT_NOW = /submit|applied|withdraw/i;
 
 /**
  * Which of a page's controls opens the application form, or -1. One that starts with the word comes first: "Apply now"
- * before "Alumni who apply again". A first one that sends, or says that they have applied, means there is nothing to open.
+ * before "Alumni who apply again", and a tab "Application" only when nothing else does. A first one that sends, or says that they have applied, means there is nothing to open.
  * @param {string[]} names what each says, in page order
  */
 export function pickApplyControl(names) {
-  const fits = names.map((name, at) => ({ name: name.replace(/\s+/g, " ").trim(), at })).filter(({ name }) => SAYS_APPLY.test(name) && !OTHER_WAY.test(name));
+  const all = names.map((name, at) => ({ name: name.replace(/\s+/g, " ").trim(), at })).filter(({ name }) => (SAYS_APPLY.test(name) || FORM_TAB.test(name)) && !OTHER_WAY.test(name));
+  const buttons = all.filter(({ name }) => !FORM_TAB.test(name)), fits = buttons.length ? buttons : all;
   if (!fits.length || NOT_NOW.test(fits[0].name)) return -1;
   return (fits.find(({ name }) => name.search(SAYS_APPLY) === 0 && !NOT_NOW.test(name)) ?? fits[0]).at;
 }

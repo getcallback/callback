@@ -14,8 +14,9 @@ test("the control that opens the form is found by what it says", () => {
   const picked = (...names) => names[pickApplyControl(names)] ?? null;
   assert.equal(picked("Apply with Indeed", "Apply Now", "Apply with LinkedIn"), "Apply Now");
   assert.equal(picked("Alumni who apply again", "Apply"), "Apply");
-  for (const name of ["I'm interested", "Start your application", "Jetzt bewerben", "Zur Bewerbung", "Je postule", "Solliciteren", "Candidatar-se", "Postúlate", "応募する"]) assert.equal(picked("Share", name), name);
-  for (const names of [["Apply later"], ["Apply filters"], ["How to apply"], ["Apply and submit", "Apply"], ["You have applied"], ["Supply chain"]]) assert.equal(picked(...names), null, names[0]);
+  assert.equal(picked("Job details", "Application", "Apply"), "Apply");
+  for (const name of ["I'm interested", "Start your application", "Jetzt bewerben", "Zur Bewerbung", "Je postule", "Solliciteren", "Candidatar-se", "Postúlate", "応募する", "Application"]) assert.equal(picked("Share", name), name);
+  for (const names of [["Apply later"], ["Apply filters"], ["How to apply"], ["Apply and submit", "Apply"], ["You have applied"], ["Supply chain"], ["Application process"]]) assert.equal(picked(...names), null, names[0]);
 });
 
 test("a link to the status page of a job board is no way to a form", () => {
@@ -50,6 +51,7 @@ async function open(t, site) {
   } };
   t.after(async () => { await Promise.all(contexts.map((context) => context.close())); delete globalThis.__coHeadedBrowser; });
   const opened = await openSession("https://careers.acme.test/jobs/7");
+  if (opened.unsupported) return opened.unsupported.label;
   await closeSession(opened.id);
   return opened.fields.map(({ label }) => label);
 }
@@ -72,6 +74,30 @@ chrome("a form comes late, in a frame of its own", async (t) => {
 chrome("a click that does nothing, because the page is not ready, still leads where its link leads", async (t) => {
   const post = `<a href="/apply/7" onclick="event.preventDefault()">Apply now</a>`;
   assert.deepEqual(await open(t, { "/jobs/7": post, "/apply/7": FORM }), WHOLE);
+});
+
+chrome("a cookie box that I do not know is taken away from over Apply, and nothing in it is pressed", async (t) => {
+  const box = (words) => `<div><div style="position:fixed;inset:0;background:#0006"></div><div style="position:fixed;inset:20% 10%;background:#fff"><p>${words}</p><button onclick="document.title = 'agreed'">Agree and proceed</button></div></div>`;
+  const post = (words) => `<main><h1>Data Engineer</h1><button id="go">Apply now</button><div id="here"></div></main>${box(words)}<script>go.onclick = () => { here.innerHTML = ${JSON.stringify(FORM)} + (document.title === "agreed" ? "<label>Agreed <input></label>" : ""); };</script>`;
+  assert.deepEqual(await open(t, { "/jobs/7": post("Our websites use cookies.") }), WHOLE);
+  assert.deepEqual(await open(t, { "/jobs/7": post("Please choose your country first.") }), [], "any other box is theirs to answer");
+});
+
+chrome("a button in a frame that wants a new window gets the whole tab", async (t) => {
+  const post = `<iframe src="/frame/7" width="600" height="600"></iframe>`, alone = `<div id="here"></div><script>if (top === self) here.innerHTML = ${JSON.stringify(FORM)};</script>`;
+  assert.deepEqual(await open(t, { "/jobs/7": post, "/frame/7": `<button onclick="window.open('/apply/7')">Apply</button>`, "/apply/7": alone }), WHOLE);
+});
+
+chrome("a box to stay in touch is not the form when Apply leads to a job board", async (t) => {
+  const post = (to) => `<a href="${to}" aria-label="Link opens in new tab">Apply now</a><form>${YOU}<label>May we contact you? <input type="checkbox"></label><button>Submit</button></form>`;
+  assert.equal(await open(t, { "/jobs/7": post("https://acme.wd5.myworkdayjobs.com/en-US/Careers/job/Pune/Data-Engineer_R7/apply") }), "Workday");
+  assert.deepEqual(await open(t, { "/jobs/7": post("https://job-boards.greenhouse.io/acme/jobs/70"), "/acme/jobs/70": FORM }), WHOLE);
+});
+
+chrome("the form behind a tab, and a job that may be gone", async (t) => {
+  const post = `<div role="tablist"><a role="tab" tabindex="0">Overview</a><a role="tab" tabindex="0" onclick="here.innerHTML = this.dataset.form" data-form="${FORM.replaceAll('"', "&quot;")}">Application</a></div><div id="here"></div>`;
+  assert.deepEqual(await open(t, { "/jobs/7": post }), WHOLE);
+  await assert.rejects(open(t, { "/jobs/7": "<p>The job you are looking for may have closed.</p>" }), (err) => err.code === "expired");
 });
 
 chrome("a sign-in that asks for the email first is a sign-in, not the form", async (t) => {
