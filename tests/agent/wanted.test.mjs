@@ -56,7 +56,7 @@ test('an employer they name in small letters is known, and one that no list of m
   assert.deepEqual([...new Set((await followWanted(folder(t, LAST.toLowerCase(), { companies: ['Fernbank'] }))).map(({ name }) => name))], [LAST]);
   const names = (wish, more) => strangers(folder(t, wish, more));
   assert.deepEqual(names('Kitebird Labs, Bank of Fernhill or something in health'), ['Kitebird Labs', 'Bank of Fernhill']);
-  for (const wish of ['Robotics', 'None', 'N/A', 'Idk', 'Startups', 'fast growing startups', 'AI companies', 'kitebird', 'Remote', 'Not Kitebird, Fernhill', LAST]) assert.deepEqual(names(wish), [], wish);
+  for (const wish of ['Robotics', 'None', 'N/A', 'Idk', 'Startups', 'fast growing startups', 'AI companies', 'AI Startups', 'kitebird', 'Remote', 'Not Kitebird, Fernhill', LAST]) assert.deepEqual(names(wish), [], wish);
   assert.deepEqual(names('Kitebird', { avoided: 'Kitebird' }), []);
   const root = folder(t, 'Kitebird');
   const [ask] = openQuestions({ applications: [], jobs: [] }, root).filter(({ kind }) => kind === 'dream');
