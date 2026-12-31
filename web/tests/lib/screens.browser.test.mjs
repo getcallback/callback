@@ -429,6 +429,7 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await told.focus();
     await page.keyboard.press("ControlOrMeta+Enter");
     await page.keyboard.press("ControlOrMeta+Enter");
+    await page.getByRole("button", { name: "Yes", exact: true }).dblclick(); // I have it for a later day, so I ask once
     await page.waitForURL(`**/interviews/${practice}`);
     assert.deepEqual(saved, ["/api/interviews"]);
     await page.unrouteAll({ behavior: "wait" });

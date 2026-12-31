@@ -386,6 +386,9 @@ test('a line that brings one project together is not theirs to check, and one th
   assert.deepEqual(says('Fixed a bug that sold the same cabin twice, about 15 times a week in summer 2018, and stopped 9 cases early'), []);
   // The CV they approved says the same work in its own words, and shares two figures with the line of their history.
   const [history, approved] = ['# CV\n\n## Work\n\n**Orders**\n\n- Swapped 36 paper order books for 5 tablets in the school kitchens, which cook 12K meals\n\n**Tests**\n\n- Wrote 14 tests for the login page', { experience: [{ bullets: ['Built the ordering app that took **36 order books to 5 tablets**, and the stock report that warns a kitchen before 12K meals run short'] }], projects: [] }];
+  const intake = '## Work\n\n### Kite\n\n- Moved claims intake from a nightly batch to SQS events\n- Designed the event format. 5 services had to change';
+  const small = 'Designed the event format for moving claims intake from a nightly batch to SQS events, a change across 5 services';
+  assert.deepEqual(mixed([small], { experience: [{ bullets: [small] }], projects: [] }, intake), [], 'a word such as "across" claims nothing');
   const doubted = (line) => mixed([line], { experience: [{ bullets: [line] }], projects: [] }, history, approved);
   for (const line of ['Built the ordering app that took 36 order books to 5 tablets, and the stock report that warns a kitchen before 12K meals run short', 'Swapped 36 paper order books for 5 tablets: built the ordering app, and the stock report that warns a kitchen before meals run short']) assert.deepEqual(doubted(line), [], line);
   for (const lie of ['Swapped 36 paper order books for 14 tests', 'Built the stock report that warns the login page before 12K meals run short']) assert.deepEqual(doubted(lie), [lie]);
