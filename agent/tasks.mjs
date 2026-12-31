@@ -41,7 +41,7 @@ import { writePitch } from './pitch.mjs';
 import { KEEP_OUT } from './refused.mjs';
 import { researchCompany } from './research.mjs';
 import { A_LOOK, jobReader, readAgain, toReadAgain } from './read-jobs.mjs';
-import { addWork, countIn, limitIn } from './work.mjs';
+import { addWork, countIn, isMine, limitIn, LOOKS_FIRST } from './work.mjs';
 import { refreshCvs } from './contact.mjs';
 import { findPay } from './pay-range.mjs';
 import { setStatus } from './status.mjs';
@@ -248,7 +248,7 @@ const WORK = {
     const job = loadJobs(getCallbackRoot(), { years: yearsOfExperience() }).find((entry) => entry.ids.includes(added.job));
     // It is the post of an interview they have, so how they interview there is what matters now.
     if (input?.n) addWork({ kind: 'evaluate', subject: added.job, label: `${loadKit(input.n).company}: study the job`, input: { n: input.n } });
-    else if (!added.known && job && viewOf(job) === 'best' && job.trust.verdict === 'verified') addWork({ kind: 'prepare', subject: job.id, label: `${job.company}: application`, input: { auto: true } });
+    else if (!added.known && job && viewOf(job) === 'best' && job.trust.verdict === 'verified') addWork({ kind: 'prepare', subject: job.id, label: `${job.company}: application`, input: { auto: true, pressed: true } });
     return { job: added.job, ...(added.known && { known: true }), ...(job && { name: `${job.title} at ${job.company}` }) };
   },
   /** A job alert they brought. It reads its own file, so it goes on where it stopped, and does what they asked for since. */
@@ -487,15 +487,15 @@ const WORK = {
     return firstJob(step);
   },
   /** What I do each morning, at the moment they ask for it. */
-  async morning(_, step, input, { kept, addedAt }) {
+  async morning(_, step, input, { kept, addedAt, share }) {
     if (input?.auto && pauseNow()) return { found: 0, good: 0 }; // one that waited for their Claude plan while they went on a break
     const since = Date.now() - Date.parse(kept?.since) < PAGES_HOLD_MS ? kept.since : addedAt; // started again after a stop, it is the same look
     step('Starting', { since });
-    const { found, good } = await morning(getCallbackRoot(), { step, since, auto: Boolean(input?.auto), asked: () => WORK.find('all', step, {}, { kept }) });
+    const { found, good } = await morning(getCallbackRoot(), { step, since, auto: Boolean(input?.auto), asked: () => WORK.find('all', step, input, { kept, share }) });
     return { found, good };
   },
   /** When Claude stopped me after the pages, I go on with the reading and do not get the pages again. */
-  async find(_, step, _input, { kept }) {
+  async find(_, step, input, { kept, share }) {
     let pages = kept?.pages;
     if (!pages || Date.now() - Date.parse(pages.at) > PAGES_HOLD_MS) {
       step('Checking careers pages');
@@ -504,6 +504,7 @@ const WORK = {
       pages = { at: new Date().toISOString(), warnings: stdout.trim().split('\n').slice(0, -1) }; // the last line counts the new jobs
     }
     step('Reading the new jobs', { pages });
+    if (isMine({ kind: 'find', input })) await share?.();
     await WORK.read(_, step, {}, { kept: { pages } });
     addWork({ kind: 'links', subject: 'links', input: { auto: true } }); // beside what comes next, so that nobody waits for it
     return { warnings: pages.warnings };
@@ -535,10 +536,12 @@ export const can = Object.keys(WORK);
 
 /** New jobs can change which one comes first. */
 const FINDS_JOBS = /^(look|find|read)$/;
-export async function doWork(item, step) {
+/** `share`: stops with the reason when what is left of their Claude plan is kept for them. Only the worker gives one, because it starts Claude Code. */
+export async function doWork(item, step, { share } = {}) {
   const { kind, subject, input } = item;
   if (!WORK[kind]) throw new Error(`The agent cannot do "${kind}" yet.`);
-  const result = await WORK[kind](subject, step, input, item);
+  if (isMine(item) && !LOOKS_FIRST.test(kind)) await share?.();
+  const result = await WORK[kind](subject, step, input, { ...item, share });
   try {
     if (FINDS_JOBS.test(kind) && toCompare(getCallbackRoot(), { again: !input?.auto })) addWork({ kind: 'shortlist', subject: 'all', input: { auto: true } });
     if (FINDS_JOBS.test(kind) && !input?.auto && toReadAgain(getCallbackRoot())) addWork({ kind: 'again', subject: 'all', input: { auto: true } }); // a morning does it after its applications

@@ -3,6 +3,7 @@
  */
 import { appendFileSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { readText, writeWhole } from './kits.mjs';
 
@@ -19,4 +20,12 @@ export function noteCall({ task, model, started, ended, result }) {
     // Over the limit, the newest half stays. A line that another program adds at this very moment can be lost, and no work needs it.
     if (statSync(file).size > MOST_BYTES) writeWhole(file, readText(file).slice(-MOST_BYTES / 2).replace(/^.*\n/, ''));
   } catch { /* a call is never lost because it could not be counted */ }
+}
+
+/** How often I asked Claude today, and how many of those were to read jobs. Not in percent of their plan: what is used of it is also what they used themselves. */
+export function callsToday(root = getCallbackRoot(), today = localToday()) {
+  const tasks = readText(path.join(root, 'data', CALLS)).split('\n').flatMap((line) => {
+    try { const { at, task } = JSON.parse(line); return localToday(new Date(at)) === today ? [task] : []; } catch { return []; } // a line that was cut off counts for nothing
+  });
+  return { all: tasks.length, jobs: tasks.filter((task) => /^(read_job|read_alert|sort_titles)$/.test(task)).length };
 }

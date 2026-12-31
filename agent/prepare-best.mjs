@@ -1,5 +1,6 @@
 /** Queue the best jobs nobody has prepared yet, one per company before any second one. */
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
+import { localToday } from '../engine/lib/local-today.mjs';
 import { normalizeCompany } from '../engine/tracker-utils.mjs';
 import { loadPost, postChangedAt } from './job-reads.mjs';
 import { loadJobs, viewOf } from './jobs.mjs';
@@ -24,6 +25,27 @@ export const isStarted = (kit) => Boolean(kit) && !(kit.evaluation && holdsUp(ki
 
 /** They asked for this application, so it was not me who chose the job. Work that is done leaves the list after a month, and then nobody knows any more. `ids`: every id of the job. */
 export const askedFor = (ids, root = getCallbackRoot()) => listWork(root).some(({ kind, subject, input }) => kind === 'prepare' && !input?.auto && ids.includes(subject));
+
+/** What I write by myself in one day. */
+export const PREPARE_A_DAY = 3;
+/** One that a close study says no to gives its place to the next. Each study costs a part of their Claude plan, so there is an end to it. */
+const STUDY_A_DAY = 6;
+/** With this many written and not sent, one more only makes the pile harder to start on. */
+const READY_AT_MOST = 6;
+/** Written, and nothing keeps them from sending it. */
+export const isReady = ({ stage, doubt, after }) => stage === 'ready' && !doubt && !after;
+/**
+ * For how many more jobs I may write now by myself. What I am still on counts as written.
+ * Whoever asks also looks whether they are away, have signed or are on a break: then it is none.
+ * @param {object[]} applications
+ * @param {string} [since] what I chose from this moment on counts. As long as nobody says another, that is today
+ */
+export function roomToPrepare(applications, root = getCallbackRoot(), since = new Date(`${localToday()}T00:00`).toISOString()) {
+  const all = listWork(root).filter(({ kind }) => kind === 'prepare');
+  const mine = all.filter(({ input, addedAt }) => input?.auto && !input.pressed && addedAt >= since);
+  const written = applications.filter(isReady).length + all.filter(({ status }) => /^(queued|running|waiting)$/.test(status)).length;
+  return Math.max(0, Math.min(PREPARE_A_DAY - mine.filter(({ result }) => result?.stopped !== true).length, STUDY_A_DAY - mine.length, READY_AT_MOST - written));
+}
 
 /** `only`: which of them may be picked. */
 export function prepareBest({ limit = 25, root = getCallbackRoot(), start = startWorker, only = () => true } = {}) {

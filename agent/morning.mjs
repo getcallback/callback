@@ -32,7 +32,8 @@ import { loadJobs, viewOf } from './jobs.mjs';
 import { putAside } from './no-answer.mjs';
 import { toLookFor } from './people.mjs';
 import { yearsOfExperience } from './person.mjs';
-import { prepareBest } from './prepare-best.mjs';
+import { keepShare } from './plan-left.mjs';
+import { isReady, PREPARE_A_DAY, prepareBest, roomToPrepare } from './prepare-best.mjs';
 import { followByHand, openQuestions, printAgain } from './questions.mjs';
 import { askNewest } from './newest.mjs';
 import { isOnline, NO_LINE } from './online.mjs';
@@ -58,15 +59,8 @@ const HERE = fileURLToPath(import.meta.url);
 const CODE_ROOT = path.dirname(path.dirname(HERE));
 const LABEL = 'app.callback.morning';
 const HOUR = 7;
-const PREPARE_EACH_MORNING = 3;
-/** One that a close study says no to gives its place to the next. Each study costs a part of their Claude plan, so there is an end to it. */
-const STUDY_EACH_MORNING = 6;
 /** Longer than comparing the best jobs takes, with every try at it. */
 const COMPARE_MS = 30 * 60_000;
-/** With this many written and not sent, one more only makes the pile harder to start on. */
-const READY_AT_MOST = 6;
-/** Written, and nothing keeps them from sending it. */
-const isReady = ({ stage, doubt, after }) => stage === 'ready' && !doubt && !after;
 const morningFile = (root) => path.join(root, 'data', 'morning.json');
 
 /** `Interactive`, because at background priority the pages it opens run out of time before they load. `RunAtLoad`: a Mac that was off at that hour starts at the login, when `isDue` says so. */
@@ -363,13 +357,10 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
     await tell(dueToday([next, ...waiting]), [next, ...waiting]);
   }
   const prepared = [];
-  /** How many more I may write for by myself. What I am still on counts too. */
-  const room = async () => {
-    const written = (await applicationsNow(root)).filter(isReady).length + listWork(root).filter((item) => item.kind === 'prepare' && /^(queued|running|waiting)$/.test(item.status)).length;
-    return auto && away() ? 0 : Math.min(PREPARE_EACH_MORNING - prepared.filter((job) => !refused(job)).length, STUDY_EACH_MORNING - prepared.length, Math.max(0, READY_AT_MOST - written));
-  };
+  /** A look they asked for has its own three, whatever I chose earlier today. */
+  const room = async () => (auto && away() ? 0 : roomToPrepare(await applicationsNow(root), root, auto ? undefined : began));
   const refused = ({ ids }) => listWork(root).some((item) => item.kind === 'prepare' && ids.includes(item.subject) && item.result?.stopped === true);
-  const prepare = async (name, { most = PREPARE_EACH_MORNING, only } = {}) => {
+  const prepare = async (name, { most = PREPARE_A_DAY, only } = {}) => {
     if (searchWaits || await resting() || problems.some((line) => line.endsWith(KEEPS_FAILING))) return;
     prepared.push(...await part(name, async () => prepareBest({ limit: Math.min(most, await room()), root, start, only })) ?? []);
   };
@@ -414,7 +405,9 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
   if (!rests) await part('Finding who to write to', async () => findMissingPeople(await applicationsNow(root), root));
   // A permit that ended yesterday may stand on a CV, and one from before an update may lack a line, or still ask about one that I can prove today.
   if (!rests) await part('Looking over your CVs', async () => { await (await import('./cv.mjs')).checkMarksAgain(root); await printAgain(root); });
-  if (!rests && !problems.some((line) => line.startsWith(FINDING))) {
+  // What I learn from what they do asks Claude from here, and not through the queue, so it looks for itself whether the rest of their plan is theirs.
+  const kept = auto && !ask && await keepShare(root).then(() => false, () => true);
+  if (!rests && !kept && !problems.some((line) => line.startsWith(FINDING))) {
     await part(`${LEARNING} how you write`, () => lookForHabits(root, ask && { ask }));
     await part(`${LEARNING} what you pass on`, () => lookForLimits(root, ask && { ask }));
     if (auto && !away()) await part('Reading about the companies you want', async () => researchWanted(jobsNow(), root));

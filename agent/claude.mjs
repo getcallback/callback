@@ -69,22 +69,26 @@ export const MISSING = 'Claude Code is not on this computer.';
 export const OLD = 'Claude Code has to be updated.';
 /** A model that is retired, or an option that is gone. Only a newer Callback asks for others. */
 export const BEHIND = 'Callback has to be updated.';
+/** Claude could be asked, and I leave the rest of the plan to them (plan-left.mjs). Only work that I began waits for it. What follows it says when it goes on. */
+export const PAUSED = 'I paused my own work, because less than 30% of your Claude plan is left.';
 /** Why Claude cannot be asked anything for now, besides a used-up account: what the error is called, what is said while work waits, and what is said when nothing waits. Nobody but them can update Callback, so that one says where at once. */
 const AWAY = [['signedOut', OUT, SIGNED_OUT], ['offline', NO_LINE, OFFLINE, NO_BOARDS], ['busy', BUSY, `${BUSY} Try again in a few minutes.`], ['missing', MISSING, `${MISSING} The Settings page says how to add it.`],
   ['old', OLD, `${OLD} The Settings page says how.`], ['behind', `${BEHIND} The Settings page says how.`, `${BEHIND} The Settings page says how. If you have the newest version already, your Claude plan does not include the model I need for this.`, BEHIND]]; // the last is how work from before an update says it
 const away = (name, cause) => Object.assign(new Error(AWAY.find(([known]) => known === name)[2], { cause }), { [name]: true });
 /** The same reason again from words that hold it: what a script said last, or what a piece of work waits for. Null when it is another one. */
 export function awayIn(text, cause) {
+  const paused = text.match(new RegExp(`${PAUSED}[^\\n]*`))?.[0];
+  if (paused) return Object.assign(new Error(paused, { cause }), { paused: true });
   const [used, model = '', until] = text.match(/Claude (?:account|plan) is used up(?: for (Opus|Sonnet))?(?: until (.+?))?\.\s*$/m) ?? [];
   if (used) return new ClaudeLimitError(`${model} limit${until ? ` · resets ${until}` : ''}`);
   const [name] = AWAY.find(([, ...words]) => words.some((said) => text.includes(said))) ?? [];
   return name ? away(name, cause) : null;
 }
 /** This passes, or they can put it right in one place, whatever I was doing. So work waits for it and goes on by itself. */
-export const claudeIsAway = (err) => err instanceof ClaudeLimitError || AWAY.some(([name]) => err[name]);
+export const claudeIsAway = (err) => err instanceof ClaudeLimitError || err.paused === true || AWAY.some(([name]) => err[name]);
 /** How a call that gave no answer ended, in one word for the list of calls. */
 const endOf = (err) => (err instanceof ClaudeLimitError ? 'limit' : [...AWAY.map(([name]) => name), 'slow', 'refused'].find((name) => err[name]) ?? 'failed');
-export const whyAway = (err) => AWAY.find(([name]) => err[name])?.[1] ?? `Your Claude plan is used up${err.model ? ` for ${err.model}` : ''}${err.resets ? ` until ${backWords(err.resets)}` : ''}.`;
+export const whyAway = (err) => (err.paused && err.message) || (AWAY.find(([name]) => err[name])?.[1] ?? `Your Claude plan is used up${err.model ? ` for ${err.model}` : ''}${err.resets ? ` until ${backWords(err.resets)}` : ''}.`);
 
 function isLimitMessage(text) {
   return LIMIT_RE.test(String(text ?? ''));

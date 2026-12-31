@@ -79,7 +79,7 @@ export default async function TodayPage() {
   const broke = failed.filter((item) => item !== top);
   const next = step.kind === "find" && none ? (works.some(isLook) ? LOOKING : NONE_YET) : step;
   /** The note above says already that Claude is away, and when I go on. */
-  const said = Boolean(stuck && /used up/.test(stuck.title) && next.why.startsWith(stuck.title));
+  const said = Boolean(stuck && /used up|paused my own/.test(stuck.title) && next.why.startsWith(stuck.title));
   const papers = step.kind === "ready" ? await papersFor(next.href) : null;
   // Other people wait for an answer, and what I finished for them does not. It is read here and not in the browser, so nothing moves once the page is there.
   const { days, later } = byDay<Row & { kind: string }>([

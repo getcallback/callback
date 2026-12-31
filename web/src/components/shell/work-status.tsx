@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useBlocked, useGone, useNews, useWork } from "@/components/job-list/use-work";
 import { cn } from "@/lib/cn";
 import { STOPPED } from "@/lib/stopped";
+import { isPaused } from "@/lib/when-back.mjs";
 import { brokeOff, nameOf, worthSaying } from "@/lib/work-result.mjs";
 
 /** One small line of news in the menu. */
@@ -24,7 +25,8 @@ export function useWorkSays(): Says[] {
   const more = running.length + queued - 1;
   const stopped = onToday ? [] : brokeOff(work);
   // It goes on by itself when their Claude account is back, so it asks nothing of them.
-  const waiting = work.filter((item) => item.status === "waiting").length;
+  const held = work.filter((item) => item.status === "waiting");
+  const waiting = held.length;
   const now = { key: "now", href: "/activity" };
   return [
     ...(news ? [{ key: news.key, href: news.href, title: news.say, line: news.label }] : []),
@@ -33,7 +35,7 @@ export function useWorkSays(): Says[] {
       : queued && !waiting ? [{ ...now, line: `${queued} waiting to start` }]
       : stopped.length === 1 ? [{ ...now, title: nameOf(stopped[0]), line: "This stopped. See why", cut: true }]
       : stopped.length ? [{ ...now, line: `${stopped.length} things stopped. See why` }]
-      : waiting ? [{ ...now, line: `${waiting + queued} waiting for Claude` }] : []),
+      : waiting ? [{ ...now, line: held.every((item) => isPaused(item.error)) ? "I paused my own work" : `${waiting + queued} waiting for Claude` }] : []),
   ];
 }
 

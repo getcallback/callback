@@ -7,7 +7,7 @@ import path from 'node:path';
 import { awayIn, BUSY, ClaudeLimitError, MISSING, OLD, OUT } from '../../agent/claude.mjs';
 import { asOneStep } from '../../agent/kits.mjs';
 import { NO_LINE } from '../../agent/online.mjs';
-import { addWork, alive, isBack, listWork, pastWork, pauseWork, reasonFor, removeWork, restWork, runQueue, seePages, seeWork, stopWork, waitFor, wakeWork, watchWork, WorkBusyError } from '../../agent/work.mjs';
+import { addWork, alive, awake, isBack, listWork, pastWork, pauseWork, reasonFor, removeWork, restWork, runQueue, seePages, seeWork, stopWork, waitFor, wakeWork, watchWork, WorkBusyError } from '../../agent/work.mjs';
 
 function scratch(t) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'callback-work-'));
@@ -74,6 +74,44 @@ test('when one model is used up, the work of the others goes on, and each says w
   assert.deepEqual(await run([...reads, 'letter', 'find'], ['read']), [6, [...idle, 'done', sonnet]]);
   const [pays, none] = five('pay', all);
   assert.deepEqual(await run([...pays, 'letter', 'find', 'backup'], ['pay']), [6, [...none, all, all, 'done']]);
+});
+
+test('while a part of their plan is kept for them, my own work waits, a search begins, and what they press goes ahead', async (t) => {
+  const root = scratch(t);
+  const said = 'I paused my own work, because less than 30% of your Claude plan is left. It goes on Thursday at 2:30 am.';
+  let kept = true;
+  const did = [];
+  const work = async ({ kind, subject, input }) => {
+    did.push(`${kind} ${subject}`);
+    if (kept && input?.auto && !input.pressed) throw Object.assign(awayIn(said), { resets: 'Dec 31, 2099 at 2:30 am' });
+  };
+  const run = async () => { did.length = 0; await runQueue(work, root, { idleMs: 1 }); return did.toSorted(); };
+  const stands = () => Object.fromEntries(listWork(root).map(({ kind, subject, status }) => [`${kind} ${subject}`, status]));
+  for (const subject of ['a', 'b', 'c', 'd', 'e', 'f', 'g']) addWork({ kind: 'prepare', subject, input: { auto: true } }, root);
+  addWork({ kind: 'find', subject: 'all', input: { auto: true } }, root);
+  addWork({ kind: 'evaluate', subject: 'told', input: { auto: true, pressed: true } }, root);
+  addWork({ kind: 'cv', subject: 'mine' }, root);
+  const first = await run();
+  assert.deepEqual(first.filter((name) => !name.startsWith('prepare')), ['cv mine', 'evaluate told', 'find all']);
+  assert.ok(first.length < 10, 'those that had not begun are not tried one by one');
+  assert.deepEqual([stands()['prepare g'], stands()['find all'], stands()['cv mine'], stands()['evaluate told']], ['waiting', 'waiting', 'done', 'done']);
+  assert.ok(listWork(root).filter(({ status }) => status === 'waiting').every(({ error, waitMs }) => error === said && waitMs > 0));
+  assert.equal(addWork({ kind: 'prepare', subject: 'a' }, root).input, null, 'pressed now, it is theirs');
+  assert.ok((await run()).includes('prepare a'));
+  assert.equal(stands()['prepare a'], 'done');
+
+  // They let me go on while something else runs.
+  let end;
+  const busy = runQueue((item, step) => (item.kind === 'letter' ? new Promise((done) => { end = done; }) : work(item, step)), root, { idleMs: 1 });
+  t.after(() => end?.());
+  addWork({ kind: 'letter', subject: 'mine' }, root);
+  const until = async (is) => { for (let i = 0; i < 2_000 && !is(); i += 1) await new Promise((done) => { setTimeout(done, 5); }); assert.ok(is(), JSON.stringify(stands())); };
+  await until(() => end && stands()['prepare g'] === 'waiting' && stands()['find all'] === 'waiting');
+  kept = false;
+  writeFileSync(path.join(root, 'data', 'claude-share.json'), JSON.stringify({ anyway: new Date(Date.now() + 60_000).toISOString() }));
+  await until(() => Object.entries(stands()).every(([name, status]) => status === (name === 'letter mine' ? 'running' : 'done')));
+  end();
+  await busy;
 });
 
 test('while a search runs, what waits for Opus says so, is tried when they ask, and goes on once its time has passed or with another account', async (t) => {
@@ -229,6 +267,16 @@ test('while the app is open, a worker that was killed is started again, one that
   await look();
   await ended;
   assert.equal(started, 2);
+});
+
+test('a Mac is kept awake only while the work goes on, also when it fails', async () => {
+  const did = [];
+  const start = () => { did.push('awake'); return { on: () => {}, kill: () => did.push('may sleep') }; };
+  assert.equal(await awake(async () => { did.push('work'); return true; }, { on: true, start }), true);
+  await assert.rejects(awake(async () => { throw new Error('no room'); }, { on: true, start }), /no room/);
+  assert.deepEqual(did, ['awake', 'work', 'may sleep', 'awake', 'may sleep']);
+  await awake(async () => {}, { on: false, start });
+  assert.equal(did.length, 5);
 });
 
 test('work waits until the time the account is back, and an hour when Claude names none', () => {

@@ -20,17 +20,17 @@ type Compared = { missing: number; changed: number };
 type Asked = { to: "leave out" | "bring back"; from: string };
 
 /**
- * One button that copies everything of theirs into a folder they can find. From the copy they can take out what they deleted, or bring things back.
+ * I copy everything of theirs each week, and one button does it now, into a folder they can find. From the copy they can take out what they deleted, or bring things back.
  * `folder` is where the next copy goes. A copy that was made somewhere else stays as it is, in its own folder.
  */
-export function Backup({ at, folder, shown, mine, copies }: { at: string; folder: string; shown: string; /** Where their files are now. */ mine: string; copies: Copy[] }) {
+export function Backup({ at, folder, shown, mine, copies, weekly }: { at: string; folder: string; shown: string; /** Where their files are now. */ mine: string; copies: Copy[]; /** The ones I make by myself: where they are, when the last one was made, and why the one of this week did not work. */ weekly: { shown: string; at: string | null; failed: string | null } }) {
   const [saving, bringing] = [useWorkItem("backup", "copy"), useWorkItem("restore", "copy")];
   const [asked, setAsked] = useState<"copy" | "back" | null>(null);
   const [open, setOpen] = useState<(Compared & Asked) | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const live = [saving, bringing].find(isLive);
   const copy = copies.find((one) => one.folder === folder);
-  const others = copies.filter((one) => one !== copy);
+  const others = copies.filter((one) => one !== copy && !one.weekly);
   const back = asked === "back" && bringing?.status === "done" ? (bringing.result as { back: number; kept: number }) : null;
   // The folders are read on the server, so they are read again when a copy was saved or brought back.
   useNewer(at, saving, bringing);
@@ -54,7 +54,9 @@ export function Backup({ at, folder, shown, mine, copies }: { at: string; folder
 
   return (
     <div className="max-w-reading">
-      <p>Your CVs, applications and notes are saved only on this computer, in <span className="font-medium break-words">{mine}</span>. One button copies them to <span className="font-medium break-words">{shown}</span>.</p>
+      <p>Your CVs, applications and notes are saved only on this computer, in <span className="font-medium break-words">{mine}</span>. Once a week I copy them to <span className="font-medium break-words">{weekly.shown}</span>, where I keep the newest four copies.{weekly.at && ` The last one is from ${midSentence(when(weekly.at))}.`}</p>
+      {weekly.failed && <Note kind="problem" inText title="This week’s copy did not work." className="mt-3">{weekly.failed}</Note>}
+      <p className="mt-2">The button makes one now, in <span className="font-medium break-words">{shown}</span>. That one stays until you delete it.</p>
       {others.length > 0 && <p className="mt-2">{others.length === 1 ? `The copy from ${midSentence(when(others[0].at))} may have things that are not here, so I leave it as it is and save this one beside it.` : `${others.length} other copies may have things that are not here, so I leave them as they are and save this one beside them.`}</p>}
       <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
         <Button variant="secondary" disabled={Boolean(live)} onClick={() => save()}>{isLive(saving) ? "Copying" : "Save a copy"}</Button>
@@ -65,10 +67,10 @@ export function Backup({ at, folder, shown, mine, copies }: { at: string; folder
       </div>
       {(problem ?? failed) && <Note kind="problem" title={(problem ?? failed)!} className="mt-4" />}
       {back && <Note kind="good" className="mt-4" title={back.back ? `I brought back ${files(back.back)}.` : "There was nothing to bring back."}>{back.kept > 0 && `${files(back.kept)} ${back.kept === 1 ? "is" : "are"} different here. I left ${back.kept === 1 ? "it" : "them"} as ${back.kept === 1 ? "it is" : "they are"}.`}</Note>}
-      <p className="mt-3 text-sm text-quiet">The copy has other people&rsquo;s contact details in it, and it keeps files you delete here later.</p>
+      <p className="mt-3 text-sm text-quiet">A copy has other people&rsquo;s contact details in it, and it keeps files you delete here later.</p>
       {copies.length > 0 && !live && (
         <>
-          <p className="mt-2 text-sm text-quiet">Keep a second one on another disk. On a new computer, put the folder in the same place and I will offer to bring it back.</p>
+          <p className="mt-2 text-sm text-quiet">Keep one on another disk too. On a new computer, put its folder in the same place and I will offer to bring it back.</p>
           <div className="mt-1 flex flex-wrap gap-x-6 text-sm">
             {copy && <Press type="button" className={link} onClick={() => compare("leave out", copy.folder)}>Leave out what I deleted</Press>}
             {copies.map((one) => <Press key={one.folder} type="button" className={link} onClick={() => compare("bring back", one.folder)}>Bring things back from {copies.length > 1 ? midSentence(when(one.at)) : "the copy"}</Press>)}

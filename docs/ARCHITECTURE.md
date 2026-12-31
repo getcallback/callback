@@ -49,7 +49,7 @@ There is no single long conversation with Claude. There is a team, and each one 
 
 They never talk to each other. Each one leaves its result in a file, and the next one reads that. So any of them can stop, fail or be done again without the others noticing, and the person can read all of it. An answer that fails a check goes back with the reason, a few times at most, and then it is left out and said.
 
-One worker (`agent/work.mjs`) takes work from a queue in `data/work/`. What the person asked for goes ahead of what Callback began by itself, one place is always free for it, and two pieces of work about the same job never run at the same time. When the Claude plan is used up, or there is no internet, work waits and goes on by itself.
+One worker (`agent/work.mjs`) takes work from a queue in `data/work/`. What the person asked for goes ahead of what Callback began by itself, one place is always free for it, and two pieces of work about the same job never run at the same time. When the Claude plan is used up, or there is no internet, work waits and goes on by itself. What Callback began by itself already waits when less than 30% of the plan is left (`agent/plan-left.mjs`), so that the rest stays the person's. What follows at once from something they pressed carries `pressed` and does not wait, and nor does what a company waits for (`OWED` in `agent/work.mjs`). A Mac that is plugged in stays awake while the worker works.
 
 ## What sets off what
 
@@ -57,7 +57,7 @@ A change never says what has to follow it. If it did, the next piece of code tha
 
 1. **One door for a status.** `setStatus` in `agent/status.mjs` is the only way it changes, whether a button was pressed, a company wrote, or an employer's page said that the application went in. What the change leaves to put right in the files is put right there.
 2. **One door for a sent message.** `noteSent` in `agent/sent.mjs` writes it down, whether the person pressed "I sent it" or their Gmail shows that it went. What they promised in it is kept from then on.
-3. **One table for the rest.** Each rule in `agent/follows.mjs` reads the files and says what is owed now: two offers that nobody has weighed, a day for an interview without a plan, a message that is due tomorrow, an email in the folder, two hours without a look in their Gmail, a morning that the computer did not start. `look()` begins it, once for each reason.
+3. **One table for the rest.** Each rule in `agent/follows.mjs` reads the files and says what is owed now: two offers that nobody has weighed, a day for an interview without a plan, a message that is due tomorrow, an email in the folder, two hours without a look in their Gmail, a morning that the computer did not start, a week without a copy of the files. `look()` begins it, once for each reason.
 
 It looks when something was saved, when a piece of work ends, every half a minute while the app runs, and in the morning. The first two make it quick. The last two make it certain: it does not matter that the app was closed, that the computer was off, or that a file was changed by hand.
 

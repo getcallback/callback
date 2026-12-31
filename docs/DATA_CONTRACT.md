@@ -39,6 +39,7 @@ What you wrote, and what Callback found or made for you. The same list, as code,
 | `data/Connections.csv` | Your LinkedIn connections, if you add that file (LinkedIn, Settings, Data privacy, Get a copy of your data). Callback reads it on this computer to find who you know at an employer. Personal details of other people |
 | `data/circle.json` | People who have seen your work, whom you named: how you know each other, where they work, the note to each and what they answered. Personal details of other people |
 | `data/claude-calls.jsonl` | One line for each time Callback asked Claude: when, for what kind of work, which model, the seconds, tokens and cost as Claude Code gave them, and how it ended. Nothing that was asked or answered. At 1 MB the older half goes. It stays on this computer; safe to delete |
+| `data/claude-share.json` | Whether Callback keeps 30% of your Claude plan for you, when you turned that off, and until when you let it go on anyway. Without it, Callback keeps it |
 | `data/reply-candidates.json` | Employers' replies that an older version kept |
 | `data/learning/*` | What Callback learned from your corrections: the rules you accepted and refused |
 | `data/templates/*` | Your own CV designs, named `cv-template.{name}.html`. The app uses its own design. `templates/README.md` shows how to print a CV with one of these |

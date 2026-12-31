@@ -262,6 +262,8 @@ test('when I am stuck I say what still works and when I go on', () => {
   assert.equal(stuck({ work: [{ status: 'done' }], last: null, now }), null);
   assert.match(stuck({ work: [{ status: 'waiting', error: 'Your Claude plan is used up until 3pm.' }], last: null, now }).title, /until 3pm/);
   const [opus, sonnet] = ['for Opus until Dec 31', 'for Sonnet until 5pm'].map((what) => ({ status: 'waiting', error: `Your Claude plan is used up ${what}.` }));
+  const mine = { kind: 'prepare', status: 'waiting', error: 'I paused my own work, because less than 30% of your Claude plan is left. It goes on Thursday at 2:30 am.' };
+  assert.deepEqual(stuck({ work: [mine, { ...mine, kind: 'letter' }], last: null, now }), { title: 'I paused my own work, because less than 30% of your Claude plan is left.', why: 'It goes on Thursday at 2:30 am. Two things wait until then. What you ask me for does not wait.' });
   const { title, why } = stuck({ work: [opus, sonnet, opus], last: null, written: true, now });
   assert.equal(title, opus.error);
   assert.match(why, /^You pay nothing more\. Two things wait for it, and .* is back\. Your Claude plan is used up for Sonnet until 5pm\. One thing waits for that\. Everything/);
@@ -457,25 +459,24 @@ test('one booked interview has one next step: only a practice for that round is 
   assert.equal(carried([{ id: 'plan', kind: 'plan', round: 'design', date: day(3), job: { n: '1' } }, ...sessions], null), 'design', 'the round they planned for');
 });
 
-test('Today speaks of an old copy, or of none, on one day and then not for thirty days', (t) => {
+test('Today speaks of the copy only when the one of this week did not work, on one day and then not for thirty days', (t) => {
   const root = mkdtempSync(path.join(os.tmpdir(), 'today-copy-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  mkdirSync(path.join(root, 'data'));
-  const said = (day, last, visit = true) => copyDue(root, day, { visit, last })?.title ?? null;
-  assert.equal(said('2026-03-31', null), null, 'nobody has begun here');
-  writeFileSync(path.join(root, 'data', 'first-meeting.json'), JSON.stringify({ at: '2026-03-01T12:00:00' }));
-  assert.equal(said('2026-03-31', null), null, 'thirty days');
-  assert.match(said('2026-04-01', null, false), /no whole copy/, 'the morning can look without using it up');
+  const why = 'I saved nothing, because the folder /disk is not there. If it is on another disk, connect that, then try again.';
+  const said = (day, last, visit = true) => copyDue(root, day, { visit, last })?.why ?? null;
+  assert.equal(said('2026-04-01', null), null, 'none is due yet, or they work');
+  writeWhole(path.join(root, 'data', 'cache', 'weekly-copies.json'), JSON.stringify({ made: [], failed: { folder: '/disk/copy weekly/2026-04-01', at: '2026-04-01T06:00:00.000Z', why } }));
+  assert.equal(said('2026-04-01', null, false), `${why} There is no whole copy yet.`, 'the morning can look without using it up');
   const damaged = path.join(root, 'data', `letters.json.damaged-${Date.parse('2026-04-01T08:00')}`);
   writeFileSync(damaged, '{');
   const both = todayNow({ applications: [], jobs: [] }, root, { now: Date.parse('2026-04-01T12:00') });
   assert.deepEqual([both.unread.map(({ button }) => button), both.copy], [['Save a copy'], null], 'the note about a damaged file asks for the copy already');
   rmSync(damaged);
-  assert.match(said('2026-04-02', null), /no whole copy/);
-  assert.match(said('2026-04-02', null), /no whole copy/, 'the same day');
+  assert.equal(said('2026-04-02', '2026-03-20T12:00:00.000Z'), `${why} The last whole copy is 13 days old.`);
+  assert.ok(said('2026-04-02', null), 'the same day');
   assert.deepEqual([said('2026-04-03', null), said('2026-05-01', null)], [null, null]);
-  assert.equal(said('2026-05-02', '2026-04-20T12:00:00'), null, 'the copy is new');
-  assert.equal(said('2026-05-21', '2026-04-20T12:00:00'), 'The copy of your files is 31 days old.');
+  assert.equal(said('2026-05-02', '2026-04-20T12:00:00.000Z'), null, 'they made one since');
+  assert.ok(said('2026-05-02', null));
 });
 
 test('a profile on Naukri gets one line on a quiet day, and none again for a month', (t) => {

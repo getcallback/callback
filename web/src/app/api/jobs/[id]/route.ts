@@ -54,7 +54,7 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
   // They will be asked about it, so I study it now, and not when they press for it.
   if (post && !(await kits()).loadKit(n, callbackRoot())?.evaluation) {
     const { addWork, startWorker } = await work();
-    addWork({ kind: "evaluate", subject: id, label: `${job.company}: study the job`, input: { auto: true } }, callbackRoot());
+    addWork({ kind: "evaluate", subject: id, label: `${job.company}: study the job`, input: { auto: true, pressed: true } }, callbackRoot());
     startWorker(callbackRoot());
   }
   const { row, status, report_link } = application;

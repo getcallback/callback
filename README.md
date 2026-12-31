@@ -63,7 +63,7 @@ In a trial on 25 December 2026, the first real job was ready about 10 minutes af
 - **A Mac, Windows 10 or 11, or Linux**, with about 2 GB of disk.
 - **Chrome, Edge or Brave**, on Windows and Linux, for a window of its own. With Firefox, Callback opens in a tab and works the same, only without the microphone.
 
-One application, from reading about the company to a finished CV, letter and answers, uses about 8 calls to Claude and takes about 4 minutes. That was measured with three made-up jobs on 25 December 2026, and includes one draft each that the checks sent back. Finding who to write to is about 2 more calls and 1 to 2 minutes, in the background. Settings shows how much of your plan is left.
+One application, from reading about the company to a finished CV, letter and answers, uses about 8 calls to Claude and takes about 4 minutes. That was measured with three made-up jobs on 25 December 2026, and includes one draft each that the checks sent back. Finding who to write to is about 2 more calls and 1 to 2 minutes, in the background. Settings shows how much of your plan is left. When it is less than 30%, the search and what Callback gets ready by itself wait. What you ask for does not, and nor does an answer from a company. You can turn that off.
 
 Git, Node.js and Claude Code are installed for you if they are missing, after you say yes. On Linux, you install git yourself, and it tells you how. Claude Code comes from Anthropic's own installer, which may replace another copy that was installed with npm. One that is too old is updated, also after you say yes. A copy of the Chromium browser is downloaded without asking, into the folder Playwright shares between programs.
 
@@ -157,7 +157,7 @@ Everything Callback makes and downloads is in the folder `callback` in your user
 | The app, if you want it, and what its window stores | `~/Applications/Callback.app`, and files named `app.callback.desktop` in `~/Library` |
 | Starting at login, if you want it | `app.callback.web.plist` in `~/Library/LaunchAgents` |
 | The morning search, if you want it | `app.callback.morning.plist` in `~/Library/LaunchAgents` |
-| Copies of your files, if you ask for them | `~/Callback backup` |
+| Copies of your files, one each week and one when you ask for it | `~/Callback backup weekly` and `~/Callback backup` |
 | Claude Code, if you let Callback install it | `~/.local` and `~/.claude` |
 
 </details>
@@ -171,7 +171,7 @@ Everything Callback makes and downloads is in the folder `callback` in your user
 | The app, if you want it | `Callback` in the Start menu |
 | Starting at login, if you want it | `Callback` in the Startup folder |
 | The morning search, if you want it | `%LOCALAPPDATA%\Callback`, and the name of its alerts in the registry, at `HKCU\Software\Classes\AppUserModelId\app.callback` |
-| Copies of your files, if you ask for them | `%USERPROFILE%\Callback backup` |
+| Copies of your files, one each week and one when you ask for it | `%USERPROFILE%\Callback backup weekly` and `%USERPROFILE%\Callback backup` |
 | Claude Code, if you let Callback install it | `%USERPROFILE%\.local` and `%USERPROFILE%\.claude` |
 
 </details>
@@ -185,7 +185,7 @@ Everything Callback makes and downloads is in the folder `callback` in your user
 | The app, if you want it | `callback.desktop` in `~/.local/share/applications` |
 | Starting at login, if you want it | `callback-web.service` in `~/.config/systemd/user` |
 | The morning search, if you want it | Files named `callback-morning` in `~/.config/systemd/user` |
-| Copies of your files, if you ask for them | `~/Callback backup` |
+| Copies of your files, one each week and one when you ask for it | `~/Callback backup weekly` and `~/Callback backup` |
 | Claude Code, if you let Callback install it | `~/.local` and `~/.claude` |
 
 </details>

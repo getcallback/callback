@@ -107,7 +107,7 @@ export function SettingsScreen({ search: loaded, schedule, refused, signed, brok
         {part("files", <>
           <Block id="copy" title="Save a copy">{copy}</Block>
           <Block title="Leave Callback">
-            <p>One command in {lines.place} deletes Callback. It asks whether to keep your files, and when you say no, they go too, with the older versions I keep of your CV and profile. That cannot be undone. A copy that you saved with the button above stays, and so does Claude Code.</p>
+            <p>One command in {lines.place} deletes Callback. It asks whether to keep your files, and when you say no, they go too, with the older versions I keep of your CV and profile. That cannot be undone. The copies of your files stay, and so does Claude Code.</p>
             <Typed title="Show the command that deletes it"><Command>{lines.remove}</Command></Typed>
           </Block>
         </>)}

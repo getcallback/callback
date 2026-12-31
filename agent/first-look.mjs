@@ -368,7 +368,7 @@ const workFor = (job, root) => listWork(root).find((item) => item.id === workId(
 /** Prepare these one after another: the next only when the one before it was not worth applying to, or broke off. `theirs`: they asked for it, so what I think of it stops nothing. Returns the first that has its CV, or null, at once when something is missing that every CV needs from them. */
 export async function firstReady(jobs, root, { wait = 1_500, theirs = false } = {}) {
   for (const job of jobs) {
-    addWork({ kind: 'prepare', subject: job.id, label: `${job.company}: application`, input: theirs ? null : { auto: true } }, root);
+    addWork({ kind: 'prepare', subject: job.id, label: `${job.company}: application`, input: theirs ? null : { auto: true, pressed: true } }, root);
     for (;;) {
       const item = workFor(job, root);
       const kit = kitOf(loadJobs(root).find((entry) => entry.ids.includes(job.id)), root);

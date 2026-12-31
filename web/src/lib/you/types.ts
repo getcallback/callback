@@ -78,7 +78,7 @@ export type SearchWas = { titles?: string[]; block?: string[]; places?: string[]
 export type Searched = { looks: string[]; stopped: string[]; was: SearchWas };
 
 /** One copy of everything: when it was last saved, how many files it has, how many that run could not copy, and whether it was made from here. */
-export type Copy = { folder: string; at: string; files: number; missed: number; mine: boolean };
+export type Copy = { folder: string; at: string; files: number; missed: number; mine: boolean; /** I made it by myself. */ weekly?: boolean };
 
 /** How they may work in one country, by the name in their profile, as `can` and `needs` of RIGHTS in start.mjs. Both are false until they say. */
 export type VisaAnswer = { name: string; where: string; can: boolean; needs: boolean; /** They live there. */ home?: boolean; /** I took it from where they live, and they have not said it. */ guessed?: boolean; /** The last day of their permit there, or "". */ ends?: string };

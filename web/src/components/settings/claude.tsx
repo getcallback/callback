@@ -6,13 +6,15 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Note } from "@/components/ui/note";
 import { AsWide, Press } from "@/components/ui/press";
 import { Skeleton } from "@/components/ui/skeleton";
+import { refresh, useWork } from "@/components/job-list/use-work";
 import { askAccount, useAccount } from "@/components/shell/use-account";
 import { send } from "@/components/you/post";
 import { cn } from "@/lib/cn";
 import { copyText } from "@/lib/copy";
 import { askWhileSeen } from "@/lib/once.mjs";
+import { isPaused } from "@/lib/when-back.mjs";
 
-export type Account = { installed: boolean; /** Claude Code has to be updated first. Nobody is asked who is signed in then. */ old?: boolean; email: string | null; /** Claude turned a saved sign-in away. */ refused?: boolean; /** The address whose plan has no Claude Code in it. */ no_plan?: string; /** It looks like their employer's, and they have not said yet that it is fine. */ work?: boolean; limits: { rows: { label: string; percent: number; resets: string | null }[] } | null; /** Whether Fable leads the first meeting. Null when their plan does not include it, or the meeting is over. */ fable?: { on: boolean } | null; accounts: { dir: string; email: string; active: boolean }[]; /** What to type, and where, when a button fails. */ by_hand: { place: string; install: string; /** No button can update it, so they type `update`. */ admin: boolean; update: string | null; signIn: string } };
+export type Account = { installed: boolean; /** Claude Code has to be updated first. Nobody is asked who is signed in then. */ old?: boolean; email: string | null; /** Claude turned a saved sign-in away. */ refused?: boolean; /** The address whose plan has no Claude Code in it. */ no_plan?: string; /** It looks like their employer's, and they have not said yet that it is fine. */ work?: boolean; limits: { rows: { label: string; percent: number; resets: string | null }[] } | null; /** Whether Fable leads the first meeting. Null when their plan does not include it, or the meeting is over. */ fable?: { on: boolean } | null; /** Whether my own work leaves the last 30% of their plan to them. */ share?: { on: boolean }; /** How often I asked Claude today, and how many of those were to read jobs. */ today?: { all: number; jobs: number }; accounts: { dir: string; email: string; active: boolean }[]; /** What to type, and where, when a button fails. */ by_hand: { place: string; install: string; /** No button can update it, so they type `update`. */ admin: boolean; update: string | null; signIn: string } };
 
 /** Asked before anybody pays. The figure is from Anthropic's own page, 28 December 2026. It is also in README.md and site/index.html: change all three together. */
 const Price = () => <>The cheapest, Claude Pro, costs 20 dollars a month before tax. <a href="https://claude.com/pricing" target="_blank" rel="noreferrer" className="link">See the prices</a></>;
@@ -86,8 +88,26 @@ export function WorkAccount({ email, place, onCheck, onFine }: { email: string; 
 }
 
 /** The way back to Claude: getting Claude Code or a newer one, signing in when nobody is, or another of their accounts when they have one. */
+
+/** My own work waits, so that the rest of their plan stays theirs. They can let it go on for this time. */
+function GoOnAnyway() {
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const goOn = async () => {
+    setBusy(true);
+    const { error } = await send("/api/account", { anyway: true });
+    setProblem(error);
+    if (!error) await new Promise((done) => setTimeout(done, 2_000)).then(refresh); // the worker takes a moment to begin
+    setBusy(false);
+  };
+  return <>{problem && <span role="alert" className="text-sm font-medium text-problem">{problem}</span>}<Button size="sm" variant="secondary" disabled={busy} onClick={goOn}>{busy ? "Going on" : "Go on anyway"}</Button></>;
+}
+
+/** The way back to Claude: getting Claude Code or a newer one, signing in when nobody is, or another of their accounts when they have one. When I only paused my own work, a word from them is enough. */
 export function SwitchAccount() {
   const account = useAccount();
+  const waiting = useWork().filter((item) => item.status === "waiting");
+  if (waiting.length > 0 && waiting.every((item) => isPaused(item.error))) return <GoOnAnyway />;
   const way = account && (!account.installed ? "Install Claude Code" : account.old ? "Update Claude Code" : account.no_plan ? "See what is missing" : !account.email ? "Sign in" : account.accounts.some((entry) => !entry.active) && "Switch account");
   return way && <Link href="/settings#claude" className={buttonVariants({ size: "sm", variant: "secondary" })}>{way}</Link>;
 }
@@ -168,9 +188,9 @@ export function Claude() {
     if (data) void ask();
   };
 
-  const turnFable = async (on: boolean) => {
-    setSwitching("fable");
-    const { data, error } = await send<Account>("/api/account", { fable: on });
+  const turn = async (what: "fable" | "share", on: boolean) => {
+    setSwitching(what);
+    const { data, error } = await send<Account>("/api/account", { [what]: on });
     setSwitching(null);
     setProblem(error);
     if (data) await ask();
@@ -198,9 +218,16 @@ export function Claude() {
               })}
             </dl>
           ) : <p className="mt-3 text-sm text-quiet">Claude did not say how much of the plan is left. It does once you have used it for a while.</p>}
+          {account.today && <p className="mt-3 text-sm text-quiet">{account.today.all ? `Today I asked Claude ${account.today.all === 1 ? "once" : `${account.today.all.toLocaleString("en-IN")} times`}${account.today.jobs && account.today.all > 1 ? `, ${account.today.jobs === account.today.all ? "each time" : `${account.today.jobs.toLocaleString("en-IN")} of them`} to read jobs` : ""}.` : "Today I have not asked Claude anything yet."}</p>}
+          {account.share && (account.limits || !account.share.on) && (
+            <label className="mt-6 flex cursor-pointer items-start gap-3">
+              <input type="checkbox" className="mt-1" checked={account.share.on} aria-disabled={switching !== null || undefined} onChange={(event) => { if (switching === null) void turn("share", event.target.checked); }} />
+              <span><span className="block font-medium">Keep 30% of my plan for me</span><span className="block text-pretty text-sm text-quiet">What I begin by myself waits when less than that is left of the session, or of the week while it has more than a day to go. What you ask me for never waits, and nor does an answer from a company.</span></span>
+            </label>
+          )}
           {account.fable && (
             <label className="mt-6 flex cursor-pointer items-start gap-3">
-              <input type="checkbox" className="mt-1" checked={account.fable.on} aria-disabled={switching !== null || undefined} onChange={(event) => { if (switching === null) void turnFable(event.target.checked); }} />
+              <input type="checkbox" className="mt-1" checked={account.fable.on} aria-disabled={switching !== null || undefined} onChange={(event) => { if (switching === null) void turn("fable", event.target.checked); }} />
               <span><span className="block font-medium">Use Fable for our first talk</span><span className="block text-pretty text-sm text-quiet">It is a stronger model, and it uses more of your weekly limit. It uses your usage credits too if you turned those on.</span></span>
             </label>
           )}

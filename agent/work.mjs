@@ -9,12 +9,13 @@
  *
  * status: queued, running, done, failed, or waiting (Claude cannot be asked for now: `error` says why, and claude.mjs lists the reasons).
  */
+import { spawn } from 'node:child_process';
 import { accessSync, constants, mkdirSync, readdirSync, rmSync, statfsSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { validateFlags } from '../engine/lib/cli-flags.mjs';
-import { commandLine, startApart } from '../engine/lib/computer.mjs';
+import { commandLine, MAC, startApart } from '../engine/lib/computer.mjs';
 import { acquireDirLock, releaseOrWarn } from '../engine/lib/dir-lock.mjs';
 import { isMainModule } from '../engine/lib/is-main-module.mjs';
 import { renameSyncWithRetry } from '../engine/lib/rename-retry.mjs';
@@ -23,6 +24,7 @@ import { awayIn, backAt, BUSY, claudeIsAway, ClaudeLimitError, MISSING, OLD, OUT
 import { tidyReads } from './job-reads.mjs';
 import { asOneStep, isUnsaved, readJson, readShared, readText, whyUnsaved, writeWhole } from './kits.mjs';
 import { isOnline, NO_LINE } from './online.mjs';
+import { keepsShare } from './plan-left.mjs';
 import { waitWords } from '../web/src/lib/when-back.mjs';
 
 const AT_ONCE = 5;
@@ -87,13 +89,17 @@ export const countIn = (line, say, step) => (text) => {
 };
 
 const WITHOUT_CLAUDE = /^(links|mail|outcome|contact|backup|restore)$/;
+/** What others wait for, the new start, and their own files. This goes on once they have signed, and while the rest of their Claude plan is kept for them. The rest looks for jobs or gets one ready. */
+const OWED = /^(message|ask|reply|offer|outcome|settle|contact|backup|restore|gmail)$/;
+/** I began it by myself, it asks Claude, and it can wait: nobody at a company does. `pressed` on its input: it follows at once from what they pressed, so it is theirs. */
+export const isMine = ({ kind, input }) => Boolean(input?.auto) && !input.pressed && !WITHOUT_CLAUDE.test(kind) && !OWED.test(kind);
+/** These look at the careers pages first, which needs no Claude, and stop before the reading. */
+export const LOOKS_FIRST = /^(morning|find)$/;
 /** What goes on when only this model is used up. A kind in neither needs both. The message that `people` ends with still waits for Opus, and what `morning` learns last is left for the next one. */
 export const WITHOUT = {
   Opus: /^(look|morning|find|read|again|reread|wider|add|alert|people|research|pay|gmail)$/,
   Sonnet: /^(cv|review|letter|message|ask|reply|plan|test|check|offer|reason|weigh|settle|profiles|talk|lines|work|shortlist|gmail)$/,
 };
-/** What goes on once they have signed: what others wait for, the new start, and their own files. The rest looks for jobs or gets one ready. */
-const AFTER_SIGNING = /^(message|ask|reply|offer|outcome|settle|contact|backup|restore|gmail)$/;
 const LIVE = /^(queued|running|waiting)$/;
 
 /** This work is running now, so it cannot take a new instruction. */
@@ -132,7 +138,7 @@ function takePlace(item, known, root) {
 }
 
 /** Who asked, me or them, makes no difference to the work. */
-const wordsOf = (input) => JSON.stringify({ ...input, auto: undefined });
+const wordsOf = (input) => JSON.stringify({ ...input, auto: undefined, pressed: undefined });
 /** I chose it myself and said nothing more, so any request about the same covers it. */
 const isBare = (input) => Boolean(input?.auto) && wordsOf(input) === '{}';
 /** What they wrote or chose with their request is in no other place. */
@@ -165,13 +171,15 @@ export function addWork({ kind, subject, label, input = null }, root) {
     // The same request is one piece of work. Another one, such as a second email, waits beside it.
     const open = same.filter((item) => item.status === 'queued' || item.status === 'waiting');
     const twin = [...open, ...same].find((item) => wordsOf(item.input) === wordsOf(input)) ?? open.find((item) => isBare(item.input) || isBare(input));
-    if (twin?.status === 'running' || (twin?.status === 'queued' && input?.auto)) return twin;
+    if (twin?.status === 'running' || (twin?.status === 'queued' && input?.auto && !input.pressed)) return twin;
+    // What I add by myself never takes away what was said with the first request.
+    if (input?.auto && /^(queued|waiting)$/.test(twin?.status)) input = input.pressed ? { ...twin.input, pressed: true } : twin.input;
     if (twin?.status === 'queued') {
       const updated = { ...twin, input }; // asking for it themselves moves it to the front
       save(updated, root);
       return updated;
     }
-    const item = { id: twin?.id ?? freeId(kind, subject, all), kind, subject: String(subject), label: label || KINDS[kind], input: twin?.status === 'waiting' && input?.auto ? twin.input : input, status: 'queued', step: null, addedAt: afterAll(all) };
+    const item = { id: twin?.id ?? freeId(kind, subject, all), kind, subject: String(subject), label: label || KINDS[kind], input, status: 'queued', step: null, addedAt: afterAll(all) };
     // The same thing asked for again after a stop: what was finished then still is, and so is how often it failed.
     if (twin && wordsOf(twin.input) === wordsOf(item.input)) Object.assign(item, twin.kept && { kept: twin.kept }, twin.failed && { failed: twin.failed });
     takePlace(item, all, root);
@@ -284,7 +292,7 @@ export const restingSince = (root) => statSync(restingDir(root), { throwIfNoEntr
 /** Put away everything that looks for jobs or gets one ready, also what is running. `wakeWork` brings it back. False: it would not stop. */
 export async function restWork(root, { start = startWorker } = {}) {
   if (!await endProgram('morning', root)) return false; // the one the computer starts. It opens posts by itself, outside the queue
-  const looking = () => listWork(root).filter((item) => LIVE.test(item.status) && !AFTER_SIGNING.test(item.kind));
+  const looking = () => listWork(root).filter((item) => LIVE.test(item.status) && !OWED.test(item.kind));
   if (!looking().length) return true;
   if (!await endWorker(root)) return false;
   mkdirSync(restingDir(root), { recursive: true });
@@ -377,10 +385,10 @@ export async function runQueue(doWork, root, { idleMs = 1_000, then = async () =
     });
     let limits = []; // why Claude cannot be asked, for one model or at all: since when (`at`), and with which `account`
     // What they ask for after that is tried once, or "Try now" would do nothing.
-    const stops = ({ model, at }, { kind, addedAt }) => !WITHOUT_CLAUDE.test(kind) && !WITHOUT[model]?.test(kind) && Date.parse(addedAt) <= at;
+    const stops = ({ model, at, paused }, item) => !WITHOUT_CLAUDE.test(item.kind) && !WITHOUT[model]?.test(item.kind) && Date.parse(item.addedAt) <= at && (!paused || (isMine(item) && !(item.status === 'queued' && LOOKS_FIRST.test(item.kind))));
     const limitOf = (item) => limits.find((why) => stops(why, item));
-    // Its time has passed, or they chose another account.
-    const isOver = ({ model, at, account, resets }) => account !== readAccounts(root).active || ((model || resets) && Date.now() - at >= waitFor(resets, new Date(at)));
+    // Its time has passed, they chose another account, or they let me go on.
+    const isOver = ({ model, at, account, resets, paused }) => account !== readAccounts(root).active || (paused && !keepsShare(root)) || ((model || resets) && Date.now() - at >= waitFor(resets, new Date(at)));
     const hold = (item, why) => save({ ...item, status: 'waiting', step: null, error: whyAway(why), resets: why.resets ?? null, waitMs: waitFor(why.resets, new Date(why.at)), endedAt: new Date(why.at).toISOString() }, root);
     // What has not begun waits for the same reason, so no screen says that it is starting.
     const holdAll = () => { for (const item of listWork(root)) if (item.status === 'queued' && limitOf(item)) hold(item, limitOf(item)); };
@@ -555,6 +563,14 @@ function waitAlone(root) {
   return () => readText(file) === String(process.pid) && listWork(root).some((item) => item.status === 'waiting');
 }
 
+const caffeinate = () => spawn('/usr/bin/caffeinate', ['-s', '-w', String(process.pid)], { stdio: 'ignore' });
+/** A Mac that is plugged in stays awake until this work is done. On its battery it sleeps as always, and so it does while I only wait for Claude, which can take days. `-w`: it also ends when I am cut off. */
+export async function awake(work, { on = MAC && !process.env.NODE_TEST_CONTEXT, start = caffeinate } = {}) {
+  const held = on ? start() : null;
+  held?.on('error', () => {}); // then the Mac sleeps as always, and the work goes on when it wakes
+  try { return await work(); } finally { held?.kill(); }
+}
+
 const USAGE = 'Usage: node agent/work.mjs add <kind> <subject> [label] | run | list';
 
 async function main([command, ...args]) {
@@ -571,7 +587,9 @@ async function main([command, ...args]) {
     try { noteWhatIKnow(getCallbackRoot()); } catch (err) { console.error('What I know of them was not written down:', err); } // after an update nothing says it yet, and the first change would be lost
     // Work that Claude was away for is begun again when it is back.
     const { look } = await import('./follows.mjs');
-    while (await runQueue(doWork, undefined, { then: () => look(undefined, { start: () => {} }) })) {
+    const { keepShare } = await import('./plan-left.mjs');
+    const work = (item, step) => doWork(item, step, { share: keepShare });
+    while (await awake(() => runQueue(work, undefined, { then: () => look(undefined, { start: () => {} }) }))) {
       const left = listWork();
       if (left.some((item) => item.status === 'queued')) continue; // asked for in the moment this one was stopping
       const waiting = left.filter((item) => item.status === 'waiting');

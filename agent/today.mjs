@@ -4,12 +4,12 @@ import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { LATE_TEST, answerWords, atWords, chosen, clock, offerWait, passedWords } from '../web/src/lib/applications.mjs';
 import { readyWords } from '../web/src/lib/interviews/words.mjs';
-import { whenBack } from '../web/src/lib/when-back.mjs';
+import { isPaused, whenBack } from '../web/src/lib/when-back.mjs';
 import { worthSaying } from '../web/src/lib/work-result.mjs';
 import { isDay, longDate } from '../web/src/lib/you/start.mjs';
 import { DO_TEST, FIRST, KEEP_PROMISE, lapsed, longPast, nextStep, openOffers, stillAhead, wentQuiet, WRITE as BUTTON } from './applications.mjs';
 import { OLD_AFTER_DAYS } from './trust.mjs';
-import { lastCopy } from './backup.mjs';
+import { lastCopy, weeklyCopies } from './backup.mjs';
 import { friendStep, shortName } from './circle.mjs';
 import { OUT } from './claude.mjs';
 import { sameCompany } from './companies.mjs';
@@ -54,8 +54,8 @@ const WRITE = {
 const UNSAVED = 'What they wrote last is not saved yet. Read it first, because it can change the time.';
 /** Once they have signed, while they take a break, and while I get their first application ready, only what another person is waiting for still counts. */
 const STILL_COUNTS = /^(offer|wrote|test|reply|thank-you|new-time|interview|withdraw)$/;
-/** Claude is away: the plan is used up, or it is signed out. */
-const waitsForClaude = (work) => work.some(({ status }) => status === 'waiting');
+/** Claude is away: the plan is used up, or it is signed out. While I only leave the rest of the plan to them, I still do what they ask. */
+const waitsForClaude = (work) => work.some(({ status, error }) => status === 'waiting' && !isPaused(error));
 /** This many notes that only ask for news are one thing to do, not a list to catch up on. */
 const TOGETHER = 3;
 const NUMBERS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
@@ -427,17 +427,15 @@ function exerciseToday(screen, applications, root, day) {
   return rests || [screen.next, ...screen.waiting].some(({ kind }) => STILL_COUNTS.test(kind)) ? null : exerciseNow(applications, root, day);
 }
 
-/** A copy older than this many days is worth a line, and so is having none after as many days here. */
-const COPY_AGES = 30;
-/** Said on one day, and not again for as many days. */
-export function copyDue(root, day, { visit = false, last = lastCopy(root) } = {}) {
-  const from = last ?? readJson(path.join(root, 'data', 'first-meeting.json'))?.at;
-  const days = from ? daysFrom(localToday(new Date(from)), day) : 0;
+const COPY_RESTS = 30;
+/** The copy that I make each week did not work, and nor did they make one since. Said on one day, and not again for a month. */
+export function copyDue(root, day, { visit = false, last = lastCopy(root), failed = weeklyCopies(root).failed } = {}) {
+  if (!failed || last > failed.at) return null;
   const file = path.join(root, 'data', VISIT);
   const seen = readJson(file);
-  if (days <= COPY_AGES || (seen?.copy && seen.copy !== day && daysFrom(seen.copy, day) < COPY_AGES)) return null;
+  if (seen?.copy && seen.copy !== day && daysFrom(seen.copy, day) < COPY_RESTS) return null;
   if (visit && seen?.copy !== day) saveVisit(file, { ...seen, copy: day });
-  return { title: last ? `The copy of your files is ${days} days old.` : 'There is no whole copy of your files yet.', why: `${last ? 'What came after it' : 'Everything I keep for you'} is only on this computer. One button copies it.` };
+  return { title: "This week's copy of your files did not work.", why: `${failed.why} ${last ? `The last whole copy is ${daysFrom(localToday(new Date(last)), day)} days old.` : 'There is no whole copy yet.'}` };
 }
 
 const NAUKRI_RESTS = 30;
@@ -509,6 +507,10 @@ const SILENT_MS = 36 * 3_600_000;
 export function stuck({ work, last, looks, on = null, written = false, listed = false, now = Date.now() }) {
   const [first, ...others] = [...Map.groupBy(work.filter((item) => item.status === 'waiting'), (item) => item.error)].map(([why, items]) => ({ why, wait: worthSaying(items).length })); // what Activity shows too
   const waits = (n) => count(n, 'thing waits', 'things wait');
+  if (first && isPaused(first.why)) {
+    const [, title, goesOn] = first.why.match(/^(.+?\.) (.+)$/);
+    return { title, why: `${goesOn} ${first.wait ? `${waits(first.wait)} until then. ` : ''}What you ask me for does not wait.${others.map(({ why }) => ` ${why}`).join('')}` };
+  }
   if (first) return {
     title: first.why,
     why: `${/used up/.test(first.why) ? 'You pay nothing more. ' : ''}${first.wait ? `${waits(first.wait)} for it, and I continue` : 'I continue'} by myself ${whenBack(first.why)}. ${others.map(({ why, wait }) => `${why} ${wait ? `${waits(wait)} for that. ` : ''}`).join('')}${written ? 'Everything I have written so far is here to read and send.' : ''}`.trim(),
