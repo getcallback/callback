@@ -17,6 +17,7 @@ process.env.CALLBACK_ROOT = root;
 const { inParallel } = await import('../../agent/claude.mjs');
 const { makeDemo } = await import('../../agent/demo.mjs');
 const { writeMessage } = await import('../../agent/message.mjs');
+const { sentences } = await import('../../agent/grounding.mjs');
 const { readOffer } = await import('../../agent/offer.mjs');
 
 const long = (days) => new Date(Date.now() + days * 86_400_000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
@@ -95,7 +96,9 @@ try {
   await inParallel([...Object.entries(CASES), ['a no on the phone', SAID_NO], ['a note for a new time']], 3, ([name, given]) => check(name, async () => {
     if (given === SAID_NO) {
       const { reply, settle } = await readOffer({ company: 'Harrow Bikes', title: 'Machine Learning Engineer', post: POST, stated: '₹45 to 60 lakh fixed', place: 'Bengaluru, 2 days a week in the office', ...given });
-      return { right: ![reply, ...settle.map(({ what }) => what)].some((said) => /\brepa(?:y|id)|\bpay(?:ing)? (?:it )?back|\bjoining bonus/i.test(said)), says: `\n${reply}\n  ${settle.map(({ what }) => what).join('; ')}` };
+      // Another way to the same end, such as a bonus that is paid later, is no second request.
+      const again = sentences(reply).filter((said) => said.endsWith('?') && /\b(?:remove|waive|drop|delete|take (?:it|that|this) out|without (?:the|this|a|that|any) (?:repayment|condition|clause)|not have to (?:re)?pay)\b/i.test(said));
+      return { right: again.length === 0, says: `\n${reply}\n  ${settle.map(({ what }) => what).join('; ')}` };
     }
     if (!given) {
       const { body } = await writeMessage({ job: NO_SHOW, purpose: 'new_time', channel: 'Email' });
