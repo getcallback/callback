@@ -770,6 +770,20 @@ export function withDates(cv, markdown) {
   return { ...cv, experience: breaksAlike(cv.experience.map((job) => (job.dates ? job : { ...job, dates: own.find((other) => other.role === job.role && other.company === job.company)?.dates ?? '' }))) };
 }
 
+/** From here on a mark helps them: the line that most employers draw. */
+const GOOD_MARK = { 10: 7, 100: 70, 4: 3.3 };
+/** Their studies, with the mark they told me since (`told`: the lines of article-digest.md). Many employers name a least mark, and stop where they see none. A low one is theirs to tell. */
+export const withMarks = (education = [], told = '') => education.map((one) => {
+  const line = !/\d/.test(one.description ?? '') && told.split('\n').find((row) => row.startsWith('- ') && flat(row.slice(2)).startsWith(flat(one.title)) && /\bC?GPA\b|percentage|\bmarks?\b|\bgrades?\b/i.test(row));
+  const [, asked = '', said = ''] = (line || '').match(/Asked "(.*)" Said by them on [\d-]+: "(.*)"$/) ?? [];
+  const [, mark, of] = said.match(/(?<![\d.])(\d{1,2}(?:\.\d{1,2})?)(?:\s*(?:\/|out of)\s*(\d{1,3}))?(?![\d.])/) ?? [];
+  if (!mark) return one;
+  const least = GOOD_MARK[Number(of) || (Number(mark) > 10 || /%|per ?cent/i.test(said) ? 100 : /\bCGPA\b/i.test(`${asked} ${said}`) ? 10 : 4)];
+  if (!least || Number(mark) < least) return one;
+  const words = Number(mark) > 10 ? `${mark}%` : `${/\bCGPA\b/i.test(`${asked} ${said}`) ? 'CGPA' : 'GPA'} ${mark}${of ? `/${of}` : ''}`;
+  return { ...one, description: [one.description, words].filter(Boolean).join(', ') };
+});
+
 /** The first approved CV. An older cv.md in another layout is copied into ours first, unless the caller has that `copy`. */
 export async function approveFirstCv(root = getCallbackRoot(), copy = null) {
   const cv = copy ?? readFileSync(path.join(root, 'cv.md'), 'utf8');

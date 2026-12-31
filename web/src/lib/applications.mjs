@@ -9,6 +9,8 @@ import { whenBack } from "./when-back.mjs";
 
 /** Below this I say to skip it. */
 export const WORTH_APPLYING = 4;
+/** A little under it I say that it comes close (`NEAR_MISS` in agent/score.mjs). */
+const COMES_CLOSE = 3.5;
 /** @param {number} n @param {string} one */
 const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
@@ -284,6 +286,7 @@ export function beforeApplying({ application, kit, ready, step = null, weighing 
     return { title: after.sent ? `You already applied to ${company}.` : after.chosen ? `You chose another job at ${company} first.` : `Send your best one to ${company} first.`, why: reason, act: "first" };
   }
   if (found) return { title: "Check this before you send it.", why: found, act: "doubt" };
+  if (doubt && score !== null && score >= COMES_CLOSE && score < WORTH_APPLYING && kit?.evaluation && kit.evaluation.decision !== "Skip") return { title: "This one comes close. It is no clear yes.", why: kit.evaluation.verdict, act: "doubt" };
   if (doubt && (kit?.evaluation?.decision === "Skip" || (score !== null && score < WORTH_APPLYING))) return { title: asks ? "As it stands, I would skip this one." : "I would skip this one.", why: whySkip(kit), act: "skip" };
   if (doubt) return question ? { title: "I would ask this before you send it.", why: question, act: "none", ask: question } : { title: "I would not send this one yet.", why: kit?.evaluation?.verdict ?? "“The job” below says why.", act: "none" };
   if (asked?.back) return { title: `${asked.name ?? "The one you wrote to there"} answered.`, why: "Send your reply before you apply. Some companies only count a referral that comes first.", act: "back" };

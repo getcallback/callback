@@ -1558,6 +1558,30 @@ test('my "worth a try" is enough for a job they want, and better than nothing wh
   assert.deepEqual((await go({ wanted: (job) => job === maybe })).slice(0, 2), [maybe.company, [[weak.company, false], [maybe.company, true]]], 'and I look no further');
 });
 
+test('when no job is a clear yes, the one that comes closest gets its papers, and one I would skip gets none', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'first-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  await makeDemo(root, { pdfs: false });
+  const jobs = ['Orrery Science', 'Quillstack', 'Northpier'].map((name) => loadJobs(root, { years: 5 }).find(({ company }) => company === name));
+  const go = async (scores) => {
+    jobs.forEach(({ tracked }, i) => saveKit(tracked.report, ({ evaluation }) => ({ cv: null, evaluation: { ...evaluation, pay_below_floor: false, ...scores[i] } }), root));
+    const wrote = [];
+    let ready;
+    addWork({ kind: 'first', subject: 'first job' }, root);
+    await runQueue(async ({ kind, subject, input }) => {
+      if (kind === 'first') { ready = await firstReady(jobs, root, { wait: 1 }); return; }
+      if (!input.closest) return { stopped: true }; // as `prepare` in tasks.mjs
+      const job = jobs.find(({ id }) => id === subject);
+      wrote.push(job.company);
+      saveKit(job.tracked.report, { cv: { json: 'output/cv.json' } }, root);
+    }, root, { idleMs: 1 });
+    return [ready?.company, wrote];
+  };
+  const [maybe, no] = [{ decision: 'Consider' }, { decision: 'Skip' }];
+  assert.deepEqual(await go([{ ...maybe, score: 3.5 }, { ...maybe, score: 3.7 }, { ...no, score: 3.9 }]), ['Quillstack', ['Quillstack']]);
+  assert.deepEqual(await go([{ ...maybe, score: 3.4 }, { ...no, score: 3.7 }, { ...maybe, score: 3.8, pay_below_floor: true }]), [undefined, []]);
+});
+
 test('a good job whose employer I could not confirm is tried after the others, and its study may go on', async (t) => {
   const root = mkdtempSync(path.join(tmpdir(), 'first-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));

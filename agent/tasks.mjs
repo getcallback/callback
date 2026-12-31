@@ -23,7 +23,7 @@ import { keepEdit } from './habits.mjs';
 import { loadJobs, viewOf } from './jobs.mjs';
 import { loadPost, loadReads, saveRead } from './job-reads.mjs';
 import { pageText } from './cv-text.mjs';
-import { cvOf, fromLastTime, holdsUp, loadKit, readJson, readText, saveKit, studyDoubt, whereFound } from './kits.mjs';
+import { comesClose, cvOf, fromLastTime, holdsUp, loadKit, readJson, readText, saveKit, whereFound, worthATry } from './kits.mjs';
 import { readProfile, yearsOfExperience } from './person.mjs';
 import { writeMessage, wroteBefore } from './message.mjs';
 import { partsOf } from '../web/src/lib/money.mjs';
@@ -51,7 +51,6 @@ import { printAgain } from './questions.mjs';
 import { planFirstDays } from './settle.mjs';
 import { lookBack } from './redflags.mjs';
 import { readsWorse, reviewCv } from './review.mjs';
-import { WORTH_APPLYING } from './score.mjs';
 import { makeShortlist, toCompare } from './shortlist.mjs';
 import { sponsorOf } from './sponsor.mjs';
 import { planTalk, writeLines } from './talk.mjs';
@@ -264,7 +263,7 @@ const WORK = {
   },
   /**
    * Everything needed to apply. Each part is saved as it finishes, and a retry carries on from there. "Not for me", said while it waits or while I am at it, ends it before the next part.
-   * When the agent chose the job itself (`auto`), a study that ends in anything but Apply, that finds the pay too low, or that doubts the employer or the opening, stops it there. One they said yes to (`wanted`) goes on when it is worth a try, and one whose employer I could not confirm (`unsure`) is studied, because the study looks the employer up.
+   * When the agent chose the job itself (`auto`), a study that ends in anything but Apply, that finds the pay too low, or that doubts the employer or the opening, stops it there. One they said yes to (`wanted`) goes on when it is worth a try, the closest of the first look (`closest`) a little under my line, and one whose employer I could not confirm (`unsure`) is studied, because the study looks the employer up.
    */
   async prepare(id, step, input) {
     const { job, post } = findJob(id);
@@ -277,8 +276,8 @@ const WORK = {
     }
     const kit = await study(id, step);
     if (!job.tracked && findJob(id).job.let_go) return void await setStatus(getCallbackRoot(), '--report', String(Number(kit.n)), 'SKIP');
-    const maybe = kit.evaluation.score >= WORTH_APPLYING && kit.evaluation.decision !== 'Skip' && !studyDoubt(kit);
-    if (input?.auto && !holdsUp(kit) && !(input.wanted && maybe && !kit.evaluation.pay_below_floor)) return { report: String(Number(kit.n)), stopped: maybe ? 'ask' : true };
+    const maybe = worthATry(kit);
+    if (input?.auto && !holdsUp(kit) && !(input.wanted && maybe && !kit.evaluation.pay_below_floor) && !(input.closest && comesClose(kit))) return { report: String(Number(kit.n)), stopped: maybe ? 'ask' : true };
     const n = String(Number(kit.n));
     const let_go = { report: n, stopped: 'passed' };
     if (await passedOn(n)) return let_go;

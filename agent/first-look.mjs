@@ -24,7 +24,7 @@ import { change, factsOf, loadMeeting, lookFor, placeWords, wantOf, writeSetup }
 import { traitsOf } from './habits.mjs';
 import { loadPost, loadReads, saveRead } from './job-reads.mjs';
 import { cityName, loadJobs, STRETCH_YEARS_OVER, viewOf } from './jobs.mjs';
-import { loadKit, readJson, readText, writeWhole } from './kits.mjs';
+import { comesClose, loadKit, readJson, readText, writeWhole } from './kits.mjs';
 import { findLogos } from './logos.mjs';
 import { whileOnline } from './online.mjs';
 import { readProfile, wherePerson } from './person.mjs';
@@ -389,17 +389,17 @@ const isMaybe = (job, root) => workFor(job, root)?.result?.stopped === 'ask';
 
 /**
  * Prepare these one after another: the next only when the one before it was not worth applying to, or broke off. `theirs`: they asked for it, so what I think of it stops nothing.
- * One they said yes to (`wanted`) needs only a "worth a try" from me. When all are looked at and none was a clear yes, one of those is still better than nothing.
+ * One they said yes to (`wanted`) needs only a "worth a try" from me. When all are looked at and none was a clear yes, one of those is still better than nothing, and so is the one that comes closest (`closest`): somebody new to the work can have no clear yes at all.
  * `ahead` begins with the next one what costs little and takes long. Returns the first that has its CV, or null, at once when something is missing that every CV needs from them.
  */
-export async function firstReady(jobs, root, { wait = 1_500, theirs = false, wanted = () => false, ahead = () => {} } = {}) {
+export async function firstReady(jobs, root, { wait = 1_500, theirs = false, wanted = () => false, closest = false, ahead = () => {} } = {}) {
   for (const [i, job] of jobs.entries()) {
-    addWork({ kind: 'prepare', subject: job.id, label: `${job.company}: application`, input: theirs ? null : { auto: true, pressed: true, ...(wanted(job) && { wanted: true }), ...(job.trust.verdict === 'check' && { unsure: true }) } }, root);
+    addWork({ kind: 'prepare', subject: job.id, label: `${job.company}: application`, input: theirs ? null : { auto: true, pressed: true, ...(wanted(job) && { wanted: true }), ...(job.trust.verdict === 'check' && { unsure: true }), ...(closest && { closest }) } }, root);
     ahead(jobs[i + 1]);
     for (;;) {
       const item = workFor(job, root);
       const kit = kitOf(loadJobs(root).find((entry) => entry.ids.includes(job.id)), root);
-      if (kit?.cv && (theirs || kit.evaluation.score >= WORTH_APPLYING)) return job;
+      if (kit?.cv && (theirs || closest || kit.evaluation.score >= WORTH_APPLYING)) return job;
       if (item?.status === 'waiting') throw awayIn(item.error);
       if (item?.status === 'failed' && item.theirs) return null;
       if (!item || ['done', 'failed'].includes(item.status)) break;
@@ -407,7 +407,9 @@ export async function firstReady(jobs, root, { wait = 1_500, theirs = false, wan
     }
   }
   const maybe = jobs.find((job) => isMaybe(job, root) && !wanted(job));
-  return maybe ? firstReady([maybe], root, { wait, wanted: () => true }) : null;
+  if (maybe) return firstReady([maybe], root, { wait, wanted: () => true });
+  const close = closest ? [] : jobs.map((job) => [job, kitOf(loadJobs(root).find((entry) => entry.ids.includes(job.id)), root)]).filter(([, kit]) => kit && comesClose(kit)).sort(([, a], [, b]) => b.evaluation.score - a.evaluation.score);
+  return close.length ? firstReady([close[0][0]], root, { wait, closest: true }) : null;
 }
 const kitOf = (job, root) => (job?.tracked?.report ? loadKit(job.tracked.report, root) : null);
 

@@ -127,7 +127,7 @@ function Working({ look }: { look: Look }) {
 function Job({ first, look, wider, asked, act, onNo }: { first: First; look: Look; /** The button that looks in more places, when I can count what it brings. */ wider: React.ReactNode; asked: boolean; act: Act; onNo: () => Promise<string | null> }) {
   const { read, good: looked } = look;
   const looking = useLooking();
-  const { id, form, next, ready, unfinished, n, company, title, place, pay, permit, why, worry, url, study, cv, letter, weak, doing, stopped, others } = first;
+  const { id, form, next, ready, close, unfinished, n, company, title, place, pay, permit, why, worry, url, study, cv, letter, weak, doing, stopped, others } = first;
   const good = ready || unfinished;
   /** The job came while they were writing an answer about their work. */
   const [writing, setWriting] = useState(false);
@@ -173,7 +173,7 @@ function Job({ first, look, wider, asked, act, onNo }: { first: First; look: Loo
   );
   return (
     <div className="moment">
-      <p className="text-pretty text-quiet">{done && !doing && !halted && (weak ? "Your first application is written, and it needs a little more from you. " : "Your first application is ready. ")}{asked ? "This is the job you asked for." : `I read ${some(read, "post", "posts")}, and ${next ? "this one comes next" : "I would start with this one"}.`}</p>
+      <p className="text-pretty text-quiet">{done && !doing && !halted && (weak ? "Your first application is written, and it needs a little more from you. " : "Your first application is ready. ")}{asked ? "This is the job you asked for." : close ? `I read ${some(read, "post", "posts")}. None is a clear yes, and this one comes closest. I go on looking.` : `I read ${some(read, "post", "posts")}, and ${next ? "this one comes next" : "I would start with this one"}.`}</p>
       <div className="mt-6 flex items-start gap-4">
         <Tile name={company} className="mt-1 size-11 rounded-xl text-lg @reading:size-14 @reading:rounded-2xl @reading:text-2xl" />
         <div className="min-w-0">

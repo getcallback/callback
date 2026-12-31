@@ -14,6 +14,8 @@ const LOW_PAY_PENALTY = 0.5;
 const ENDS_PENALTY = 0.5;
 /** Under this the agent says so and does not push. The line is ours, and the person decides. */
 export const WORTH_APPLYING = 4;
+/** Under the line and not far below it. From here a word from somebody inside, or one thing I did not find in their history, can change the answer. */
+export const NEAR_MISS = 3.5;
 
 /** Version 1.9.1 cannot open a job whose company has no mark, and they can go back to it. So a file says 3 there, with a flag beside the marks, and whoever loads one gets the null again. */
 export const toFile = (one) => (one?.fit?.company === null ? { ...one, fit: { ...one.fit, company: 3 }, company_unknown: true } : one);
