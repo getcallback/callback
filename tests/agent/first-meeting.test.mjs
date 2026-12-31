@@ -432,20 +432,21 @@ test('somebody without a job is asked when they can start in one line of the pag
 });
 
 test('the day their CV names reaches the profile whole, and an answer about something else does not make it "now"', async (t) => {
-  const says = `${CV}\nOn a career break. Available from 4 January 2027.`;
-  assert.deepEqual([withDay('January 2027', says), withDay('June 2027', 'expected June 2027'), withDay('June 2027', '2019 - 2023 June 2027')], ['4 January 2027', 'June 2027', 'June 2027']);
+  const january = `January ${new Date().getFullYear() + 1}`; // still to come, in any year
+  const says = `${CV}\nOn a career break. Available from 4 ${january}.`;
+  assert.deepEqual([withDay(january, says), withDay('June 2027', 'expected June 2027'), withDay('June 2027', '2019 - 2023 June 2027')], [`4 ${january}`, 'June 2027', 'June 2027']);
   const claude = standIn(t);
   const root = await meeting(t, { source: says, intro: null, agreed: null, cv: { markdown: says, check: [] } });
   Object.assign(process.env, { CALLBACK_ROOT: root });
   t.after(() => { delete process.env.CALLBACK_ROOT; });
-  claude.now('fits', [{ ...intro, questions: undefined, years: undefined, abroad: null, permit: null, rights: [], notice: null, pay_in: 'India', start: 'January 2027', employer: null, jobs: [] }]);
+  claude.now('fits', [{ ...intro, questions: undefined, years: undefined, abroad: null, permit: null, rights: [], notice: null, pay_in: 'India', start: january, employer: null, jobs: [] }]);
   await take('introduce', root);
-  assert.equal(loadMeeting(root).intro?.start, '4 January 2027');
+  assert.equal(loadMeeting(root).intro?.start, `4 ${january}`);
   await change(() => ({ agreed: '2026-12-24T10:01:00Z' }), root);
   await saveAnswer({ id: 'work', picked: ['ai'], said: 'Models for factories.' }, root);
   claude.now('fits', [{ ...NOTHING, notice: 0 }]);
   await take('answer:work', root);
-  assert.deepEqual([loadMeeting(root).answers.work.read?.notice, factsOf(loadMeeting(root)).start], [null, '4 January 2027']);
+  assert.deepEqual([loadMeeting(root).answers.work.read?.notice, factsOf(loadMeeting(root)).start], [null, `4 ${january}`]);
   await saveAnswer({ id: 'work', picked: ['ai'], said: 'Models. I was laid off in May.' }, root);
   await take('answer:work', root);
   assert.equal(loadMeeting(root).answers.work.read?.notice, 0, 'and what they do say there counts');

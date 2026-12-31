@@ -8,6 +8,7 @@ import { loadYaml } from '../../engine/lib/yaml-document.mjs';
 import { saveRead } from '../../agent/job-reads.mjs';
 import { writeWhole } from '../../agent/kits.mjs';
 import { fixMissed, undoFix, whyMissed } from '../../agent/missed.mjs';
+import { longDay } from '../../web/src/lib/interviews/words.mjs';
 
 const PORTALS = `# my search
 max_posting_age_days: 45
@@ -59,7 +60,7 @@ test('each reason is one line, with the change that helps', async (t) => {
   looked('2026-12-15');
   assert.deepEqual(await why({ posted: '2026-11-01' }), [undefined, undefined]);
   looked('2026-12-17');
-  assert.deepEqual(await why({ posted: '2026-11-01' }), ['it was posted on 1 November, and I leave out a post that is older than 45 days', 'Look 60 days back']);
+  assert.deepEqual(await why({ posted: '2026-11-01' }), [`it was posted on ${longDay('2026-11-01')}, and I leave out a post that is older than 45 days`, 'Look 60 days back']);
   assert.deepEqual((await why({ posted: '2026-03-01' }))[1], undefined, 'an old post is seldom still open');
   assert.deepEqual(await why({ company: 'Copperleaf' }), ['I do not check Copperleaf now', 'See if I can check it'], 'its page may be gone, and then I stopped by myself');
   assert.deepEqual(await why(LEVER), ['I do not check Copperleaf now', 'Check Copperleaf again']);
