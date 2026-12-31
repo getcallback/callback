@@ -16,7 +16,7 @@ const LABELS = {
 function loadRules() {
   if (!rules) {
     const load = (/** @type {string} */ name) => import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(rootFile(name)).href);
-    const pending = Promise.all([load("engine/ats-vendor"), load("agent/refused")]).then(
+    const pending = Promise.all([load("engine/ats-vendor"), load("engine/lib/refused")]).then(
       ([{ atsVendorOf }, { refusesSoftware }]) => ({ atsVendorOf, refusesSoftware }),
       (err) => {
         if (rules === pending) rules = null;

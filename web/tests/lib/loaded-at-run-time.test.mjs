@@ -1,13 +1,13 @@
 // The app loads the agent and the engine when it runs, where the type check cannot look. So every name that a type expects of such a file has to be exported there.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { listTree } from "../../../engine/lib/walk-tree.mjs";
 
 const root = new URL("../../../", import.meta.url);
-const files = listTree(fileURLToPath(new URL("web/src", root))).filter((file) => /\.tsx?$/.test(file)).map((file) => [path.basename(file), readFileSync(file, "utf8").replace(/\/\*[^]*?\*\/|(?<!:)\/\/.*/g, "")]);
+const files = listTree(fileURLToPath(new URL("web/src", root))).filter((file) => /\.(?:tsx?|mjs)$/.test(file)).map((file) => [path.basename(file), readFileSync(file, "utf8").replace(/\/\*[^]*?\*\/|(?<!:)\/\/.*/g, "")]);
 
 /** What stands between the bracket that opens at or after `from` and the one that closes it. */
 function inBraces(text, from) {
@@ -40,4 +40,11 @@ test("every name the app expects from the agent and the engine is there", async 
   }
   assert.ok(asked > 150, `only ${asked} names were found`);
   assert.deepEqual(missing, []);
+});
+
+// A name in quotes is all that the app has of these files, so one that moved is missed only when somebody opens the page.
+test("every file of the agent and the engine that the app loads by its name is there", () => {
+  const loaded = files.flatMap(([file, text]) => [...text.matchAll(/\bload\("((?:agent|engine)\/[\w/-]+)"\)/g)].map(([, name]) => [file, name]));
+  assert.ok(loaded.length >= 9, `only ${loaded.length} were found`);
+  assert.deepEqual(loaded.filter(([, name]) => !existsSync(new URL(`${name}.mjs`, root))), []);
 });

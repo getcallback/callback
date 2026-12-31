@@ -36,7 +36,8 @@ async function move(applications, root, today) {
   for (const a of applications) {
     const { n, status } = a;
     // The last move stopped halfway. Without its reason, one that did move would read as closed by them, and stay closed when the company writes.
-    if (n && seeKit(n, root)?.moving) /^discarded$/i.test(status) ? keepReason(a, root) : saveKit(n, { moving: undefined }, root);
+    const kit = n && seeKit(n, root);
+    if (kit?.moving) /^discarded$/i.test(status) && !kit.outcome ? keepReason(a, root) : saveKit(n, { moving: undefined }, root);
     if (tried.has(`${root} ${n} ${today}`) || !isSilent(a, root, today, (name) => dates.get(keyOf(name)))) continue;
     try {
       saveKit(n, { moving: true }, root);
