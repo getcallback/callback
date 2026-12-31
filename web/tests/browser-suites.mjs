@@ -5,6 +5,7 @@
 //
 //   node tests/browser-suites.mjs                 # every suite
 //   node tests/browser-suites.mjs screens         # suites whose name contains it
+//   BROWSER_TEST_ENGINE=webkit node tests/browser-suites.mjs screens   # in the engine of Safari
 
 import "../../tests/temp-folder.mjs";
 import { spawn, spawnSync } from "node:child_process";

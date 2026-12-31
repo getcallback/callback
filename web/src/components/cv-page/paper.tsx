@@ -694,12 +694,13 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
   /** A press on the page, which is a document of its own, does not close what is open over it. */
   const closeSheet = () => { const open = document.querySelector<HTMLElement>(":popover-open"); open?.hidePopover(); return open; };
   // "Go to" gives the keyboard back to where it was, and a browser cannot do that for a line in here. The caret is still where they left it.
-  const writeOn = useEffectEvent(() => {
-    const el = document.activeElement === document.body && active ? lineAt(active) : null;
+  const writeOn = useEffectEvent((closed: Node) => {
+    const lost = document.activeElement === document.body || closed.contains(document.activeElement); // Safari's engine leaves it in the field that is gone
+    const el = lost && active ? lineAt(active) : null;
     if (el) { frame.current!.contentWindow!.focus(); el.focus({ preventScroll: true }); }
   });
   useEffect(() => {
-    const closed = () => writeOn();
+    const closed = (event: Event) => writeOn(event.target as Node);
     document.addEventListener("close", closed, true);
     return () => document.removeEventListener("close", closed, true);
   }, []);
