@@ -47,6 +47,7 @@ final class Sidebar: NSViewController, NSTableViewDataSource, NSTableViewDelegat
     scroll.documentView = table
     scroll.drawsBackground = false
     scroll.hasVerticalScroller = true
+    scroll.autohidesScrollers = true // with a mouse, macOS shows it all the time otherwise
     foot.orientation = .vertical
     foot.alignment = .leading
     foot.spacing = 10
