@@ -78,15 +78,15 @@ chrome("a click that does nothing, because the page is not ready, still leads wh
 
 chrome("a cookie box that I do not know is taken away from over Apply, and nothing in it is pressed", async (t) => {
   const box = (words) => `<div><div style="position:fixed;inset:0;background:#0006"></div><div style="position:fixed;inset:20% 10%;background:#fff"><p>${words}</p><button onclick="document.title = 'agreed'">Agree and proceed</button></div></div>`;
-  const post = (words) => `<main><h1>Data Engineer</h1><button id="go">Apply now</button><div id="here"></div></main>${box(words)}<script>go.onclick = () => { here.innerHTML = ${JSON.stringify(FORM)} + (document.title === "agreed" ? "<label>Agreed <input></label>" : ""); };</script>`;
+  const post = (words) => `<main><h1>Data Engineer</h1><button id="go">Apply now</button><div id="here"></div></main><template id="form">${FORM}</template>${box(words)}<script>go.onclick = () => { here.append(form.content); if (document.title === "agreed") here.insertAdjacentHTML("beforeend", "<label>Agreed <input></label>"); };</script>`;
   assert.deepEqual(await open(t, { "/jobs/7": post("Our websites use cookies.") }), WHOLE);
   assert.deepEqual(await open(t, { "/jobs/7": post("Please choose your country first.") }), [], "any other box is theirs to answer");
   assert.deepEqual(await open(t, { "/jobs/7": post("Sign in to see this job. You agree to our Terms and our Cookie Policy.") }), [], "a wall is not walked around");
 });
 
 chrome("cookies are refused when the box has a button for it, whatever it is called", async (t) => {
-  const post = (no) => `<main><button id="go">Apply now</button><div id="here"></div></main><div id="truste-consent-track" style="position:fixed;inset:0;background:#fff">We use cookies. <button id="truste-consent-button" onclick="document.title = 'agreed'; box()">Accept all</button><button onclick="box()">${no}</button></div>
-    <script>const box = () => document.getElementById("truste-consent-track").remove(); go.onclick = () => { here.innerHTML = ${JSON.stringify(FORM)} + (document.title === "agreed" ? "<label>Agreed <input></label>" : ""); };</script>`;
+  const post = (no) => `<main><button id="go">Apply now</button><div id="here"></div></main><template id="form">${FORM}</template><div id="truste-consent-track" style="position:fixed;inset:0;background:#fff">We use cookies. <button id="truste-consent-button" onclick="document.title = 'agreed'; box()">Accept all</button><button onclick="box()">${no}</button></div>
+    <script>const box = () => document.getElementById("truste-consent-track").remove(); go.onclick = () => { here.append(form.content); if (document.title === "agreed") here.insertAdjacentHTML("beforeend", "<label>Agreed <input></label>"); };</script>`;
   for (const no of ["Required only", "Accept only necessary cookies"]) assert.deepEqual(await open(t, { "/jobs/7": post(no) }), WHOLE);
 });
 
