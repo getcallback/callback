@@ -600,6 +600,11 @@ test('a few real jobs on the last page differ in what they have not told me, and
   assert.deepEqual([posts().length, posts().filter(({ want }) => want !== null).length], [5, 1], 'a second tap takes it back');
   await assert.rejects(sayPost({ id: 'gone', want: true }, root), /do not have that job any more/);
 
+  const asks = () => posts().filter(({ want }) => want === null).map(({ about }) => Number(about.match(/(\d+)\+ years/)?.[1] ?? 0));
+  assert.ok(Math.max(...asks()) > 3);
+  await change(() => ({ details: { years: 2 } }), root);
+  assert.ok(posts().length >= 3 && Math.max(...asks()) <= 3, `a job far above their years is not offered: ${asks()}`);
+
   carry(root);
   await keepPasses(root);
   const job = loadJobs(root).find(({ ids }) => ids.includes(passed.id));

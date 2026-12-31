@@ -25,7 +25,7 @@ import { useOpener } from "@/lib/use-opener";
 import { useRouter } from "@/lib/use-router";
 import { whenBack } from "@/lib/when-back.mjs";
 import { Questions } from "@/components/today/questions";
-import { placeName } from "@/lib/you/start.mjs";
+import { placeName, yearsAsked } from "@/lib/you/start.mjs";
 import { Add, isReading } from "@/components/you/add";
 import { Change } from "@/components/you/change";
 import { KnownPeople } from "@/components/you/known-people";
@@ -65,7 +65,7 @@ function facts(job: AgentJob, country: string, years: number | null): [string, s
   const { read } = job;
   if (!read) return [];
   return ([
-    ["Experience", typeof read.min_years !== "number" ? "Not stated" : read.min_years ? `${read.min_years}+ years${years ? `, and you have ${years}` : ""}` : "None asked for"],
+    ["Experience", typeof read.min_years !== "number" ? "Not stated" : read.min_years ? `${yearsAsked(read.min_years)}${years ? `, and you have ${years}` : ""}` : "None asked for"],
     ["Office", read.office_days || read.workplace === "remote" ? "" : "Days not stated"], // the top says the place and the days
     [country ? `Open to people in ${placeName(country)}` : "Open to people where you live", read.open_to_them === "yes" && read.permit_says === "refuses" && job.visa ? "Only some, its words are below" : { yes: "Yes", no: "No", unclear: "Not clear, ask" }[read.open_to_them]],
     ["Closes", read.closes_on && !job.closing ? dayWords(read.closes_on) : ""], // the top says one that is near

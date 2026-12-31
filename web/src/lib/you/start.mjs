@@ -328,6 +328,8 @@ export const NO_REASON_YET = "Not written yet. Never invent a reason for leaving
 export const inTheirWords = (/** @type {Said[]} */ all) => all.map(({ words, on, ask }) => `${ask ? `Asked "${ask}" ` : ""}${on ? `Said by them on ${on}: ` : ""}"${words}"`).join("\n\n");
 /** As they stand on the You page, which is also what a window sends back as what it began from. @param {number | null} years */
 export const yearsShown = (years) => (years === null ? "" : yearsWords({ years }).replace(" of experience", ""));
+/** What a post asks for at least. Some write six months as "0.6 years", so under one year I name no number of months. @param {number} years */
+export const yearsAsked = (years) => (years < 1 ? "0 to 1 year" : `${years}+ years`);
 const experience = (/** @type {Want} */ want) => (isNew(want) ? "New to the work" : yearsWords(want));
 
 /** What they want of the next job, each under its own heading in their notes. Whoever reads jobs for them has to read all of these (PROFILE_SECTIONS in agent/person.mjs). */

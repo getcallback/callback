@@ -23,7 +23,7 @@ import { factsLine, LINE, saveCorrection } from './corrections.mjs';
 import { change, factsOf, loadMeeting, lookFor, placeWords, wantOf, writeSetup } from './first-meeting.mjs';
 import { traitsOf } from './habits.mjs';
 import { loadPost, loadReads, saveRead } from './job-reads.mjs';
-import { cityName, loadJobs, viewOf } from './jobs.mjs';
+import { cityName, loadJobs, STRETCH_YEARS_OVER, viewOf } from './jobs.mjs';
 import { loadKit, readJson, readText, writeWhole } from './kits.mjs';
 import { findLogos } from './logos.mjs';
 import { whileOnline } from './online.mjs';
@@ -41,7 +41,7 @@ import { named } from './why-here.mjs';
 import { followPlaces, lookingFor, passedOver } from './wishes.mjs';
 import { addWork, limitIn, listWork, startWorker, workId } from './work.mjs';
 import { waitWords } from '../web/src/lib/when-back.mjs';
-import { placeName } from '../web/src/lib/you/start.mjs';
+import { placeName, yearsAsked } from '../web/src/lib/you/start.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CODE_ROOT = path.dirname(HERE);
@@ -312,15 +312,17 @@ export function reasonsAgainst(job) {
 /** One post, as the page and the meeting keep it. A title that gives orders to an AI is no words for their notes. */
 function rowOf(job) {
   const kind = /^(?:other|unclear)$/.test(job.read.employer_type) ? '' : job.read.employer_type.replaceAll('_', ' ').replace(/^ai /, 'AI ');
-  const years = job.read.min_years && `${job.read.min_years}+ years`;
+  const years = job.read.min_years && yearsAsked(job.read.min_years);
   return { id: job.id, ids: job.ids, url: job.url, urls: job.listings, own: job.own, company: job.company, title: job.title, about: [job.place, kind, years].filter(Boolean).join(', '), reasons: reasonsAgainst(job), words: factsLine([`${job.title} at ${whoHires(job.company)}`, kind, job.place].filter(Boolean), ', ').replaceAll('"', "'") };
 }
 const canShow = (job) => job.read && job.trust.verdict === 'verified';
-/** The posts for the last page, with what they said of them. None while there are too few, and none once the meeting is over. */
+/** The posts for the last page, with what they said of them. None that asks for far more years than they have, none while there are too few, and none once the meeting is over. */
 function postsFor(m, jobs) {
   if (!m?.answers || m.done) return [];
   const said = m.posts ?? {};
-  const rows = [...Object.values(said), ...unlike(jobs.filter((job) => canShow(job) && !Object.values(said).some(({ ids }) => ids.some((id) => job.ids.includes(id)))), factsOf(m)).map(rowOf)].slice(0, POSTS);
+  const facts = factsOf(m);
+  const inReach = ({ read }) => facts.years === null || (read.min_years ?? 0) <= facts.years + STRETCH_YEARS_OVER;
+  const rows = [...Object.values(said), ...unlike(jobs.filter((job) => canShow(job) && inReach(job) && !Object.values(said).some(({ ids }) => ids.some((id) => job.ids.includes(id)))), facts).map(rowOf)].slice(0, POSTS);
   return rows.length < ENOUGH_POSTS ? [] : rows.map(({ id, url, company, title, about, reasons, want = null, why = '' }) => ({ id, url, company, title, about, reasons, want, why }));
 }
 /** "I want this", "Not for me" with the reason, or neither any more. It stays with the meeting until they agree to all of it. */

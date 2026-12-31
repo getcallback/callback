@@ -1,4 +1,5 @@
 /** Turn what Claude read in a job post into one fit score. Claude rates each part from 1 to 5; the arithmetic and the hard limits live here, so the same reading always gives the same score. */
+import { yearsAsked } from '../web/src/lib/you/start.mjs';
 import { saidIn } from './said-in.mjs';
 
 /** The weights and the limits below are our own. No study gives them. */
@@ -59,7 +60,7 @@ const FROM_POST = {
       missing.length > 0 && `I did not find ${missing.length === 1 ? 'this' : 'these'}: ${and.format(missing)}.`,
     ];
   },
-  level: ({ read: { min_years: asks } }, { years }) => [typeof asks !== 'number' ? 'It does not say how many years it asks for.' : asks > 0 ? `It asks for ${asks} ${asks === 1 ? 'year' : 'years'}${typeof years === 'number' ? `, and you have ${years}` : ''}.` : 'It asks for no years of experience.'],
+  level: ({ read: { min_years: asks } }, { years }) => [typeof asks !== 'number' ? 'It does not say how many years it asks for.' : asks > 0 ? `It asks for ${asks < 1 ? yearsAsked(asks) : asks === 1 ? '1 year' : `${asks} years`}${typeof years === 'number' ? `, and you have ${years}` : ''}.` : 'It asks for no years of experience.'],
   place: ({ place }) => [place && `${place}.`],
 };
 /** What there is to say on a part, without what the reasons above it say already. */
