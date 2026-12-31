@@ -5,7 +5,7 @@
  *
  * A new step that is due gets a rule here, and nothing else begins it. What only has to be put right in the files is no work: agent/status.mjs does that at once.
  */
-import { statSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot, getProfilePath } from '../engine/path-resolver.mjs';
@@ -111,10 +111,11 @@ function movedLately(root, today) {
 async function factsOf(root, now) {
   const today = localToday(now);
   const applications = await applicationsNow(root);
-  const told = () => Math.max(...[getProfilePath(root), ...['modes/_profile.md', 'cv.md', 'interview-prep/story-bank.md'].map((file) => path.join(root, file))].map((file) => statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0));
+  const wishes = path.join(root, 'modes/_profile.md'); // before the first meeting it is not there, and there is nothing to hold a job against
+  const told = () => Math.max(...[wishes, getProfilePath(root), ...['cv.md', 'interview-prep/story-bank.md'].map((file) => path.join(root, file))].map((file) => statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0));
   return {
     root, now, today, applications, moved: movedLately(root, today), rests: signedFor(applications, root) !== null || pauseNow(root, today) !== null || isAway(root),
-    calm: () => now - told() > QUIET_MS && !listWork(root).some(({ kind, status }) => LIVE.test(status) && SEARCHES.test(kind)),
+    calm: () => existsSync(wishes) && now - told() > QUIET_MS && !listWork(root).some(({ kind, status }) => LIVE.test(status) && SEARCHES.test(kind)),
   };
 }
 

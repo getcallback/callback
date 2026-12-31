@@ -103,3 +103,10 @@ test('messages are written the day before, and not when one is there', () => {
   const due = (n, on, over) => ({ n, company: `Co ${n}`, drafted: false, message: { purpose: 'follow_up', on }, ...over });
   assert.deepEqual(dueMessages([due('1', '2026-01-02'), due('2', '2026-01-03'), due('3', '2026-01-01', { drafted: true }), due('4', '2026-01-01', { message: { purpose: 'reply', on: '2026-01-01' } }), due('5', '2026-01-01', { message: { stop: 'Enough.' } }), due('8', '2026-01-01', { owes: true }), { n: '6', message: null }, { n: '7', company: 'Sol', message: null, meets: true, drafted: false }], '2026-01-02').map(({ n }) => n), ['1', '7']);
 });
+
+test('before the first meeting there is nothing to follow, and nothing goes wrong', async (t) => {
+  const said = t.mock.method(console, 'error', () => {}).mock;
+  const empty = mkdtempSync(path.join(os.tmpdir(), 'callback-follows-new-'));
+  t.after(() => rmSync(empty, { recursive: true, force: true }));
+  assert.deepEqual([await look(empty, { start, app: true }), said.callCount()], [[], 0]);
+});
