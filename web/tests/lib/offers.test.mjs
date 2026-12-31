@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { againstNow, apart, askAboutShares, askedIn, askTime, dayOff, isToSign, leftOut, noticeOf, notSalary, notYet, offerRows, phoneWords, restIsSame, sayAloud, sayNo, sayYes, settledOnPhone, weekAfter, onLeaving } from "../../src/lib/offers.mjs";
+import { againstNow, apart, askAboutShares, askedIn, askTime, dayOff, isToSign, leftOut, noticeOf, notSalary, notYet, officeOnce, offerRows, phoneWords, restIsSame, sayAloud, sayNo, sayYes, settledOnPhone, weekAfter, onLeaving } from "../../src/lib/offers.mjs";
 import { asMessage } from "../../src/lib/their-language.mjs";
 
 const figures = (over) => ({ currency: "INR", total: null, paid: 4e6, fixed: 4e6, variable: null, stock: null, whole: 4e6, sure: 4e6, unsure: 0, missing: 0, kept: [], month: null, variable_terms: null, once: [], stock_terms: null, start_on: null, answer_by: null, notice: null, probation: null, bond: null, place: null, leaving: null, terms: { compete: null, on_call: null, own_work: null }, ...over });
@@ -171,4 +171,9 @@ test("the words of an offer on leaving before the first day are those on notice,
   const said = { notice: { days: 60, quote: "60 days' notice" }, probation: { months: 6, says: "x", quote: "The first 6 months are a probation." }, bond: { says: "x", quote: "You stay for 12 months or pay back the training." } };
   assert.deepEqual(onLeaving(clauses, figures(said)), ["Either side may end this contract with 60 days' notice.", "If you do not join after signing, you pay ₹50,000.", "You stay for 12 months or pay back the training."]);
   assert.deepEqual(onLeaving([clauses[1]], figures({})), [], "nothing is said when the offer says nothing");
+});
+
+test("the days in the office are asked about once, by the first point that names them", () => {
+  const all = ["Days in the office: 3 a week", "How many days are in the office?", "2 office days", "The office in Pune", "Notice of 60 days"].map((what) => ({ what }));
+  assert.deepEqual(officeOnce(all).map(({ what }) => what), ["Days in the office: 3 a week", "The office in Pune", "Notice of 60 days"]);
 });
