@@ -186,7 +186,7 @@ test('a receipt says that a prepared application went out, also when nobody told
   saveKit(one.n, { cv: {}, letter: 'Hello' }, root);
   assert.equal(loadApplications(root).find(({ n }) => n === one.n).stage, 'ready');
   const site = `careers@${new URL(one.url).host}`;
-  const receipt = (id, from, title) => mail(id, [`${one.company} Careers`, from], `Thank you for applying to ${one.company}`, `We have received your application for ${title} and will review it soon.`, { hours: 26 });
+  const receipt = (id, from, title) => mail(id, [`${one.company} Careers`, from], `Thank you for applying to ${one.company}`, `We have received your application for ${title} and will review it soon.`, { hours: 50 });
   await readGmail(root, undefined, { press: mailbox([receipt('other', site, 'Night Porter')]).press });
   assert.equal(loadApplications(root).find(({ n }) => n === one.n).stage, 'ready', 'a receipt for another job proves nothing');
   longAgo();
@@ -194,8 +194,8 @@ test('a receipt says that a prepared application went out, also when nobody told
   assert.equal(loadApplications(root).find(({ n }) => n === one.n).stage, 'ready', 'and neither does somebody who only has its name');
   longAgo();
   await readGmail(root, undefined, { press: mailbox([receipt('went', site, one.title)]).press });
-  const now = loadApplications(root).find(({ n }) => n === one.n);
-  assert.deepEqual([now.stage, now.applied, waiting('reply').length], ['applied', new Date(Date.now() - 26 * HOUR).toLocaleDateString('en-CA'), 0], 'on the day the company wrote');
+  const now = (await applicationsNow(root)).find(({ n }) => n === one.n); // the one that knows the day it went out
+  assert.deepEqual([now.stage, now.applied, waiting('reply').length], ['applied', new Date(Date.now() - 50 * HOUR).toLocaleDateString('en-CA'), 0], 'on the day the company wrote');
   assert.match(gmail(root).read[0].says, /has your application, so I saved that you applied\.$/);
 });
 

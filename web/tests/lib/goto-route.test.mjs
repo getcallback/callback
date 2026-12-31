@@ -48,7 +48,8 @@ test("the made-up search", async (t) => {
   await t.test("a paste and an email file say what they are, with the words for the box, and nothing on the disk changes", async () => {
     const files = () => listTree(root).sort().join("\n");
     const before = files();
-    const words = "Hi,\n\nWe would like to invite you to an interview on Tuesday 5 January at 3 pm.\n\nBest regards,\nAnita\nOakline Health";
+    const day = new Date(Date.now() + 3 * 86_400_000).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }); // one that has passed is no invite any more
+    const words = `Hi,\n\nWe would like to invite you to an interview on ${day} at 3 pm.\n\nBest regards,\nAnita\nOakline Health`;
     const [, pasted] = await ask({ text: words });
     assert.equal(pasted.text, words, "with the line ends of a box, which looks for them");
     assert.equal(pasted.says, "This is a message from Oakline Health about your interview.");
