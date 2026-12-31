@@ -1072,7 +1072,15 @@ test('in a home with a space, an accent and an apostrophe it installs, starts at
   const [atLogin, daily] = ['web', 'morning'].map((name) => path.join(it.env.HOME, 'Library', 'LaunchAgents', `app.callback.${name}.plist`));
   writeFileSync(daily, launchdPlist({ node: process.execPath, script: path.join(app, 'agent', 'morning.mjs'), workDir: app, log: path.join(app, 'morning.log') }));
   writeFileSync(loaded, readFileSync(loaded, 'utf8').replaceAll('ë', '\\303\\253')); // as a computer without a language says it
+  const shown = path.join(it.env.HOME, 'Applications', 'Callback.app', 'Contents', 'MacOS', 'Callback');
+  mkdirSync(path.dirname(shown), { recursive: true });
+  writeFileSync(shown, '#!/bin/sh\necho up\nwhile :; do sleep 1; done\n', { mode: 0o755 });
+  const window = spawn(shown, { stdio: ['ignore', 'pipe', 'ignore'] });
+  t.after(() => window.kill('SIGKILL'));
+  await new Promise((go) => window.stdout.once('data', go)); // removed before it runs, it would end by itself
+  const closed = new Promise((go) => { window.once('exit', () => go(true)); setTimeout(go, 20_000, false).unref(); });
   assert.match(it.setup('--uninstall').stdout, /Callback is uninstalled/);
+  assert.equal(await closed, true, 'no window stays open with nothing behind it');
   assert.deepEqual([loaded, atLogin, daily, path.join(app, 'web', '.next')].filter(existsSync), []);
   assert.equal(await fetch(`http://127.0.0.1:${port}`).catch(() => null), null);
 });

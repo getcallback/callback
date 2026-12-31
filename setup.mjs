@@ -720,6 +720,7 @@ async function uninstall() {
   }
   await stopRunning();
   await endWork();
+  if (MAC && app) spawnSync('pkill', ['-f', path.join(app, 'Contents', 'MacOS')]); // its window would stay open with nothing behind it
   // Playwright shares its browsers between programs and knows who uses which, so it does this itself, while it is still here.
   const gone = browser && spawnSync(process.execPath, [PLAYWRIGHT, 'uninstall'], { cwd: HERE, env }).status === 0;
   const browsers = path.join(homedir(), ...(MAC ? ['Library', 'Caches'] : WIN ? ['AppData', 'Local'] : ['.cache']), 'ms-playwright');
