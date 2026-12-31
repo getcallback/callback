@@ -6,7 +6,7 @@ import test from 'node:test';
 
 const root = mkdtempSync(path.join(os.tmpdir(), 'callback-pay-'));
 process.env.CALLBACK_ROOT = root;
-const { findPay, payTalk } = await import('../../agent/pay-range.mjs');
+const { findPay, payAside, payTalk } = await import('../../agent/pay-range.mjs');
 const { loadKit, saveKit } = await import('../../agent/kits.mjs');
 const { jobId, saveRead } = await import('../../agent/job-reads.mjs');
 const { leakedPay } = await import('../../agent/grounding.mjs');
@@ -97,6 +97,24 @@ test('"more than I found" is about the highest figure in the list they see', asy
   };
   assert.deepEqual([await warn('₹85 lakh', '₹70 lakh'), await warn('₹95 lakh', '₹85 lakh'), await warn('₹1 crore', '₹92 lakh')], [null, 'over', 'under']);
   person();
+});
+
+test('a post with one figure names no top, so what similar jobs pay counts beside it', () => {
+  const similar = { ...entry({ who: 'similar', url: 'https://c.example/survey', low: 4.5e6, high: 5.8e6, covers: 'unclear' }), site: 'c.example' };
+  const warn = (words, figures = [similar]) => { kitWith({ stated: words }); return payTalk(saveKit('3', { pay_range: { on: '2026-12-31', place: 'Bengaluru', currency: 'INR', post_says: { words, currency: 'INR' }, figures, links: [], must_tell: null } }, root), root).warn; };
+  assert.deepEqual([warn('₹50 lakh'), warn('₹50 lakh', []), warn('₹40 to 50 lakh')], [null, 'over', 'over']);
+});
+
+test('a line over the reply says where the known pay comes from, and only when the figure is outside it', () => {
+  const aside = (stated, body, pay_range = null) => { kitWith({ stated }); return payAside(saveKit('3', { pay_range }, root), body, root); };
+  const reply = (pay) => `Hello Noor,\n\nThursday 7 January at 11:00 works for me. On pay, I am looking for ${pay} fixed a year. I can start 30 days after I sign.`;
+  assert.equal(aside('₹50 lakh', reply('₹55 lakh')), '₹55 lakh fixed is more than the post says: ₹50 lakh a year.');
+  assert.equal(aside('₹45 to 58 lakh', reply('₹55 lakh')), null);
+  assert.equal(aside('₹45 to 58 lakh', reply('₹40 lakh')), '₹40 lakh fixed is less than the post says: ₹45 to 58 lakh a year.');
+  assert.equal(aside(null, reply('₹55 lakh')), null, 'I know no pay here');
+  assert.equal(aside('₹50 lakh', 'Hello Noor,\n\nThursday 7 January at 11:00 works for me.'), null, 'a day is no pay');
+  const similar = { ...entry({ who: 'similar', url: 'https://c.example/survey', low: 4.5e6, high: 5.8e6, covers: 'unclear' }), site: 'c.example' };
+  assert.equal(aside(null, reply('₹70 lakh'), { on: '2026-12-31', place: 'Bengaluru', currency: 'INR', post_says: null, figures: [similar], links: [], must_tell: null }), '₹70 lakh fixed is more than similar jobs pay: ₹45 to 58 lakh a year.');
 });
 
 test('fixed and everything together are never mixed', async () => {

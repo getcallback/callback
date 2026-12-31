@@ -16,6 +16,11 @@ test("Today is a list of days: the nearest first, each with its date, and what h
   assert.deepEqual(byDay([], TODAY), { days: [], later: [] });
 });
 
+test("the day a company wants an answer to its offer is never in the fold, however far it is", () => {
+  const { days, later } = byDay([{ key: "offer", kind: "offer", day: "2027-01-08" }, { key: "far", kind: "test", day: "2027-01-08" }], TODAY);
+  assert.deepEqual([days.map(({ name, date, rows }) => [name, date, keys(rows)]), keys(later)], [[["Friday", "8 January", "offer"]], "far"]);
+});
+
 test("a very full day folds what only waits, and never what has its day", () => {
   const many = (n, day) => Array.from({ length: n }, (_, i) => ({ key: `${day === "now" ? "w" : "d"}${i}`, day }));
   const day = (...rows) => { const { rows: shown, more } = byDay(rows.flat(), TODAY).days[0]; return [shown.length, more.length]; };

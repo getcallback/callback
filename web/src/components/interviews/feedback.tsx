@@ -1,6 +1,11 @@
+"use client";
+
+import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Note } from "@/components/ui/note";
 import { Source } from "@/components/ui/source";
+import { cn } from "@/lib/cn";
+import { useDraft } from "@/lib/use-draft";
 import { clock, gradeWords, lengthWords, noStop, scoreWords, testsWords } from "@/lib/interviews/words.mjs";
 import type { CodeFeedback, Feedback, Problem, Reported, Turn } from "@/lib/interviews/types";
 import { whenBack } from "@/lib/when-back.mjs";
@@ -15,15 +20,15 @@ export const Grade = ({ feedback }: { feedback: { score: number; works?: string 
 export const Coded = ({ text }: { text: string }) => text.split("`").map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part));
 
 const CODE_VERDICTS = { yes: "Right in every case I followed.", no: "It breaks.", unfinished: "Not finished." } as const;
-/** What the tests said, when it was run. Otherwise what I found by hand, and for words how good they were. A low grade is no way to open: the verdict itself says what the answer did and what is missing. */
+/** What the tests said, when it was run. Otherwise what I found by hand, and for words how good they were: a weak answer is called that first, so nobody has to read it out of the praise. */
 function lead(turn: Turn, f: Feedback | CodeFeedback) {
   if (turn.ran) return testsWords(turn.ran);
-  return "works" in f && f.works !== "no_code" && (f.works !== "yes" || f.traces.length > 0) ? CODE_VERDICTS[f.works] : f.score >= 3 ? `${scoreWords(f.score)}.` : null;
+  return "works" in f && f.works !== "no_code" && (f.works !== "yes" || f.traces.length > 0) ? CODE_VERDICTS[f.works] : `${scoreWords(f.score)}.`;
 }
-/** What the answer did for them comes first. That code breaks is said right after it, and before anything to change. */
+/** How good it was comes first. That code breaks is said right after what it did for them, and before anything to change. */
 export const Verdict = ({ turn, feedback: f }: { turn: Turn; feedback: Feedback | CodeFeedback }) => {
-  const [first, breaks] = [lead(turn, f), "works" in f && f.works !== "yes"];
-  return <p className="text-lg leading-relaxed">{first && !breaks && <strong>{first} </strong>}<Coded text={f.verdict} />{first && breaks && <strong> {first}</strong>}</p>;
+  const [first, breaks] = [lead(turn, f), "works" in f && /^(?:no|unfinished)$/.test(f.works)];
+  return <p className="text-lg leading-relaxed">{!breaks && <strong>{first} </strong>}<Coded text={f.verdict} />{breaks && <strong> {first}</strong>}</p>;
 };
 
 export const Words = ({ turn }: { turn: Turn }) => (
@@ -37,9 +42,28 @@ export const Length = ({ turn }: { turn: Turn }) => <>{turn.code ? turn.code.lan
 
 const Said = ({ turn }: { turn: Turn }) => <div><Words turn={turn} /><p className="mt-1 pl-4 text-xs text-quiet"><Length turn={turn} /></p></div>;
 
-/** Text the agent wrote, with the gaps only they can fill standing out. */
+/** Text the agent wrote, with the gaps only they can fill standing out. They type over a gap where it stands. */
 export function WithGaps({ text }: { text: string }) {
-  return text.split(/(\[[^\]]+\])/).map((part, i) => (i % 2 ? <mark key={i} className="rounded-paper bg-careful/12 px-1 font-medium text-careful">{part}</mark> : part));
+  return text.split(/(\[[^\]]+\])/).map((part, i) => (i % 2 ? <Gap key={i} gap={part} name={`gap-${i}-${text}`} /> : part));
+}
+
+/** This computer keeps what they wrote there, under the sentence it is in. */
+function Gap({ gap, name }: { gap: string; name: string }) {
+  const [said, keep] = useDraft(name);
+  const box = useRef<HTMLSpanElement>(null);
+  // While they type, the words in it are the browser's.
+  useEffect(() => { if (box.current && document.activeElement !== box.current) box.current.textContent = said || gap; }, [said, gap]);
+  const over = () => { if (!said && box.current) getSelection()?.selectAllChildren(box.current); };
+  return (
+    <span
+      ref={box} role="textbox" aria-label={gap.slice(1, -1)} tabIndex={0} contentEditable="plaintext-only" suppressContentEditableWarning
+      onFocus={over} onClick={over}
+      onInput={({ currentTarget: { textContent: words } }) => keep(words === gap ? "" : words?.trim() ?? "")}
+      onKeyDown={(event) => { if (event.key === "Enter" || event.key === "Escape") { event.preventDefault(); event.currentTarget.blur(); } }}
+      onBlur={({ currentTarget }) => { if (!currentTarget.textContent?.trim()) currentTarget.textContent = gap; }}
+      className={cn("cursor-text rounded-paper px-1", said ? "bg-fill" : "bg-careful/12 font-medium text-careful")}
+    >{gap}</span>
+  );
 }
 
 export const FeedbackBody = ({ turn }: { turn: Turn }) => turn.feedback && ("works" in turn.feedback ? <CodeReading feedback={turn.feedback} turn={turn} /> : <SpokenReading feedback={turn.feedback} />);

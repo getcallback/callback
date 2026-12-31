@@ -16,9 +16,9 @@ import { statusName } from "@/lib/statuses.mjs";
 import { useCommand } from "@/lib/use-command";
 import { useOpener } from "@/lib/use-opener";
 import { useRouter } from "@/lib/use-router";
-import type { JobRow, Meeting, PastRow, PayWords, Planned, RoundId, RoundSet, Start, Target, Tracks } from "@/lib/interviews/types";
+import type { JobRow, Meeting, OtherDate, PastRow, PayWords, Planned, RoundId, RoundSet, Start, Target, Tracks } from "@/lib/interviews/types";
 import { callWords, today } from "@/components/applications/band";
-import { unnamed } from "@/lib/applications.mjs";
+import { unnamed, whoComes } from "@/lib/applications.mjs";
 import { Pace } from "./pace";
 import { Pane, PaneLoading, Part } from "./pane";
 import { PlanForm, PlanPart, type Wish } from "./plan-part";
@@ -28,7 +28,7 @@ import { STOP } from "./round-pane";
 import { RoundsPart } from "./rounds-part";
 import { DID_NOT_WORK, send } from "./use-session";
 
-type Found = { target: Target; plan: Planned | null; rounds: RoundSet; meeting: Meeting | null; pay: PayWords | null; asks: string[] };
+type Found = { target: Target; plan: Planned | null; rounds: RoundSet; meeting: Meeting | null; pay: PayWords | null; asks: string[]; others: OtherDate[] };
 const LOOK_MS = 15_000;
 
 /** The time, for a page that is open while the talk comes nearer. */
@@ -64,6 +64,7 @@ export function JobPane({ n, round, jobs, past, tracks, problem, onStart, onDebr
   }, [n, tries, study?.status, date]);
 
   const { target, rounds, meeting } = found ?? {};
+  const people = meeting ? whoComes(meeting) : [];
   const every = rounds ? [...rounds.likely, ...rounds.others] : [];
   const talk = target ? talkNow({ day: target.day, starts: meeting?.starts, minutes: meeting?.minutes, met: row?.met }, now) : null;
   const ahead = talk === "ahead" || talk === "today";
@@ -115,7 +116,7 @@ export function JobPane({ n, round, jobs, past, tracks, problem, onStart, onDebr
   const near = Boolean(rest) || talk === "during";
   const planPart = planning
     ? <PlanForm n={n} before={plan} day={date} rounds={every} next={next.id} onCancel={() => setPlanning(false)} onPlan={async (wish) => { const error = await makePlan(wish); if (!error) setPlanning(false); return error; }} />
-    : plan && <PlanPart key={plan.at} heading={planHeading} initial={plan} past={past} enough={enough} fold={near} onStart={start} onPlan={makePlan} onMade={(made) => setFound({ ...found, plan: made })} onChange={() => setPlanning(true)} />;
+    : plan && <PlanPart key={plan.at} heading={planHeading} initial={plan} past={past} others={found.others} enough={enough} fold={near} onStart={start} onPlan={makePlan} onMade={(made) => setFound({ ...found, plan: made })} onChange={() => setPlanning(true)} />;
   const inMain = planPart && (planning || !near);
   const title = unnamed(target.company === "?" ? target.title : target.company);
   const more = (
@@ -133,7 +134,7 @@ export function JobPane({ n, round, jobs, past, tracks, problem, onStart, onDebr
   return (
     <Pane
       title={day ? `${title}, ${midSentence(day)}` : title} tile={target.company}
-      under={(date || asking) && meeting && <span className="text-ink">{[meeting.with.length > 0 && `With ${new Intl.ListFormat("en-GB").format(meeting.with)}.`, [meeting.round_name, meeting.minutes && `${meeting.minutes} minutes`].filter(Boolean).join(", ").replace(/$/, (end, at) => (at ? "." : end)), date && meeting.there && `That is ${meeting.there}.`, soon].filter(Boolean).join(" ")}</span>}
+      under={(date || asking) && meeting && <span className="text-ink">{[people.length > 0 && `With ${new Intl.ListFormat("en-GB").format(people.map(({ name, does }) => (does ? `${name} (${does})` : name)))}.`, meeting.round_name?.includes(", then ") ? `${meeting.round_name}.${meeting.minutes ? ` ${meeting.minutes} minutes in all.` : ""}` : [meeting.round_name, meeting.minutes && `${meeting.minutes} minutes`].filter(Boolean).join(", ").replace(/$/, (end, at) => (at ? "." : end)), date && meeting.there && `That is ${meeting.there}.`, soon].filter(Boolean).join(" ")}</span>}
       facts={<>
         {target.company !== "?" && <span>{target.title}</span>}
         {!date && /^(interview|assessment)$/i.test(target.status) && <span>{statusName(target.status)}</span>}
@@ -147,7 +148,7 @@ export function JobPane({ n, round, jobs, past, tracks, problem, onStart, onDebr
           <Button variant={main === "practise" ? "primary" : carryOn ? "ghost" : "secondary"} disabled={starting} aria-keyshortcuts={main === "practise" ? keys : undefined} onClick={practise}>{starting ? "Starting" : carryOn ? "Practise again" : "Practise"}</Button>
         </>}
         {row?.booked && !date && !plan && !planning && <Button ref={planButton} variant="secondary" onClick={() => setPlanning(true)}>Plan my practice</Button>}
-        {(talk === "during" || row?.met || (!date && !/^(evaluated|applied)$/i.test(target.status))) && talk !== "today" && <Button variant={talk === "during" ? "secondary" : "ghost"} onClick={onDebrief}>Go over what they asked</Button>}
+        {(date || row?.met || !/^(evaluated|applied)$/i.test(target.status)) && <Button variant={talk === "during" || talk === "today" ? "secondary" : "ghost"} onClick={onDebrief}>Tell me how it went</Button>}
       </>}
       aside={day ? <div>{more}</div> : null}
     >
@@ -164,7 +165,7 @@ export function JobPane({ n, round, jobs, past, tracks, problem, onStart, onDebr
         <p className="text-lg leading-relaxed"><strong>Next: {next.name}.</strong> {next.id === planned ? "Your plan has it for today." : next.id === rounds.start.id ? rounds.start.why : ""} {rest}</p>
         {answers > 0 ? <p>{answeredWords(answers, next.questions)} {STOP}</p>
           : <p>It takes about {next.minutes} minutes: {next.code ? "you write code and say what you are thinking" : `about ${next.questions} questions, one at a time, spoken or typed`}. {STOP}</p>}
-        {Boolean(next.panel?.length) && <p>Who will be there, as they wrote it: {new Intl.ListFormat("en-GB").format(next.panel!)}. I ask what people with these jobs ask.</p>}
+        {Boolean(next.panel?.length) && !people.some(({ does }) => does) && <p>Who will be there, as they wrote it: {new Intl.ListFormat("en-GB").format(next.panel!)}. I ask what people with these jobs ask.</p>}
         {ready && <p>{ready}</p>}
         {!carryOn && <Pace />}
       </div>}

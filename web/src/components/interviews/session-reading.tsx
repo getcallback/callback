@@ -11,7 +11,7 @@ import { Note } from "@/components/ui/note";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Takes } from "@/components/ui/takes";
 import { byQuestion, dayWords, restWords, roundWords } from "@/lib/interviews/words.mjs";
-import type { NewStory, Practice, PracticeDebrief, Real, RealDebrief, Verdict } from "@/lib/interviews/types";
+import type { NewStory, Practice, PracticeDebrief, Real, RealDebrief, Thanks, Verdict } from "@/lib/interviews/types";
 import { useCommand } from "@/lib/use-command";
 import { DeleteButton } from "./delete-button";
 import { today } from "@/components/applications/band";
@@ -33,8 +33,8 @@ function Title({ children }: { children: string }) {
 }
 
 /** A finished practice round or a real interview: the debrief first, then every question. `day`: when they meet this company, if it is still ahead. */
-export function SessionReading({ session, day = null, roundName, thank = false, act, error, gone, inList = false, onDeleted }: {
-  session: Practice | Real; day?: string | null; roundName: string | null; /** Their thank-you for this interview is still to be sent. */ thank?: boolean; act: (body: Record<string, unknown>) => Promise<boolean>; error: string | null; /** It was deleted somewhere else. */ gone: boolean; inList?: boolean; onDeleted?: () => void;
+export function SessionReading({ session, day = null, roundName, thanks = null, act, error, gone, inList = false, onDeleted }: {
+  session: Practice | Real; day?: string | null; roundName: string | null; thanks?: Thanks | null; act: (body: Record<string, unknown>) => Promise<boolean>; error: string | null; /** It was deleted somewhere else. */ gone: boolean; inList?: boolean; onDeleted?: () => void;
 }) {
   const router = useRouter();
   const [problem, setProblem] = useState<string | null>(null);
@@ -51,9 +51,11 @@ export function SessionReading({ session, day = null, roundName, thank = false, 
   const again = async () => setProblem(await startPractice(router, { ...(practice ? { round: session.round, story: session.story ?? undefined, short: session.short, spot: session.spot } : { after: session.id }), n: job?.n ?? null, track: session.track }));
 
   const next = (session.round || job?.n) && (practice ? "Practise again" : "Practise for the next round");
-  // A thank-you counts within a day, and practice can wait.
-  const onward = thank && job?.n ? { href: `/applications/${job.n}#next`, title: "Write your thank-you" } : over && !rest && (practice && session.short ? { href: "/", title: "Back to Today" } : { href: job?.n ? placeOf(session) : "/interviews", title: "Go to the next round" });
-  const keys = useCommand(onward ? { id: "go-on", title: onward.title, main: true, run: () => router.push(onward.href) } : next && !rest && { id: "practise", title: next, main: true, run: again });
+  // A thank-you counts within a day, and practice can wait. I write it as soon as I have gone through the talk, with what is worth saying in it.
+  const thank = !practice && thanks?.due === session.date;
+  const thanked = !practice && Boolean(thanks?.sent && thanks.sent >= session.date);
+  const onward = thank && job?.n ? !working.debrief && { href: `/applications/${job.n}#next`, title: session.debrief ? "Read your thank-you" : "Write your thank-you" } : over && !rest && (practice && session.short ? { href: "/", title: "Back to Today" } : { href: job?.n ? placeOf(session) : "/interviews", title: "Go to the next round" });
+  const keys = useCommand(onward ? { id: "go-on", title: onward.title, main: true, run: () => router.push(onward.href) } : next && !rest && !thank && { id: "practise", title: next, main: true, run: again });
 
   const title = practice ? `${roundName}: how you did` : unnamed(`Your interview at ${job?.company ?? "?"}`);
   const head = (
@@ -68,7 +70,7 @@ export function SessionReading({ session, day = null, roundName, thank = false, 
       </>}
     >
       {onward && <Link href={onward.href} aria-keyshortcuts={keys} className={buttonVariants({ variant: "primary" })}>{onward.title}</Link>}
-      {next && <Button variant={onward || over || rest ? "secondary" : "primary"} aria-keyshortcuts={onward || over || rest ? undefined : keys} onClick={again}>{next}</Button>}
+      {next && <Button variant={onward || over || rest || thank ? "secondary" : "primary"} aria-keyshortcuts={onward || over || rest || thank ? undefined : keys} onClick={again}>{next}</Button>}
     </Head>
   );
   const body = (
@@ -87,7 +89,7 @@ export function SessionReading({ session, day = null, roundName, thank = false, 
       {problems.debrief && !working.debrief && <Stopped problem={problems.debrief} what="I could not finish writing how you did." safe={practice ? "Your answers are saved." : "What you told me is saved."} onRetry={() => act({ do: "debrief" })} />}
       {session.debrief && !working.debrief && (session.kind === "practice"
         ? <PracticeDebriefBody debrief={session.debrief} before={typeof session.last_time === "string" ? session.last_time : null} back={session.back} />
-        : <RealDebriefBody debrief={session.debrief} job={thank ? null : job} />)}
+        : <RealDebriefBody debrief={session.debrief} job={job} hints={!thank && !thanked} />)}
       {session.debrief?.new_story && !working.debrief && <KeepStory session={session.id} story={session.debrief.new_story} from={practice ? `Practice: ${roundName}` : unnamed(`Interview at ${job?.company ?? "?"}`)} kept={session.kept} />}
       {session.kind === "practice" ? (
         <section>
@@ -171,7 +173,8 @@ function PracticeDebriefBody({ debrief: d, before, back }: { debrief: PracticeDe
   );
 }
 
-function RealDebriefBody({ debrief: d, job }: { debrief: RealDebrief; job: Real["job"] }) {
+/** `hints`: what to say in a thank-you that I do not write, such as for a company that is not on their list. */
+function RealDebriefBody({ debrief: d, job, hints }: { debrief: RealDebrief; job: Real["job"]; hints: boolean }) {
   return (
     <>
       <p className="text-lg leading-relaxed">{d.headline}</p>
@@ -182,7 +185,7 @@ function RealDebriefBody({ debrief: d, job }: { debrief: RealDebrief; job: Real[
         </ol>
         {d.hear_by && <p className="mt-3 text-sm">They said they would write by {dayWords(d.hear_by)}.</p>}
       </section>
-      {d.thank_you && d.thank_you.length > 0 && (
+      {hints && d.thank_you && d.thank_you.length > 0 && (
         <div>
           <Points title="For your thank-you" items={d.thank_you} />
           {job?.n && <p className="mt-1 text-sm"><Link href={`/applications/${job.n}#next`} className="link-alone">Go to your application</Link></p>}

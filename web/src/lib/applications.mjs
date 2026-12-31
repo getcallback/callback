@@ -410,3 +410,12 @@ export function rowOf(entry, today, work = null) {
   if (doubt) return say(found ?? (groupOf(entry) === "weak" ? null : question));
   return say(yours ? unanswered ? `${plural(unanswered, "question")} for you` : null : next);
 }
+
+/** Who will be there, each with what they do as the company wrote it. In a reading from before I kept that beside each name, only one person with one job is sure. @param {{ with: string[], roles?: string[], does?: { who: string, what: string }[] }} interview @returns {{ name: string, does: string | null }[]} */
+export const whoComes = ({ with: names, roles = [], does }) => names.map((name) => ({ name, does: does?.find(({ who }) => who === name)?.what ?? (!does && names.length === 1 && roles.length === 1 ? roles[0] : null) }));
+
+/** Does this thing they ask for only say again which times they offer? @param {string} ask @param {{ theirs: string }[]} times each as "Tuesday 5 January at 15:00", in their words */
+export function asksTime(ask, times) {
+  const days = times.map(({ theirs }) => theirs.match(/\d{1,2} \p{L}+/u)?.[0]);
+  return days.every((day) => day && ask.includes(day)) || /^(?:choose|pick|select|confirm|say|tell|let)\b.*\b(?:which|one of|an?) (?:(?:of|the|these|those|two|three|four|offered) )*(?:times?|slots?)\b/i.test(ask);
+}

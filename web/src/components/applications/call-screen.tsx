@@ -23,8 +23,10 @@ import { startPage } from "./paste-reply";
 
 /** `told`: they gave this company that figure already. `now`: what to say when they ask what the person earns. `earns`: what the form of this company has on that. */
 type Pay = { say: string; /** The part of `say` that is the pay. */ figure: string | null; told: boolean; now: string; earns?: string };
-type Entry = { n: string; company: string; title: string; stage: Stage; scam: string | null; stands: string[]; job: string[]; cv: { sent: boolean; opens: string | null } | null; pay: Pay; asks: string[] };
-export type OnTheCall = { pay: Pay; notice: string | null; why: { say: string; own: string | null }; /** Their last career break, when there was one. `own`: what it was for. */ away: { dates: string; say: string; own: string | null } | null; asks: string[]; /** What no real recruiter asks for. */ fake: string[]; /** When they are taken. */ taken: { n: string; company: string; when: string }[]; applications: Entry[] };
+/** `open`: what is still to settle. `done`: they have signed, so pay, notice and why they look are no subject any more. */
+type About = { say: string[]; open: string[]; asks: string[]; done?: boolean };
+type Entry = { n: string; company: string; title: string; stage: Stage; scam: string | null; stands: string[]; job: string[]; cv: { sent: boolean; opens: string | null } | null; pay: Pay; asks: string[]; /** They have an offer there, or have signed, so the call is about that. */ offer: About | null };
+export type OnTheCall = { pay: Pay; notice: string | null; why: { say: string; own: string | null }; /** Their last career break, when there was one. `own`: what it was for. */ away: { dates: string; say: string; own: string | null } | null; asks: string[]; /** What no real recruiter asks for. */ fake: string[]; /** What to tell anybody who calls once they have signed. */ signed: About | null; /** When they are taken. */ taken: { n: string; company: string; when: string }[]; applications: Entry[] };
 
 /** More than this many at once is a list to read, and nobody reads one on the phone. */
 const SHOWN = 4;
@@ -74,7 +76,7 @@ const Job = ({ entry: { n, job, cv }, className }: { entry: Entry; className?: s
 );
 
 /** For while the phone is at their ear: who this is, what to say, and then what they said. `about`: the application they came from. */
-export function CallScreen({ applications, about, pay, notice, why, away, asks, fake, taken }: OnTheCall & { about: string | null }) {
+export function CallScreen({ applications, about, pay, notice, why, away, asks, fake, taken, signed }: OnTheCall & { about: string | null }) {
   const from = applications.find(({ n }) => n === about);
   const [typed, setTyped] = useState(nameOf(from));
   const [picked, setPicked] = useState(about);
@@ -96,6 +98,8 @@ export function CallScreen({ applications, about, pay, notice, why, away, asks, 
   const stand = useRef<HTMLElement>(null);
   useSaid(`${said} ${chosen?.n}`, () => (who.current?.parentElement ?? stand.current)!.innerText);
   const own = chosen?.pay ?? pay;
+  const offer = chosen ? chosen.offer : signed;
+  const questions = offer?.asks ?? chosen?.asks ?? asks;
   const notes = useRef<HTMLTextAreaElement>(null);
   /** With less room one part shows at a time. Notes stand beside the others as soon as they fit there. */
   const [part, setPart] = useState<Part>("say");
@@ -131,20 +135,21 @@ export function CallScreen({ applications, about, pay, notice, why, away, asks, 
           <section aria-labelledby="say" className={shows("say")}>
             <h2 id="say" className="sr-only">What you can say</h2>
             <dl className="grid gap-3 @sentence:grid-cols-2 @beside/page:grid-cols-2">
-              <First when="The pay you want" more={own.told && "This is the figure you gave them already."}><Aloud say={own.say} mark={own.figure} /></First>
-              <First when="When you can start">{notice ? <Aloud say={notice} mark={notice.match(/\d[\d.,]*\s[\p{L}]+/u)?.[0]} /> : <>You have not told me. <Link href="/you#want" className="link">Tell me now</Link></>}</First>
+              {offer && offer.say.length > 0 ? <First when="What to say first">{offer.say.map((line) => <span key={line} className="mt-1 block first:mt-0">&ldquo;{line}&rdquo;</span>)}</First> : <First when="The pay you want" more={own.told && "This is the figure you gave them already."}><Aloud say={own.say} mark={own.figure} /></First>}
+              {!offer?.done && <First when="When you can start">{notice ? <Aloud say={notice} mark={notice.match(/\d[\d.,]*\s[\p{L}]+/u)?.[0]} /> : <>You have not told me. <Link href="/you#want" className="link">Tell me now</Link></>}</First>}
             </dl>
-            <dl className="mt-3 divide-y divide-line">
+            {!offer?.done && <dl className="mt-3 divide-y divide-line">
               <Say when="What you earn now" more={own.earns && <>On their form you wrote: {own.earns}</>}>&ldquo;{own.now}&rdquo;</Say>
-              <Say when="Why you are looking" more={why.own && <>You told me: &ldquo;{why.own}&rdquo; Say it kindly, and in one sentence.</>}>&ldquo;{why.say}&rdquo;</Say>
-              {away && <Say when={`About ${away.dates}`} more={<>{away.own && <>Your CV says: {away.own}. </>}You do not have to say more than that.</>}>&ldquo;{away.say}&rdquo;</Say>}
+              {!offer && <Say when="Why you are looking" more={why.own && <>You told me: &ldquo;{why.own}&rdquo; Say it kindly, and in one sentence.</>}>&ldquo;{why.say}&rdquo;</Say>}
+              {!offer && away && <Say when={`About ${away.dates}`} more={<>{away.own && <>Your CV says: {away.own}. </>}You do not have to say more than that.</>}>&ldquo;{away.say}&rdquo;</Say>}
               <Say when="When you can talk again" more={taken.length > 0 && <>Already taken: {taken.slice(0, SHOWN).map(({ n, company, when }, at) => <span key={n}>{at > 0 && ", "}{when} ({company})</span>)}{taken.length > SHOWN ? <>, and {taken.length - SHOWN} more. <Link href="/interviews" className="link">See all</Link></> : "."}</>}>&ldquo;Can you send me the day, the hour and who will be there by email?&rdquo;</Say>
-            </dl>
+            </dl>}
           </section>
           <section aria-labelledby="ask" className={shows("ask")}>
             {chosen && <Job entry={chosen} className="mb-4 @sentence/page:hidden" />}
-            <h2 id="ask" className="font-semibold">Good questions to ask</h2>
-            <ol role="list" className="mt-1 divide-y divide-line text-pretty">{(chosen?.asks ?? asks).map((ask) => <li key={ask} className="py-1">{ask}</li>)}</ol>
+            {offer && offer.open.length > 0 && <div className="mb-4"><h2 className="font-semibold">Still open</h2><ul className="mt-1 list-disc space-y-1 pl-5 marker:text-quiet">{offer.open.map((what) => <li key={what}>{what}</li>)}</ul></div>}
+            <h2 id="ask" className="font-semibold">{questions.length > 0 ? "Good questions to ask" : "Nothing to ask"}</h2>
+            <ol role="list" className="mt-1 divide-y divide-line text-pretty">{questions.map((ask) => <li key={ask} className="py-1">{ask}</li>)}</ol>
           </section>
           <div className={cn("@sentence/page:hidden", part !== (chosen ? "ask" : "say") && "hidden")}><Real signs={fake} open={!chosen} /></div>
         </div>
@@ -214,7 +219,7 @@ function Notes({ box: notes, autoFocus, onLed, chosen, said, applications, pick 
       <h2 id="notes" className="sr-only">What they say</h2>
       <form onSubmit={sends(keep)} className="space-y-3">
         <Field label={about ? unnamed(`Your notes about ${about.company}, ${about.title}`) : "Your notes"} hint="Half sentences are fine. They are kept while you type.">
-          <Textarea ref={notes} autoFocus={autoFocus} value={text} onChange={(event) => { setText(event.target.value); setProblem(null); }} className="field-sizing-content max-h-[50dvh] min-h-40" placeholder="Next round Friday 4 pm with the team lead, 3 rounds, budget 40 fixed" />
+          <Textarea ref={notes} autoFocus={autoFocus} value={text} onChange={(event) => { setText(event.target.value); setProblem(null); }} className="field-sizing-content max-h-[50dvh] min-h-40" placeholder={about?.offer ? "They can pay 47 fixed, start on 8 February, answer by Friday 8 January" : "Next round Friday 4 pm with the team lead, 3 rounds, budget 40 fixed"} />
         </Field>
         {!about && (other || text.trim()) && (
           <div className="grid items-end gap-3 @sentence:grid-cols-2">

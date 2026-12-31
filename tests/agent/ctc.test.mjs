@@ -183,6 +183,12 @@ test('a new version of an offer says what is better, what is worse, what is new 
   assert.equal(changes[0].why, '₹52 lakh. It was ₹48 lakh, so that is ₹4 lakh more.');
   const told = version(`We have money for a year.\n\nThe offer before this message. It still holds, except for what the message changes:\n\n${first.text}`, first.package, [['Their money', 'We have money for a year.'], ['Work elsewhere', 'You join no company in the same business for a year.']]);
   assert.deepEqual(offerChanges(told, second).filter(({ state }) => state === 'Gone').map(({ what }) => what), ['The whole package', 'Work elsewhere'], 'what stood only in an email is not gone from the letter');
+  const [shorter, leaving] = ['Probation: 6 months', { quote: 'Notice period after probation: 90 days', days: 90 }];
+  const withBoth = version(`${first.text} ${shorter}. ${leaving.quote}.`, { ...first.package, probation: { months: 6, quote: shorter }, notice: leaving }, [['Probation', shorter], ['Notice period', leaving.quote]]);
+  assert.deepEqual(offerChanges(withBoth, second).filter(({ state, what }) => state === 'Gone' && /notice|probation/i.test(what)).map(({ what }) => what), ['Your notice to leave them', 'Probation'], 'each is said once');
+  const wished = offerChanges({ ...first, settle: [{ what: 'Work elsewhere', why: 'You join no company in the same business for a year. Ask them to leave that out.' }] }, second).find(({ what }) => what === 'Work elsewhere');
+  assert.deepEqual([wished.state, wished.why.startsWith('You asked for this.')], ['Better', true], 'a clause they wanted gone is no loss');
+  assert.deepEqual(offerChanges(first, { ...second, promised: [{ promise: 'The rest of the offer stays the same', state: 'missing', note: 'x' }] }).filter(({ what }) => /rest/.test(what)), [], 'that is no promise');
   assert.equal(changes[1].why, '28 January. It was 25 January, so that is 3 days later.');
   assert.equal(offerChanges(second, first).find(({ what }) => what === 'Fixed pay, a year').state, 'Worse');
   assert.deepEqual(offerChanges(second, second).filter(({ state }) => state !== 'Still missing'), [], 'the same version changes nothing');

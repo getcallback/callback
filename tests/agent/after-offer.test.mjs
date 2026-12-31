@@ -78,6 +78,28 @@ test('what the company they signed with writes comes before resigning, and befor
   assert.deepEqual([top().next.title, top().waiting[0].title.split(' by ')[0], others()], ['Brindle wrote to you.', 'Resign from Kitebird Labs', false], 'it can take the job back, and nobody waits for an answer they gave');
 });
 
+test('after they signed, another company gets its goodbye before a yes to its invitation, and nobody hears a no while a check is open', () => {
+  person({ days: 30 });
+  on('2027-01-06');
+  tracker([1, 'Brindle', 'Hired'], [2, 'Paperlantern', 'Responded'], [3, 'Oakline Health', 'Interview']);
+  offer('1', 'Brindle', { start_on: '2027-04-01' });
+  const invites = (more = {}) => ({ at: '2027-01-06T04:31:00Z', logged: 0, kept: null, kind: 'interview', text: 'Can you talk on Monday?', interview: { on: '2027-01-11', at: '15:00' }, asks: [], facts: [], ...more });
+  saveKit('2', { company: 'Paperlantern', title: 'AI Engineer', replies: [invites()] }, root);
+  saveKit('3', { company: 'Oakline Health', title: 'AI Engineer', interview_on: '2027-01-12' }, root);
+  const one = (company) => list().find((entry) => entry.company === company);
+  const [seen, met] = [one('Paperlantern'), one('Oakline Health')];
+  assert.deepEqual([seen.next, seen.aside, seen.wrote, seen.message.purpose, met.next], ['Tell them you are no longer applying', true, false, 'withdraw', 'Decide if you still go']);
+  assert.ok(![top().next, ...top().waiting].some(({ title }) => title === 'Paperlantern wrote to you.'), 'Today does not send them to the invitation either');
+  for (const [other, why] of [[{ kind: 'offer' }, 'an offer can be the better one'], [{ kind: 'rejection' }, 'they said no first'], [{ scam: true }, 'nobody writes to a fraud']]) { saveKit('2', { replies: [invites(other)] }, root); assert.equal(one('Paperlantern').aside, undefined, why); }
+
+  saveKit('1', { offer: { at: '2027-01-04T09:00:00Z', text: 'This offer is subject to a satisfactory background verification.', promised: [], package: { ...PACKAGE, start_on: '2027-04-01' } } }, root);
+  saveKit('2', { replies: [invites()] }, root);
+  assert.deepEqual([top().next.title, one('Paperlantern').next, one('Oakline Health').checking], ['Ask Brindle about the check.', 'See what they wrote', true], 'the job can still fall through');
+  assert.equal(openQuestions({ applications: list(), jobs: [] }, root).some(({ kind }) => kind === 'others'), false, 'and I do not offer to write goodbyes yet');
+  saveSettle('1', { checked_on: '2027-01-06' }, root);
+  assert.deepEqual([one('Paperlantern').next, openQuestions({ applications: list(), jobs: [] }, root).some(({ kind }) => kind === 'others')], ['Tell them you are no longer applying', true]);
+});
+
 test('two offers at once: what I sent, who waits, and the no to the second one', () => {
   person({ days: 30 });
   on('2027-01-06');

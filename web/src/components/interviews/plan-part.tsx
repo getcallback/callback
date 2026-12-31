@@ -10,10 +10,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Takes } from "@/components/ui/takes";
 import { dayWords, midSentence } from "@/lib/interviews/words.mjs";
 import { useDraft } from "@/lib/use-draft";
-import type { PastRow, Plan, Planned, Round, RoundId } from "@/lib/interviews/types";
+import type { OtherDate, PastRow, Plan, Planned, Round, RoundId } from "@/lib/interviews/types";
 import { today } from "@/components/applications/band";
 import { Stopped } from "./feedback";
-import { Part } from "./pane";
+import { FoldRow, Part } from "./pane";
 import { useSession } from "./use-session";
 
 export type Wish = Pick<Planned, "date" | "round" | "hours" | "notes" | "auto">;
@@ -59,7 +59,7 @@ export function PlanForm({ n, before, day, rounds, next, onPlan, onCancel }: { n
 }
 
 /** `enough`: they have practised, and the rest of today is for resting. `fold`: the days before it are nearly over, so it is one press away. `onMade`: I have written the days, so the page knows what to start with. */
-export function PlanPart({ heading, initial, past, enough, fold, onStart, onPlan, onMade, onChange }: { heading: React.Ref<HTMLHeadingElement>; initial: Planned; past: PastRow[]; enough: boolean; fold: boolean; onStart: (round: RoundId) => Promise<void>; onPlan: (wish: Wish) => Promise<string | null>; onMade: (plan: Planned) => void; onChange: () => void }) {
+export function PlanPart({ heading, initial, past, others, enough, fold, onStart, onPlan, onMade, onChange }: { heading: React.Ref<HTMLHeadingElement>; initial: Planned; past: PastRow[]; others: OtherDate[]; enough: boolean; fold: boolean; onStart: (round: RoundId) => Promise<void>; onPlan: (wish: Wish) => Promise<string | null>; onMade: (plan: Planned) => void; onChange: () => void }) {
   const { session, error, gone } = useSession(initial);
   useEffect(() => { if (session.plan && session.plan !== initial.plan && !session.working.plan) onMade(session); });
   const [problem, setProblem] = useState<string | null>(null);
@@ -74,21 +74,21 @@ export function PlanPart({ heading, initial, past, enough, fold, onStart, onPlan
       {(error ?? problem) && <Note kind="problem" title={(error ?? problem)!} className="mt-3" />}
       {working.plan && !gone && <div data-said data-wait className="mt-3"><p className="at-work text-quiet">Planning your days. <Takes seconds={30} /> It continues if you leave.</p><div className="mt-4 space-y-3"><Skeleton className="h-6 w-full" /><Skeleton className="h-6 w-4/5" /><Skeleton className="h-6 w-3/5" /></div></div>}
       {problems.plan && !working.plan && <div className="mt-3"><Stopped problem={problems.plan} what="I could not finish the plan." safe="" onRetry={async () => setProblem(await onPlan({ date, round, hours, notes, auto }))} /></div>}
-      {plan && !working.plan && <Days plan={plan} past={past} enough={enough} onStart={onStart} />}
+      {plan && !working.plan && <Days plan={plan} past={past} others={others} enough={enough} onStart={onStart} />}
     </Part>
   );
 }
 
-function Days({ plan, past, enough, onStart }: { plan: Plan; past: PastRow[]; enough: boolean; onStart: (round: RoundId) => Promise<void> }) {
+/** The first day is open, and the ones after it are one press away: today is all they have to think about. */
+function Days({ plan, past, others, enough, onStart }: { plan: Plan; past: PastRow[]; others: OtherDate[]; enough: boolean; onStart: (round: RoundId) => Promise<void> }) {
   const now = today();
   return (
-    <ol role="list" className="rows">
-      {plan.days.filter((day) => (enough ? day.date > now : day.date >= now)).map((day) => (
-        <li key={day.date} className="grid items-baseline gap-x-6 gap-y-1 @sentence:grid-cols-dates">
-          <p className={`text-sm ${day.date === now ? "font-semibold" : ""}`}>{dayWords(day.date)}</p>
-          <div>
-            <p className="font-semibold">{day.focus}</p>
-            <ul role="list" className="mt-1 space-y-1 text-sm">
+    <ol role="list" className="mt-1 divide-y divide-line">
+      {plan.days.filter((day) => (enough ? day.date > now : day.date >= now)).map((day, at) => (
+        <li key={day.date}>
+          <FoldRow open={!at && !enough} title={<><span className="font-semibold">{dayWords(day.date)}.</span> {day.focus}</>}>
+            {others.filter(({ date }) => date === day.date).map(({ what }) => <p key={what} className="mb-3 text-sm font-medium">{what}</p>)}
+            <ul role="list" className="space-y-1 text-sm">
               {day.tasks.map((task) => (
                 <li key={task.do} className="flex items-baseline gap-3">
                   <span className="w-14 shrink-0 text-quiet">{task.minutes} min</span>
@@ -97,7 +97,7 @@ function Days({ plan, past, enough, onStart }: { plan: Plan; past: PastRow[]; en
                 </li>
               ))}
             </ul>
-          </div>
+          </FoldRow>
         </li>
       ))}
     </ol>

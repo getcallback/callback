@@ -25,7 +25,7 @@ test('the alert is one sentence, about the most urgent thing', () => {
   const interview = { kind: 'interview', title: "You are interviewing with Sol." };
   const quiet = { kind: 'quiet', title: 'Nothing needs you today.' };
   assert.equal(alertText({ next: interview, ready }), interview.title);
-  assert.equal(alertText({ next: { kind: 'ready', title: 'Lumen is ready.' }, ready, newJobs }), '2 new jobs are ready for you to send, starting with Orbit.');
+  assert.equal(alertText({ next: { kind: 'ready', title: 'Lumen is ready.' }, ready, newJobs }), '2 applications are ready for you to send, starting with Orbit.');
   assert.equal(alertText({ next: quiet, newJobs }), 'One new job is worth your time: Sol.');
   assert.equal(alertText({ next: { kind: 'ready', title: 'Lumen closes tomorrow.', closing: 'Closes tomorrow' } }), 'Lumen closes tomorrow.');
   const waiting = [{ kind: 'ready', title: 'Kite closes on Friday.', closing: 'Closes on Friday' }, { kind: 'ready', title: 'Lumen closes today.', closing: 'Closes today' }];
@@ -396,9 +396,9 @@ test('what has its day today is said before the search starts, and it is the onl
   const before = { at: `${day(-1)}T07:00:00Z`, looked_at: `${day(-1)}T07:00:00Z`, problems: [], said: [] };
   const told = path.join(root, 'data', 'told.json');
   const anew = (last) => { rmSync(told, { force: true }); writeFileSync(file, JSON.stringify(last)); };
-  const run = async (searching = () => {}) => {
+  const run = async (searching = () => {}, start = () => rmSync(path.join(root, 'data', 'work'), { recursive: true, force: true })) => {
     const heard = [];
-    await morning(root, { start: () => rmSync(path.join(root, 'data', 'work'), { recursive: true, force: true }), ask: async () => ({ habits: [], limits: [] }), alert: async (text) => { heard.push(text); }, look: async () => {
+    await morning(root, { everyMs: 1, start, ask: async () => ({ habits: [], limits: [] }), alert: async (text) => { heard.push(text); }, look: async () => {
       heard.push('search');
       searching();
       return { looked: true };
@@ -430,6 +430,17 @@ test('what has its day today is said before the search starts, and it is the onl
   anew(before);
   const find = () => appendFileSync(path.join(root, 'data', 'job-reads.jsonl'), `${JSON.stringify({ id: jobId('https://jobs.example.com/1'), url: 'https://jobs.example.com/1', company: 'Harbourline', title: 'AI Engineer', at: new Date().toISOString(), state: 'read', score: 4.4, trust: { verdict: 'verified', reasons: [] }, read: { company: 'Harbourline', title: 'AI Engineer', workplace: 'remote' } })}\n`);
   assert.deepEqual(await run(find), ['search', 'One new job is worth your time: Harbourline.'], 'with nothing said early, new jobs are still said');
+
+  const url = 'https://careers.moonquay.com/jobs/1';
+  savePost(jobId(url), 'Build a search box.', root);
+  appendFileSync(path.join(root, 'data', 'job-reads.jsonl'), `${JSON.stringify({ id: jobId(url), url, posted: day(-1), company: 'Moonquay', title: 'AI Engineer', at: `${day(-1)}T18:00:00Z`, state: 'read', score: 4.4, trust: { verdict: 'verified', reasons: [] }, read: { company: 'Moonquay', title: 'AI Engineer', workplace: 'remote' } })}\n`);
+  anew(before);
+  const write = () => {
+    rmSync(path.join(root, 'data', 'work'), { recursive: true, force: true });
+    saveKit('3', { company: 'Moonquay', title: 'AI Engineer', job_id: jobId(url), url, evaluation: { score: 4.4, decision: 'Apply' }, cv: {}, letter: 'Dear team' }, root);
+    writeFileSync(path.join(root, 'data', 'applications.md'), `| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n| 3 | ${day(0)} | Moonquay | AI Engineer | 4.4/5 | Evaluated | x | [003](reports/003-m.md) | | ${url} |\n`);
+  };
+  assert.deepEqual(await run(undefined, write), ['search', 'One application is ready for you to send: Moonquay.'], 'a job I read yesterday and wrote for this morning is news too');
 });
 
 test('nothing new is written by itself on top of six that wait to be sent, or while they are away', async (t) => {

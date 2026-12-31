@@ -94,7 +94,14 @@ const Unread = ({ door }: { door: Door }) => <Note title="I could not read the j
 /** What went wrong, what comes next, and the one button that gets me going again. When Claude is away I go on by myself, and the button is the way back to it. */
 function Stopped({ stopped: { message, limit, final }, again, children }: { stopped: NonNullable<Look["stopped"]>; again: [kind: string, subject: string, label: string]; children: React.ReactNode }) {
   const [problem, setProblem] = useState<string | null>(null);
-  return <Note kind={limit ? "plain" : "problem"} title={problem ?? message} className="mt-6" action={limit ? <SwitchAccount /> : !final && <Button size="sm" onClick={async () => setProblem(await askAgent(...again))}>Try again</Button>}>{children}</Note>;
+  const retry = async () => setProblem(await askAgent(...again));
+  // They pressed "Try again" on Today, so nothing here asks for it a second time.
+  useEffect(() => {
+    if (location.hash !== "#again") return;
+    history.replaceState(history.state, "", location.pathname + location.search);
+    if (!limit && !final) void retry();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return <Note kind={limit ? "plain" : "problem"} title={problem ?? message} className="mt-6" action={limit ? <SwitchAccount /> : !final && <Button size="sm" onClick={retry}>Try again</Button>}>{children}</Note>;
 }
 
 function Working({ look }: { look: Look }) {
@@ -127,7 +134,7 @@ function Working({ look }: { look: Look }) {
 function Job({ first, look, wider, asked, act, onNo }: { first: First; look: Look; /** The button that looks in more places, when I can count what it brings. */ wider: React.ReactNode; asked: boolean; act: Act; onNo: () => Promise<string | null> }) {
   const { read, good: looked } = look;
   const looking = useLooking();
-  const { id, form, next, ready, close, unfinished, n, company, title, place, pay, permit, why, worry, url, study, cv, letter, weak, doing, stopped, others } = first;
+  const { id, form, next, wanted, ready, close, unfinished, n, company, title, place, pay, permit, why, worry, url, study, cv, letter, weak, doing, stopped, others } = first;
   const good = ready || unfinished;
   /** The job came while they were writing an answer about their work. */
   const [writing, setWriting] = useState(false);
@@ -173,7 +180,7 @@ function Job({ first, look, wider, asked, act, onNo }: { first: First; look: Loo
   );
   return (
     <div className="moment">
-      <p className="text-pretty text-quiet">{done && !doing && !halted && (weak ? "Your first application is written, and it needs a little more from you. " : "Your first application is ready. ")}{asked ? "This is the job you asked for." : close ? `I read ${some(read, "post", "posts")}. None is a clear yes, and this one comes closest. I go on looking.` : `I read ${some(read, "post", "posts")}, and ${next ? "this one comes next" : "I would start with this one"}.`}</p>
+      <p className="text-pretty text-quiet">{done && !doing && !halted && (weak ? "Your first application is written, and it needs a little more from you. " : "Your first application is ready. ")}{asked ? "This is the job you asked for." : close ? `I read ${some(read, "post", "posts")}. None is a clear yes, and this one comes closest. I go on looking.` : `I read ${some(read, "post", "posts")}, and ${next ? "this one comes next" : wanted ? "you said that you want this one" : "I would start with this one"}.`}</p>
       <div className="mt-6 flex items-start gap-4">
         <Tile name={company} className="mt-1 size-11 rounded-xl text-lg @reading:size-14 @reading:rounded-2xl @reading:text-2xl" />
         <div className="min-w-0">
@@ -211,8 +218,8 @@ function Papers({ first: { n, company, cv, letter, letter_unasked: unasked, answ
   const read = (part: string, say = "Read it") => <Link href={`/applications/${n}${part}`} className="link">{say}</Link>;
   const parts = [
     { done: Boolean(cv), words: cv ? <>{unnamed(`Your CV, written for ${company}.`)} {read("/cv")}</> : doing ? "Writing your CV for this job" : "Your CV for this job, not written yet" },
-    { done: letter, words: unasked ? "No letter, because their form has no place for one" : letter ? <>A letter. {read("#letter")}</> : doing ? "Writing a letter" : "A letter, not written yet" },
-    { done: letter && yours > 0 ? null : letter, words: answers ? <>{[answers > yours && `${some(answers - yours, "answer", "answers")} for the form`, yours > 0 && `${some(yours, "question", "questions")} only you can answer`].filter(Boolean).join(", and ")}. {read("#answers", `${yours ? "Answer" : "Read"} ${(yours || answers) === 1 ? "it" : "them"}`)}</> : letter ? "No questions on the form that need an answer from me" : doing ? "Writing the answers for the form" : "The answers for the form, not written yet" },
+    { done: unasked ? null : letter, words: unasked ? "No letter, because their form has no place for one" : letter ? <>A letter. {read("#letter")}</> : doing ? "Writing a letter" : "A letter, not written yet" },
+    { done: letter && yours > 0 ? null : letter, words: answers ? <>{[answers > yours && `${some(answers - yours, "answer", "answers")} for the form`, yours > 0 && `${some(yours, "question", "questions")} only you can answer. I ask ${yours === 1 ? "it" : "them"} when you open the form`].filter(Boolean).join(", and ")}. {read("#answers", `${yours ? "Answer" : "Read"} ${(yours || answers) === 1 ? "it" : "them"}${yours ? " now" : ""}`)}</> : letter ? "No questions on the form that need an answer from me" : doing ? "Writing the answers for the form" : "The answers for the form, not written yet" },
   ];
   return (
     <section aria-labelledby="papers">

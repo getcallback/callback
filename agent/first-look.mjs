@@ -39,7 +39,7 @@ import { scanList } from './sources.mjs';
 import { plus } from './timeline.mjs';
 import { named } from './why-here.mjs';
 import { followPlaces, lookingFor, passedOver } from './wishes.mjs';
-import { addWork, limitIn, listWork, startWorker, workId } from './work.mjs';
+import { addWork, limitIn, listWork, removeWork, startWorker, workId } from './work.mjs';
 import { waitWords } from '../web/src/lib/when-back.mjs';
 import { placeName, yearsAsked } from '../web/src/lib/you/start.mjs';
 
@@ -304,18 +304,20 @@ export function unlike(jobs, facts) {
 
 const capital = (words) => words[0].toUpperCase() + words.slice(1);
 /** What may put them off, in their voice, from what is true of this job: one of each sort, then the work, and the company itself last. */
-export function reasonsAgainst(job) {
+export function reasonsAgainst(job, years = null) {
   const traits = [...new Map(traitsOf(job).toReversed().map((trait) => [trait.id.split('-')[0], trait])).values()].toReversed(); // of "5 days", "4 or more" and "3 or more", the first
   const words = ({ said, company }) => (company ? 'Not this company' : said.startsWith('with ') ? capital(said.slice(5)) : said.startsWith('in ') ? `Not ${said}` : `No ${said.slice(3)}`);
   // Most employers are product companies, so a no to all of them is never what one job tells me.
   const own = (theirs) => traits.filter(({ id, company }) => id !== 'product_company' && Boolean(company) === theirs).map(words);
-  return [...own(false), 'Not this kind of work', ...own(true)].slice(0, 3);
+  const asks = job.read.min_years ?? null;
+  const level = years === null || asks === null ? null : years - asks >= 2 ? 'Too junior for me' : asks > years ? 'Too senior for me' : null;
+  return [...(level ? [level] : []), ...own(false), 'Not this kind of work', ...own(true)].slice(0, 3);
 }
 /** One post, as the page and the meeting keep it. A title that gives orders to an AI is no words for their notes. */
-function rowOf(job) {
+function rowOf(job, theirYears = null) {
   const kind = /^(?:other|unclear)$/.test(job.read.employer_type) ? '' : job.read.employer_type.replaceAll('_', ' ').replace(/^ai /, 'AI ');
   const years = job.read.min_years && yearsAsked(job.read.min_years);
-  return { id: job.id, ids: job.ids, url: job.url, urls: job.listings, own: job.own, company: job.company, title: job.title, about: [job.place, kind, years].filter(Boolean).join(', '), reasons: reasonsAgainst(job), words: factsLine([`${job.title} at ${whoHires(job.company)}`, kind, job.place].filter(Boolean), ', ').replaceAll('"', "'") };
+  return { id: job.id, ids: job.ids, url: job.url, urls: job.listings, own: job.own, company: job.company, title: job.title, about: [job.place, kind, years].filter(Boolean).join(', '), reasons: reasonsAgainst(job, theirYears), words: factsLine([`${job.title} at ${whoHires(job.company)}`, kind, job.place].filter(Boolean), ', ').replaceAll('"', "'") };
 }
 const canShow = (job) => job.read && job.trust.verdict === 'verified';
 /** The posts for the last page, with what they said of them. None that asks for far more years than they have, none while there are too few, and none once the meeting is over. */
@@ -324,12 +326,12 @@ function postsFor(m, jobs) {
   const said = m.posts ?? {};
   const facts = factsOf(m);
   const inReach = ({ read }) => facts.years === null || (read.min_years ?? 0) <= facts.years + STRETCH_YEARS_OVER;
-  const rows = [...Object.values(said), ...unlike(jobs.filter((job) => canShow(job) && inReach(job) && !Object.values(said).some(({ ids }) => ids.some((id) => job.ids.includes(id)))), facts).map(rowOf)].slice(0, POSTS);
+  const rows = [...Object.values(said), ...unlike(jobs.filter((job) => canShow(job) && inReach(job) && !Object.values(said).some(({ ids }) => ids.some((id) => job.ids.includes(id)))), facts).map((job) => rowOf(job, facts.years))].slice(0, POSTS);
   return rows.length < ENOUGH_POSTS ? [] : rows.map(({ id, url, company, title, about, reasons, want = null, why = '' }) => ({ id, url, company, title, about, reasons, want, why }));
 }
 /** "I want this", "Not for me" with the reason, or neither any more. It stays with the meeting until they agree to all of it. */
 export async function sayPost({ id, want = null, why = '' }, root = getCallbackRoot()) {
-  const job = loadMeeting(root).posts?.[id] ?? ranked(lookDir(root)).filter((one) => canShow(one) && one.ids.includes(id)).map(rowOf)[0];
+  const job = loadMeeting(root).posts?.[id] ?? ranked(lookDir(root)).filter((one) => canShow(one) && one.ids.includes(id)).map((one) => rowOf(one))[0];
   if (!job) throw new Error('I do not have that job any more. The next ones are on your list when we are done here.');
   await change((m) => ({ posts: { ...m.posts, [id]: want === null ? undefined : { ...job, want, why: want ? '' : why.replace(/\s+/g, ' ').trim().slice(0, LINE), on: localToday() } } }), root);
 }
@@ -431,6 +433,7 @@ export function toTry(root, years) {
 export async function firstJob(step = () => {}, root = getCallbackRoot(), parts = {}) {
   try {
     await look(step, root, parts);
+    for (const { id, kind, status } of listWork(root)) if (kind === 'look' && status === 'failed') removeWork(id, root); // done now, so Today has nothing to say about it
     const { years } = factsOf(loadMeeting(root));
     if (!readJson(progressFile(root))?.carried) {
       await readTheirs(root, step, parts.add); // one they gave me after I had looked
@@ -507,6 +510,9 @@ export function viewLook(root = getCallbackRoot()) {
   const good = jobs.filter(canBeFirst);
   // Counted after the good ones: another post can come in between.
   const read = [...loadReads(now.carried ? root : lookDir(root)).values()].filter(({ state }) => state === 'read').length;
-  const best = good.slice(0, 3).map(({ company, title }) => ({ company, title }));
+  // What they said on the last page counts at once: the ones they want first, and none they refused.
+  const said = Object.values(loadMeeting(root)?.posts ?? {}).filter(Boolean);
+  const theySaid = ({ ids }) => said.find((post) => post.ids?.some((id) => ids.includes(id)))?.want ?? null;
+  const best = [...good.filter((job) => theySaid(job)), ...good.filter((job) => theySaid(job) === null)].slice(0, 3).map(({ company, title }) => ({ company, title }));
   return { stage: now.stage, best, found: now.found ?? 0, missed: now.missed ?? false, chosen: now.chosen ?? 0, read, good: now.good ?? good.length, boards: now.boards ?? null, now: now.now?.at(-1) ?? null, quiet: Math.max(0, Math.round((Date.now() - statSync(progressFile(root)).mtimeMs) / 1000)), posts: postsFor(loadMeeting(root), jobs), preparing, stopped };
 }

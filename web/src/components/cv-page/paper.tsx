@@ -993,7 +993,7 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
   return (
     <>
       <style>{printed(cv.page_format ?? "a4", sheet.width, fit?.height ?? sheet.height)}</style>
-      <header className="flex flex-wrap items-center gap-x-3 border-b border-line px-3 py-2 @max-sentence/page:pb-1 @reading/page:px-5 low:py-1">
+      <header className="flex flex-wrap @reading/page:flex-nowrap items-center gap-x-3 border-b border-line px-3 py-2 @max-sentence/page:pb-1 @reading/page:px-5 low:py-1">
         {title}
         <Toolbar now={look} more={[...more, { name: zoom === "fit" ? "Zoom in" : "Zoom out", act: () => setZoom(zoom === "fit" ? 1 : "fit"), className: "@sentence/page:hidden" }]} canUndo={canUndo} canRedo={canRedo} canBullet={/^(?:experience|projects|more)\./.test(active ?? "")} hasSummary={onPage(cv, "summary")} canUp={those === undefined ? Boolean(place && place.at > 0) : Boolean(many?.up)} canDown={those === undefined ? Boolean(place && place.at < count - 1) : Boolean(many?.down)} canRemove={those !== undefined ? Boolean(those && !those.whole) : Boolean(item) && !(place?.list === "order" && orderOf(cv)[place.at] === "experience")} onUndo={onUndo} onRedo={onRedo} onFormat={act} onStep={step} onRemove={() => { if (those) removeThose(those); else if (item) remove(item); }} onAdd={add} off={off} onBack={bringBack} />
         {actions}

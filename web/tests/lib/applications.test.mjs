@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { GIVE_THEM } from "../../../agent/network.mjs";
 import { plus } from "../../../agent/timeline.mjs";
 import { cpuMs } from "../../../tests/helpers/cpu-ms.mjs";
-import { addressFor, addressIn, arranged, beforeApplying, callWords, clock, clockAt, doubtsOnce, grouped, hintUnder, leftUnsaid, namedIn, offerTurn, passedWords, pasteAt, pasteName, referenceNote, rowOf, senderIn, showRest, stillNew, toMove, toWhom, unnamed } from "../../src/lib/applications.mjs";
+import { addressFor, addressIn, arranged, asksTime, beforeApplying, callWords, clock, clockAt, doubtsOnce, grouped, hintUnder, leftUnsaid, namedIn, offerTurn, passedWords, pasteAt, pasteName, referenceNote, rowOf, senderIn, showRest, stillNew, toMove, toWhom, unnamed, whoComes } from "../../src/lib/applications.mjs";
 
 const entry = (over = {}) => ({ n: "1", job_id: "a1b2c3d4e5f6", company: "Lumen Labs", title: "AI Engineer", status: "Evaluated", stage: "ready", next: "Check it and apply", yours: true, score: 4.5, unanswered: 0, doubt: false, late: false, found: null, question: null, after: null, asked: null, wrote: false, owes: false, test: null, message: null, due: null, clash: null, closing: null, answer_by: null, interview_on: null, interview_at: null, ...over });
 const kit = { cv: {}, letter: "Hello", answers: [{}, {}, {}] };
@@ -12,6 +12,14 @@ const kit = { cv: {}, letter: "Hello", answers: [{}, {}, {}] };
 test("above a reply stands what it leaves out, and what they can do", () => {
   assert.equal(leftUnsaid(["what you earn now"]), "They also asked for what you earn now, and this reply does not say it. You keep your pay private. Add it yourself if you want them to know, or they may ask again.");
   assert.doesNotMatch(leftUnsaid(["the names of two references"]), /private/);
+});
+
+test("each person at a talk has their own role, and the times are not asked for a second time", () => {
+  assert.deepEqual(whoComes({ with: ["Mina Rao", "Tom Weir"], roles: ["Talent Partner"], does: [{ who: "Tom Weir", what: "leads the data team" }] }), [{ name: "Mina Rao", does: null }, { name: "Tom Weir", does: "leads the data team" }]);
+  assert.deepEqual(whoComes({ with: ["Mina Rao"], roles: ["Talent Partner"] }), [{ name: "Mina Rao", does: "Talent Partner" }]);
+  assert.deepEqual(whoComes({ with: ["Mina Rao", "Tom Weir"], roles: ["Talent Partner"] }).map(({ does }) => does), [null, null], "whose job that is, nobody said");
+  const times = [{ theirs: "Tuesday 5 January at 15:00" }, { theirs: "Thursday 7 January at 11:00" }];
+  assert.deepEqual(["Choose Tuesday 5 January at 15:00 or Thursday 7 January at 11:00", "Tell them which of these times works", "Pick a slot", "Tell them your notice period", "Send your CV by 5 January"].map((ask) => asksTime(ask, times)), [true, true, true, false, false]);
 });
 
 test("a time is written one way, from a clock or from a moment", () => {

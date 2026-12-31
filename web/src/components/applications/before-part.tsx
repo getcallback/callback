@@ -60,7 +60,7 @@ export function BeforePart({ application, kit, ready, mine, known, client, step,
     : asked?.when && !/^(none|doubt)$/.test(act) ? <>You wrote to {asked.name ?? "someone there"} {asked.when}. {asked.wait ? `Give them until ${asked.until} before you apply.` : "This job closes before they may answer, so apply now."}</>
     : inside?.known ? <>{youKnow(known)}. Some companies only count a referral that comes first.</>
     : known.length > 0 && !client && act === "prepare" ? <>{youKnow(known)}. <a href="#follow-up" className="link">Ask before you apply</a>, because some companies only count a referral that comes first.</>
-    : toWrite && !client && act === "form" ? <>{inside ? "First write to" : "Then write to"} {toWrite.name}{toWrite.role === "lead" ? ", who leads the team" : toWrite.role === "recruiter" ? ", who hires for them" : ""}. <a href="#note" className="link">Your message is ready</a>.</>
+    : toWrite && !client && act === "form" ? <>{inside ? "First write to" : "Then write to"} {toWrite.name}{toWrite.role === "lead" ? ", who leads the team" : toWrite.role === "recruiter" ? ", who may hire for this" : ""}. <a href="#note" className="link">Your message is ready</a>.</>
     : inside ? <>I write the note to {inside.name} when you ask.</> : null;
   return (
     <div className="panel bg-canvas">

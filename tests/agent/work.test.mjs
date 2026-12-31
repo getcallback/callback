@@ -211,6 +211,20 @@ test('work that ends the worker each time is left after three times, and says so
   assert.match(listWork(root)[0].error, /cut off in the middle of this 3 times/);
 });
 
+test('work that was cut off yesterday goes on this morning, and counts from new', async (t) => {
+  const root = scratch(t);
+  const { id } = addWork({ kind: 'find', subject: 'all' }, root);
+  const file = path.join(root, 'data', 'work', `${id}.json`);
+  const cutOff = (startedAt) => writeFileSync(file, JSON.stringify({ ...listWork(root)[0], status: 'running', startedAt, cut: 2 }));
+  cutOff(new Date(Date.now() - 86_400_000).toISOString());
+  let seen;
+  await runQueue(async (item) => { seen = item.cut; }, root, { idleMs: 1 });
+  assert.deepEqual([listWork(root)[0].status, seen], ['done', undefined]);
+  cutOff(new Date().toISOString());
+  await runQueue(async () => {}, root, { idleMs: 1 });
+  assert.equal(listWork(root)[0].status, 'failed', 'three times in one day still stop it');
+});
+
 test('when the work cannot be written down, nothing new begins, and the queue is let go only once the rest has ended', async (t) => {
   const root = scratch(t);
   for (const subject of ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']) addWork({ kind: 'cv', subject }, root);
@@ -647,6 +661,16 @@ test('signing puts away all that looks for jobs, also what is running, and takin
   assert.deepEqual(back.cv.input, { wish: 'Shorter' }, 'what they asked for meanwhile stays');
   wakeWork(root, { start: () => {} });
   assert.equal(listWork(root).length, 6, 'it comes back once');
+});
+
+test('a search that stopped halfway rests too once they signed, and what others wait for stays in sight', async (t) => {
+  const root = scratch(t);
+  for (const kind of ['prepare', 'reply']) addWork({ kind, subject: '7', input: { auto: true } }, root);
+  await runQueue(async () => { throw new Error('It stopped.'); }, root, { idleMs: 5 });
+  assert.equal(await restWork(root, { start: () => {} }), true);
+  assert.deepEqual(listWork(root).map(({ kind, status }) => [kind, status]), [['reply', 'failed']]);
+  wakeWork(root, { start: () => {} });
+  assert.deepEqual(listWork(root).filter(({ kind }) => kind === 'prepare').map(({ status, error }) => [status, Boolean(error)]), [['failed', true]], 'it is there again when they look for jobs again');
 });
 
 test('what they asked for in their own words comes back beside what they asked for since, however often it was put away', async (t) => {

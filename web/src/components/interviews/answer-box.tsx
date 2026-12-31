@@ -44,7 +44,7 @@ export function AnswerBox({ label, describedBy, placeholder, value, onChange, di
             onSend?.();
           }
         }}
-        className={cn("min-h-64 @max-reading:min-h-24", className)}
+        className={cn("field-sizing-content min-h-64 @max-reading:min-h-24", className)}
       />
       {children && <div className="mt-3 flex flex-wrap items-center gap-2">{children}<Speak dictation={dictation} more={Boolean(value.trim())} /></div>}
       {problem && <p role="alert" className="mt-3 text-sm font-medium text-problem">{problem}</p>}

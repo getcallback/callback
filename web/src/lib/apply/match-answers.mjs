@@ -439,6 +439,9 @@ export async function matchByMeaning({ questions, kit, profile, ask }) {
 /** The answers that still count once the form was read: an empty one only while the form asks for it. The pay goes by many names, and one figure settles them all. */
 export const stillAsked = (answers, questions) => answers.filter((a) => a.answer || questions.some((q) => questionKey(q.label) === questionKey(a.question) || q.matched === a.question || (!q.value && asksPay(q.label) && asksPay(a.question))));
 
+/** A page of their own on the web: "LinkedIn Profile", "Website", "Portfolio URL". */
+export const isOwnPage = (label) => /^(?:your |personal )?(?:linked ?in|git ?hub|twitter|x|web ?site|portfolio|blog|home ?page)(?: (?:profile|page|account))?(?: ?\(?(?:url|link)\)?)?$/i.test(plainLabel(label).trim());
+
 /** The open questions the agent can write an answer to: not the personal ones, and not one a prepared answer nearly fits. No real form has so many, and a page that asks thousands would use up their Claude plan. */
 export const unwritten = (questions) => questions.filter((q) => q.yours && !q.why && !q.by_hand && !q.value && (q.type !== "checkbox" || q.options.length)).slice(0, 80);
 

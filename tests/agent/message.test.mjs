@@ -17,6 +17,22 @@ const { hidePrivatePay, privatePay } = await import('../../agent/person.mjs');
 const { dayWords, plus } = await import('../../agent/timeline.mjs');
 const { everythingTold, knownOf } = await import('../../agent/told.mjs');
 
+test('the answer to an invitation asks what it leaves open, so that nothing has to be written a second time', async () => {
+  const on = plus(localToday(), 5);
+  const choice = { on, at: '15:00', times: [], with: [], to_ask: ['Which two projects do you want to hear about?', 'May I look things up?', 'A third?'] };
+  const answer = async (body, interview = choice) => {
+    let heard;
+    await writeMessage({ job: { company: 'Sol', title: 'AI Engineer', replies: [], choice: interview }, purpose: 'reply', channel: 'Email', received: 'Can we talk?', ask: async ({ prompt, check }) => { heard = [prompt, check({ subject: 'x', body }), check({ subject: 'x', body }, 1)]; return { subject: 'x', body, left_out: [] }; } });
+    return heard;
+  };
+  const [prompt, wrong, again] = await answer('Hello,\n\nThat day suits me.');
+  assert.match(prompt, /leaves open[^\n]+Which two projects do you want to hear about\? May I look things up\?\n/, 'two at most');
+  assert.match(wrong, /does not ask what the engineer has to know/);
+  assert.equal(again, null, 'asked for once: this conversation can answer it already');
+  assert.equal((await answer('Hello,\n\nThat day suits me. Which two projects do you want to hear about?'))[1], null);
+  assert.doesNotMatch((await answer('Hello,\n\nCould we find another time, such as [your times]?', { ...choice, on: null, none: true, times: [{ on, at: '15:00', theirs: 'x' }] }))[0], /leaves open/, 'first there has to be a time');
+});
+
 test('a note asking for news knows what happened, and never has a gap in it', async () => {
   const job = { company: 'Sol', title: 'AI Engineer', interview_on: '2026-01-05', interview: { round_name: 'Technical round', with: ['Mina Rao'] }, hear_by: '2026-01-09' };
   const asked = async (purpose, body) => {

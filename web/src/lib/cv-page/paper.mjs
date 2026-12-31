@@ -1,6 +1,6 @@
 // The CV as the browser draws it, so typing shows at once what will print. build-cv-html.mjs and generate-pdf.mjs are the real renderer, and web/tests/lib/cv-page.test.mjs holds this copy to their output.
 
-import { OTHER_DASH, elsewhere, shortPlace, siteText, withBars, withCodes } from "./one-row.mjs";
+import { OTHER_DASH, placed, shortPlace, siteText, withBars, withCodes } from "./one-row.mjs";
 
 /** Sheet sizes in CSS px, 96 to the inch. */
 export const SHEETS = { a4: { width: (210 / 25.4) * 96, height: (297 / 25.4) * 96 }, letter: { width: 816, height: 1056 } };
@@ -220,7 +220,6 @@ export const usualName = (key) => SECTION_NAMES[key] ?? "";
 
 /** Everything inside the template's <body>. @param {import("./types").Cv} cv */
 export function paperHtml(cv) {
-  const placed = (one) => (one.location ? { ...one, location: elsewhere(one.location, cv.candidate.location) } : one);
   const section = (key, body, name = cv.sections?.[key] ?? SECTION_NAMES[key], path = `sections.${key}`, at = "") => `<div class="section"${at}>
     <div class="section-title"${line(path)}>${toHtml(name)}</div>
     ${body}
@@ -230,7 +229,7 @@ export function paperHtml(cv) {
     const at = item(`order.${order.indexOf(key)}`);
     const own = cv.more?.findIndex(({ id }) => id === key) ?? -1;
     if (own >= 0) return section(key, `<ul class="own">\n    ${cv.more[own].lines.map((words, n) => `<li${item(`more.${own}.lines.${n}`)}${line(`more.${own}.lines.${n}`)}>${toHtml(words)}</li>`).join("\n    ")}\n    </ul>`, cv.more[own].name, `more.${own}.name`, at);
-    const body = cv[key].map((entry, n) => LISTS[key](placed(entry), `${key}.${n}`)).join("\n  ");
+    const body = placed(cv[key], cv.candidate.location).map((entry, n) => LISTS[key](entry, `${key}.${n}`)).join("\n  ");
     return section(key, key === "skills" ? `<div class="skills-grid">\n${body}\n  </div>` : body, undefined, undefined, at);
   });
   return `<div class="page">

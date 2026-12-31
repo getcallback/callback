@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "@/lib/use-router";
 import { askAgent, useWorkItem } from "@/components/job-list/use-work";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { Fold } from "@/components/ui/fold";
 import { Note } from "@/components/ui/note";
@@ -14,14 +14,14 @@ import { chosen, unnamed } from "@/lib/applications.mjs";
 import { cn } from "@/lib/cn";
 import { dayWords, longDay, midSentence } from "@/lib/interviews/words.mjs";
 import { Band, send, today } from "./band";
-import { dayOff } from "@/lib/offers.mjs";
+import { beforeNotice, dayOff } from "@/lib/offers.mjs";
 import { Looking } from "@/components/today/looking";
 import { Copy } from "./words";
 
 type Save = (change: object) => Promise<boolean>;
 type Rule = Settling["careful"][number]["link"];
 
-const RuleLink = ({ link }: { link: Rule }) => link && <><a href={link.url} target="_blank" rel="noreferrer" className="link">{link.name}</a>{link.unread && <span className="text-quiet"> I could not open this page myself, so check it there.</span>}</>;
+const RuleLink = ({ link }: { link: Rule }) => link && <>{link.unread && <span className="text-quiet">Check this one yourself: </span>}<a href={link.url} target="_blank" rel="noreferrer" className="link">{link.name}</a></>;
 
 /** One date or number, asked for once and saved on its own. */
 function Ask({ label, hint, name, initial = "", type = "date", min, max, primary, focus, onSave }: { label: string; hint?: string; name: string; initial?: string; type?: "date" | "number"; min?: string | number; max?: string | number; primary?: boolean; /** They have just asked for it. */ focus?: boolean; onSave: (value: string) => Promise<boolean> }) {
@@ -88,7 +88,7 @@ export function Settle({ n, settling: s, dates }: { n: string; settling: Settlin
         {s.stage !== "start" && !s.off && <Plan n={n} s={s} />}
       </div>
       {!s.off && <Looking n={n} company={s.company} looking={s.looking} />}
-      {(s.checked || s.now) && <p className="text-sm text-quiet">{s.checked ? `I read these rules on ${longDay(s.checked)}. They are general and can change, and your contract comes first. For anything about money or law, ask a professional.` : `I do not know the rules for leaving a job ${s.country ? `in ${s.country}` : "where you live"}, so your contract comes first. Ask HR, or a labour lawyer, about notice and final pay.`}</p>}
+      {(s.checked || s.now) && <p className="text-sm text-quiet">{s.checked ? `I read these rules on ${longDay(s.checked)}${[...s.papers, ...s.careful].some(({ link }) => link?.unread) ? ", all but the ones that say “Check this one yourself”" : ""}. They are general and can change, and your contract comes first. For anything about money or law, ask a professional.` : `I do not know the rules for leaving a job ${s.country ? `in ${s.country}` : "where you live"}, so your contract comes first. Ask HR, or a labour lawyer, about notice and final pay.`}</p>}
     </div>
   );
 }
@@ -96,19 +96,20 @@ export function Settle({ n, settling: s, dates }: { n: string; settling: Settlin
 function Now({ s, save, onNoJob, children }: { s: Settling; save: Save; onNoJob: () => void; children: React.ReactNode }) {
   const { now, company, last_day: last, resign_by: by, start_on: start, gap } = s;
   const late = gap !== null && gap < 0;
+  const first = late ? beforeNotice(s, longDay) : null;
   const unpaid = gap !== null && gap > 6 ? `${gap} days lie between the two jobs, most likely without pay.` : "";
   const [telling, setTelling] = useState(false);
   const resigned = <Ask name="resigned" max={today()} label="I resigned on" initial={today()} primary={!late} focus onSave={(resigned_on) => save({ resigned_on })} />;
   const agreed = <Ask key={start} name="start" min={today()} label={unnamed(`Your new first day at ${company}`)} hint="Once they agree to it." onSave={(start_on) => save({ start_on })} />;
   if (s.stage === "resign") {
     return (
-      <Band title={late ? `Agree on a later start with ${company} first.` : s.visa ? `Resign from ${now!.company} once your visa is settled.` : s.check ? `Resign from ${now!.company} once the background check is done.` : by ? (by <= today() ? `Resign from ${now!.company} today.` : `Resign from ${now!.company} by ${longDay(by)}.`) : `Resign from ${now!.company} once both of you have signed.`} why={<>
-        {late ? `If you resign today, your last day is ${longDay(last!)}, and they want you on ${longDay(start!)}. Both letters are below.` : s.visa ? null : last && !by ? `If you resign today, your last day is ${longDay(last)}.` : start && by && s.check ? unnamed(`To start at ${company} on ${longDay(start)} after your full notice, you have to resign by ${longDay(by)}.`) : start && by ? unnamed(`That leaves time for your full notice before you start at ${company} on ${longDay(start)}.`) : null} {s.wait}{unpaid && !s.visa && ` If you resign today, ${unpaid}`}
+      <Band title={first ? first.title : s.visa ? `Resign from ${now!.company} once your visa is settled.` : s.check ? unnamed(`Ask ${company} about the check.`) : by ? (by <= today() ? `Resign from ${now!.company} today.` : `Resign from ${now!.company} by ${longDay(by)}.`) : `Resign from ${now!.company} once both of you have signed.`} why={<>
+        {first ? `${first.why} The letters to both are below.` : s.visa ? null : last && !by && !s.check ? `If you resign today, your last day is ${longDay(last)}.` : s.check ? null : start && by ? unnamed(`That leaves time for your full notice before you start at ${company} on ${longDay(start)}.`) : null} {s.wait}{unpaid && !s.visa && !s.check && ` If you resign today, ${unpaid}`}
       </>}>
         {late && agreed}
         {telling ? resigned : <div className="flex flex-wrap gap-2">
-          {s.check && !late && <Button onClick={() => save({ checked_on: today() })}>The check is done</Button>}
-          <Button variant={late || s.check ? "secondary" : "primary"} onClick={() => setTelling(true)}>{late ? "I have already resigned" : "I have resigned"}</Button>
+          {s.check && !late && <><a href="#check" className={buttonVariants()}>Read the note</a><Button variant="secondary" onClick={() => save({ checked_on: today() })}>The check is done</Button></>}
+          <Button variant={s.check && !late ? "ghost" : late ? "secondary" : "primary"} onClick={() => setTelling(true)}>{late ? "I have already resigned" : "I have resigned"}</Button>
         </div>}
         <div className="space-y-1">
           {children}
@@ -136,7 +137,7 @@ function Now({ s, save, onNoJob, children }: { s: Settling; save: Save; onNoJob:
 
 const Letter = ({ letter: { to, note, subject, body } }: { letter: Settling["letters"][number] }) => (
   <>
-    <p className="text-sm text-quiet">A draft for you to send. Fill in what is in brackets. {note}</p>
+    <p className="text-sm text-quiet">A draft for you to send.{/\[[^\]]+\]/.test(body) && " Fill in what is in brackets."} {note}</p>
     {subject && <p className="mt-4 text-sm"><span className="text-quiet">Subject </span>{subject}</p>}
     <p className="mt-3 whitespace-pre-line break-words">{body}</p>
     <Copy text={body} what={`the letter to ${to}`} />

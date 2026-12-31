@@ -1,7 +1,7 @@
 /** Today as a list of days, and what can wait until they have time. */
 import { dayWords, longDay } from "../../lib/interviews/words.mjs";
 
-/** Further ahead than this many days it is not for this week. It waits with what has no day at all, and still says its date. */
+/** Further ahead than this many days it is not for this week. It waits with what has no day at all, and still says its date. An offer never does: the day a company wants an answer is not one to find in a fold. */
 const DAYS_SHOWN = 7;
 
 /** @param {string} day @param {number} days */
@@ -12,12 +12,12 @@ const ROWS_SHOWN = 8;
 
 /**
  * What is for each day, the nearest first, each part with its rows in the order they came, and those with a day of their own before what only waits. `later`: what can wait.
- * @template {{ day?: string | null, about?: string }} Row `day` as agent/today.mjs gives it
+ * @template {{ day?: string | null, about?: string, kind?: string }} Row `day` as agent/today.mjs gives it
  * @param {Row[]} rows @param {string} today "2026-12-29" @param {boolean} [first] the one thing on top is for today as well
  */
 export function byDay(rows, today, first = false) {
   const end = plus(today, DAYS_SHOWN);
-  const near = rows.filter(({ day }) => day && (day === "now" || day < end));
+  const near = rows.filter(({ day, kind }) => day && (day === "now" || day < end || kind === "offer"));
   const now = new Date(`${today}T12:00`);
   /** @param {string} day */
   const names = (day) => (day === today ? { name: first ? "Also today" : "Today", date: null } : { name: day === plus(today, 1) ? "Tomorrow" : new Date(`${day}T12:00`).toLocaleDateString("en-GB", { weekday: "long" }), date: longDay(day, now) });

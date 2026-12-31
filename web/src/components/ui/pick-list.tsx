@@ -211,6 +211,22 @@ export function PickList<Row extends { id: string; name?: string; company?: stri
     if (now === document.body ? had.current && !had.current.isConnected : now?.matches("[data-row]") && list.current!.contains(now)) row.focus({ preventScroll: true });
   }, [chosenId]);
 
+  /** The next page of what is open, or the one before. */
+  const readOn = (way: 1 | -1) => {
+    const page = pane.current!.querySelector("article");
+    page?.scrollBy({ top: way * (page.clientHeight - OVERLAP), behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+  };
+  // After a press on plain text the keyboard is nowhere, and the window itself has nothing to scroll.
+  const pageKeys = useEffectEvent((event: KeyboardEvent) => {
+    if (!/^Page(?:Up|Down)$/.test(event.key) || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || !nowhere() || !isBeside()) return;
+    event.preventDefault();
+    readOn(event.key === "PageDown" ? 1 : -1);
+  });
+  useEffect(() => {
+    document.addEventListener("keydown", pageKeys);
+    return () => document.removeEventListener("keydown", pageKeys);
+  }, []);
+
   /** The row that was chosen when it was pressed, so letting it go does not choose it again. */
   const pressed = useRef<string | null>(null);
   const typed = useRef({ text: "", at: -Infinity });
@@ -224,8 +240,7 @@ export function PickList<Row extends { id: string; name?: string; company?: stri
     if (key === " " && !word) {
       if (!isBeside()) return; // the page is the list, and scrolls by itself
       event.preventDefault();
-      const page = pane.current!.querySelector("article");
-      return page?.scrollBy({ top: (event.shiftKey ? -1 : 1) * (page.clientHeight - OVERLAP), behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+      return readOn(event.shiftKey ? -1 : 1);
     }
     const letter = [...key].length === 1;
     if (letter) typed.current = { text: word + key, at: event.timeStamp };

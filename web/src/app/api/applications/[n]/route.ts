@@ -23,10 +23,10 @@ async function doubts(text: string, kit: Kit, before: Doubt[] = [], question = "
   }
 }
 
-/** Save what the user changed in the letter, one answer, a message not sent yet, or the day of the interview, or say that they wrote to `person`. `no_show`: nobody came to it, and `false` takes that back. `from`: the words their window started from. `swap`: bring back what was there before I wrote it again. `lever`: leave their other offer out of the reply. `did_first`: what came of the small thing they did before they wrote to somebody there, and null takes it back. */
+/** Save what the user changed in the letter, one answer, a message not sent yet, or the day of the interview, or say that they wrote to `person`. `no_show`: nobody came to it, and `false` takes that back. `goodbye`: they signed somewhere else and tell this company no, and `false` takes that back. `from`: the words their window started from. `swap`: bring back what was there before I wrote it again. `lever`: leave their other offer out of the reply. `did_first`: what came of the small thing they did before they wrote to somebody there, and null takes it back. */
 export async function PATCH(req: Request, { params }: { params: Promise<{ n: string }> }) {
   const { n } = await params;
-  const body = await readJsonObject<{ letter?: unknown; question?: unknown; answer?: unknown; interview_on?: unknown; interview_at?: unknown; no_show?: unknown; swap?: unknown; lever?: unknown; message?: unknown; body?: unknown; from?: unknown; person?: unknown; sent?: unknown; did_first?: unknown; promised?: unknown; done?: unknown }>(req);
+  const body = await readJsonObject<{ letter?: unknown; question?: unknown; answer?: unknown; interview_on?: unknown; interview_at?: unknown; no_show?: unknown; goodbye?: unknown; swap?: unknown; lever?: unknown; message?: unknown; body?: unknown; from?: unknown; person?: unknown; sent?: unknown; did_first?: unknown; promised?: unknown; done?: unknown }>(req);
   // All of it is here before the kit is read, so two windows that save at once are looked at one after the other.
   const [{ loadKit, saveKit, shareAnswer }, { keepEdit }, { markAgain }] = await Promise.all([kits(), habits(), agent<{ markAgain(n: string, root: string): unknown }>("untrue")]);
   if (/^\d{1,6}$/.test(n) && body?.interview_on !== undefined) {
@@ -35,6 +35,11 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ n: str
     const time = body.interview_at || null;
     if ((day !== null && (typeof day !== "string" || !isDay(day))) || (time !== null && !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(time))) || !(await readApplications()).some((entry) => entry.n === n)) return NextResponse.json({ error: "Give the day of the interview." }, { status: 400 });
     (await agent<{ setInterview(n: string, when: { date: string | null; time: string | null }, root: string): unknown }>("reply")).setInterview(n, { date: day, time: time as string | null }, callbackRoot());
+    return NextResponse.json({ ok: true });
+  }
+  if (/^\d{1,6}$/.test(n) && typeof body?.goodbye === "boolean") {
+    if (!(await readApplications()).some((entry) => entry.n === n)) return NextResponse.json({ error: "I do not have this application any more." }, { status: 404 });
+    saveKit(n, { out_since: body.goodbye ? new Date().toLocaleDateString("en-CA") : undefined }, callbackRoot());
     return NextResponse.json({ ok: true });
   }
   const kit = /^\d{1,6}$/.test(n) ? loadKit(n, callbackRoot()) : null;

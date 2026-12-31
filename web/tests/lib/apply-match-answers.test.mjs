@@ -2,7 +2,7 @@
 // Run from web/: node --test tests/lib/apply-match-answers.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { answeredBefore, copyList, fillValues, fitted, hasTheirName, matchByMeaning, matchFields, renewed, rightToWork, stillAsked, unwritten, withWritten } from "../../src/lib/apply/match-answers.mjs";
+import { answeredBefore, copyList, fillValues, fitted, hasTheirName, matchByMeaning, matchFields, renewed, rightToWork, stillAsked, unwritten, withWritten, isOwnPage } from "../../src/lib/apply/match-answers.mjs";
 import { phoneParts } from "../../src/lib/apply/phone.mjs";
 
 const profile = {
@@ -561,4 +561,9 @@ test("Nom beside Prénom(s) is the last name, and the 0 in brackets is no part o
   const q = match([field("Nom"), field("Prénom(s)")]);
   assert.deepEqual([q.Nom.value, q["Prénom(s)"].value], ["Test Person", "Ada"]);
   assert.deepEqual(phoneParts("+49 (0)171 1234567"), { code: "+49", rest: "171 1234567" });
+});
+
+test("an empty box for a page of theirs is told from a question", () => {
+  assert.deepEqual(["LinkedIn Profile", "Website", "Portfolio URL", "GitHub", "Personal website (URL)"].filter((label) => !isOwnPage(label)), []);
+  assert.deepEqual(["What did you build on GitHub?", "LinkedIn profile of your manager", "How did you hear about our website?", "X years of Python"].filter(isOwnPage), []);
 });

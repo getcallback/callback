@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { againstNow, apart, askAboutShares, askTime, dayOff, leftOut, noticeOf, notSalary, notYet, offerRows, sayNo, sayYes, weekAfter, onLeaving } from "../../src/lib/offers.mjs";
+import { againstNow, apart, askAboutShares, askedIn, askTime, dayOff, isToSign, leftOut, noticeOf, notSalary, notYet, offerRows, phoneWords, restIsSame, sayAloud, sayNo, sayYes, settledOnPhone, weekAfter, onLeaving } from "../../src/lib/offers.mjs";
 import { asMessage } from "../../src/lib/their-language.mjs";
 
 const figures = (over) => ({ currency: "INR", total: null, paid: 4e6, fixed: 4e6, variable: null, stock: null, whole: 4e6, sure: 4e6, unsure: 0, missing: 0, kept: [], month: null, variable_terms: null, once: [], stock_terms: null, start_on: null, answer_by: null, notice: null, probation: null, bond: null, place: null, leaving: null, terms: { compete: null, on_call: null, own_work: null }, ...over });
@@ -63,6 +63,42 @@ test("a yes names the first day only when their notice is over by then", () => {
   for (const [why, no] of [["too early", yes({ ...fine, resign_by: null, short_by: 30 })], ["resigning before they answer", yes({ ...fine, resign_by: "2027-01-05" })], ["a notice I do not know", yes(null)]]) assert.doesNotMatch(no, /April|\[/, why);
   assert.match(yes({ ...fine, resign_by: null, resigned: true }), /with 1 April/, "they have resigned, and are free by then");
   assert.doesNotMatch(yes(null, { keeps: true }), /April|sign|first day/);
+});
+
+/** What they said on a call, as agent/on-phone.mjs gives it. */
+const phone = { at: "2027-01-06T09:00:00Z", fixed: 4.4e6, figures: figures({ fixed: 4.4e6, month: { low: 285_000, high: 285_000 } }), also: [], terms: [
+  { id: "pay", what: "Fixed pay", says: "₹44 lakh a year", letter: "₹40 lakh" }, { id: "start", what: "First day", says: "Monday 8 March", letter: "Monday 1 March" }, { id: "office", what: "Days in the office", says: "3 a week", letter: null },
+] };
+
+test("a yes after a call says what was said there, and never yes to the letter as it is", () => {
+  const entry = { keeps: false, answer_by: "2027-01-12", offer: { figures: figures({ start_on: "2027-03-01" }), phone } };
+  const yes = sayYes(entry);
+  assert.match(yes, /I say yes to it with what you said on the phone: a fixed pay of ₹44 lakh a year, 3 days a week in the office,? and Monday 8 March as my first day\. Please send me the letter with this in it/);
+  assert.doesNotMatch(yes, /as you wrote it/);
+  assert.equal(sayYes(entry, "de"), null, "in a language I have no words for it in, I write none");
+  assert.match(phoneWords(phone), /^₹44 lakh fixed, about ₹2,85,000 a month$/);
+  const [month] = offerRows([{ n: "1", score: null, answer_by: null, offer: { not_written: [], figures: figures({ month: { low: 260_000, high: 260_000 } }), phone } }]).map(({ cells }) => cells[0].notes.join());
+  assert.match(month, /₹2,85,000 with what they said on the phone/, "and beside other offers it is not left out");
+  assert.deepEqual(["Fixed pay of ₹50 lakh", "The day you start", "No move to another city"].map((what) => settledOnPhone(phone)({ what })), [true, true, false]);
+});
+
+test("a letter that is the paper to sign is signed, and no other one is asked for", () => {
+  assert.deepEqual([isToSign("Please sign and return this letter by 6 January."), isToSign("We will send the contract soon.")], [true, false]);
+  const entry = { keeps: false, answer_by: null, offer: { figures: figures({}) } };
+  assert.match(sayYes(entry, "en", true), /I will sign the letter and send it back to you\.$/);
+  assert.match(sayYes(entry), /Please send me what I have to sign\.$/);
+});
+
+test("what to say on the phone comes from the reply: the pay, what they ask, and that they want it in writing", () => {
+  const reply = "Hi Rohan,\n\nThank you for the offer. I am looking for a fixed pay of ₹50 lakh. If that cannot move, which part can?\n\n1. Can the letter say that I work in Pune?\n2. Could you send me the updated letter?\n\nTara";
+  assert.deepEqual(sayAloud(reply), ["I am looking for a fixed pay of ₹50 lakh.", "If that cannot move, which part can?", "Can the letter say that I work in Pune?", "Could you put that in a new letter for me?"]);
+  assert.match(sayAloud(reply, phone)[0], /^On our last call you said a fixed pay of ₹44 lakh a year/, "after a call that is what counts");
+});
+
+test("what my reply leaves out is never what it asks, and that the rest stays the same is no promise", () => {
+  const reply = "Hi Rohan,\n\nCould my first day be 1 March?\n\nTara";
+  assert.deepEqual([askedIn({ what: "The start is close" }, reply), askedIn({ what: "What do I pay for each share?" }, reply)], [true, false]);
+  assert.deepEqual(["The rest of the offer stays the same", "Everything else is unchanged", "The rest is 2 days at home", "Two days at home"].map(restIsSame), [true, true, false, false]);
 });
 
 test("what the offer to stay changes is said beside what they have, and a pay they never told me is not made up", () => {

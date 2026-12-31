@@ -15,7 +15,7 @@ import { askClaude, claudeIsAway } from './claude.mjs';
 import { whoHires } from './companies.mjs';
 import { sameQuestion, toTest } from './exercise.mjs';
 import { asksLess, asThem, bannedPhrase, flat, guessedPronoun, historyLines, inventedNumber, inventedPay, inventedQuote, leakedPay, nameIn, problems, saysMore, saysNothing, sentences, withoutGaps, within } from './grounding.mjs';
-import { answerScore, change, freshTurn, listSessions, loadSession, loadStories, loadTarget, mark, practicePlan, ROUNDS, TO_CONFIRM, viewSession, withoutUnconfirmed } from './interview.mjs';
+import { answerScore, change, freshTurn, listSessions, loadSession, loadStories, loadTarget, mark, otherDates, practicePlan, ROUNDS, TO_CONFIRM, viewSession, withoutUnconfirmed } from './interview.mjs';
 import { cannotRun, checkCodeFeedback, checkProblem, checksFor, checkTested, CODE_FEEDBACK, CODE_QUESTION, graded, problemRules, proveTests, runTests, TESTED_FEEDBACK, TESTED_QUESTION, testResults, UNTESTED, withCode } from './interview-code.mjs';
 import { loadLibrary, reported, turnedDown } from './library.mjs';
 import { inHand } from './offer.mjs';
@@ -28,12 +28,12 @@ import { runCases, RUNS } from './run-code.mjs';
 import { list, shape } from './schema.mjs';
 import { workRights } from './sponsor.mjs';
 import { onlyTold, STORY, storyProblem, storyWords } from './story.mjs';
-import { COPIED, notBacked, spoken, suggested } from './suggest.mjs';
+import { COPIED, notBacked, saysLeftOut, spoken, suggested } from './suggest.mjs';
 import { knownOf, theirWords } from './told.mjs';
 import { problemOf, startWorker } from './work.mjs';
 import { aboutPay } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { byQuestion, restWords } from '../web/src/lib/interviews/words.mjs';
-import { inDigits, moneyIn, sayMoney } from '../web/src/lib/money.mjs';
+import { inDigits, moneyIn, namesPay, sayMoney } from '../web/src/lib/money.mjs';
 import { isDay } from '../web/src/lib/you/start.mjs';
 import { gapIn } from '../web/src/lib/their-language.mjs';
 
@@ -102,6 +102,7 @@ function aboutJob(target, session) {
     target.notes && `Earlier notes on this interview:\n${target.notes}`,
     r && `<research>\n${[facts(r.what_they_do?.filter(tellable)), facts(r.ai_work?.filter(tellable)), facts(r.interviews)].filter(Boolean).join('\n')}\n</research>`,
     target.ask_first.length && `What they still need to know about this job, for when they are asked if they have questions:\n${target.ask_first.map((one) => `- ${one}`).join('\n')}`,
+    target.told_pay && `They named their pay to this company already: ${target.told_pay}. It knows that figure, so nothing you write holds it back, waits to be asked for it, or asks for the budget first. What the private notes say about when to name it is over.`,
     target.letter && `<letter_with_their_application>\n${target.letter}\n</letter_with_their_application>`,
     target.post && `<post>\n${target.post.slice(0, 7000)}\n</post>`,
   ].filter(Boolean).join('\n\n');
@@ -296,14 +297,27 @@ const asksUnder = (words, onTheTable, { job }, root) => asksLess(words, job ? lo
 const PAY_TALK = 'This is a talk about money. An offer, a deadline or a market figure that they do not have is a mistake, whatever it wins, so never suggest one. Another offer that they do have is the best reason they can give, said without who made it. A good answer says one figure once, or a range that starts at it, with one reason, and stops. When a part cannot move, it asks which part can. It never gives the lowest they would take: that figure is in the private notes, and nothing they are to say aloud may hold it. A name does not say "he" or "she", so call the recruiter by name or "they".';
 
 /** Words that say nothing about them, so they may stand in any answer on that call. */
-const ANYONE_MAY_SAY = 'I would like the fixed pay to be this figure. My reason is one thing. If that part of the offer cannot move, which part can? Can you change it, and put it in the letter in writing?';
+const ANYONE_MAY_SAY = 'I would like the fixed pay to be this figure. My reason is one thing. If that part of the offer cannot move, which part can? Can you change it, and put it in the letter in writing? Your own post gives this range, and my figure lies inside it.';
 
 const theirs = (problem) => problem?.replace('not in the post', 'not in what they said') ?? null;
 
 const says = (answer) => answer?.sentences.map((x) => x.says).join(' ') ?? '';
 
-export function checkFeedback(data, { answer, forbidden }) {
-  return theirs(inventedQuote([data.quote], answer)) ?? bannedPhrase(says(data.stronger), forbidden);
+/** The places in feedback where words stand in quotation marks as theirs: `keep "…"`, `you said "…"`, `after "…"`. Words to say, and a question that may come, are marked in other ways. */
+const AS_THEIRS = /(\b(?:keep|cut|drop|replace|after|before|instead of|leave out|you (?:said|say|called|began|started|ended|stopped)|your (?:own )?(?:words?|sentences?|lines?))\b[^.!?:"“”]{0,30})["“]([^"“”]+)["”]/gi;
+const COACH = ['verdict', 'fix', 'quote_why', 'wrong', 'unbacked'];
+const notSaid = (quote, answer) => Boolean(inventedQuote(quote.split(/…|\.{3}/).map((part) => part.replace(/^[\s,.;:!?]+|[\s,.;:!?]+$/g, '')), answer));
+/** Feedback that quotes them with words they never said, without the marks around those. */
+const unquoted = (words, answer) => words && words.replace(AS_THEIRS, (all, lead, quote) => (notSaid(quote, answer) ? `${lead}${quote}` : all));
+/** An answer that opens by saying sorry, or with what they do not know. */
+const APOLOGY = /^(?:(?:um|hmm|well|so|okay|yes|no|honestly)[,.]? )*(?:unfortunately|i(?: am|'m) (?:sorry|afraid|not sure)|i (?:do not|don['’]t|did not|didn['’]t|cannot|can['’]t) (?:\w+ly )?(?:know|remember|recall)\b)|\bsorry\b|\bapolog/i;
+const opensSorry = (answer) => APOLOGY.test(answer?.sentences[0]?.says ?? '');
+
+export function checkFeedback(data, { answer, forbidden }, attempt = 0) {
+  return theirs(inventedQuote([data.quote], answer)) ?? bannedPhrase(says(data.stronger), forbidden) ?? (attempt < LAST_TRY ? problems(
+    ...COACH.flatMap((part) => [...(data[part] ?? '').matchAll(AS_THEIRS)]).filter(([, , quote]) => notSaid(quote, answer)).map(([, , quote]) => `"${quote}" stands in quotation marks as their words, and they did not say that. Copy their words exactly, or say it without the marks.`),
+    opensSorry(data.stronger) && `\`stronger\` begins with "${data.stronger.sentences[0].says}". Begin with what they do know, and say later where that ends.`,
+  ) : null);
 }
 
 const NOT_DONE = 'they have never done this, and better words would only be found out. Set `better` to null';
@@ -349,13 +363,28 @@ function checkReal(data, { told, date, sources, given: known, backed, own, job, 
     ?? problems(...(attempt < LAST_TRY ? data.questions.map(namesNerves) : []), ...(attempt ? [] : [...(data.thank_you ?? []).filter((point) => onlyTheirs(point, own) !== point).map((point) => `"${point}" in \`thank_you\` says something of them that they did not tell you, such as what the interviewer hoped to hear. Put what only they can say in square brackets.`), data.pay && !theirAsk(data.pay, told) && '`pay` must be one run of their own words from the notes, with only the figure that they asked for in it: not what they earn now, and not what the interviewer named. Null when there is none.', ...data.questions.map((q) => (q.better && q.build ? `"${q.question}" has both \`better\` and \`build\`. If ${NOT_DONE}.` : q.better && notBacked(q.better, { given: backed, question: q.question, job }))), storyProblem(data.new_story, known)]));
 }
 
-export function checkPlan(data, { from, to, minutes, sources, given: known, job }, attempt = 0) {
+const THEM = String.raw`(?:(?:the|their|your) )?(?:company|recruiter|talent partner|hiring manager|hr team`;
+/** A second message to the company, right after the answer to their invitation. */
+function writesThem(does, names) {
+  const them = `${THEM}${names.map((name) => `|${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`).join('')})(?![\\p{L}\\p{N}'’])`;
+  return new RegExp(`(?<!\\p{L})(?:(?:send|e-?mail|message|text|call|phone|(?:write|reply) to) ${them}|(?:send|(?:write|draft)(?! to)[^.]{0,30} (?:message|e-?mail|note))(?!\\p{L})[^.]{0,60} to ${them})|(?:^|[.!;:] )(?:then |first,? )?ask ${them}`, 'iu').test(does);
+}
+/** Advice to hold back a figure for their pay, or to ask for the budget before they name it. */
+const holdsBack = (says) => (aboutPay(says) || namesPay(says)) && /\bonly (?:if|when|once|after)\b|\bask(?:ing)?\b[^.]{0,30} first\b|\bfirst ask|\b(?:hold|keep)\b[^.]{0,30} back\b|\b(?:until|unless) (?:they|asked|pressed)\b|\b(?:do not|never) (?:say|name|give|mention)\b/i.test(says);
+/** What is wrong with a task of the plan, or null. On the day itself they do ask them things. @param {{ do: string }} task @param {{ names?: string[], told?: string | null }} about `told`: the pay they named to this company */
+const taskProblem = ({ do: does }, { names = [], told = null }, day = false) => (!day && writesThem(does, names) ? `"${does}" writes to the company, and they answered it just now. A question for it goes into \`ask_them\`, and the task prepares for both answers.`
+  : told && holdsBack(does) ? `"${does}" holds back their pay, and this company knows it already: ${told}. Prepare the reason for it instead.` : null);
+
+/** `names`: the company and the first names of the people they meet. `told`: the pay they named to it. `busy`: the days on which another company has them, which hold half as much. */
+export function checkPlan(data, { from, to, minutes, sources, given: known, job, names, told, busy = [] }, attempt = 0) {
   const days = data.days.map((d) => d.date);
   if (days.some((d) => !isDay(d) || d < from || d > to)) return `every date must be a real day from ${from} to ${to}, written like ${from}.`;
   if (days.some((d, i) => i && d <= days[i - 1])) return 'the days must be in order, each once.';
-  const long = data.days.find((d) => d.tasks.reduce((sum, t) => sum + t.minutes, 0) > minutes);
-  if (long) return `${long.date} adds up to more than ${minutes} minutes. Cut it.`;
+  const room = ({ date }) => (busy.includes(date) ? minutes / 2 : minutes);
+  const long = data.days.find((d) => d.tasks.reduce((sum, t) => sum + t.minutes, 0) > room(d));
+  if (long) return `${long.date} adds up to more than ${room(long)} minutes${busy.includes(long.date) ? ', and another company has them on that day' : ''}. Cut it.`;
   return inventedNumber({ 'the anchor sentence': says(data.anchor), 'an opening line': data.likely.map((q) => says(q.open_with)).join('\n') }, sources)
+    ?? (attempt < LAST_TRY ? problems(...data.days.flatMap((d) => d.tasks.map((task) => taskProblem(task, { names, told }, d.date === to))), ...(told ? data.remember.filter(holdsBack).map((line) => `"${line}" holds back their pay, and this company knows it already: ${told}.`) : [])) : null)
     ?? (attempt ? null : problems(notBacked(data.anchor, { given: known, question: '', job }), ...data.likely.map((q) => notBacked(q.open_with, { given: known, question: q.question, job }))));
 }
 
@@ -465,8 +494,8 @@ async function judge(session, index, root, ask, run) {
   const before = session.turns.slice(0, index);
   const offered = offerWords(session, root);
   const others = session.round === 'pay' ? othersOf(session, root) : [];
-  const sources = [proven(root), offered, otherWords(others), turn.question, turn.answer, ...before.map((t) => t.answer), TALKS_PAY.test(session.round) ? openFigures(session, root) : ''].join(' ');
   const { sent, job } = paperOf(session, root);
+  const sources = [proven(root), offered, otherWords(others), turn.question, turn.answer, ...before.map((t) => t.answer), TALKS_PAY.test(session.round) ? `${openFigures(session, root)} ${job}` : ''].join(' ');
   const known = { given: given([turn.answer, ...before.map((t) => t.answer), offered, otherWords(others), ...sent], root), question: `${turn.question} ${TALKS_PAY.test(session.round) ? ANYONE_MAY_SAY : ''}`, job };
   const round = roundFor(session.round, session);
   const at = (made) => change(session.id, (s) => ({ turns: s.turns.map((t, i) => (i === index ? { ...t, ...made } : t)) }), root);
@@ -486,8 +515,13 @@ async function judge(session, index, root, ask, run) {
   }) : await ask({
     task: 'interview', schema: FEEDBACK, system: coach('feedback', session, root),
     prompt: `The round: ${round.name}. It listens for: ${round.listens.join('; ')}.\n\n${before.length ? `<earlier_in_this_round>\n${transcript(before)}\n</earlier_in_this_round>\n\n` : ''}The question: ${turn.question}\n\nTheir answer (${howSaid(turn)}${turn.again ? ', their second try at this question' : ''})\n<answer>\n${turn.answer}\n</answer>`,
-    exact: COPIED, check: (made, attempt) => problems(checkFeedback(made, { answer: turn.answer, forbidden: forbiddenPhrases(root) }), givesAway(says(made.stronger), offered, root, onPay(session, turn.question)), asksUnder(says(made.stronger), offered, session, root), attempt === 0 && made.stronger && notBacked(made.stronger, known), attempt === 0 && session.offer && guessedPronoun(`${made.verdict} ${made.fix}`, `${offered} ${turn.answer}`), attempt === 0 && wrongAboutOthers([made.verdict, made.fix, made.wrong, made.unbacked, made.quote_why].join(' '), says(made.stronger), others)),
+    exact: COPIED, check: (made, attempt) => problems(checkFeedback(made, { answer: turn.answer, forbidden: forbiddenPhrases(root) }, attempt), givesAway(says(made.stronger), offered, root, onPay(session, turn.question)), asksUnder(says(made.stronger), offered, session, root), attempt === 0 && made.stronger && notBacked(made.stronger, known), attempt < 2 && made.stronger && saysLeftOut(made.stronger, [...before.map(({ feedback }) => feedback?.fix), made.fix]), attempt === 0 && session.offer && guessedPronoun(`${made.verdict} ${made.fix}`, `${offered} ${turn.answer}`), attempt === 0 && wrongAboutOthers([made.verdict, made.fix, made.wrong, made.unbacked, made.quote_why].join(' '), says(made.stronger), others)),
   });
+  // What the last try still got wrong does not reach them.
+  if (!round.code) {
+    for (const part of COACH) data[part] = unquoted(data[part], turn.answer);
+    if (opensSorry(data.stronger) && data.stronger.sentences.length > 1) data.stronger = { ...data.stronger, sentences: data.stronger.sentences.slice(1) };
+  }
   // The problem left the order open, so what came in another one is right.
   const freed = data.works === 'yes' && ran?.some((test) => test.mixed);
   if (freed) ran = ran.map(({ mixed, ...test }) => (mixed ? { ...test, ok: true } : test));
@@ -567,15 +601,19 @@ async function planDays(session, root, ask) {
   const past = earlier({ ...session, round: session.round }, root);
   const target = loadTarget(session.job.n, root);
   const theirs = practicePlan(root);
-  const about = `Today is ${from}. The interview is on ${session.date}. The round: ${roundFor(session.round, target ?? {}).name}. They have ${minutes} minutes a day.${panelFor(target ?? {}, session.round).length ? ' Each of the people in <who_will_be_there> asks at least one of the likely questions, about what somebody in that job has to find out.' : ''}${session.notes ? `\n\nWhat they know about it: ${session.notes}` : ''}\n\n${past.text}\n\nPractice rounds in this app: ${Object.keys(ROUNDS).map((key) => [key, roundFor(key, target ?? {})]).map(([key, r]) => `${key} (${r.name}, ${r.minutes} minutes)`).join('; ')}.${theirs ? `\n\nThe plan they already follow:\n${withoutUnconfirmed(theirs, proven(root))}` : ''}`;
+  const others = otherDates(session.job.n, session.date, root);
+  const about = `Today is ${from}. The interview is on ${session.date}. The round: ${roundFor(session.round, target ?? {}).name}. They have ${minutes} minutes a day.${others.length ? ` On the days of other companies they have ${minutes / 2}: ${others.map(({ date, what }) => `${date}: ${what}`).join(' ')}` : ''}${panelFor(target ?? {}, session.round).length ? ' Each of the people in <who_will_be_there> asks at least one of the likely questions, about what somebody in that job has to find out.' : ''}${session.notes ? `\n\nWhat they know about it: ${session.notes}` : ''}\n\n${past.text}\n\nPractice rounds in this app: ${Object.keys(ROUNDS).map((key) => [key, roundFor(key, target ?? {})]).map(([key, r]) => `${key} (${r.name}, ${r.minutes} minutes)`).join('; ')}.${theirs ? `\n\nThe plan they already follow:\n${withoutUnconfirmed(theirs, proven(root))}` : ''}`;
   const { sent, job } = paperOf(session, root);
   const known = given([session.notes, ...sent], root);
+  const about_them = { names: [target?.company, ...(target?.with ?? []).map((name) => name.split(/\s+/)[0])].filter((name) => name && name !== '?'), told: target?.told_pay, busy: others.map(({ date }) => date) };
   const plan = await ask({
     task: 'interview', schema: PLAN, exact: COPIED, system: coach('plan', session, root), prompt: about,
-    check: (made, attempt) => checkPlan(made, { from, to: session.date, minutes, sources: `${proven(root)} ${about} ${openFigures(session, root)}`, given: known, job }, attempt) ?? problems(givesAway(says(made.anchor), '', root), ...made.likely.map((q) => givesAway(says(q.open_with), '', root, onPay(session, q.question)))),
+    check: (made, attempt) => checkPlan(made, { from, to: session.date, minutes, sources: `${proven(root)} ${about} ${openFigures(session, root)}`, given: known, job, ...about_them }, attempt) ?? problems(givesAway(says(made.anchor), '', root), ...made.likely.map((q) => givesAway(says(q.open_with), '', root, onPay(session, q.question)))),
   });
   const said = (answer, question = '') => spoken(answer, { given: known, question, job });
-  return { plan: { ...plan, anchor: said(plan.anchor), likely: plan.likely.map((q) => ({ ...q, open_with: said(q.open_with, q.question) })) }, planned_at: new Date().toISOString() };
+  // What the last try still got wrong is left out, and a day with nothing else in it with it.
+  const days = plan.days.map((day) => ({ ...day, tasks: day.tasks.filter((task) => !taskProblem(task, about_them, day.date === session.date)) })).filter(({ tasks }) => tasks.length);
+  return { plan: { ...plan, days, anchor: said(plan.anchor), likely: plan.likely.map((q) => ({ ...q, open_with: said(q.open_with, q.question) })) }, planned_at: new Date().toISOString() };
 }
 
 const STEPS = {

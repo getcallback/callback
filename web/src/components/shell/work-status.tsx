@@ -21,7 +21,8 @@ export function useWorkSays(): Says[] {
   const news = onToday ? null : finished;
   const blocked = useBlocked();
   const running = work.filter((item) => item.status === "running");
-  const queued = work.filter((item) => item.status === "queued").length;
+  const next = work.filter((item) => item.status === "queued");
+  const queued = next.length;
   const more = running.length + queued - 1;
   const stopped = onToday ? [] : brokeOff(work);
   // It goes on by itself when their Claude account is back, so it asks nothing of them.
@@ -32,7 +33,8 @@ export function useWorkSays(): Says[] {
     ...(news ? [{ key: news.key, href: news.href, title: news.say, line: news.label }] : []),
     ...(blocked ? [{ ...now, title: "I cannot save my work", line: "See why" }]
       : running.length ? [{ ...now, title: nameOf(running[0]), line: `${running[0].step ?? "Starting"}${more > 0 ? `. And ${more} more ${more === 1 ? "thing" : "things"}` : ""}`, runs: true }]
-      : queued && !waiting ? [{ ...now, line: `${queued} waiting to start` }]
+      // It begins in a moment, and the page about it says already that I am at it.
+      : queued && !waiting ? [{ ...now, title: nameOf(next[0]), line: `Starting${more > 0 ? `. And ${more} more ${more === 1 ? "thing" : "things"}` : ""}`, runs: true }]
       : stopped.length === 1 ? [{ ...now, title: nameOf(stopped[0]), line: "This stopped. See why", cut: true }]
       : stopped.length ? [{ ...now, line: `${stopped.length} things stopped. See why` }]
       : waiting ? [{ ...now, line: held.every((item) => isPaused(item.error)) ? "I paused my own work" : `${waiting + queued} waiting for Claude` }] : []),

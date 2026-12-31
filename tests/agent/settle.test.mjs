@@ -8,6 +8,7 @@ const root = mkdtempSync(path.join(os.tmpdir(), 'callback-settle-'));
 process.env.CALLBACK_ROOT = root;
 const { dates, datesToCheck, followSigning, itTook, lastDay, onACheck, planFirstDays, saveSettle, settling, signedFor } = await import('../../agent/settle.mjs');
 const { saveKit } = await import('../../agent/kits.mjs');
+const { leavingRules } = await import('../../agent/leaving-rules.mjs');
 const { loadApplications } = await import('../../agent/applications.mjs');
 const { screenNow } = await import('../../agent/today.mjs');
 const { addWork, listWork } = await import('../../agent/work.mjs');
@@ -69,11 +70,26 @@ test('before they resign there is one letter, and it never says where they are g
   const now = person()();
   assert.equal(now.stage, 'resign');
   assert.deepEqual(now.letters.map(({ id }) => id), ['resign']);
-  assert.match(now.letters[0].note, /^The last day in it counts from today, so copy it on the day you send it\./, 'a letter that waits a week has another day in it');
+  assert.match(now.letters[0].note, /The last day in it counts from today, so copy it on the day you send it\./, 'a letter that waits a week has another day in it');
   assert.match(now.letters[0].body, /relieving letter/);
   assert.match(now.letters[0].body, /5 March 2027/);
   assert.doesNotMatch(JSON.stringify(now.letters[0]), /Lumen/);
   assert.ok(now.papers.some(({ id }) => id === 'form130') && !now.papers.some(({ id }) => id === 'gratuity'));
+});
+
+test('the letter thanks them for the time it was, and the note says to tell the manager first', () => {
+  const [letter] = person()().letters;
+  assert.match(letter.note, /^Tell your manager in person first, then send this\. The last day in it counts from today/);
+  assert.match(letter.body, /Thank you for your trust since March 2024\./);
+  const [german] = person({ country: 'Germany', days: 90, start: '2027-06-01' })().letters;
+  assert.match(german.note, /^Tell your manager in person first, then hand this in\. .*Print it and sign it by hand\./);
+});
+
+test('in India only the rule of their own state is named', () => {
+  const notice = (city) => leavingRules('india', { company: 'Lumen Labs', now: { company: 'Kitebird Labs' }, years: 1, city }).careful[0];
+  assert.doesNotMatch(notice('Bengaluru').what, /Delhi/);
+  assert.equal(notice('Bengaluru').link, null, 'what I have not read has no page to show for it');
+  assert.match(notice('New Delhi').what, /In Delhi the law asks for at least a month/);
 });
 
 test('what the CV says in brackets after the name of the company is not in the letter', () => {
@@ -102,19 +118,37 @@ test('a notice longer than the start allows brings the two letters that fix it',
   assert.match(settling('7', 'Lumen Labs', root, TODAY).letters[0].body, /runs until 4 April 2027.*move my start to 5 April 2027/s);
 });
 
+test('a company that pays for the notice is asked to write that down, and the later start is only the way out', () => {
+  const at = person({ days: 60, start: '2027-02-08' });
+  const said = (over) => { saveKit('7', { offer: { promised: [], package: { ...PAY, start_on: '2027-02-08' }, reply: 'Hi Sana,\n\nThank you.' }, replies: [], ...over }, root); return at(); };
+  const call = (says, quote = says) => ({ replies: [{ kind: 'offer', call: true, kept: `${TODAY}T08:01:00Z`, at: `${TODAY}T08:00:00Z`, facts: [{ about: 'pay', says, quote }] }] });
+  const phone = said(call('They pay for the rest of your notice period if your company asks for it.'));
+  assert.equal(phone.pays, 'phone');
+  assert.match(phone.letters[0].body, /^Hi Sana,.*joining on 8 February 2027\. My notice where I am now is 60 days, so I will ask to leave by 7 February 2027\.\n\nYou told me that Lumen Labs pays for the rest of my notice\. Could you confirm that in writing\?\n\nIf they need me for all of it, could I start on 15 March 2027 instead\?/s);
+  assert.match(phone.letters[2].note, /told you that they pay for them\. Have that in writing/);
+  tracker([7, 'Lumen Labs', 'Hired']);
+  const { next } = screenNow({ applications: loadApplications(root, { today: TODAY, followUps: new Map() }), jobs: [], now: Date.parse(`${TODAY}T10:00`) }, root);
+  assert.deepEqual([next.title, /but .+ can still say no\. Your letters to both are written\./.test(next.why)], ['Get it in writing that Lumen Labs pays for your notice.', true]);
+  const letter = (text) => said({ offer: { text, promised: [], package: { ...PAY, start_on: '2027-02-08' } } }).pays;
+  assert.equal(letter('Joining bonus: none.\nWe will reimburse your notice period buyout up to INR 3,00,000.'), 'letter');
+  for (const other of ['You must reimburse the company for any notice you do not serve.', 'The company may pay you salary in lieu of notice.', 'We cannot cover a buyout of your notice.', 'Your notice period is 60 days.']) assert.equal(letter(other), null, other);
+  assert.equal(said(call('They do not pay for your notice.', 'they cant pay for my notice')).pays, null);
+});
+
 test('an offer that depends on a check is no reason to resign before the check is done', () => {
   const at = person({ days: 60, start: '2027-03-06' });
   const text = 'Congratulations!\n- Notice period: 30 days.\n- This offer is subject to satisfactory background verification (education, employment) and submission of documents.\nRegards';
-  const asks = ['Reply with your decision by Saturday', 'Share the email that accepts your resignation within 3 days of accepting', 'Send your last 3 months of payslips'];
+  const asks = ['Reply with your decision by Saturday', 'Send your acceptance by Friday 22 January, if you want to take the offer', 'Share the email that accepts your resignation within 3 days of accepting', 'Send your last 3 months of payslips'];
   saveKit('7', { offer: { text, promised: [], package: { ...PAY, start_on: '2027-03-06' } }, replies: [{ kind: 'offer', asks, text, at: `${TODAY}T08:00:00Z`, kept: `${TODAY}T08:01:00Z` }], promised: [{ what: 'Tell Sana if your HR allows a buyout', by: '2027-01-05', on: TODAY, done: null }] }, root);
   tracker([7, 'Lumen Labs', 'Hired']);
   const open = at();
   assert.deepEqual([open.check, open.resign_by, open.letters.map(({ id }) => id)], [true, TODAY, ['check', 'resign']]);
-  assert.match(open.wait, /finish it before you resign\. If it takes longer than 4 January, ask Lumen Labs/);
+  assert.equal(open.wait, 'Their offer depends on a background check, so do not resign before it is done. To start on 6 March you have to resign by 4 January. If the check takes longer, ask for a later start.');
   const { next, waiting } = screenNow({ applications: loadApplications(root, { today: TODAY, followUps: new Map() }), jobs: [], now: Date.parse(`${TODAY}T10:00`) }, root);
-  assert.deepEqual([next.title, waiting.map(({ title }) => title)], ['Tell Sana if your HR allows a buyout.', ['Resign from Kitebird Labs once the background check is done.']]);
+  assert.deepEqual([next.title, waiting.map(({ title }) => title)], ['Tell Sana if your HR allows a buyout.', ['Ask Lumen Labs about the check.']]);
+  assert.deepEqual([waiting[0].button, waiting[0].href], ['Read the note', '/applications/7#check'], 'the button opens the note about the check, and not the resignation');
   assert.match(open.letters[0].body, /accepts my resignation\. I will send it to you after that/);
-  assert.deepEqual(open.papers.filter(({ id }) => id.startsWith('asked')).map(({ what }) => what), asks.slice(1), 'what they asked for stays, and the answer has been given');
+  assert.deepEqual(open.papers.filter(({ id }) => id.startsWith('asked')).map(({ what }) => what), asks.slice(2), 'what they asked for stays, and the answer has been given');
   saveSettle('7', { checked_on: TODAY }, root);
   assert.deepEqual([at().check, at().letters.map(({ id }) => id)], [false, ['resign']]);
   saveKit('7', { offer: { text: 'We ran a reference check last week, and all is well.', promised: [], package: PAY }, replies: [], promised: [] }, root);

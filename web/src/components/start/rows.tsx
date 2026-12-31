@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { useCommand } from "@/lib/use-command";
 import { useDraft } from "@/lib/use-draft";
-import { type Answer, Choice, hasDay, LastDay, Line } from "./ask";
+import { type Answer, Choice, hasDay, isEcho, LastDay, Line } from "./ask";
 import type { Act } from "./first-meeting";
 import { Foot, InView } from "./room";
 import type { Question } from "./types";
@@ -37,7 +37,8 @@ export function Rows({ step, rows, busy, notes, onAnswer, children }: { step: st
     if (saved) setDraft("");
     if (saved === undefined) setFrom(null);
   };
-  const keys = useCommand(!busy && { id: "open", title: "Next", main: true, run: () => void give() });
+  const press = () => { if (!isEcho()) void give(); };
+  const keys = useCommand(!busy && { id: "open", title: "Next", main: true, run: press });
   return (
     <>
       <div className="grid gap-6">
@@ -57,7 +58,7 @@ export function Rows({ step, rows, busy, notes, onAnswer, children }: { step: st
       </div>
       {empty && <InView className="mt-3"><p role="alert" className="text-sm font-medium text-problem">Pick at least one, or skip it.</p></InView>}
       {notes}
-      <Foot><Button disabled={busy} aria-keyshortcuts={keys} onClick={() => void give()}>Next</Button>{children}</Foot>
+      <Foot><Button disabled={busy} aria-keyshortcuts={keys} onClick={press}>Next</Button>{children}</Foot>
     </>
   );
 }

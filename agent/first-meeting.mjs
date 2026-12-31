@@ -131,7 +131,7 @@ function nextOf({ intro, details }) {
     ...(worked ? [{ id: 'next:leaving', kind: 'leaving', name: 'Why you look', ask: 'What makes you look now?', hint: 'An employer sees this only in what you read and send yourself.', many: true, box: 'In your own words', options: Object.keys(WHY_NOW).filter((one) => one !== BACK_AT_WORK || !intro.employer).map((one) => pick(one)) }] : []),
     { id: 'next:level', kind: 'level', name: 'Level', ask: first ? 'A job, or an internship first?' : 'A step up, or the same level?', options: levels.map(([value, name]) => pick(value, name)) },
     { id: 'next:size', kind: 'size', name: 'Company size', ask: 'How big may the company be?', many: true, options: SIZES.map((size, i) => pick(size, i ? size.replace(' people', '') : size, SIZE_MEANS[i])) },
-    { id: 'next:matters', kind: 'trade', name: 'Matters most', ask: 'What matters most to you?', hint: 'Choose two, and take a little less of the others.', many: true, most: 2, options: MATTERS.map((one) => pick(one)) },
+    { id: 'next:matters', kind: 'trade', name: 'Matters most', ask: 'What matters most to you?', hint: 'Choose two. When a job cannot give you everything, these count first.', many: true, most: 2, options: MATTERS.map((one) => pick(one)) },
     { id: 'next:companies', kind: 'companies', name: 'Companies', ask: 'Is there a company you dream of?', box: 'Its name, or what it makes', options: [] },
   ];
 }

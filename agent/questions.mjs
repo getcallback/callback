@@ -11,6 +11,7 @@ import { getCallbackRoot, getProfilePath } from '../engine/path-resolver.mjs';
 import { doubtsOnce, theirNo, unsaved } from '../web/src/lib/applications.mjs';
 import { answeredBefore } from '../web/src/lib/apply/match-answers.mjs';
 import { sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
+import { noticeAnswer } from '../web/src/lib/apply/told-once.mjs';
 import { tooLong } from '../web/src/lib/cv/upload.mjs';
 import { asMeant } from '../web/src/lib/as-meant.mjs';
 import { noPay } from '../web/src/lib/you/asked-pay.mjs';
@@ -322,8 +323,10 @@ function whyLeave(root) {
 }
 
 /** What the study of a job would have to know about them, and their history does not say. */
-function studyAsks({ n, stage, late, found, job_id: job, company }, root) {
-  const ask = /^(ready|looked)$/.test(stage) && !late && !found && seeKit(n, root)?.evaluation?.ask_you;
+function studyAsks({ n, stage, late, found, signed_with: signed, job_id: job, company }, root) {
+  const asked = /^(ready|looked)$/.test(stage) && !late && !found && !signed && seeKit(n, root)?.evaluation?.ask_you;
+  // When they can start I know from the first meeting, and the study may still ask.
+  const ask = asked && !noticeAnswer({ label: asked.replace(/ (?:full[- ]time )?(?:in|at|from) (?:the|our|their) .*$/i, ''), type: 'text' }, readProfile(root), localToday())?.value && asked;
   return ask ? [{
     kind: 'study', id: `study:${slug(ask)}`, company, href: `/applications/${n}`, what: ask, why: `It can change what I think of the job at ${company}, and only you know.`,
     choices: [], words: { label: 'Your answer', type: 'text' }, otherwise: 'I judge it by what your CV says.', done: 'I keep it with your history, and I am weighing this job again with it.', to: { ask, job, company },
@@ -445,7 +448,7 @@ const KINDS = {
     weight: 50,
     from: ({ ready, root }) => (!ready.length || readProfile(root).candidate?.linkedin ? [] : [{
       id: 'linkedin', now: true, by: null, company: '', href: '/you', what: 'What is the link to your LinkedIn profile?', why: 'Most forms ask for it, and it is not on your CV.',
-      choices: [no('I have none')], words: { label: 'The link, or your name in it', type: 'text' }, otherwise: 'That box stays empty on forms.', done: { no: 'I leave that box empty.', other: 'I fill it in on forms, and I am putting it on the CVs you have not sent.' }, to: {},
+      choices: [no('I have none')], words: { label: 'The link to it', type: 'text' }, otherwise: 'That box stays empty on forms.', done: { no: 'I leave that box empty.', other: 'I fill it in on forms, and I am putting it on the CVs you have not sent.' }, to: {},
     }]),
     async keep(_, { value }, root) {
       if (value === 'no') return {};
@@ -817,8 +820,8 @@ const KINDS = {
     weight: 70,
     from({ applications, root }) {
       const signed = signedFor(applications, root);
-      // Until they have saved what the new company wrote, nobody hears a no.
-      const open = signed && !signed.wrote ? applications.filter((a) => /^(responded|assessment|interview|offer)$/i.test(a.status) && !a.keeps && !(a.agreed && !a.signed_with) && !seeKit(a.n, root)?.out_since) : [];
+      // Until they have saved what the new company wrote, and it has checked their past, nobody hears a no.
+      const open = signed && !signed.wrote && !settling(signed.n, signed.company, root).check ? applications.filter((a) => /^(responded|assessment|interview|offer)$/i.test(a.status) && !a.keeps && !(a.agreed && !a.signed_with) && !seeKit(a.n, root)?.out_since) : [];
       const [first] = open.filter((a) => a.answer_by >= localToday()).sort((a, b) => a.answer_by.localeCompare(b.answer_by));
       return open.length ? [{
         id: `others:${signed.n}`, now: true, by: first?.answer_by ?? null, company: signed.company, href: '/applications', what: `Shall I write to ${few(open.map((a) => a.company), 3)} that you ${signed.keeps ? 'are staying where you are' : 'took another job'}?`,

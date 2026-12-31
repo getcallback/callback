@@ -408,17 +408,19 @@ A team of 12 that moved to the payments product in 2021
 2. L. Example. Lost in the Answer Key. ACL 2025.
 
 - Judging the judges. A talk, 2025.
+- [Small Judges](https://example.com/paper) -- A Journal, first author
 
 ## Education
 
 - Ph.D., Computational Sciences, Example Institute, Pune (Aug 2021 - Mar 2027 (expected))
   - Thesis: What Does a Benchmark Measure? Submitted, defence in March 2027.
 - M.Tech., Computer Science, Example University (2018 - 2020), CGPA 9.1/10
+- B.S. in Computer Science, Example University (Jun 2015 - Nov 2018). Second of the year; best mark in Physics.
 `);
   assert.deepEqual(page.experience.map(({ dates, bullets }) => [dates, bullets]), [['Jul 2020 - Jul 2022 (part-time from Aug 2021)', ['Trained a baseline model']], ['', ['Built a thing']]]);
-  assert.deepEqual(page.awards.map(({ title, year = '' }) => `${title}|${year}`), ['L. Example*, T. Sample*. Longer Is Not Better. EMNLP 2025|', 'L. Example. Lost in the Answer Key. ACL 2025|', 'Judging the judges. A talk|2025']);
+  assert.deepEqual(page.awards.map(({ title, year = '' }) => `${title}|${year}`), ['L. Example*, T. Sample*. Longer Is Not Better. EMNLP 2025|', 'L. Example. Lost in the Answer Key. ACL 2025|', 'Judging the judges. A talk|2025', '[Small Judges](https://example.com/paper), A Journal, first author|']);
   assert.deepEqual(page.education.map(({ title, year, description }) => [title, year, description]), [
-    ['Ph.D., Computational Sciences', 'Aug 2021 - Mar 2027 (expected)', 'Thesis: What Does a Benchmark Measure? Submitted, defence in March 2027.'], ['M.Tech., Computer Science', '2018 - 2020', 'CGPA 9.1/10']]);
+    ['Ph.D., Computational Sciences', 'Aug 2021 - Mar 2027 (expected)', 'Thesis: What Does a Benchmark Measure? Submitted, defence in March 2027.'], ['M.Tech., Computer Science', '2018 - 2020', 'CGPA 9.1/10'], ['B.S. in Computer Science', 'Jun 2015 - Nov 2018', 'Second of the year; best mark in Physics.']]);
 });
 
 test('lays out a saved CV as the first approved one, and gives up when it has no job', () => {

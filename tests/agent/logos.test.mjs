@@ -85,6 +85,21 @@ test('a job on the company\'s own site is where its logo is looked for, before o
   assert.equal(await findLogo({ name: 'Acme', url: 'https://acme.applytojob.com/apply/1' }, async () => assert.fail('not their site')), null);
 });
 
+test('one picture for two companies is the logo of neither, and a third one does not get it later', async () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'logos-'));
+  mkdirSync(path.join(root, 'data'));
+  const follow = (...names) => writeFileSync(path.join(root, 'data', 'companies.json'), JSON.stringify(names.map((name) => ({ id: name, name, url: `https://jobs.lever.co/${logoKey(name)}` }))));
+  const own = png(200, 200);
+  const find = async ({ name }) => ({ picture: /Brindle/.test(name) ? own : png(180, 180), kind: 'png' });
+  follow('Quillstack', 'Saltmarsh', 'Brindle', 'Brindle Health');
+  await findLogos(root, { find });
+  assert.deepEqual(Object.keys(loadLogos(root)).sort(), [logoKey('Brindle'), logoKey('Brindle Health')].sort(), 'two names of one company may share theirs');
+  follow('Quillstack', 'Saltmarsh', 'Brindle', 'Tidewell');
+  await findLogos(root, { find });
+  assert.equal(loadLogos(root)[logoKey('Tidewell')], undefined);
+  assert.equal(await findLogo({ name: 'Saltmarsh', url: 'https://4dayweek.io/job/engineer-at-saltmarsh-1' }, async () => assert.fail('not their site')), null);
+});
+
 test('a hiring system is never the company, and a damaged index costs a second look, not a screen', async () => {
   const asked = [];
   const get = async (url) => { asked.push(url); throw new Error('HTTP 404'); };

@@ -30,6 +30,7 @@ import { partsOf } from '../web/src/lib/money.mjs';
 import { lookAt, lookForPeople, savedAt, toLookFor, writeTo } from './people.mjs';
 import { morning } from './morning.mjs';
 import { readPackage } from './ctc.mjs';
+import { heldAgainst } from './on-phone.mjs';
 import { backing, heardOf, payToAsk, readOffer, reasonToGive, replyWithReason } from './offer.mjs';
 import { fileOutcome } from './outcome.mjs';
 import { answerReply, asChosen } from './reply.mjs';
@@ -119,7 +120,12 @@ async function study(id, step, { again = false, of = null } = {}) {
 async function tracked(n) {
   const row = (await applicationsNow()).find((entry) => entry.n === String(Number(n)));
   if (!row) throw final('This application is no longer in your list.');
-  return { job_id: row.job_id, url: row.url, company: row.company, title: row.title, ...loadKit(n), applied: ['ready', 'looked'].includes(row.stage) ? null : row.unsent ? undefined : row.applied, gone: row.sent.length, offered: row.stage === 'offer', leaves: /^hired$/i.test(row.status) && Boolean(row.signed_with), ask_letter: row.ask_letter, clash: row.clash, answer_by: row.answer_by, in_hand: row.in_hand, staying: row.staying, asks: payToAsk(loadKit(n), row.row) };
+  return { job_id: row.job_id, url: row.url, company: row.company, title: row.title, ...loadKit(n), applied: ['ready', 'looked'].includes(row.stage) ? null : row.unsent ? undefined : row.applied, gone: row.sent.length, offered: row.stage === 'offer', leaves: /^hired$/i.test(row.status) && Boolean(row.signed_with), ask_letter: row.ask_letter, clash: row.clash, answer_by: row.answer_by, in_hand: row.in_hand, staying: row.staying, on_phone: row.offer?.phone, asks: payToAsk(loadKit(n), row.row) };
+}
+
+async function lookUpPay(n, kit, step) {
+  step('Looking up what this job pays');
+  saveKit(n, { pay_range: await findPay(kit, { post: loadPost(kit.job_id) ?? '' }) });
 }
 
 const historyNow = () => readText(path.join(getCallbackRoot(), 'cv.md'));
@@ -360,9 +366,7 @@ const WORK = {
   },
   /** What this job pays, for the first call about it. */
   async pay(n, step) {
-    const kit = await tracked(n);
-    step('Looking up what this job pays');
-    saveKit(n, { pay_range: await findPay(kit, { post: loadPost(kit.job_id) ?? '' }) });
+    await lookUpPay(n, await tracked(n), step);
   },
   async settle(n, step) {
     const { company, title } = await tracked(n);
@@ -376,7 +380,10 @@ const WORK = {
     await writeProfiles();
   },
   async reply(n, step, input) {
-    return answerReply(n, await tracked(n), step, input);
+    const kit = await tracked(n);
+    // Without it, a reply to "What do you expect?" has a gap where the figure belongs. It is written in any case.
+    const figure = () => lookUpPay(n, kit, step).then(() => tracked(n)).then(({ asks }) => asks, (err) => console.error('The pay for this reply was not looked up:', err));
+    return answerReply(n, kit, step, input, undefined, kit.pay_range ? undefined : figure);
   },
   /** The days before their interview. */
   async plan(n, step) {
@@ -412,14 +419,15 @@ const WORK = {
       saveKit(n, ({ offer_halves: kept }) => ({ offer_halves: { ...(kept?.of === of && kept), of, [half]: made } }));
       return made;
     };
-    const halves = await Promise.allSettled([once('read', () => readOffer({ company: kit.company, title: kit.title, post: loadPost(kit.job_id) ?? '', stated: kit.evaluation?.pay?.stated, place: loadJobs().find(({ ids }) => ids.includes(kit.job_id))?.place, asks: kit.asks, proof: backing(kit), wrote: wroteBefore(kit, partsOf(input.offer)[0]), keeps: kit.keeps, ...input })), once('package', () => readPackage({ company: kit.company, title: kit.title, offer: input.offer }))]);
+    const before = [kit.offer, kit.offer_before].find((one) => one?.text && !input.offer.includes(one.text.trim()))?.text;
+    const halves = await Promise.allSettled([once('read', () => readOffer({ company: kit.company, title: kit.title, post: loadPost(kit.job_id) ?? '', stated: kit.evaluation?.pay?.stated, place: loadJobs().find(({ ids }) => ids.includes(kit.job_id))?.place, asks: kit.asks, proof: backing(kit), wrote: wroteBefore(kit, partsOf(input.offer)[0]), before, keeps: kit.keeps, ...input })), once('package', () => readPackage({ company: kit.company, title: kit.title, offer: input.offer }))]);
     const failed = halves.flatMap(({ reason }) => reason ?? []);
     if (failed.length) throw failed.find(claudeIsAway) ?? failed[0];
     const [read, parts] = halves.map(({ value }) => value);
     const { sent, offer: was } = (await applicationsNow()).find((entry) => entry.n === String(Number(n)));
     const heard = heardOf(kit.offer, was?.answered);
     // Read again as it was, it is the same version, and the one before it stays the one before.
-    saveKit(n, ({ offer: last, offer_before: before }) => ({ offer: { at: new Date().toISOString(), logged: sent.length, text: input.offer, ...read, package: parts, ...(heard && { heard }) }, ...(last && { offer_before: last.text.trim() === input.offer.trim() ? before : last }) }));
+    saveKit(n, ({ offer: last, offer_before: before }) => ({ offer: { at: new Date().toISOString(), logged: sent.length, text: input.offer, ...read, promised: heldAgainst(read.promised, was?.phone, { text: input.offer, package: parts }), package: parts, ...(heard && { heard }) }, ...(last && { offer_before: last.text.trim() === input.offer.trim() ? before : last }) }));
     if (kit.offer?.lever && !was?.answered) await WORK.reason(n, step); // they agreed to it, and it has not gone out yet
     step('Looking back at your interviews');
     await lookBack(n).catch(unlessAway); // what they saw there is part of the weighing, which follows

@@ -25,14 +25,15 @@ export async function GET(req: Request) {
   if (!found) return refuse("This application is no longer on your list.", 404);
   // What only the coach reads stays here.
   const { post: _post, cv: _cv, letter: _letter, doubts: _doubts, ask_first: _ask, ...target } = found;
-  return NextResponse.json({ target, plan: await planFor(target.n), rounds: agent.roundsFor({ target: found }, root), ...await dayFor(target.n) });
+  const plan = await planFor(target.n);
+  return NextResponse.json({ target, plan, others: plan?.kind === "plan" ? agent.otherDates(target.n, plan.date, root) : [], rounds: agent.roundsFor({ target: found }, root), ...await dayFor(target.n) });
 }
 
 /** What they need on the day besides the questions: the talk itself, what to say about pay, and what to ask when no plan has that. */
 async function dayFor(n: string): Promise<{ meeting: Meeting | null; pay: PayWords | null; asks: string[] }> {
   const root = callbackRoot();
   const held = (await kits()).loadKit(n, root)?.interview;
-  const meeting = held && !held.off ? { starts: held.starts, there: held.there, minutes: held.minutes, link: held.link, round_name: held.round_name, with: held.with, notes: held.notes } : null;
+  const meeting = held && !held.off ? { starts: held.starts, there: held.there, minutes: held.minutes, link: held.link, round_name: held.round_name, with: held.with, does: held.does, roles: held.roles, notes: held.notes } : null;
   const [applications, { onTheCall }] = await Promise.all([readApplications(), agentModule<{ onTheCall(applications: Application[], root: string): { applications: { pay: PayWords; asks: string[] }[] } }>("call")]);
   const [call] = onTheCall(applications.filter((one) => one.n === n), root).applications;
   return { meeting, pay: call ? { say: call.pay.say, now: call.pay.now } : null, asks: call?.asks ?? [] };
@@ -104,6 +105,8 @@ export async function POST(req: Request) {
       if (countWords(told) < 15) return refuse("Tell me a bit more: what they asked, and what you said.");
       if (!date) return refuse("Give the day it happened.");
       const { id } = agent.startReal({ n, company: typeof body.company === "string" ? body.company.slice(0, 120) : "", round, date, told }, root);
+      // They said it is the talk I had a day for, so nothing announces that one any more.
+      if (n && body.same === true) (await agentModule<{ tookPlace(n: string, date: string, root: string): void }>("reply")).tookPlace(n, date, root);
       await agent.startSteps(id, ["debrief"], root);
       return NextResponse.json({ id }, { status: 201 });
     }

@@ -23,7 +23,7 @@ import { Title } from "./title";
 import type { Door, Meeting } from "./types";
 
 /** What comes back, and who sends it. */
-export const PROMISE = "About ten minutes later I have one real job for you, with the CV and letter for it. Nothing reaches an employer until you send it.";
+export const PROMISE = "About ten minutes later I have one real job for you, with a CV written for it, and a letter where they take one. Nothing reaches an employer until you send it.";
 /** What happens once I have their CV. */
 const comesNext = (door: Door | null) => (!door ? `Then I ask you a few questions. ${PROMISE}` : door.kind === "interview" ? `I read it in a minute or two. Then we prepare for your interview with ${door.company}, and everything else can wait.` : "Then I ask you a few questions, and write the CV and letter for the job you came with. Nothing reaches an employer until you send it.");
 const PRIVATE = "It is saved on this computer. Only Claude gets the text, to read it.";

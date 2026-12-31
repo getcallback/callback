@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { answeredWords, byQuestion, clock, dayAndPlace, dayWords, dueRound, gradeWords, isMissing, isNear, isUntold, lastDay, lengthWords, longDay, noStop, notOnCv, onDay, openTitle, pastWords, restWords, scoreWords, starterOf, startsIn, stillOpen, talkNow, testsWords, timeWords, trend } from '../../src/lib/interviews/words.mjs';
+import { answeredWords, byQuestion, clock, dayAndPlace, dayWords, dueRound, gradeWords, isMissing, isNear, isUntold, lastDay, lengthWords, longDay, noStop, notOnCv, onDay, openTitle, pastWords, restWords, scoreWords, starterOf, startsIn, stillOpen, talkNow, testsWords, thanksOf, timeWords, trend } from '../../src/lib/interviews/words.mjs';
 
 test('a score reads as one plain word', () => {
   assert.deepEqual([4, 3.9, 3, 2.9, 2.2, 2.1].map(scoreWords), ['Strong', 'Good', 'Good', 'Fair', 'Fair', 'Weak']);
@@ -114,7 +114,7 @@ test('the title of the page names what is open, so two tabs and the way back can
     rounds: { likely: [{ id: 'coding', name: 'Practical coding' }], others: [] },
   };
   const title = (address) => openTitle(new URLSearchParams(address), lists);
-  assert.deepEqual(['application=007', 'past=p1', 'round=coding', 'story=The%20late%20release', 'open=real', 'open=wrote', 'application=9', ''].map(title), ['ML Engineer, Lumen Labs, Interviews', 'Hiring manager, Interviews', 'Practical coding, Interviews', 'The late release, Interviews', 'Go over what they asked, Interviews', 'Paste what a company wrote, Interviews', 'Interviews', 'Interviews']);
+  assert.deepEqual(['application=007', 'past=p1', 'round=coding', 'story=The%20late%20release', 'open=real', 'open=wrote', 'application=9', ''].map(title), ['ML Engineer, Lumen Labs, Interviews', 'Hiring manager, Interviews', 'Practical coding, Interviews', 'The late release, Interviews', 'Tell me how it went, Interviews', 'Paste what a company wrote, Interviews', 'Interviews', 'Interviews']);
   assert.equal(title('view=applications'), 'Your applications, Interviews');
 });
 
@@ -137,4 +137,10 @@ test('I ask how an interview went until they told me, and not for longer than tw
   const told = (at, n = '2', kind = 'real') => ({ kind, n, at });
   assert.deepEqual([[], [told('2026-12-20')], [told('2026-12-28', '3')], [told('2026-12-28', '2', 'practice')], [told('2026-12-28')]].map((past) => isUntold(job, past, today)), [true, true, true, true, false]);
   assert.deepEqual(['2026-12-15', '2026-12-14', null].map((met) => isUntold({ n: '2', met }, [], today)), [true, false, false]);
+});
+
+test("after a talk the page knows whether the thank-you is still due or has gone", () => {
+  assert.deepEqual(thanksOf({ message: { purpose: "thank_you", on: "2027-01-07" }, sent: [{ date: "2027-01-07" }] }), { due: "2027-01-07", sent: null }, "an answer about the time is no thank-you");
+  assert.deepEqual(thanksOf({ message: { purpose: "chase", on: "2027-01-14" }, sent: [{ date: "2027-01-07", thanks: true }, { date: "2027-01-09" }] }), { due: null, sent: "2027-01-07" });
+  assert.deepEqual(thanksOf({ message: null, sent: [] }), { due: null, sent: null });
 });

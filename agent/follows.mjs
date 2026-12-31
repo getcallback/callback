@@ -82,7 +82,8 @@ const RULES = [
   },
   { // The messages due today or tomorrow, so that on the day they only have to read one and send it. An answer to a company is written when its message comes in.
     name: 'message',
-    owed: ({ applications, today }) => dueMessages(applications, plus(today, 1)).map(({ n, company, message }) => {
+    // While I still go through what they told me of the talk, its thank-you waits for what comes out of that.
+    owed: ({ applications, root, today }) => dueMessages(applications, plus(today, 1)).filter(({ n }) => { const { interview, review } = seeKit(n, root) ?? {}; return !interview?.told || interview.told === review?.on; }).map(({ n, company, message }) => {
       const purpose = message?.purpose ?? 'thank_you';
       return { about: n, why: `${purpose}, ${today}`, work: { kind: 'message', subject: n, label: `${company}: message`, input: { purpose, channel: 'Email' } } };
     }),

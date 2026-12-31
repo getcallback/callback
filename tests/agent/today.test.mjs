@@ -46,7 +46,8 @@ test('while I get their first application ready, and while I write one, Today sa
   assert.match(seen({ jobs: [job], work: [work('first', 'running')] }).title, /^I am getting your first application ready/, 'and not the very job I am preparing');
   assert.match(seen({ jobs: [job], work: [work('first', 'running')] }).why, /minutes.*Leave the computer on/, 'how long it takes, and what it needs of them');
   const broke = seen({ work: [work('first', 'failed', 'x', 'It broke.')] });
-  assert.deepEqual([broke.why, broke.button], ['It broke.', 'See why it stopped']);
+  assert.equal(broke.href, '/start#again', 'and that page does it without another press');
+  assert.deepEqual([broke.why, broke.button], ['It broke.', 'Try again']);
   const half = application({ stage: 'looked', job_id: 'a', written: 'cv' });
   assert.match(seen({ applications: [half] }).why, /^Your CV for AI Engineer is written/);
   assert.match(seen({ applications: [{ ...half, written: null }] }).why, /Nothing is written yet/);

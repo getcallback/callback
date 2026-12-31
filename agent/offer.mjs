@@ -12,11 +12,13 @@ import { toSettle, untrue } from './claims.mjs';
 import { askClaude } from './claude.mjs';
 import { whoHires } from './companies.mjs';
 import { leaving } from './ctc.mjs';
+import { restIsSame } from '../web/src/lib/offers.mjs';
 import { currencyIn, inDigits, moneyIn, partsOf, readPay, sayMoney } from '../web/src/lib/money.mjs';
 import { asksPresentPay } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { asksFigure } from '../web/src/lib/apply/told-once.mjs';
 import { asksLess, bannedPhrase, employerLinks, flat, inventedPay, inventedQuote, leakedPay, nameIn, plainPauses, problems, sentences, sharedWords, within } from './grounding.mjs';
 import { readText } from './kits.mjs';
+import { weekClash, weekIn } from './on-phone.mjs';
 import { ruleCountry } from './leaving-rules.mjs';
 import { marketRules } from './market.mjs';
 import { payTalk, wantsAll } from './pay-range.mjs';
@@ -36,6 +38,8 @@ const LATER = /\b(?:extend|extension|later|postpone|push back)\b/i;
 const asksForTime = (reply) => /\bdeadline\b|\bmore time\b/i.test(reply)
   || reply.split(/(?<=[.?!])\s+|\n+/).some((sentence) => LATER.test(sentence) && /\b(?:answer|accept|decide|decision|offer)\b/i.test(sentence) && !/\b(?:start|starting|join|joining)\b/i.test(sentence));
 
+/** Only of a letter: which other papers they have not seen is theirs to say. */
+const NOT_SEEN = /\bI (?:have|had|did|could)(?: not|n['’]t| never) (?:see|seen|read|get|got|been (?:shown|given))\b/i;
 const MOST = 14;
 const text = { type: 'string' };
 const OFFER_SCHEMA = shape({
@@ -61,8 +65,13 @@ const bothSay = (offer, post) => ({ says: told, quote, against, other }) => {
   return holds(offer, one) && holds(post, two) && !settled;
 };
 
-/** `post`: the job post they applied to, as I saved it then. `stated`: the pay in it. `place`: where it says the job is. `wrote`: the company's earlier messages. `asks`: the one figure the reply may ask for, from `payToAsk`. `keeps`: they work there now, and the offer is for staying. */
-export async function readOffer({ company, title, offer, post = '', stated = null, place = null, promised = '', wrote = '', asks = null, proof = [], keeps = false, ask = askClaude }) {
+/** `post`: the job post they applied to, as I saved it then. `stated`: the pay in it. `place`: where it says the job is. `wrote`: the company's earlier messages. `before`: its last letter, which this one takes the place of. `asks`: the one figure the reply may ask for, from `payToAsk`. `keeps`: they work there now, and the offer is for staying. */
+export async function readOffer({ company, title, offer, post = '', stated = null, place = null, promised: noted = '', wrote = '', before = '', asks = null, proof = [], keeps = false, ask = askClaude }) {
+  const promised = noted.split('\n').filter((line) => !restIsSame(line)).join('\n');
+  const week = weekClash({ offer, post: `${place ?? ''}\n${post}`, said: `${promised}\n${wrote}` });
+  // Their own range is what they can argue with least, as long as the figure asked for is not above it.
+  const range = asks && !keeps ? readPay(stated) : null;
+  const inRange = range?.low && range.currency === asks.currency && range.per !== 'month' && asks.low <= range.high ? range : null;
   const { cover_letter: letters, location } = readProfile();
   const notice = keeps ? null : letters?.notice_period_days ?? null;
   const free = leaving(null, notice, undefined, ruleCountry(location?.country));
@@ -72,7 +81,7 @@ export async function readOffer({ company, title, offer, post = '', stated = nul
   const own = theirWords(hidePrivatePay(knownOf()));
   const limits = keeps ? '' : hidePrivatePay([profileSections(['Dealbreakers (hard no)', 'Your Location Policy']), houseRules()].filter(Boolean).join('\n\n'));
   /** Everything the reply may take a number from. */
-  const given = [offer, stated, place, promised, wrote, asks?.words, script, limits, ...proof, notice, free?.last_day, own].join('\n');
+  const given = [offer, before, stated, place, promised, wrote, asks?.words, script, limits, ...proof, notice, free?.last_day, own].join('\n');
   // Their own figure is only a secret while the offer and the post do not name it.
   const secret = privatePay().filter((n) => !leakedPay(`${offer}\n${stated ?? ''}\n${wrote}`, [n]));
   const known = { own, said: `${own}\n${promised}`, figures: given, links: `${own} ${promised} ${script} ${proof.join(' ')} ${employerLinks(`${offer} ${wrote}`, company)}`, given: `${given}\n${post}`, secret, company, to: title, asked: true };
@@ -80,22 +89,26 @@ export async function readOffer({ company, title, offer, post = '', stated = nul
   const data = await ask({
     task: 'offer', schema: OFFER_SCHEMA,
     system: `${readFileSync(PROMPT, 'utf8')}\n\n<their_voice>\n${voice()}\n</their_voice>\n\n<negotiation_script>\n${script}\n</negotiation_script>\n\n${marketRules('offer')}`,
-    prompt: `${title} at ${whoHires(company)}. The engineer, who signs the reply, is ${approvedCv()?.candidate?.name ?? 'not named'}.\n\n${wrote && `${within('they_wrote_before', wrote)}\n\n`}<promised>\n${promised || 'Nothing noted.'}\n</promised>\n\n${stated ? `Their post said it pays: ${stated}.\n\n` : ''}${where && `${where}\n\n`}${limits && `<their_limits>\n${limits}\n</their_limits>\n\n`}${asks ? `They ask this company for ${asks.words}. That figure stands in place of the one in the script.\n\n` : ''}${proof.length ? `<their_proof>\n${proof.join('\n')}\n</their_proof>\n\n` : ''}${post && `${within('post', post)}\n\n`}${within('offer', offer)}${free ? `\n\nIf they resign today, their last day where they work now is ${free.last_day}. When the offer starts on that day or before it, the reply asks to move the start date. Name both dates in it and do not count the days between them, because code does that beside it. Their notice there is ${notice} days. When the offer gives them so long to answer that a start after serving it is no longer possible, the reply asks for a start at least ${notice} days after the day they sign, and names no day of its own.` : ''}${notice === 0 ? '\n\nThey have no job to leave, so say nothing about resigning or serving a notice there.' : ''}${keeps ? '\n\nThey work at this company now, and it offers this so that they stay. They never applied for it, and there is no first day, no notice and no resignation to speak of.' : ''}${letters?.start_from && !keeps ? `\n\nWhen they can start, in their own words: "${letters.start_from}". When the offer starts before that, the reply asks to move the start date.` : ''}${location?.permit_ends ? `\n\nThe last day of the work permit they have now is ${dayWords(location.permit_ends)} ${location.permit_ends.slice(0, 4)}.${filing ? '' : ' When the offer does not say by which day the company files for the next one, \`questions_for_them\` asks for that day.'}` : ''}${filing && `\n\n${filing}`}`,
+    prompt: `${title} at ${whoHires(company)}. The engineer, who signs the reply, is ${approvedCv()?.candidate?.name ?? 'not named'}.\n\n${wrote && `${within('they_wrote_before', wrote)}\n\n`}<promised>\n${promised || 'Nothing noted.'}\n</promised>\n\n${before ? `This letter takes the place of the one before it, which the engineer showed you when it came. The page compares the two by code, so say nothing about what changed or stayed, ask for no word on that, and never write that you have not seen it.\n${within('their_letter_before', before)}\n\n` : ''}${stated ? `Their post said it pays: ${stated}.\n\n` : ''}${week ? `Two statements do not add up: ${week.from} ${week.office} days a week in the office, and ${week.home_from} ${week.home} days a week at home. Nobody here knows which holds, so \`reply\` takes neither as given and names no number of days. It asks one open question: how many days a week are in the office. \`promised\`, \`disagree\` and \`settle\` leave both out, because the page shows them.\n\n` : ''}${where && `${where}\n\n`}${limits && `<their_limits>\n${limits}\n</their_limits>\n\n`}${asks ? `They ask this company for ${asks.words}. That figure stands in place of the one in the script.${inRange ? ` Their own post gives ${inRange.words}, and the figure is not above that. So when the reply asks for it, that range is the one reason it gives, in the words of the post.` : ''}\n\n` : ''}${proof.length ? `<their_proof>\n${proof.join('\n')}\n</their_proof>\n\n` : ''}${post && `${within('post', post)}\n\n`}${within('offer', offer)}${free ? `\n\nIf they resign today, their last day where they work now is ${free.last_day}. When the offer starts on that day or before it, the reply asks to move the start date. Name both dates in it and do not count the days between them, because code does that beside it. Their notice there is ${notice} days. When the offer gives them so long to answer that a start after serving it is no longer possible, the reply asks for a start at least ${notice} days after the day they sign, and names no day of its own.` : ''}${notice === 0 ? '\n\nThey have no job to leave, so say nothing about resigning or serving a notice there.' : ''}${keeps ? '\n\nThey work at this company now, and it offers this so that they stay. They never applied for it, and there is no first day, no notice and no resignation to speak of.' : ''}${letters?.start_from && !keeps ? `\n\nWhen they can start, in their own words: "${letters.start_from}". When the offer starts before that, the reply asks to move the start date.` : ''}${location?.permit_ends ? `\n\nThe last day of the work permit they have now is ${dayWords(location.permit_ends)} ${location.permit_ends.slice(0, 4)}.${filing ? '' : ' When the offer does not say by which day the company files for the next one, \`questions_for_them\` asks for that day.'}` : ''}${filing && `\n\n${filing}`}`,
     check: (d, attempt) => problems(
       inventedQuote(d.clauses.map((c) => c.quote), offer), leakedPay([...d.settle.map(({ what }) => what), ...d.questions_for_them].join('\n'), secret),
       // Every amount they read is one somebody stated. A sum of mine could be wrong, and the page has the sums that code made.
-      inventedPay({ '`reply`': d.reply, '`summary`': d.summary, '`clauses`': d.clauses.map((c) => c.says).join('\n'), '`disagree`': (d.disagree ?? []).map((one) => `${one.about}\n${one.says}`).join('\n'), '`promised`': d.promised.map((p) => p.note).join('\n'), '`settle`': d.settle.map((s) => `${s.what}\n${s.why}`).join('\n'), '`questions_for_them`': d.questions_for_them.join('\n'), '`lawyer_questions`': d.lawyer_questions.join('\n') }, `${offer}\n${post}\n${stated ?? ''}\n${promised}\n${wrote}\n${asks?.words ?? ''}\n${script}\n${own}`),
+      inventedPay({ '`reply`': d.reply, '`summary`': d.summary, '`clauses`': d.clauses.map((c) => c.says).join('\n'), '`disagree`': (d.disagree ?? []).map((one) => `${one.about}\n${one.says}`).join('\n'), '`promised`': d.promised.map((p) => p.note).join('\n'), '`settle`': d.settle.map((s) => `${s.what}\n${s.why}`).join('\n'), '`questions_for_them`': d.questions_for_them.join('\n'), '`lawyer_questions`': d.lawyer_questions.join('\n') }, `${offer}\n${before}\n${post}\n${stated ?? ''}\n${promised}\n${wrote}\n${asks?.words ?? ''}\n${script}\n${own}`),
       untrue(d.reply, known),
       asksLess(d.reply, asks, `${offer}\n${stated ?? ''}\n${promised}\n${wrote}`),
       asksForTime(d.reply) && '`reply` asks for another day to answer by. Leave that day alone, in `settle` too: a note of its own asks for more time.',
       bannedPhrase([d.summary, ...d.clauses.map((c) => c.says), ...(d.disagree ?? []).map((one) => one.says)].join('\n'), VERDICTS),
+      before && NOT_SEEN.test([d.summary, d.reply, ...d.clauses.map((c) => c.says), ...d.promised.map((p) => p.note), ...d.settle.map(({ why }) => why)].join('\n')) && 'it says that you have not seen the letter before this one. You have it, in <their_letter_before>. Leave that out.',
+      attempt < 2 && inRange && moneyIn(d.reply).some(({ low }) => low === asks.low) && !moneyIn(d.reply).some(({ low, high }) => low === inRange.low || high === inRange.high) && `\`reply\` asks for ${asks.words} without the strongest reason: their own post says ${inRange.words}. Give that range as the reason, and no other.`,
+      attempt < 2 && week && Object.values(weekIn(d.reply)).some(Boolean) && '`reply` names a number of days in the office or at home, and what they were told does not add up. Ask only how many days a week are in the office.',
       // Asked for once more. After that it is left out below, because the rest of the offer is worth reading without it.
       attempt < 2 && (d.disagree ?? []).filter((one) => !real(one)).map((one) => `\`disagree\` says that "${one.quote}" in the offer and "${one.other}" in the ${one.against} disagree. Either I do not find both there as they stand, or the one is part of the other, or \`says\` has a number that neither has, or a newer message settled it. Copy the two exactly and take each number in \`says\` from them as it is written there, or leave the entry out.`).join(' '),
     ),
   });
   const reply = plainPauses(data.reply.replace(/^\s*subject:.*\n+/i, '')); // it goes into the thread they started
   const terms = ` ${inDigits(offer)}`; // "three months" of notice stands in the offer
-  return { ...data, disagree: (data.disagree ?? []).filter(real), reply, doubts: toSettle(reply, known).filter((one) => !(/^\d+ \p{L}+$/u.test(one) && terms.includes(` ${one}`))) };
+  const aboutWeek = (words) => Boolean(week) && Object.values(weekIn(words)).some(Boolean);
+  return { ...data, ...(week && { week }), ...(data.promised && { promised: data.promised.filter(({ promise }) => !restIsSame(promise) && !aboutWeek(promise)) }), ...(data.settle && { settle: data.settle.filter(({ what }) => !aboutWeek(what)) }), disagree: (data.disagree ?? []).filter((one) => real(one) && !aboutWeek(one.quote)), reply, doubts: toSettle(reply, known).filter((one) => !(/^\d+ \p{L}+$/u.test(one) && terms.includes(` ${one}`))) };
 }
 
 /** What another offer pays for certain, in words they can say to a company, and never who made it. */
@@ -171,6 +184,21 @@ export function shortfall({ paid, whole, currency, variable = null, variable_ter
   const [least, post] = [under(theirPay(minimum, theirs), wantsAll(goal) ? ALL : SALARY), under(readPay(stated), ALL)];
   if (least) return `${least.what} is ${least.by} under the lowest you said you would take${post ? `, and under the ${post.words} in their post` : ''}.`;
   return post && `${post.what} is ${post.by} under the least their post named, which was ${post.words}.`;
+}
+
+/** How the offer stands against what they want, what the post said and what they earn now, in one sentence for them alone: pay they keep to themselves is in it. Null when nothing can be held against it. */
+export function howItStands({ fixed, whole, currency }, { stated = null, now = null, compensation: { target_range: goal, currency: theirs } = readProfile().compensation ?? {} } = {}) {
+  const post = readPay(stated);
+  const against = [[theirPay(goal, theirs), wantsAll(goal), 'your goal'], [post, false, `where their post starts${post?.covers === 'unclear' ? ', if that was fixed pay' : ''}`], [theirPay(now ?? '', theirs), false, 'you earn now']];
+  return [[fixed, false, 'fixed'], [whole, true, 'in all']].flatMap(([has, all, name]) => {
+    const parts = !has ? [] : against.flatMap(([pay, total, what]) => {
+      if (!pay?.low || pay.per === 'month' || pay.currency !== currency || all !== (total || pay.covers === 'total')) return [];
+      const by = has - pay.low;
+      const mine = what === 'you earn now';
+      return by === 0 ? `${mine ? 'the same as' : 'right at'} ${mine ? 'what ' : ''}${what}` : `${sayMoney(Math.abs(by), currency)} ${mine ? (by > 0 ? 'more than' : 'less than') : by > 0 ? 'over' : 'under'} ${what}`;
+    });
+    return parts.length ? `${sayMoney(has, currency)} ${name} is ${new Intl.ListFormat('en').format(parts)}.` : [];
+  }).join(' ') || null;
 }
 
 /** A sentence of a message that says what they want to be paid, in the languages I write. */

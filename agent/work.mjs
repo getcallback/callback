@@ -18,6 +18,7 @@ import { validateFlags } from '../engine/lib/cli-flags.mjs';
 import { commandLine, MAC, startApart } from '../engine/lib/computer.mjs';
 import { acquireDirLock, releaseOrWarn } from '../engine/lib/dir-lock.mjs';
 import { isMainModule } from '../engine/lib/is-main-module.mjs';
+import { localToday } from '../engine/lib/local-today.mjs';
 import { renameSyncWithRetry } from '../engine/lib/rename-retry.mjs';
 import { isOld, readAccounts, signedIn, wasRefused } from './account.mjs';
 import { awayIn, backAt, BUSY, claudeIsAway, ClaudeLimitError, MISSING, OLD, OUT, whyAway } from './claude.mjs';
@@ -289,10 +290,10 @@ const restingDir = (root) => path.join(workDir(root), 'resting');
 /** Since when work is put away because they signed, or null when none is. */
 export const restingSince = (root) => statSync(restingDir(root), { throwIfNoEntry: false })?.mtime.toISOString() ?? null;
 
-/** Put away everything that looks for jobs or gets one ready, also what is running. `wakeWork` brings it back. False: it would not stop. */
+/** Put away everything that looks for jobs or gets one ready, also what is running or stopped halfway. `wakeWork` brings it back. False: it would not stop. */
 export async function restWork(root, { start = startWorker } = {}) {
   if (!await endProgram('morning', root)) return false; // the one the computer starts. It opens posts by itself, outside the queue
-  const looking = () => listWork(root).filter((item) => LIVE.test(item.status) && !OWED.test(item.kind));
+  const looking = () => listWork(root).filter((item) => (LIVE.test(item.status) || item.status === 'failed') && !OWED.test(item.kind));
   if (!looking().length) return true;
   if (!await endWorker(root)) return false;
   mkdirSync(restingDir(root), { recursive: true });
@@ -315,7 +316,7 @@ export function wakeWork(root, { start = startWorker } = {}) {
       const known = listWork(root);
       const covers = isTheirs(item.input) ? (one) => wordsOf(one.input) === wordsOf(item.input) : (one) => one.status !== 'failed';
       if (tooOld(item) || known.filter(isWork(item.kind, item.subject)).some(covers)) continue;
-      takePlace({ ...item, id: freeId(item.kind, item.subject, known), status: 'queued', step: null, error: null }, known, root);
+      takePlace({ ...item, id: freeId(item.kind, item.subject, known), ...(item.status !== 'failed' && { status: 'queued', step: null, error: null }) }, known, root); // what had stopped comes back stopped, and they decide
     }
   });
   rmSync(restingDir(root), { recursive: true, force: true });
@@ -378,9 +379,10 @@ export async function runQueue(doWork, root, { idleMs = 1_000, then = async () =
     try { tidy(root); } catch (err) { console.error('What is old was not cleared away:', err); } // it is tried again next time, and the work goes on
     inQueue(root, () => {
       for (const item of listWork(root)) {
-        const cut = (item.cut ?? 0) + (item.status === 'running');
+        // Three times in one day means that the work itself ends me. What stopped it on another day, such as an evening of closing the laptop, does not take this morning's search away.
+        const cut = item.startedAt && localToday(new Date(item.startedAt)) !== localToday() ? 0 : (item.cut ?? 0) + (item.status === 'running');
         if (item.status === 'running' && cut >= CUT_OFF) save({ ...item, status: 'failed', step: null, error: `I was cut off in the middle of this ${cut} times, so I left it. What I finished is saved, so try again.`, endedAt: new Date().toISOString() }, root);
-        else if (item.status === 'running' || item.status === 'waiting') save({ ...item, status: 'queued', step: null, ...(cut && { cut }) }, root);
+        else if (item.status === 'running' || item.status === 'waiting') save({ ...item, status: 'queued', step: null, cut: cut || undefined }, root);
       }
     });
     let limits = []; // why Claude cannot be asked, for one model or at all: since when (`at`), and with which `account`

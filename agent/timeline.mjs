@@ -19,7 +19,7 @@ const MOST_UNANSWERED = 3;
 const GOODBYE = /^Withdrawing your application$/;
 /** What the log says about a note that asked them to decide sooner, and about a thank-you (`MESSAGE_NAMES` in applications.mjs of the app). */
 const SOONER = /^Asking them to (?:answer faster|decide sooner)$/; // the second stands in older logs
-const THANKS = 'Your thank-you';
+export const THANKS = 'Your thank-you';
 /** The note that goes out after a phone call. It thanks them for the call. */
 const AFTER_CALL = 'Your note after the call';
 /** What it says about a note that asks for more time. It answers nothing. */
@@ -133,8 +133,8 @@ export const forTest = (kit, { purpose, at, answers }) => purpose === 'reply' &&
 /** A test beside an offer is a thread of its own: what goes out in one settles nothing in the other. @param {boolean} test the thread of the test, or that of the offer */
 export const besideOffer = (kit, entry, test) => standing({ ...kit, replies: kit?.replies?.filter((reply) => Boolean(reply.test) === test), messages: kit?.messages?.filter((message) => forTest(kit, message) === test) }, entry, ({ notes }) => (notes === TEST_REPLY) === test);
 
-/** Whether the first answer to their offer has gone out, whatever they wrote since. */
-export const offerAnswered = (kit, entry) => sentSince(standing(kit, entry).sent, kit.offer).some(({ notes }) => notes !== MORE_TIME && notes !== TEST_REPLY);
+/** Whether the first answer to their offer has gone out, whatever they wrote since. `from`: the offer, or what they said about it later. */
+export const offerAnswered = (kit, entry, from = kit.offer) => sentSince(standing(kit, entry).sent, from).some(({ notes }) => notes !== MORE_TIME && notes !== TEST_REPLY);
 /** The day they said yes to the offer as it is now, or null. A new version of it asks again. */
 export const saidYes = (kit, entry) => sentSince(standing(kit, entry).sent, kit.offer).findLast(({ notes }) => notes === YES_REPLY)?.date ?? null;
 

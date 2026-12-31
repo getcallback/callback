@@ -6,8 +6,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 /** What stands beside the list. It scrolls as one, so the keys scroll it from its title on, and its top stays in sight. `aside`: what is needed less comes after the rest, or beside it where there is room for three. */
 export const Beside = ({ name, head, aside, children }: { name: string; head: React.ReactNode; aside?: React.ReactNode; children: React.ReactNode }) => (
   <article aria-label={name} className="@two/page:h-full @two/page:scroll-pt-40 @two/page:overflow-y-auto">
-    <div className="bg-page @two/page:stays">{head}</div>
-    <div className={cn("page-edge pb-24 pt-6", aside && "space-y-10 @three/page:grid @three/page:grid-cols-post @three/page:items-start @three/page:gap-12 @three/page:space-y-0")}>
+    <div className="bg-page pb-3 @two/page:stays">{head}</div>
+    <div className={cn("page-edge pb-24 pt-3", aside && "space-y-10 @three/page:grid @three/page:grid-cols-post @three/page:items-start @three/page:gap-12 @three/page:space-y-0")}>
       <div className="max-w-reading space-y-10">{children}</div>
       {aside && <div className="max-w-reading">{aside}</div>}
     </div>

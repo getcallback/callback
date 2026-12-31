@@ -15,7 +15,7 @@ import { ruler } from './habits.mjs';
 import { jobId, loadPost, loadReads, seePost } from './job-reads.mjs';
 import { neverAnswered, readJson, readText, seeKit, studyDoubt } from './kits.mjs';
 import { knownByJob, workedAt } from './network.mjs';
-import { belowMinimum, profileSections, readProfile, wherePerson } from './person.mjs';
+import { belowMinimum, OTHER_WORK, profileSections, readProfile, wherePerson } from './person.mjs';
 import { isAboveSenior, quality } from './quality.mjs';
 import { employerKey, hostOf, numberInUrl, openings, plainTitle, titleKey } from './same-job.mjs';
 import { DEALBREAKER_CAP, fitScore, fitWords, heldBy, mostAgainst, NEAR_MISS, scoreChange, WORTH_APPLYING } from './score.mjs';
@@ -285,7 +285,7 @@ function makeJobs(root, { years, now, key }) {
   const wanted = companyRatings(root, keyOf);
   const jobs = openings(listings, { keyOf, post: (id) => seePost(id, root) })
     .map((copies) => asOneJob(copies, cityNames, outOf))
-    .map(({ listed, judged, by_post, ...job }) => ({ ...job, ...afterStudy(job, by_post, root) }))
+    .map(({ listed, judged, by_post, ...job }) => ({ ...job, ...afterStudy(job, by_post, root, years) }))
     .map(corrector(root));
   const people = knownByJob(jobs, root);
   const worked = workedAt(root);
@@ -323,11 +323,26 @@ function wouldLift(job) {
 
 /** From here down, what I found about the employer is a warning, and is said however little it takes from the score. */
 const POOR_EMPLOYER = 2.5;
-const catchOf = (study, before) => [...new Set([mostAgainst(study) ?? before, study.fit?.company && study.fit.company <= POOR_EMPLOYER && study.fit_why?.company])].filter(Boolean).join(' ');
+/** The post does not say what it pays, and the most that I found for this work there is under the least they would take. Their figure stays out of the sentence. */
+export const LOW_FOUND = 'The pay I found elsewhere is lower than you want, so ask what they pay in the first call.';
+/** An employer that lets people go, or does not pay them. Whoever leaves a job wants to know that first, however well the work fits. */
+const SHRINKS = /\b(?:lay-?offs?|la(?:id|ying) off|job cuts?|cut(?:ting)? (?:about |around |over |nearly |more than )?\d[\d,.]*%? (?:of (?:its|the) )?(?:jobs|staff|people|workforce)|insolven\w+|bankrupt\w*|unpaid (?:salar\w+|wages)|salar\w+ (?:are|were|is|was) (?:paid )?late)\b/i;
+/**
+ * What may be against a job, the most serious first and two things at most: where the score is held back, or an employer in trouble, or more years than they have. In a good job a skill that the post only likes to see comes after those.
+ * @param {{ top_worry?: string, min_years?: number | null }} read what the post alone said @param {number | null} [years] @param {boolean} [low] the pay I found is under the least they would take
+ */
+export function catchOf(study, read, years = null, low = false) {
+  const most = mostAgainst(study) ?? read.top_worry;
+  const poor = study.fit?.company && study.fit.company <= POOR_EMPLOYER && study.fit_why?.company;
+  const shrinks = !SHRINKS.test(`${poor || ''} ${most ?? ''}`) && study.risks?.find((risk) => SHRINKS.test(risk));
+  const short = years !== null && read.min_years > years && !/\d\+? years/.test(most ?? '') && `They ask for ${read.min_years} years or more, and you have ${years}.`;
+  const says = study.score >= WORTH_APPLYING ? [poor, shrinks, low && LOW_FOUND, short, most] : [most, poor, shrinks, low && LOW_FOUND, short];
+  return [...new Set(says.filter(Boolean))].slice(0, 2).join(' ');
+}
 
 /** What a study says of a job, in place of what the post alone made me think. The post's own words, such as its pay and its summary, stay. */
-const asStudied = (read, study) => ({
-  ...read, fit: study.fit, dealbreakers: study.dealbreakers, top_reason: study.strengths?.[0] ?? read.top_reason, top_worry: catchOf(study, read.top_worry),
+const asStudied = (read, study, years) => ({
+  ...read, fit: study.fit, dealbreakers: study.dealbreakers, top_reason: study.strengths?.[0] ?? read.top_reason, top_worry: catchOf(study, read, years, !study.pay?.stated && !read.pay && !OTHER_WORK.test(study.pay?.found ?? '') && lowest.tooLow(study.pay?.found)),
   must_have: study.needs.filter(({ match }) => match === 'strong').map(({ need }) => need), missing: possible(study.gaps.map(({ gap }) => gap)), ask_first: study.ask_first, fit_why: study.fit_why, close_to: study.close_to ?? null,
 });
 
@@ -338,22 +353,25 @@ function countMusts({ needs = [] }) {
   return musts.length ? { proven: which('strong').length, partly: which('partial').length, of: musts.length, lacks: which('partial', 'none').map(({ need }) => need) } : null;
 }
 
+/** "₹32 to 45 lakh for this job on Glassdoor, which may be an estimate": it stands behind "My estimate", so a doubt after the figure is said twice. */
+export const shortPay = (found) => found.replace(/[,;] (?:which|but|though|and it|not|(?:the |its )?fixed (?:part|pay)|(?:the )?bonus|this|that)\b[^₹$€£\d]*$/i, '');
+
 /**
  * A job has one verdict, the newest. A study reads far more than the post, so once there is one, its reasons, its catch and its questions stand beside its score. When it doubts the employer or finds the job gone, that counts here too.
  * It may also find where the job is, what it pays when the post does not say (`estimate`), and another score, which `rescored` explains.
  */
-function afterStudy({ read, place, trust, tracked, said }, by_post, root) {
+function afterStudy({ read, place, trust, tracked, said }, by_post, root, years) {
   const kit = tracked?.report ? seeKit(tracked.report, root) : null;
   const study = kit?.evaluation;
   const doubt = !said && kit && /^(?:verified|check)$/.test(trust.verdict) ? studyDoubt(kit) : null;
   return {
     trust: doubt ? { verdict: 'check', reasons: [doubt.what.replace(/\.$/, ''), ...(trust.verdict === 'check' ? trust.reasons : [])] } : trust,
-    estimate: readable(study?.pay?.found ?? study?.pay?.more ?? '') || null,
+    estimate: readable(shortPay(study?.pay?.found ?? study?.pay?.more ?? '')) || null,
     musts: study ? countMusts(study) : null,
     place: place === NO_PLACE && study?.where?.countries.length ? anyOf.format(study.where.countries.slice(0, 3)) : place,
     countries: study?.where?.countries ?? [],
     rescored: study?.before ? scoreChange(study.before, study, { studied: true }) : scoreChange({ ...read, score: by_post }, study),
-    read: read && study?.needs ? asStudied(read, study) : read,
+    read: read && study?.needs ? asStudied(read, study, years) : read,
     tracked: kit && neverAnswered(tracked.status, kit) ? { ...tracked, no_answer: true } : tracked,
   };
 }

@@ -28,6 +28,12 @@ export const elsewhere = (place, home) => {
   const words = (/** @type {string} */ text) => ` ${text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `; // "US" is not in "Austin"
   return place && !words(home ?? "").includes(words(place)) ? inBrackets(place) : "";
 };
+/** The same for a whole list. A town at one job and none at the next reads as forgotten, so one in another town brings back all of them. @template {{ location?: string }} T @param {T[]} list @param {string | undefined} home @returns {T[]} */
+export const placed = (list, home) => {
+  const beside = (/** @type {string | undefined} */ town) => list.map((one) => (one?.location ? { ...one, location: elsewhere(String(one.location), town) } : one));
+  const others = beside(home);
+  return others.some((one) => one?.location) ? beside("") : others;
+};
 
 const CODES = { "₹": "INR", "₩": "KRW", "₫": "VND", "₱": "PHP", "₴": "UAH", "₪": "ILS", "฿": "THB", "₵": "GHS", "₸": "KZT", "₾": "GEL", "₡": "CRC", "৳": "BDT", "₦": "NGN" };
 /** The signs of money that the font of the page does not have, as codes: each computer would print them in another font. @param {string} text @param {() => void} [each] */

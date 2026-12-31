@@ -11,7 +11,7 @@ import { awake, classifyEmpty } from "./diagnose";
 import { driveSession } from "./drive";
 import { handoffAllowed } from "./handoff-gate.mjs";
 import type { ApplyIssue } from "./issue";
-import { answerIndex, copyList, fillValues, fitted, hasTheirName, matchByMeaning, matchFields, renewed, stillAsked, unwritten, withTheirs, withWritten } from "./match-answers.mjs";
+import { answerIndex, copyList, fillValues, fitted, hasTheirName, isOwnPage, matchByMeaning, matchFields, renewed, stillAsked, unwritten, withTheirs, withWritten } from "./match-answers.mjs";
 import { type Past, pastAnswers, type Used } from "./past-fields.mjs";
 import { isLetterLabel, isResumeLabel } from "./resume-label.mjs";
 import { saysSent } from "./sent-words.mjs";
@@ -311,7 +311,9 @@ async function writeRest({ state }: Run, n: string) {
     const { loadPost } = await agent<{ loadPost(id: string, root: string): string | null }>("job-reads");
     const written = await writeAnswers({ kit, post: loadPost(kit.job_id, root) ?? "", questions: asked.map(({ label, options, maxLength }) => ({ question: label, options, maxLength })) });
     state.questions = withWritten(state.questions, asked, written);
-    saveKit(n, ({ answers = [] }) => ({ answers: [...answers, ...written] }), root);
+    // An empty box for a page of theirs, which nobody must fill in, is no question for them.
+    const optional = new Set(asked.filter((q) => !q.required && isOwnPage(q.label)).map((q) => q.label));
+    saveKit(n, ({ answers = [] }) => ({ answers: [...answers, ...written.filter((a) => a.answer || !optional.has(a.question))] }), root);
   } catch (err) {
     console.error(`apply ${n}: writing the rest failed:`, err);
     state.unanswered = await whyAway(err) ?? NOTHING_USED;
