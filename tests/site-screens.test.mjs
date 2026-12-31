@@ -244,6 +244,19 @@ test('the website in a browser', { skip }, async (t) => {
     await turned('search');
   });
 
+  await t.test('the lines glide to their place also when the script runs before the style sheet is there, as Safari does it at times', async () => {
+    const page = await visit(DESK, (one) => one.addInitScript(() => {
+      const { getPropertyValue } = CSSStyleDeclaration.prototype;
+      CSSStyleDeclaration.prototype.getPropertyValue = function (name) { return document.readyState === 'complete' ? getPropertyValue.call(this, name) : ''; };
+    }));
+    const curves = await page.evaluate(() => {
+      document.querySelector('[name="page"]:not(:checked)').click();
+      return document.getAnimations().map(({ effect }) => effect.getTiming().easing).filter((curve) => curve.startsWith('linear('));
+    });
+    assert.ok(curves.length > 0, 'with the spring of the style sheet');
+    await page.context().close();
+  });
+
   await t.test('her day goes by with the keys and with a press on an hour, one moment at a time, and nothing jumps', async () => {
     for (const options of [DESK, PHONE]) {
       const page = await visit(options);
