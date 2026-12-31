@@ -323,8 +323,8 @@ function whyLeave(root) {
 }
 
 /** What the study of a job would have to know about them, and their history does not say. */
-function studyAsks({ n, stage, late, found, job_id: job, company }, root) {
-  const asked = /^(ready|looked)$/.test(stage) && !late && !found && seeKit(n, root)?.evaluation?.ask_you;
+function studyAsks({ n, stage, late, found, signed_with: signed, job_id: job, company }, root) {
+  const asked = /^(ready|looked)$/.test(stage) && !late && !found && !signed && seeKit(n, root)?.evaluation?.ask_you;
   // When they can start I know from the first meeting, and the study may still ask.
   const ask = asked && !noticeAnswer({ label: asked.replace(/ (?:full[- ]time )?(?:in|at|from) (?:the|our|their) .*$/i, ''), type: 'text' }, readProfile(root), localToday())?.value && asked;
   return ask ? [{

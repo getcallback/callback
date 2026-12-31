@@ -13,6 +13,7 @@ import { cvOf, seeKit } from './kits.mjs';
 import { namedPay, payToAsk } from './offer.mjs';
 import { payTalk, wishes } from './pay-range.mjs';
 import { approvedCv, hidePrivatePay, isBreak, privatePay, profileSections, readProfile } from './person.mjs';
+import { settling, signedFor } from './settle.mjs';
 
 const ended = (words) => `${words.trim().replace(/[.,;]+$/, '')}.`;
 /** The first `most` sentences of a note of theirs, as a person says them: without its signs, what stands after a line marked private, and any sentence with pay they keep to themselves. */
@@ -113,7 +114,8 @@ function stands(entry, kit, today) {
   const [last] = kit?.replies ?? [];
   const since = waits?.since && !/^You applied/.test(waits.since) ? ended(waits.since) : null;
   const now = stage === 'closed' ? ended(next) : stage === 'offer' ? (/^hired$/i.test(status) ? 'You signed with them.' : 'They made you an offer.') : null;
-  return [sent, now ?? since, last && !last.scam && ((wrote || last.kept) && last.meaning)].filter(Boolean);
+  const signed = /^hired$/i.test(status); // what they wrote before that is settled
+  return [sent, now ?? since, last && !signed && !last.scam && ((wrote || last.kept) && last.meaning)].filter(Boolean);
 }
 
 /** What the job is and where, from my study of it, and what they were told on an earlier call. */
@@ -138,17 +140,28 @@ export function offerCall({ offer, status, signed_with, answer_by: by }, kit, to
 }
 const MOST_OPEN = 4;
 
+/** What a call is about once they have signed: with that company their first day, and with everybody else a kind no. `done`: pay, notice and why they look are no subject any more. */
+function signedCall(entry, signed, root, today) {
+  if (entry?.n !== signed.n) return { done: true, open: [], asks: [], say: [`Thank you for calling. I have ${signed.keeps ? 'decided to stay where I am' : 'accepted another job'}, so I am not looking at the moment.`, 'May I write to you if that changes?'] };
+  const { start_on: start } = settling(signed.n, signed.company, root, today);
+  return {
+    done: true, open: [], asks: signed.keeps ? [] : ['What do you still need from me before I start?', 'Who do I ask for on my first day, and at what time?', 'When do I get my laptop and my accounts?'],
+    say: [signed.keeps ? 'I am glad to stay, and I look forward to what comes next.' : `I have signed, and I look forward to ${start >= today ? `starting on ${dayWords(start)}` : 'working with you'}.`],
+  };
+}
+
 /** All of it, for every application at once: they type while the phone is at their ear, and nothing may have to load then. @param {object[]} applications from `applicationsNow` */
 export function onTheCall(applications, root = getCallbackRoot(), today = localToday()) {
   const [secret, mine] = [privatePay(root), wishes(root)];
+  const signed = signedFor(applications, root);
   const taken = applications.filter(({ ahead, interview_on: on }) => ahead && on >= today).sort((a, b) => `${a.interview_on} ${a.interview_at}`.localeCompare(`${b.interview_on} ${b.interview_at}`));
   return {
-    pay: sayPay(null, null, root, secret, mine), notice: sayNotice(readProfile(root), root), why: sayWhy(root), away: sayBreak(approvedCv(root)?.experience), asks: toAsk(), fake: FAKE,
+    pay: sayPay(null, null, root, secret, mine), notice: sayNotice(readProfile(root), root), why: sayWhy(root), away: sayBreak(approvedCv(root)?.experience), asks: toAsk(), fake: FAKE, signed: signed && signedCall(null, signed, root, today),
     taken: taken.map(({ n, company, interview_on: on, interview_at: at }) => ({ n, company, when: midSentence(callWords(on, at)) })),
     applications: applications.map((entry) => {
       const { n, row, company, title, stage, scam } = entry;
       const kit = seeKit(n, root);
-      const onOffer = offerCall(entry, kit, today);
+      const onOffer = signed ? signedCall(entry, signed, root, today) : offerCall(entry, kit, today);
       const opens = cvOf(kit, root)?.candidate?.title;
       const earns = wentOut(entry, kit) && kit?.answers?.find(({ question, answer, needs_you: theirs }) => theirs && answer && asksPresentPay(question))?.answer;
       return { n, company, title, stage, scam, stands: stands(entry, kit, today), offer: onOffer, job: jobLines(kit ?? {}, onOffer && entry.offer), cv: kit?.cv ? { sent: wentOut(entry, kit), opens: opens || null } : null, pay: { ...sayPay(kit, row, root, secret, mine), ...(earns && { earns }) }, asks: toAsk(kit) };

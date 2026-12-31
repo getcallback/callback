@@ -196,6 +196,7 @@ test('every kind of question can be answered and taken back, and changes the rea
     assert.equal(await asked(), null);
     saveKit(ready.n, { evaluation: { ...evaluation, ask_you: what } }, root);
     assert.equal(await asked(), what, 'on the page of the job, whatever is asked on Today');
+    assert.equal(studyQuestion({ ...(await now()).applications.find((x) => x.n === ready.n), signed_with: 'Brindle' }, root), null, 'there is nothing to weigh once they have signed elsewhere');
     const { cover_letter: letter } = readProfile(root);
     saveKit(ready.n, { evaluation: { ...evaluation, ask_you: 'How soon can you start full-time in the Bengaluru office?' } }, root);
     assert.equal(await asked(), Number.isInteger(letter?.notice_period_days) || letter?.start_from ? null : 'How soon can you start full-time in the Bengaluru office?', 'when they can start is known from the first meeting');

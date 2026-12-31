@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -46,6 +46,21 @@ test('on the phone they see where they stand and what to say, and never what the
   const { compensation } = readProfile(root);
   assert.match(`${compensation.minimum}`, /42/);
   assert.doesNotMatch(JSON.stringify([shown.pay, shown.why, shown.notice, shown.applications.map(({ pay, asks }) => [pay, asks])]), /\b(?:42|48) ?(?:lakh|LPA)/i);
+});
+
+test('once they have signed, a call is about their first day there, and a kind no everywhere else', async () => {
+  const signed = mkdtempSync(path.join(os.tmpdir(), 'callback-call-signed-'));
+  await makeDemo(signed, { pdfs: false });
+  process.env.CALLBACK_ROOT = root; // the demo has set its own folder
+  const file = path.join(signed, 'data', 'applications.md');
+  writeFileSync(file, readFileSync(file, 'utf8').replace(/\| Offer \|/, '| Hired |'));
+  const shown = onTheCall(loadApplications(signed), signed);
+  const [there, other] = ['Brindle', 'Saltmarsh'].map((name) => shown.applications.find(({ company }) => company === name));
+  assert.match(there.offer.say[0], /^I have signed, and I look forward to /);
+  assert.match(there.stands.join(' '), /You signed with them\.$/, 'and not what they wrote before that');
+  for (const { say, done } of [other.offer, shown.signed]) assert.ok(done && /accepted another job, so I am not looking/.test(say[0]), 'also for a company I do not know');
+  assert.equal(onTheCall(loadApplications(root), root).signed, null);
+  rmSync(signed, { recursive: true, force: true });
 });
 
 test('a break on the CV has a sentence ready, and what it was for is left to them', () => {
