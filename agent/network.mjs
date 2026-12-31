@@ -1,13 +1,15 @@
 /** Who the user already knows at a company: people they have a history with, and the LinkedIn connections they may have added. And where each message to them stands. */
 import { readFileSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { companyTokens, matchCompany, parseConnections, plainExport } from '../engine/linkedin-join.mjs';
+import { companyTokens, fillerTokens, matchCompany, parseConnections, plainExport } from '../engine/linkedin-join.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
+import { parsePeriod } from '../engine/cv-experience-order.mjs';
 import { loadCompanies, loadNameBook } from './companies.mjs';
 import { goesOn, jobsOf } from './cv-text.mjs';
+import { nameIn } from './grounding.mjs';
 import { asOneStep, readJson, readText, writeWhole } from './kits.mjs';
-import { approvedCv, noNotice, readProfile } from './person.mjs';
+import { approvedCv, isBreak, noNotice, profileSections, readProfile } from './person.mjs';
 import { plus } from './timeline.mjs';
 export { firstName } from '../web/src/lib/their-language.mjs';
 
@@ -46,15 +48,40 @@ function loadConnections(root) {
   return { at: localToday(stat.mtime), total: read.connections.length };
 }
 
+/** Every job on their CV, in both of its files. */
+const jobsHeld = (root) => [...(approvedCv(root)?.experience ?? []), ...jobsOf(readText(path.join(root, 'cv.md'))).filter((job) => job.role)];
 /** The jobs they have now. One at a company they told me they have left is not one, whatever their CV still says. */
 export function presentJobs(root = getCallbackRoot()) {
   const profile = readProfile(root);
   const left = oneOf(noNotice(profile) ? [profile.cover_letter.left_company].filter((name) => typeof name === 'string') : []);
-  const jobs = [...(approvedCv(root)?.experience ?? []), ...jobsOf(readText(path.join(root, 'cv.md'))).filter((job) => job.role)];
-  return jobs.filter((job) => goesOn(job.dates) && !left(job.company));
+  return jobsHeld(root).filter((job) => goesOn(job.dates) && !left(job.company));
 }
 /** Where they work now. Nobody there is ever suggested: a manager could hear of it. */
 export const currentEmployers = (root = getCallbackRoot()) => [...new Set(presentJobs(root).map((job) => job.company))];
+
+/**
+ * For many companies at once: the years they worked at one, or null. Both years are null when the CV does not say them. Not where they work now, nor a company that their limits name.
+ * It is said as a fact, so it takes more than `same`: the general words count too, or "Tata Capital" would be "Tata Technologies".
+ * @returns {(name: string) => { from: number, to: number } | { from: null, to: null } | null}
+ */
+export function workedAt(root = getCallbackRoot()) {
+  const filler = (tokens) => fillerTokens(tokens).sort().join(' ');
+  const isIt = (a, b) => same(a, b) && filler(a) === filler(b);
+  const limits = profileSections(['Dealbreakers (hard no)'], root);
+  const now = oneOf(currentEmployers(root));
+  const NO_YEARS = { start: { year: Infinity }, end: { year: Infinity } };
+  const past = jobsHeld(root).filter((job) => job.company && !isBreak(job) && !NO_COMPANY.test(job.company))
+    .map(({ company, dates }) => ({ company, tokens: companyTokens(company), period: parsePeriod(dates) ?? NO_YEARS }))
+    .filter(({ company, tokens: { distinctive } }) => distinctive.length && ![company, distinctive.join(' ')].some((words) => nameIn(words).test(limits)));
+  return (name) => {
+    const tokens = companyTokens(name);
+    const times = past.filter((job) => isIt(job.tokens, tokens)).map(({ period: { start, end } }) => [start.year, end.year]).sort(([, a], [, b]) => b - a);
+    if (!times.length || now(name)) return null;
+    // Two titles one after the other are one time there. After years somewhere else, only the last time is said.
+    const [from, to] = times.reduce(([first, last], [began, ended]) => (ended >= first ? [Math.min(first, began), last] : [first, last]));
+    return Number.isFinite(to) ? { from, to } : { from: null, to: null };
+  };
+}
 
 /** Where a stranger may have been too: their past employers and schools, newest first. */
 export function pastPlaces(root = getCallbackRoot()) {

@@ -118,6 +118,9 @@ export function readApply(n: string): ApplyState | null {
   return run.state;
 }
 
+/** Whether a form is open in a window of mine, or about to be. It goes when the app stops. */
+export const openForms = () => [...RUNS.values()].some(({ ended, state }) => !ended && state.phase !== "stopped" && !state.closed && !state.sent);
+
 export function openApply(n: string): ApplyState {
   const old = RUNS.get(n);
   if (old && old.state.phase !== "stopped" && !old.state.closed) return old.state;

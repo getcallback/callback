@@ -50,7 +50,7 @@ after(() => {
 });
 
 const { GET, POST } = await import("../../src/app/api/apply/[n]/route.ts");
-const { closeApply, leaveSent } = await import("../../src/lib/apply/run.ts");
+const { closeApply, leaveSent, openForms } = await import("../../src/lib/apply/run.ts");
 const params = Promise.resolve({ n: "7" });
 const post = async (body) => {
   const res = await POST(new Request("http://localhost/api/apply/7", { method: "POST", body: JSON.stringify(body) }), { params });
@@ -118,6 +118,12 @@ test("a form does not get a CV with a line they put right after the form was ope
   writeFileSync(kitFile, JSON.stringify({ ...kit, cv: { ...kit.cv, untrue: [{ line: "Taught 150 pupils", instead: "Taught 180 pupils" }] } }));
   await post({ do: "fill" });
   assert.deepEqual([(await until("stopped")).stop, typed], [{ code: "untrue" }, false]);
+});
+
+test("an update waits for a form that is open, and not for one that was sent, closed or never opened", (t) => {
+  t.after(() => globalThis.__applyRuns.delete("7"));
+  const open = (state, more = {}) => { globalThis.__applyRuns.set("7", { state, ...more }); return openForms(); };
+  assert.deepEqual([open({ phase: "ready" }), open({ phase: "opening" }), open({ phase: "handed", sent: "2027-01-05" }), open({ phase: "ready", closed: true }), open({ phase: "stopped" }), open({ phase: "ready" }, { ended: true })], [true, true, false, false, false, false]);
 });
 
 test("an answer typed on the form keeps what the agent saved at that moment", async (t) => {

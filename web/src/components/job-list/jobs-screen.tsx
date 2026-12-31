@@ -17,7 +17,7 @@ import { useCommand } from "@/lib/use-command";
 import { useTitle } from "@/lib/use-title";
 import { waitsToLook } from "@/lib/work-result.mjs";
 import type { Correction, JobView, Looked } from "@/lib/agent/types";
-import { youKnow } from "@/lib/you/known-words.mjs";
+import { workedThere, youKnow } from "@/lib/you/known-words.mjs";
 import { MOVES, PutRight, reasonNow, takeBack, tell, type Wrong } from "@/components/corrections/wrong";
 import { Empty, Note } from "@/components/ui/note";
 import { Looking } from "@/components/today/looking";
@@ -56,15 +56,16 @@ function matches(row: JobRow, place: string, city: City | undefined, fits: (text
 
 /** The one thing that sets a row apart: what runs out, then what I did, then a doubt that can stop them, then what helps them there. The job itself says the rest. `said`: on a phone the sentence of the row names who they know. */
 function flagOf(row: JobRow, mine: string | null, said = false) {
-  const { closing, note, trust, known, sponsor, asks, lifts } = row;
+  const { closing, note, trust, known, worked, sponsor, asks, lifts } = row;
+  const inside = worked ? workedThere(worked) : known.length ? youKnow(known) : null;
   if (closing) return <span className="font-medium text-careful">{closing}</span>;
   if (mine) return <span className="font-medium text-ink">{mine}</span>;
-  if (asks) return <span className="text-ink">{youKnow(known)}</span>;
+  if (asks) return <span className="text-ink">{inside}</span>;
   if (trust === "check") return note ? <span className="font-medium text-careful">{note}</span> : <Trust verdict="check" />;
   const ends = endOf(row); // why it stands under others with a lower score
   if (ends) return <span className="text-ink">{ends}</span>;
   if (lifts) return <span className="text-ink">One thing missing</span>;
-  if (known.length) return <span className={said ? "text-ink @max-two/page:hidden" : "text-ink"}>{youKnow(known)}</span>;
+  if (inside) return <span className={said && !worked ? "text-ink @max-two/page:hidden" : "text-ink"}>{inside}</span>;
   return sponsor ? <span className="text-ink">{sponsor}</span> : note;
 }
 

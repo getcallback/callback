@@ -1,7 +1,10 @@
-/** What a person can paste in a public report of a problem: the versions, their computer, and which kinds of errors came lately. An error can name a company, a person or a folder, so every word stands in this code, and only numbers and times are read from elsewhere. */
+/** What a person can paste in a public report of a problem: the versions, their computer, and which kinds of errors came lately. An error can name a company, a person or a folder, so every word stands in this code or is the name of one of its files, and only numbers and times are read from elsewhere. */
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { SourceMap } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { MAC, WIN } from '../engine/lib/computer.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { versionNow } from './account.mjs';
@@ -31,12 +34,42 @@ const ERRORS = Object.entries({
 });
 const errorIn = (text) => ERRORS.find(([, said]) => said.some((words) => String(text).includes(words)))?.[0] ?? 'other';
 
+const CODE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', path.sep);
+let files = null;
+/** The files Callback came with. One that somebody put beside them can have any name, such as that of a company. */
+function isOurs(file) {
+  try { files ??= new Set(execFileSync('git', ['-C', CODE, 'ls-files', '-z'], { encoding: 'utf8', maxBuffer: 2 ** 24, windowsHide: true }).split('\0')); } catch { files = new Set(); }
+  return files.has(file);
+}
+/** The file that a line of the built app was made from. The build puts a map beside each. */
+function beforeBuild(code, file, line, column) {
+  try {
+    const { originalSource, originalLine } = new SourceMap(JSON.parse(readFileSync(`${code}${file}.map`, 'utf8'))).findEntry(line - 1, column - 1);
+    return [path.posix.join(path.posix.dirname(file), decodeURIComponent(originalSource)), originalLine + 1];
+  } catch { return []; }
+}
+/** The first line of a stack that is in our own code, such as "agent/kits.mjs:12", or "". `code`: the folder it ran in. */
+export function placeIn(stack, code = CODE) {
+  for (const [frame] of String(stack).matchAll(/^\s+at .*$/gm)) {
+    const start = [pathToFileURL(code).href, code].find((folder) => frame.includes(folder));
+    const [, at, row, column] = (start && frame.slice(frame.indexOf(start) + start.length).match(/^([^:]+):(\d{1,4}):(\d+)\)?$/)) ?? [];
+    const [file, line] = at?.startsWith('web/.next/') ? beforeBuild(code, at, row, column) : [at, row];
+    if (isOurs(file)) return `${file}:${line}`;
+  }
+  return '';
+}
+/** What kind of error it was, and for one that this code did not foresee, where it was. */
+function kindOf(said, place) {
+  const error = errorIn(said);
+  return place && /^(?:other|a mistake in the code)$/.test(error) ? `${error} at ${place}` : error;
+}
+
 /** Where failures are written down, and what the work is called when a line does not begin with a piece of work from the queue. */
 const LOGS = [['data/work/worker.log', KINDS.morning], ['data/work/morning.log', KINDS.morning], ['data/first-meeting.log', 'First meeting']];
-const LOGGED = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z) (?:(([a-z]+)--\S*) )?(.*)$/gm;
-/** A page that failed (`web/src/instrumentation.ts`), by the name its route has in the code: "/applications/[n]". */
+const LOGGED = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z) (?:(([a-z]+)--\S*) )?(.*)$((?:\n(?!\d{4}-\d\d-\d\dT).*)*)/gm; // the last is the stack
+/** A page that failed (`web/src/instrumentation.ts`), by the name its route has in the code: "/applications/[n]". Where in the code is written down with it, because an update brings other maps. */
 const PAGES = 'data/work/app.log';
-const PAGE = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z) (\/[\w\-/[\].]*) (\w+ \w*)$/gm;
+const PAGE = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z) (\/[\w\-/[\].]*) (\w+ \w*)(?: (\S+):(\d{1,4}))?$/gm;
 const nameOf = (kind) => (Object.hasOwn(KINDS, kind) ? KINDS[kind] : 'Other work');
 
 const DAYS = 30;
@@ -45,8 +78,8 @@ const MOST = 10;
 /** One line for each kind of work and error, the newest first. */
 function recentErrors(root) {
   const whole = (file) => ['.old', ''].map((end) => readText(path.join(root, file + end))).join(''); // one that got too long is put beside the new one
-  const logged = LOGS.flatMap(([file, name]) => [...whole(file).matchAll(LOGGED)].map(([, at, id, kind, said]) => ({ at, id, work: kind ? nameOf(kind) : name, error: errorIn(said) })));
-  logged.push(...[...whole(PAGES).matchAll(PAGE)].map(([, at, page, said]) => ({ at, work: `The page ${page}`, error: errorIn(said) })));
+  const logged = LOGS.flatMap(([file, name]) => [...whole(file).matchAll(LOGGED)].map(([, at, id, kind, said, stack]) => ({ at, id, work: kind ? nameOf(kind) : name, error: kindOf(said, placeIn(stack)) })));
+  logged.push(...[...whole(PAGES).matchAll(PAGE)].map(([, at, page, said, file, line]) => ({ at, work: `The page ${page}`, error: kindOf(said, isOurs(file) && `${file}:${line}`) })));
   // What waits for Claude is only in the queue, and so is what was cut off. Any other failure is in both.
   const kept = listWork(root).filter(({ id, status, stopped, startedAt }) => (status === 'waiting' || (status === 'failed' && !stopped)) && !logged.some((entry) => entry.id === id && entry.at >= startedAt))
     .map(({ kind, error, endedAt }) => ({ at: endedAt, work: nameOf(kind), error: errorIn(error) }));

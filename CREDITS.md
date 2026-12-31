@@ -16,4 +16,10 @@ The packages Callback installs keep their own licences. These two are the ones i
 | [Pyodide](https://pyodide.org) | Runs the Python and SQL written in interview practice, on this computer | [MPL 2.0](https://github.com/pyodide/pyodide/blob/main/LICENSE) |
 | [CodeMirror](https://codemirror.net) | The box you write code in | [MIT](https://github.com/codemirror/dev/blob/main/LICENSE) |
 
+Most of the openings in a search come from an open index. Callback reads it on this computer, and nothing of it is in this repository:
+
+| Index | What it does here | Licence |
+|---|---|---|
+| [Job postings dataset](https://github.com/kalil0321/ats-scrapers), by Stapply | Says which jobs are open: their title, company, place, day and link | [CC0 1.0](https://www.stapply.ai/terms#dataset). The text of the postings is not under it and belongs to the employers, and Callback does not read that text there |
+
 Callback uses [Claude Code](https://claude.com/claude-code), which you install and sign in to yourself. It is not part of this repository, and Anthropic does not endorse Callback.

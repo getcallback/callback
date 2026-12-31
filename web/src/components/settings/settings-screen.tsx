@@ -15,6 +15,7 @@ import { Leaves } from "./leaves";
 import { Look } from "./look";
 import { Morning, type Schedule } from "./morning";
 import { Report } from "./report";
+import { type Came, CameOfIt, UpdateButton } from "./update";
 import { NoSearch } from "./want";
 import { Watching } from "./watching";
 
@@ -57,7 +58,7 @@ const Typed = ({ id, open, title, children }: { id?: string; open?: boolean; tit
   <details id={id} open={open} className="mt-3 text-sm"><summary className="font-medium">{title}</summary><div className="space-y-3 pt-1">{children}</div></details>
 );
 
-export function SettingsScreen({ search: loaded, schedule, signed, broken, mail, gmail, at, copy, lines, version, newer }: { /** When this page was read. */ at: string; mail: MailFolder; gmail: GmailState; version: string; /** The version that waits for them. */ newer: string | null; copy: React.ReactNode; lines: Lines; broken: BrokenBoard[]; search: Search | null | { error: string }; schedule: Schedule; /** The company they signed with: I do not look then. */ signed: string | null }) {
+export function SettingsScreen({ search: loaded, schedule, signed, broken, mail, gmail, at, copy, lines, version, newer, button, before, came }: { /** Whether a button can update it, and not only the command. */ button: boolean; /** The version that going back brings. */ before: string | null; came: Came | null; /** When this page was read. */ at: string; mail: MailFolder; gmail: GmailState; version: string; /** The version that waits for them. */ newer: string | null; copy: React.ReactNode; lines: Lines; broken: BrokenBoard[]; search: Search | null | { error: string }; schedule: Schedule; /** The company they signed with: I do not look then. */ signed: string | null }) {
   const [search, setSearch] = useState(loaded);
   const shown = usePart();
   const part = (id: PartId, children: React.ReactNode) => (
@@ -74,13 +75,19 @@ export function SettingsScreen({ search: loaded, schedule, signed, broken, mail,
       <div className="max-w-reading">
         {part("general", <>
           <Block title="Light or dark"><Look /></Block>
-          <Block title={newer ? `Version ${newer} is out` : "Updates"}>
-            <p>{!newer && `You have version ${version}. `}A new version comes with one command in {lines.place}. I copy your files first.</p>
-            <Typed id="update" open={Boolean(newer)} title="Show the command">
+          <Block id="update" title={newer ? `Version ${newer} is out` : "Updates"}>
+            {came && <CameOfIt came={came} />}
+            {button ? <div className="space-y-4">
+              <p>{newer ? "It takes a few minutes, and Callback is away for a moment. I copy your files first, and what I am working on goes on after it." : `You have version ${version}. When there is a newer one, the button for it is here.`}</p>
+              {newer && <UpdateButton>Update now</UpdateButton>}
+            </div> : <p>{!newer && `You have version ${version}. `}A new version comes with one command in {lines.place}. I copy your files first.</p>}
+            <Typed open={Boolean(newer && !button)} title="Show the command">
               <Command>{lines.update}</Command>
-              <p className="text-quiet">It also puts back what I need and cannot find, such as the browser that draws your PDFs.</p>
+              <p className="text-quiet">{button && `It does the same in ${lines.place}. `}It also puts back what I need and cannot find, such as the browser that draws your PDFs.</p>
             </Typed>
-            <Typed title="If a new version is worse for you"><p>This brings back the one before:</p><Command>{lines.back}</Command></Typed>
+            {(!button || before) && <Typed title="If a new version is worse for you">{button
+              ? <><p>This brings back version {before}, the one you had before. Your files stay as they are now.</p><UpdateButton back>{`Go back to ${before}`}</UpdateButton></>
+              : <><p>This brings back the one before:</p><Command>{lines.back}</Command></>}</Typed>}
           </Block>
         </>)}
         {part("morning", <>

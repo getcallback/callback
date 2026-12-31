@@ -5,6 +5,7 @@ import { dayName, dayOf, daysDone } from "@/components/activity/run-days.mjs";
 import { Done } from "@/components/applications/done";
 import { Papers } from "@/components/applications/papers";
 import { offersVisa } from "@/components/job-list/job-row";
+import type { Came } from "@/components/settings/update";
 import { byDay, waitsWords } from "@/components/today/by-day.mjs";
 import { Exercise } from "@/components/today/exercise";
 import { Looking } from "@/components/today/looking";
@@ -23,7 +24,7 @@ import { callbackRoot } from "@/lib/callback";
 import { cn } from "@/lib/cn";
 import { longDay } from "@/lib/interviews/words.mjs";
 import { brokeOff, isLook, nameOf, newsIn, stoppedFor } from "@/lib/work-result.mjs";
-import { youKnow } from "@/lib/you/known-words.mjs";
+import { workedThere, youKnow } from "@/lib/you/known-words.mjs";
 import { readUser } from "@/lib/you/server";
 
 export const metadata: Metadata = { title: { absolute: "Today | Callback" } };
@@ -65,7 +66,7 @@ async function lastDone() {
 export default async function TodayPage() {
   // Someone new starts with the first meeting. There is nothing to show them here before it.
   if (readUser() === null) redirect("/start");
-  const [{ reasonsOf }, { next: first, waiting: others, list, list_is: kind, ready, open, fresh, closest, sent, questions, away, aside, stuck, written, unread, signed, pause, permit, exercise, newer, copy, naukri, pace }, { listWork, cannotSave }, claude, done] = await Promise.all([agent<ReasonsModule>("why-here"), readToday(), work(), claudeNow(), lastDone()]);
+  const [{ reasonsOf }, { next: first, waiting: others, list, list_is: kind, ready, open, fresh, closest, sent, questions, away, aside, stuck, written, unread, signed, pause, permit, exercise, newer, copy, naukri, pace }, { listWork, cannotSave }, claude, done, came] = await Promise.all([agent<ReasonsModule>("why-here"), readToday(), work(), claudeNow(), lastDone(), agent<{ whatCame(): Came | null }>("update").then(({ whatCame }) => whatCame())]);
   const now = new Date();
   const today = dayOf(now);
   const none = first.href === "/start";
@@ -179,6 +180,7 @@ export default async function TodayPage() {
                               {says?.fits && kind !== "near" && <Reason name="Why it fits" why={says.fits} />}
                               {says?.worry && <Reason name="Why it may not fit" why={says.worry} />}
                               {offersVisa(job) && <span className="mt-1 block text-sm">{offersVisa(job)}</span>}
+                              {job.worked && <span className="mt-1 block text-sm">{workedThere(job.worked)}</span>}
                               {job.known.length > 0 && !job.known.some((name) => says?.why?.includes(name)) && <span className="mt-1 block text-sm">{youKnow(job.known)}</span>}
                               {todo && <span className={buttonVariants({ size: "sm", variant: "secondary", className: "mt-2" })}>{todo}</span>}
                             </span>
@@ -198,7 +200,8 @@ export default async function TodayPage() {
             : !none && !jobs.length && kind !== "top" && (open > 0 || closest > 0 || next.href !== NONE_YET.href) && <p>{open ? <>{open === 1 ? "1 job is" : `${open} jobs are`} on <Link href="/jobs" className="link">Jobs</Link>, for later.</> : <>{next.href !== NONE_YET.href && "I have no strong match right now. "}{closest > 0 && <>Some come close. <Link href="/jobs" className="link">See the closest</Link></>}</>}</p>}
           {!none && <p>{done} <Link href="/activity" className="link whitespace-nowrap">See all activity</Link></p>}
           {copy && <Note title={copy.title} action={<Link href="/settings#copy" className={buttonVariants({ size: "sm", variant: "secondary" })}>Save a copy</Link>}>{copy.why}</Note>}
-          {newer && <p>Version {newer} of Callback is out. <Link href="/settings#update" className="link">See how to get it</Link></p>}
+          {came?.ok && !came.back && <p>Callback is now version {came.to}. <a href={`https://github.com/getcallback/callback/releases/tag/v${came.to}`} target="_blank" rel="noreferrer" className="link">See what is new</a></p>}
+          {newer && <p>Version {newer} of Callback is out. <Link href="/settings#update" className="link">Update it</Link></p>}
           {naukri && <p className="text-pretty">{naukri.says} <a href={naukri.open} target="_blank" rel="noreferrer" className="link">Open my profile</a>, or read <a href={naukri.source} target="_blank" rel="noreferrer" className="link">their page on this</a>.</p>}
         </section>
       </div>

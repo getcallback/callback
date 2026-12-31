@@ -14,7 +14,7 @@ import { corrector } from './corrections.mjs';
 import { ruler } from './habits.mjs';
 import { jobId, loadPost, loadReads, seePost } from './job-reads.mjs';
 import { neverAnswered, readJson, readText, seeKit, studyDoubt } from './kits.mjs';
-import { knownByJob } from './network.mjs';
+import { knownByJob, workedAt } from './network.mjs';
 import { belowMinimum, profileSections, readProfile, wherePerson } from './person.mjs';
 import { isAboveSenior, quality } from './quality.mjs';
 import { employerKey, hostOf, numberInUrl, openings, plainTitle, titleKey } from './same-job.mjs';
@@ -288,6 +288,7 @@ function makeJobs(root, { years, now, key }) {
     .map(({ listed, judged, by_post, ...job }) => ({ ...job, ...afterStudy(job, by_post, root) }))
     .map(corrector(root));
   const people = knownByJob(jobs, root);
+  const worked = workedAt(root);
   const above = isAboveSenior(profileSections(['Your Target Roles'], root));
   const places = ranks(root);
   const isNamed = places.size ? named(root) : null;
@@ -298,7 +299,7 @@ function makeJobs(root, { years, now, key }) {
     const isNewer = one && reads.get(one.id) > one.at;
     return { rank: one?.rank ?? null, why_here: typeof one?.why_here === 'string' && !isNewer && stillHolds(one.why_here, job, isNamed(job)) ? one.why_here : null };
   };
-  const list = jobs.map((job) => ({ ...job, known: people.get(job.id) ?? [], visa: job.read && visaNeeded(job, location), elsewhere: job.elsewhere && outOf(job) }))
+  const list = jobs.map((job) => ({ ...job, known: people.get(job.id) ?? [], worked: job.avoided ? null : worked(job.company), visa: job.read && visaNeeded(job, location), elsewhere: job.elsewhere && outOf(job) }))
     .map((job) => ({ ...job, quality: quality(job, wanted.get(keyOf(job.company)) ?? null, above) }))
     .map((job) => ({ ...job, ...placeIn(job), would_lift: wouldLift(job), ask_first_person: asksFirst(job, today) }))
     .sort(bestFirst);
@@ -311,7 +312,7 @@ function makeJobs(root, { years, now, key }) {
 const NEAR_MISS = 3.5;
 const isNear = ({ score, quality: { aside }, trust, tracked }) => score >= NEAR_MISS && score < WORTH_APPLYING && !aside && !/^(?:closed|fake)$/.test(trust.verdict) && (!tracked || /^(?:evaluated|speculative)$/i.test(tracked.status));
 /** Nobody is asked for a word about a job whose last day has passed, unless they told me that it is still open. */
-const asksFirst = (job, today) => job.known.length > 0 && isNear(job) && (job.said === 'open' || !hasClosed(job.read?.closes_on, today));
+const asksFirst = (job, today) => (job.known.length > 0 || job.worked !== null) && isNear(job) && (job.said === 'open' || !hasClosed(job.read?.closes_on, today));
 /** What the post demands and I found no proof for, when that one thing alone would make a near miss worth applying to. Years are not something I can have overlooked. */
 function wouldLift(job) {
   const { read, musts, stretch } = job;

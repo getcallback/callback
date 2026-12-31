@@ -124,6 +124,8 @@ Callback has no password, so someone else who can log in to the same computer co
 
 ## Keep it or remove it
 
+On a Mac, press **Update now** in the Settings of Callback. If a new version is worse for you, you can go back there too. In every other place, and when Callback does not open, these commands do it.
+
 On a Mac and Linux, in Terminal:
 
 | To | Run |
@@ -140,7 +142,7 @@ On Windows, in PowerShell:
 | Go back to the version before the last update | `powershell -ExecutionPolicy Bypass -File $HOME\callback\install.ps1 --back` |
 | Remove it | `powershell -ExecutionPolicy Bypass -File $HOME\callback\install.ps1 --uninstall` |
 
-An update first copies your files to `.callback/copies`, in the Callback folder, and keeps those of the last two versions until you remove Callback. If it cannot copy them, it says why and asks you before it goes on. With nobody there to answer it goes on, because an update does not write over your files.
+An update first copies your files to `.callback/copies`, in the Callback folder, and keeps those of the last two versions until you remove Callback. If it cannot copy them, it says why and asks you before it goes on. With nobody there to answer it goes on, because an update does not write over your files. Started with the button, it stops there and changes nothing.
 
 An update that does not finish, because the power or the connection went, leaves you the version you had. When the computer went off in the middle, that version is put back when Callback starts at the next login, or when you run the update again. If Callback is open while you update it, every main page is opened once before and once after, and when one no longer loads you keep the version you had.
 

@@ -527,6 +527,7 @@ test('going back takes the version from before the last update, and one that doe
   before(good);
   assert.match(setup('--back').stdout, /Got the version you had before\nthe one before --updated\n$/);
   assert.equal(git('rev-parse', 'HEAD'), good);
+  assert.equal(JSON.parse(readFileSync(path.join(app, '.callback', 'setup.json'), 'utf8')).left, '1.0.0', 'the one they went back from, which Today does not bring up again');
 });
 
 test('an update copies their files first, also when parts are missing and nobody is there', UNIX, (t) => {
@@ -544,6 +545,10 @@ test('an update copies their files first, also when parts are missing and nobody
   assert.doesNotMatch(setup('--uninstall', '--dry-run').stdout, /updates made/);
   rmSync(copies, { recursive: true });
   writeFileSync(copies, 'no folder can be here');
+  env.CALLBACK_BY_BUTTON = '1'; // the button promises the copy, and nothing is broken that an update would repair
+  const button = setup('--update');
+  assert.deepEqual([button.status, /that did not work: .+\n$/.test(button.stdout), button.stderr], [1, true, '\nI changed nothing.\n']);
+  delete env.CALLBACK_BY_BUTTON;
   assert.match(setup('--update').stdout, /that did not work: .+\n.*Got the newest version/);
   rmSync(copies);
   assert.match(setup('--update').stdout, /A copy of your files from today is in .*copies.*\n.*Got the newest version/);

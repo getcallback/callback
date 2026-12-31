@@ -56,6 +56,8 @@ export type AgentJob = {
   quality: { order: number; aside: boolean; note: string | null };
   /** The names of the people they know there. */
   known: string[];
+  /** The years they worked there, null when their CV does not say them, or null when they never did. */
+  worked: { from: number | null; to: number | null } | null;
   read: JobRead | null; stretch: boolean; passed: boolean; avoided: boolean; /** Their own limit that rules it out. */ ruled: string | null; tracked: Tracked | null; copies: number; view: JobView;
   /** What the study found it pays. The post may not say, and this is never its word. */
   estimate: string | null;
@@ -65,7 +67,7 @@ export type AgentJob = {
   rank: number | null; why_here: string | null;
   /** The one thing that would make a job just under the line worth applying to, when they do have it. */
   would_lift: { part: "skills"; what: string } | null;
-  /** Just under the line, and they know somebody there who can say more than the post does. */
+  /** Just under the line, and they know somebody there or worked there, so they can hear more than the post says. */
   ask_first_person: boolean;
   rescored: Rescored;
   /** What I read of its employer, where a page asks for one job: what changed there lately, and how many people work there. */
@@ -134,7 +136,7 @@ export type Company = {
 
 export type Work = {
   id: string; kind: string; subject: string; label: string; status: "queued" | "running" | "waiting" | "done" | "failed"; step: string | null;
-  addedAt: string; startedAt?: string; endedAt?: string; /** Why it failed, or what it waits for. */ error?: string | null; /** They stopped it themselves. */ stopped?: boolean; /** It failed, and trying again cannot help. */ final?: boolean; /** They have opened what came of it. */ seen?: boolean; resets?: string | null; result?: Record<string, unknown> | null;
+  addedAt: string; startedAt?: string; endedAt?: string; /** Why it failed, or what it waits for. */ error?: string | null; /** How often it failed, one time after the other. */ failed?: number; /** They stopped it themselves. */ stopped?: boolean; /** It failed, and trying again cannot help. */ final?: boolean; /** They have opened what came of it. */ seen?: boolean; resets?: string | null; result?: Record<string, unknown> | null;
   /** What was asked for, as it was sent. */ input?: { text?: string; wish?: string; said?: string; remind?: boolean; name?: string; auto?: boolean; /** What I read is their notes of a phone call. */ call?: boolean } | null;
 };
 

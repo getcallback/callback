@@ -21,5 +21,5 @@ async function openFirst() {
 export const onRequestError: Instrumentation.onRequestError = async (error, _request, { routePath }) => {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
   const { noteFailure } = await import("./lib/agent/resume");
-  noteFailure(routePath, error);
+  await noteFailure(routePath, error);
 };

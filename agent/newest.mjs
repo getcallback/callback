@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { setupState } from '../engine/lib/computer.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { newestIn, RELEASES } from '../engine/lib/releases.mjs';
 import { readJson, writeWhole } from './kits.mjs';
@@ -27,4 +28,9 @@ export const HERE = JSON.parse(readFileSync(path.join(CODE_ROOT, 'package.json')
 export function newerVersion(root, here = HERE) {
   const { version } = readJson(fileOf(root)) ?? {};
   return version?.localeCompare(here, 'en', { numeric: true }) > 0 ? version : null;
+}
+/** The same for Today, which does not bring up one that they went back from. */
+export function newsOfVersion(root, here = HERE, { left } = setupState()) {
+  const newer = newerVersion(root, here);
+  return newer === left ? null : newer;
 }

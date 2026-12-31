@@ -18,7 +18,7 @@ How Callback is put together. [DATA_CONTRACT.md](DATA_CONTRACT.md) says which fi
 | `agent/` | The agent: a queue of work, and one module for each kind | `agent/work.mjs`, then `agent/tasks.mjs` |
 | `engine/` | The parts the agent works with: job board readers, the scanner, checks, the tracker, the PDF maker | `engine/scan.mjs`, `engine/providers/ADDING_A_PROVIDER.md` |
 
-`setup.mjs` installs, starts and updates all of it. `desktop/` holds the window: a small program of its own on a Mac (`main.swift` says which file is what), and on Windows and Linux the browser the person already has, without its bars (`open.mjs`). What Mac, Windows and Linux do differently is in `engine/lib/computer.mjs`. `site/` is a page about Callback.
+`setup.mjs` installs, starts and updates all of it. **Update now** in Settings runs it through `agent/update.mjs`, which says how far it is while the app is away and then leads back. `desktop/` holds the window: a small program of its own on a Mac (`main.swift` says which file is what), and on Windows and Linux the browser the person already has, without its bars (`open.mjs`). What Mac, Windows and Linux do differently is in `engine/lib/computer.mjs`. `site/` is a page about Callback.
 
 ## How a job goes through it
 

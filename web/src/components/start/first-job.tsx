@@ -4,6 +4,7 @@ import { real } from "@/components/applications/job-part";
 import { PutRight, reasonNow, takeBack } from "@/components/corrections/wrong";
 import { askAgent, useLooking } from "@/components/job-list/use-work";
 import { SwitchAccount } from "@/components/settings/claude";
+import { ReportHere } from "@/components/settings/report";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Facts } from "@/components/ui/facts";
 import { Note } from "@/components/ui/note";
@@ -76,6 +77,7 @@ export function FirstJob({ view: { first, nothing, look, cv, told, door }, act, 
         {paper ? <Desk key="new" under={unnamed(`Your CV for ${first.company}`)} className="moment @max-beside/page:mt-10"><Picture src={paper} label={`Your CV for ${first.title} at ${first.company}`} /></Desk>
           : cv && <Desk under={told ? "Your first CV" : "The CV I work from"} className="@max-beside/page:hidden"><Text>{asRead(cv.markdown)}</Text></Desk>}
       </div>
+      <ReportHere />
     </div>
   );
 }

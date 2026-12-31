@@ -44,6 +44,8 @@ const NEEDS = 2;
 const args = process.argv.slice(2);
 const has = (flag) => args.includes(flag);
 const dry = has('--dry-run');
+/** A button of the app asked for this (agent/update.mjs), so nobody reads along here. Through the environment, because a version from before does not know a new flag. */
+const BY_BUTTON = process.env.CALLBACK_BY_BUTTON === '1';
 const AGAIN = installLine();
 /** The same with another port, as each terminal takes it. */
 export const withPort = (port, windows = WIN) => `${windows ? `$env:PORT = ${port}; ` : `PORT=${port} `}${AGAIN}`;
@@ -418,7 +420,7 @@ function newestRelease() {
   return answer === null ? null : newestIn(answer)?.commit ?? '';
 }
 
-/** Their files as they are now. An update also repairs a broken install, so nothing but a person stops it here. */
+/** Their files as they are now. An update also repairs a broken install, so nothing but a person stops it here. Behind a button Callback works, and the button promises the copy. */
 async function keepCopy() {
   try {
     const { copyBeforeUpdate } = await import('./engine/lib/copy-before-update.mjs');
@@ -427,7 +429,7 @@ async function keepCopy() {
     if (left.length) say(`  These are not in a copy: ${left.join(', ')}`);
   } catch (err) {
     say(`Before an update I copy your files, and that did not work: ${err.message}`);
-    if (process.stdin.isTTY && !await ask('Update without a copy?')) throw new Stop('I changed nothing.');
+    if (BY_BUTTON || (process.stdin.isTTY && !await ask('Update without a copy?'))) throw new Stop('I changed nothing.');
   }
 }
 
@@ -459,7 +461,9 @@ async function take(version, before, name, flag) {
 async function getPrevious() {
   const [here, previous] = [git('rev-parse', 'HEAD').trim(), state.previous];
   if (!previous || previous === here || git('cat-file', '-e', `${previous}^{commit}`) === null) throw new Stop('I know of no version from before this one, so I changed nothing.');
+  const { version } = JSON.parse(readFileSync(path.join(HERE, 'package.json'), 'utf8'));
   await take(previous, here, 'The version from before', '--back');
+  remember({ left: version });
   say('  ✓ Got the version you had before');
 }
 
@@ -611,7 +615,8 @@ async function install() {
     toLog(`\n${err.stack}\n${err.cause ?? ''}\n`);
     notes.push('I could not check the morning search. If you use it, switch it off and on again in Settings.');
   });
-  if (!dry) open(address, wantsApp);
+  // Behind a button, the page they wait on leads them back. Only a window that is open has to make room for the one of this version.
+  if (!dry && (!BY_BUTTON || (wantsApp && spawnSync('pgrep', ['-f', path.join(appFile, 'Contents', 'MacOS')]).status === 0))) open(address, wantsApp);
 
   say(`\nCallback is open: ${address}`);
   if (!existsSync(path.join(mine, 'cv.md'))) say('It starts with your CV, so have that ready. No CV is fine too.');

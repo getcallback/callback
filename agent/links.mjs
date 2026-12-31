@@ -17,6 +17,7 @@ import { boardScope } from '../engine/providers/_connection-scope.mjs';
 import { resolveHttpCacheTtlMs, withHttpCache } from '../engine/providers/_http-cache.mjs';
 import { makeHttpCtx } from '../engine/providers/_http.mjs';
 import stapply from '../engine/providers/stapply.mjs';
+import { openProviderIdCache, PROVIDER_ID_CACHE_DIR } from '../engine/provider-id-cache.mjs';
 import { buildLocationFilter, buildPostingAgeFilter } from '../engine/scan.mjs';
 import { buildTitleFilter } from '../engine/title-keywords.mjs';
 import { extractCellUrl } from '../engine/tracker-parse.mjs';
@@ -124,10 +125,12 @@ export async function lookForLinks({ root = getCallbackRoot(), read = stapply.fe
   if (rests) return;
   const [titleWanted, isThere, agency] = [buildTitleFilter(portals.title_filter), buildLocationFilter(portals.location_filter), buildStaffingAgencyFilter(scanList(portals, []).staffing_agency_filter)];
   const from = Math.max(Date.now() - NEWEST_DAYS * DAY_MS, buildPostingAgeFilter(portals.max_posting_age_days).cutoff ?? 0);
-  const ctx = { ...makeHttpCtx(), sinceMs: from, titleWanted, placeWanted: (job) => isThere(job.location, '', job.title, job) };
+  const links = openProviderIdCache(path.join(root, PROVIDER_ID_CACHE_DIR));
+  const ctx = { ...makeHttpCtx(), sinceMs: from, titleWanted, placeWanted: (job) => isThere(job.location, '', job.title, job), idCache: links.forProvider(stapply.id) };
   // Most of these pieces are the ones the search has just saved.
   const found = await withHttpCache({ dir: path.join(root, 'data', 'cache', 'http'), ttlMs: resolveHttpCacheTtlMs(process.env.CALLBACK_HTTP_CACHE_TTL_MS) }, () => boardScope('links', 5 * 60_000, () => read({ systems: PARTS, seen: true }, ctx)))
     .catch((err) => { if (isRefusal(err)) restIndex(name, root); throw err; });
+  await links.save().catch(() => {}); // without them, the next look only downloads more
   const { reason } = found.truncated ?? {};
   if (reason === 'rate-limited') restIndex(name, root);
   const { jobs: before, passed } = listsIn(root);

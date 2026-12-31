@@ -30,7 +30,7 @@ import { Add, isReading } from "@/components/you/add";
 import { Change } from "@/components/you/change";
 import { KnownPeople } from "@/components/you/known-people";
 import { VisaLine } from "@/components/you/visa";
-import { youKnow } from "@/lib/you/known-words.mjs";
+import { workedThere, youKnow } from "@/lib/you/known-words.mjs";
 import type { Known } from "@/lib/you/types";
 import { isOnlyYears, postedWords, trustOf, type JobRow, viewIn } from "./job-row";
 import { MissedLine } from "./missed-line";
@@ -162,7 +162,7 @@ export function JobDetail({ row, country, onPass, onKeep, onApplied, unsaved, on
   const applies = undecided && (!prepared || studied) && !busy && !row.avoided && !fake;
   const router = useRouter();
   const application = `/applications/${prepared}`;
-  const askThem = asks && `Ask ${firstName(row.known[0]) ?? row.known[0]} first`;
+  const askThem = asks && row.known.length > 0 && `Ask ${firstName(row.known[0]) ?? row.known[0]} first`;
   const keys = {
     ask: useCommand(askThem && { id: "ask", title: askThem, main: true, run: () => { const people = document.getElementById("known"); people?.scrollIntoView(); people?.querySelector("button")?.focus(); } }),
     prepare: useCommand(prepares && { ...prepares, id: "prepare", run: getReady }),
@@ -197,9 +197,9 @@ export function JobDetail({ row, country, onPass, onKeep, onApplied, unsaved, on
       actions={<>
         {before && <div className="w-full @two/page:hidden max-strip:not-low:absolute max-strip:not-low:inset-x-0 max-strip:not-low:bottom-full max-strip:not-low:bg-page max-strip:not-low:px-5 max-strip:not-low:pt-2">{before}</div>}
         {fakes && <Button aria-keyshortcuts={keys.pass} onClick={() => pass(true)}>Not for me</Button>}
-        {asks && <a href="#known" aria-keyshortcuts={keys.ask} className={buttonVariants()}>{askThem}</a>}
+        {askThem && <a href="#known" aria-keyshortcuts={keys.ask} className={buttonVariants()}>{askThem}</a>}
         {/* On a phone one row stays in reach, and a no belongs in it before this. */}
-        {prepares && <Button aria-keyshortcuts={keys.prepare} variant={worth ? "primary" : leave || asks ? "ghost" : "secondary"} className={cn(asks && "max-strip:order-1")} onClick={getReady}>{prepares.title}</Button>}
+        {prepares && <Button aria-keyshortcuts={keys.prepare} variant={worth ? "primary" : leave || askThem ? "ghost" : "secondary"} className={cn(askThem && "max-strip:order-1")} onClick={getReady}>{prepares.title}</Button>}
         {opens && <Link href={application} aria-keyshortcuts={keys.open} className={buttonVariants({ variant: opens.main ? "primary" : "secondary" })}>{opens.title}</Link>}
         {row.view === "passed"
           ? row.avoided
@@ -302,11 +302,12 @@ function Reading({ detail: { job, says, how, lifted, ask, post, known, people, b
       <div className="space-y-4">
         {visa && undecided && <VisaLine id={job.id} company={job.company} visa={visa} permit={read.permit} />}
         {says?.why && <p className="text-pretty text-lg font-medium">{says.why}</p>}
+        {job.worked && job.view !== "passed" && <p>{workedThere(job.worked)}.</p>}
         {known.length > 0 && !asks && job.view !== "passed" && !wroteTo(known) && <p>{!named && `${youKnow(known.map(({ name }) => name))}. `}<a href="#known" className={named ? "link -my-1 inline-flex min-h-8 items-center finger:min-h-11" : "link"}>{undecided ? "Talk to them before you apply" : "Talk to them"}</a></p>}
         <Verdict good={says?.fits ? ["Why it fits", says.fits] : undefined} catch={says?.worry ? ["Why it may not fit", says.worry] : undefined} />
         {read.dealbreakers.length > 0
           ? <Note kind="problem" title="This breaks one of your limits.">{read.dealbreakers.map((d) => d.what).join(" ")}</Note>
-          : asks ? !named && <p className="font-medium">It is close. Ask {known[0]?.name} about it before you decide.</p>
+          : asks ? !named && <p className="font-medium">It is close. Ask {known[0]?.name ?? "somebody you worked with"} about it before you decide.</p>
           : skip && !ask && <p className="font-medium">{skip}</p>}
         {lift && <Lift key={lift} what={lift} unnamed={unnamed.includes(lift)} has={lifted} onAdded={onAdded} />}
         {before && <p>{before.says} <Link href={`/applications/${before.n}`} className="link">See that application</Link></p>}

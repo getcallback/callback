@@ -5,7 +5,7 @@ import { whenWords, worksOn } from "../../lib/new-there.mjs";
 import { ended } from "../../lib/typeset.mjs";
 
 /** What the list needs from a job. The rest is fetched when the job is opened. */
-export type JobRow = Pick<AgentJob, "id" | "company" | "title" | "place" | "ageDays" | "closing" | "score" | "words" | "view" | "home" | "avoided" | "ruled" | "ids" | "url" | "seats" | "known"> & {
+export type JobRow = Pick<AgentJob, "id" | "company" | "title" | "place" | "ageDays" | "closing" | "score" | "words" | "view" | "home" | "avoided" | "ruled" | "ids" | "url" | "seats" | "known" | "worked"> & {
   /** What speaks against it, such as "Services firm". `aside`: enough to keep it off the best matches. */
   note: string | null; aside: boolean;
   /** Null for one I could not read. */
@@ -22,7 +22,7 @@ export type JobRow = Pick<AgentJob, "id" | "company" | "title" | "place" | "ageD
   why: string | null;
   /** What the post says of how long the work lasts and when it is done, only where that is out of the ordinary. */
   terms: string[];
-  /** A little under the line, and somebody they know there can say more than the post does. */
+  /** A little under the line, and somebody there can say more than the post does. */
   asks: boolean;
   /** One thing that I did not find in their history would make it worth applying to. */
   lifts: boolean;
@@ -39,13 +39,13 @@ export const trustOf = ({ verdict, reasons }: AgentJob["trust"]) => (verdict ===
 
 /** @param applications the ones I studied or wrote and that have not gone out, by report number */
 export function toRow(job: AgentJob, applications: ReadonlyMap<string, Application>, now = Date.now()): JobRow {
-  const { id, ids, company, title, place, ageDays, closing, score, words, avoided, ruled, url, seats, known } = job;
+  const { id, ids, company, title, place, ageDays, closing, score, words, avoided, ruled, url, seats, known, worked } = job;
   // A job they keep for later is on a list of its own, whatever it is otherwise, and back there when they take back a no.
   const kept = job.later && job.view !== "applied";
   const [view, home] = kept ? (job.view === "passed" ? ["passed", "later"] as const : ["later", job.view] as const) : [job.view, job.home];
   const mine = applications.get(job.tracked?.report ?? "");
   return {
-    id, ids, company, title, place, ageDays, closing: /^(applied|closed|passed)$/.test(job.view) ? null : closing, score, words, view, home, avoided, ruled, url, seats, known: /^(closed|fake|passed)$/.test(job.view) ? [] : known, note: job.quality.note, aside: job.quality.aside, ready: mine?.stage === "ready", sponsor: offersVisa(job), held: mine && (mine.doubt || mine.after) ? mine.next : null, skip: Boolean(mine?.skip), pay: job.read && payWords(job), trust: trustOf(job.trust), application: job.tracked?.report ?? null,
+    id, ids, company, title, place, ageDays, closing: /^(applied|closed|passed)$/.test(job.view) ? null : closing, score, words, view, home, avoided, ruled, url, seats, ...(/^(closed|fake|passed)$/.test(job.view) ? { known: [], worked: null } : { known, worked }), note: job.quality.note, aside: job.quality.aside, ready: mine?.stage === "ready", sponsor: offersVisa(job), held: mine && (mine.doubt || mine.after) ? mine.next : null, skip: Boolean(mine?.skip), pay: job.read && payWords(job), trust: trustOf(job.trust), application: job.tracked?.report ?? null,
     why: job.why_here, terms: [job.read?.contract?.kind === "permanent" ? null : contractWords(job.read), hoursWords(job.read)].filter((words) => words !== null), asks: job.ask_first_person && view !== "later", lifts: Boolean(job.would_lift),
     remote: job.read?.workplace === "remote", isNew: isNew(job, now), back: view === "later" && job.later === "back",
   };
