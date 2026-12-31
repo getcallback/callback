@@ -183,11 +183,15 @@ function countryMeant(label, { evaluation, company, beside } = {}, home) {
 const spelled = (label) => label.replace(/\bU\.?S\.?A?\.?(?!\p{L})/gu, "United States").replace(/\bU\.?K\.?(?!\p{L})/gu, "United Kingdom").replace(/\bU\.?A\.?E\.?(?!\p{L})/gu, "United Arab Emirates");
 
 /** The words that ask whether they may work there or need a sponsor, and nothing else: not the past, not until when, not which paper, not "unable". */
-const RIGHT_WORDS = "are is do does did will would can you your the a an any be have has now or in at of to and for from by with on as if this that legally legal lawfully currently presently current authorized authorised authorization authorisation eligible eligibility allowed permitted entitled permission able right rights work working employed employment employee employer job role position location country future time point later need require requires required requirement requiring visa visas sponsorship sponsor sponsored support immigration related permit status without unrestricted restriction restrictions full part company our us we they where which is located based will hired e g i eg ie such example h h1b 1b hire live reside residence join continue obtain maintain extend commence begin start there which applying apply applied business order remain remaining either etc citizen confirm could so asked provide documentation listed take s anticipated date renew renewal case order employ sometimes called";
+const RIGHT_WORDS = "are is do does did will would can you your the a an any be have has now or in at of to and for from by with on as if this that legally legal lawfully currently presently current authorized authorised authorization authorisation eligible eligibility allowed permitted entitled permission able right rights work working employed employment employee employer job role position location country future time point later need require requires required requirement requiring visa visas sponsorship sponsor sponsored support immigration related permit status without unrestricted restriction restrictions full part company our us we they where which is located based will hired e g i eg ie such example h h1b 1b hire live reside residence join continue obtain maintain extend commence begin start there which applying apply applied business order remain remaining either etc citizen confirm could so asked provide documentation listed take s anticipated date renew renewal case order employ sometimes called please";
 const THE_US = /^(?:the )?(?:US|USA|United States(?: of America)?)$/i;
 const EXAMPLE = /\s*\((?:e\.?\s?g\b|i\.?\s?e\b|for example|for instance|such as)[^()]*\)/gi;
 const US_PERMITS = /\b(?:H-?1B|H-?4|L-?1|O-?1|E-?[23]|F-?1|J-?1|TN|OPT|CPT)\b/g;
 const TWISTED = /\b(?<!without (?:any )?)restrict\w*|\b(?:current|present) employer\b|^\W*(?:(?:your|current|legal) )*(?:work|visa|immigration|employment|residen\w+)\b.*\bstatus\b|\b(?:are|is|ca)n[\u2019']t\b|^\W*(?:in )?(?:which|what|how|when|where)\b/i;
+
+/** "For Acme to plan ahead, are you ...": why they ask changes nothing, unless it names a place, a permit or work. */
+const PURPOSE = /^\W*(?:[Ii]n order )?(?:[Ff]or [^,?.:]{1,40}? )?[Tt]o [^,?.:]{1,100},\s*(?=\p{Ll})/u;
+const withoutPurpose = (label, company) => label.replace(PURPOSE, (clause) => (/\p{Lu}|\p{N}|\b(?:visas?|permits?|sponsor\w*|citizen\w*|work\w*)\b/u.test((company ? clause.replaceAll(company, "") : clause).trim().slice(1)) ? clause : ""));
 
 const LIVES_IN = /^\W*(?:do you|are you) (?:(?:currently|presently|now) )?(?:live|living|reside|residing|based|located)(?: (?:currently|now))? in (?:the )?(.+?)(?: (?:currently|now|right now|at present|at the moment))?\W*$/i;
 /** "Do you live in India?" is a yes where they do. Any other place is theirs to answer: I may not know it by that name. */
@@ -211,7 +215,7 @@ function tiedNote(label, needs) {
  * named in the question or meant by it, and is theirs otherwise. `about` is the country I took it to mean.
  */
 function visaAnswer(category, given, { location, ...profile } = {}, kit = null) {
-  const asked = { ...given, label: given.label.replace(/[\s([-]*\byes\s*(?:\/|or)\s*no\b[\s)\].?*]*$/i, "") };
+  const asked = { ...given, label: withoutPurpose(given.label, kit?.company).replace(/[\s([-]*\byes\s*(?:\/|or)\s*no\b[\s)\].?*]*$/i, "") };
   const told = [...location?.authorized_in ?? [], ...location?.needs_visa_in ?? []];
   const read = told.some((place) => namesPlace(asked.label, place)) ? asked : { ...asked, label: spelled(asked.label) };
   // "(e.g., H-1B)" is an example of a permit of the United States and no other place, so for a job there it says nothing more.

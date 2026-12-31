@@ -460,6 +460,11 @@ test("what they told me once answers the same question on a form, in the way tha
   for (const other of ["Are you unable to work in India without sponsorship?", "Have you ever been denied sponsorship in India?", "I will not require sponsorship in India", "Are you ineligible to work in India?", "What is your work authorization status in India?", "Work authorization status in India", "Do you have any restrictions on your right to work in India?", "Will your work authorization in India expire in the next 12 months?", "Is your right to work in India temporary?", "Have you previously required sponsorship in India?"]) assert.deepEqual([ask(other, YES_NO).value, ask(other, YES_NO, abroad).value], ["", ""], other);
   const remote = { kit: { evaluation: { where: { countries: [], quote: "Remote" } } } };
   assert.deepEqual(["Are you authorized to work where you will be located?", "Are you authorized to work where you will be located (US)?"].map((label) => ask(label, YES_NO, remote).value), ["Yes", ""]);
+  // Why they ask changes nothing, unless it names a place, a permit or work.
+  for (const [label, value] of [
+    ["For Acme to anticipate possible immigration timelines, could you confirm you are currently authorized to work in the country to which you are applying?", "Yes"], ["Please confirm that you are authorized to work in India.", "Yes"],
+    ["To work in the US, do you need sponsorship?", ""], ["For H-1B holders to transfer, are you authorized to work in India?", ""], ["In order to work here, are you authorized to work without a visa?", ""], ["To help us plan, are you not authorized to work in India?", ""],
+  ]) assert.equal(ask(label, YES_NO).value, value, label);
   assert.deepEqual([ask("Are you authorized to work in India without restriction?", YES_NO).value, ask("Are you able to work in India without sponsorship?", YES_NO, abroad).value], ["Yes", "No"]);
   assert.equal(ask("Will you require sponsorship?", { type: "select", options: ["Yes, on a student visa", "Yes, on a work visa", "No"] }, { profile: { location: { ...told.location, needs_visa_in: ["India"] } } }).value, "", "two answers begin with yes");
   // An office.
