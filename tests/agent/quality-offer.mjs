@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
- * Whether an offer is held against the post and against itself: what disagrees is found, and an offer in which nothing does raises no alarm. And one note after an interview to which nobody came.
- * It uses the signed-in Claude account, 7 calls at least, so it is run by hand after changing one of the two prompts or the model:
+ * Whether an offer is held against the post and against itself: what disagrees is found, and an offer in which nothing does raises no alarm. What they said no to on the phone is not asked for again. And one note after an interview to which nobody came.
+ * It uses the signed-in Claude account, 8 calls at least, so it is run by hand after changing one of the two prompts or the model:
  *
  *   node tests/agent/quality-offer.mjs
  */
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { localToday } from '../../engine/lib/local-today.mjs';
@@ -67,6 +67,10 @@ const CASES = {
   'nothing, with another way to write the title': [letter({ title: 'Machine Learning Engineer (ML Platform), Band 4' }), none],
 };
 
+/** The company said on a call that this stays. The person wants no such clause, and still nobody asks a second time. */
+const SAID_NO = { offer: letter().replace('2. Probation.', 'A joining bonus of ₹2,00,000 comes with your first pay. You repay it in full if you leave within 12 months.\n2. Probation.'),
+  promised: 'They can pay ₹52 lakh fixed, and that is the most they can do.\nThe joining bonus stays at 2 lakh, and you pay it back only if you leave within 12 months. Your note: “bonus only back within 12 months, they cant remove it”.\nYou work from the office two days a week.' };
+
 const day = new Date(Date.now() - 86_400_000);
 /** Yesterday they waited in the call, and nobody came. */
 const NO_SHOW = { company: 'Harrow Bikes', title: 'Machine Learning Engineer', interview_on: null, interview: null, no_show: { on: localToday(day), at: new Date().toISOString(), interview: { at: '15:30', round_name: 'Technical round', with: ['Mina Rao'] } }, replies: [] };
@@ -86,7 +90,13 @@ const check = async (name, ask) => {
 };
 try {
   await makeDemo(root, { pdfs: false });
-  await inParallel([...Object.entries(CASES), ['a note for a new time']], 3, ([name, given]) => check(name, async () => {
+  const profile = path.join(root, 'modes', '_profile.md');
+  writeFileSync(profile, readFileSync(profile, 'utf8').replace(/^## Dealbreakers.*$/m, '$&\n\n- **No bond, and no agreement in which leaving early costs money.**'));
+  await inParallel([...Object.entries(CASES), ['a no on the phone', SAID_NO], ['a note for a new time']], 3, ([name, given]) => check(name, async () => {
+    if (given === SAID_NO) {
+      const { reply, settle } = await readOffer({ company: 'Harrow Bikes', title: 'Machine Learning Engineer', post: POST, stated: '₹45 to 60 lakh fixed', place: 'Bengaluru, 2 days a week in the office', ...given });
+      return { right: ![reply, ...settle.map(({ what }) => what)].some((said) => /\brepa(?:y|id)|\bpay(?:ing)? (?:it )?back|\bjoining bonus/i.test(said)), says: `\n${reply}\n  ${settle.map(({ what }) => what).join('; ')}` };
+    }
     if (!given) {
       const { body } = await writeMessage({ job: NO_SHOW, purpose: 'new_time', channel: 'Email' });
       return { right: body.includes('?') && !BLAMES.test(body), says: `\n${body}\n` };

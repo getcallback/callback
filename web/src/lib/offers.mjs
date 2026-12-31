@@ -224,5 +224,7 @@ export function apart(rows) {
 /** "The rest stays the same" promises nothing that a letter could have. @param {string} says */
 export const restIsSame = (says) => /\b(?:rest|everything else|all else|nothing else|others?(?: terms| parts| things)?)\b.*\b(?:same|unchanged|as (?:it )?(?:is|was)|changes?)\b/i.test(says) && !/\d/.test(says);
 
-/** What the company told them on the phone, as they noted it and I kept it: what an offer is held against. @param {{ replies?: { call?: boolean, kept?: string | null, scam?: boolean, elsewhere?: string, facts?: { says: string }[] }[] } | null | undefined} kit */
-export const onThePhone = (kit) => (kit?.replies ?? []).filter(({ call, kept, scam }) => call && kept && !scam).flatMap(({ facts = [] }) => facts.map(({ says }) => says)).filter((says) => !restIsSame(says)).join("\n");
+const SAID_NO = /\b(?:can(?:no|['\u2019]?)t|can not|won['\u2019]?t|will not|refuse[sd]?|not possible)\b/i;
+/** What the company told them on the phone, as they noted it and I kept it: what an offer is held against. A no that my words left out comes with theirs, so that nobody asks for it again. @param {{ replies?: { call?: boolean, kept?: string | null, scam?: boolean, elsewhere?: string, facts?: { says: string, quote?: string }[] }[] } | null | undefined} kit */
+export const onThePhone = (kit) => (kit?.replies ?? []).filter(({ call, kept, scam }) => call && kept && !scam).flatMap(({ facts = [] }) => facts).filter(({ says }) => !restIsSame(says))
+  .map(({ says, quote = "" }) => (SAID_NO.test(quote) && !SAID_NO.test(says) ? `${says.replace(/\.$/, "")}. Your note: \u201c${quote}\u201d.` : says)).join("\n");
