@@ -110,7 +110,8 @@ function listIn(folder) {
     if (err.code === 'ENOENT') return [];
     throw err;
   }
-  return names.map((name) => readShared(path.join(folder, name))).filter(Boolean)
+  // A file of another shape is no work, and must not stop every page that shows some.
+  return names.map((name) => readShared(path.join(folder, name))).filter((item) => typeof item?.addedAt === 'string')
     .sort((a, b) => b.addedAt.localeCompare(a.addedAt));
 }
 export const listWork = (root) => listIn(workDir(root));

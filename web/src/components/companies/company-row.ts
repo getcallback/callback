@@ -22,7 +22,7 @@ export type Pitch = { at: string; need: string; evidence: Fact[]; role: string; 
 
 export type CompanyJob = Pick<AgentJob, "id" | "title" | "place" | "score" | "words" | "view">;
 /** `passed`: a job there is on their Not for me list. `known`: who they know there, and `people` the others. `visa`: the country a job there would take them to. */
-export type CompanyDetailData = { company: CompanyRecord; jobs: CompanyJob[]; fake: Pick<CompanyJob, "id" | "title">[]; passed: boolean; people: Person[]; known: Known[]; visa: Omit<Visa, "answer"> | null; research: Research | null; pitch: Pitch | null; watched: boolean; /** The site that keeps me from their job board, when it is on their list. */ closed: string | null; application: string | null };
+export type CompanyDetailData = { company: CompanyRecord; jobs: CompanyJob[]; fake: Pick<CompanyJob, "id" | "title">[]; passed: boolean; people: Person[]; known: Known[]; visa: Omit<Visa, "answer"> | null; research: Research | null; pitch: Pitch | null; watched: boolean; /** The site that keeps me from their job board, when it is on their list. */ closed: string | null; /** Its own jobs page, when I know the company and do not check it. */ unchecked: { reason: string; careers: string; shut: boolean } | null; application: string | null };
 
 /** Why I do not check the jobs of this company. */
 export const keptOut = (company: string, site: string) => `${company.startsWith(site) ? `${company} does not let software read its jobs, so I cannot check them` : `${company} posts its jobs on ${site}, which does not let software in, so I cannot check them`}. Look there yourself.`;

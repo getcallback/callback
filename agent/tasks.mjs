@@ -59,6 +59,7 @@ import { findWork } from './find-work.mjs';
 import { pauseNow } from './today.mjs';
 import { openedOn } from './trust.mjs';
 import { markAgain, says, withoutThem } from './untrue.mjs';
+import { followWanted } from './wanted.mjs';
 import { weighAgain, weighOffers } from './weigh.mjs';
 import { lookWider } from './wider.mjs';
 import { answeredBefore } from '../web/src/lib/apply/match-answers.mjs';
@@ -496,6 +497,7 @@ const WORK = {
     let pages = kept?.pages;
     if (!pages || Date.now() - Date.parse(pages.at) > PAGES_HOLD_MS) {
       step('Checking careers pages');
+      await followWanted().catch((err) => console.error('The companies they want were not added:', err.message));
       const { stdout } = await script('agent/sources.mjs', [], countIn(/(\d+)\/(\d+) sources done/g, (done, all) => `Checked ${done} of ${all} careers pages`, step));
       pages = { at: new Date().toISOString(), warnings: stdout.trim().split('\n').slice(0, -1) }; // the last line counts the new jobs
     }

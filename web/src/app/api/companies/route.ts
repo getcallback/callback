@@ -13,12 +13,13 @@ export const dynamic = "force-dynamic";
 /** Jobs worth listing under a company: everything still open, and the ones already applied to. */
 const SHOWN = new Set(["best", "stretch", "applied", "weak", "unread"]);
 
-/** Whether every scan checks the board of this company, and the site that keeps me from it when it is on their list for nothing. Neither when portals.yml is missing or cannot be read. */
-async function onTheirList(isIt: (entry: { name: string }) => boolean): Promise<Pick<CompanyDetailData, "watched" | "closed">> {
-  const search = await readPortals();
-  if (!search || "error" in search) return { watched: false, closed: null };
+/** Whether every scan checks the board of this company, the site that keeps me from it when it is on their list for nothing, and its own jobs page when I know that I do not check it. Only that page when portals.yml is missing or cannot be read. */
+async function onTheirList(isIt: (entry: { name: string }) => boolean): Promise<Pick<CompanyDetailData, "watched" | "closed" | "unchecked">> {
+  const [search, { loadUnchecked }] = await Promise.all([readPortals(), agent<{ loadUnchecked(): (NonNullable<CompanyDetailData["unchecked"]> & { name: string })[] }>("employers")]);
+  const unchecked = loadUnchecked().find(isIt) ?? null;
+  if (!search || "error" in search) return { watched: false, closed: null, unchecked };
   const watched = search.companies.some((entry) => entry.enabled && isIt(entry));
-  return { watched, closed: (!watched && search.closed.find(isIt)?.site) || null };
+  return { watched, closed: (!watched && search.closed.find(isIt)?.site) || null, unchecked };
 }
 
 export async function GET(req: Request) {

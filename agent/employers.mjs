@@ -23,8 +23,10 @@ import { companyKey } from './companies.mjs';
 import { readShared, writeWhole } from './kits.mjs';
 
 const HERE = import.meta.dirname;
-/** The ones whose own careers page I cannot read or may not read, each with the reason. The rest of that file had no job for an engineer on the day I looked. */
-export const loadUnread = () => JSON.parse(readFileSync(path.join(HERE, 'employers', 'no-board.json'), 'utf8')).filter(({ reason }) => /cannot read|not allow software/.test(reason));
+/** Good employers I do not check, each with the reason and its own careers page. `shut`: I cannot or may not. The others mostly had no job for an engineer on the day I looked. */
+export const loadUnchecked = () => readShared(path.join(HERE, 'employers', 'no-board.json')).map((one) => ({ ...one, shut: /cannot read|software/.test(one.reason) }));
+/** The ones of them whose own careers page I cannot read or may not read. */
+export const loadUnread = () => loadUnchecked().filter(({ reason }) => /cannot read|not allow software/.test(reason));
 export const loadEmployers = () => readShared(path.join(HERE, 'employers', 'list.json'));
 
 /** The names a city goes by in job posts. An employer's cities use the first. */
@@ -73,11 +75,12 @@ const WORKS_WITH = { testing: ['backend', 'frontend', 'fullstack', 'mobile'], le
 /**
  * The boards to search for this person, best employer first, as entries for portals.yml.
  * `mine` is their own list: a company on it, on or off, by any of its names or boards, is not repeated.
- * @param {{ country?: string, remote?: boolean, cities?: string[], tracks?: string[], limit?: number, quick?: boolean, mine?: any[], dead?: Map<string, any>, employers?: any[] }} [want]
+ * @param {{ country?: string, remote?: boolean, cities?: string[], tracks?: string[], limit?: number, quick?: boolean, named?: boolean, mine?: any[], dead?: Map<string, any>, employers?: any[] }} [want]
  *   `tracks` are the ids in web/src/lib/you/start.mjs. `limit` counts companies, whatever their number of boards.
+ *   `named`: they named these themselves, so one without a job where they would work on the day I looked is checked too. The first one there may open tomorrow.
  *   `quick` leaves out the boards that take most of a minute or more, for a first search while the person waits. `dead` comes from loadDeadBoards.
  */
-export function bestEmployers({ country = 'India', remote = false, cities = [], tracks = [], limit = Infinity, quick = false, mine = [], dead = new Map(), employers = loadEmployers() } = {}) {
+export function bestEmployers({ country = 'India', remote = false, cities = [], tracks = [], limit = Infinity, quick = false, named = false, mine = [], dead = new Map(), employers = loadEmployers() } = {}) {
   const names = new Set(mine.map((entry) => companyKey(entry?.name)));
   const boards = new Set(mine.flatMap((entry) => [entry?.careers_url, entry?.api].filter(Boolean).map(boardId)));
   const near = citiesIn(cities.join(' '));
@@ -90,10 +93,10 @@ export function bestEmployers({ country = 'India', remote = false, cities = [], 
       // Where the countries are on file, an office in the next country is no job here: only a remote job is.
       const unsure = !india && !employer.offices;
       const away = (india || unsure ? employer.remote : employer.anywhere ?? []).some((region) => here.has(region));
-      if (!office && !(away && (remote || !india))) return null;
+      if (!named && !office && !(away && (remote || !india))) return null;
       const place = (office && employer.india.some((city) => near.includes(city))) || (remote && away);
       // A job done from anywhere does not name India, so asking a board for India would miss it.
-      const ask = office || unsure ? country : undefined;
+      const ask = office || unsure || !away ? country : undefined;
       // Outside India, an employer with jobs in their country comes before any that only hires from afar.
       return { employer, ask, score: (!india && office ? 10 : 0) - 2 * employer.tier + (tracks.flatMap((track) => WORKS_WITH[track] ?? [track]).some((track) => employer.tracks.includes(track)) ? 3 : 0) + (place ? 1 : 0) };
     })
@@ -114,13 +117,13 @@ const portalsFile = (root) => process.env.CALLBACK_PORTALS || path.join(root, 'p
 /** `bestEmployers` for someone's own list, without the ones they avoid and the pages that are gone. */
 function pickFor(want, mine, root) {
   const avoided = loadBlacklist(path.join(root, 'data', 'blacklist.md'));
-  const { allowed } = partitionBlacklisted(loadEmployers(), avoided, (employer) => [employer.website, ...employer.boards.map((board) => board.careers_url)]);
+  const { allowed } = partitionBlacklisted(loadEmployers().filter(want.only ?? Boolean), avoided, (employer) => [employer.website, ...employer.boards.map((board) => board.careers_url)]);
   return bestEmployers({ ...want, mine, employers: allowed, dead: loadDeadBoards(deadFile(root)) });
 }
 /** How many more companies `addEmployers` would add. @param {Record<string, any>} portals */
 export const moreEmployers = (want, portals, root = getCallbackRoot()) => new Set(pickFor(want, portals.tracked_companies ?? [], root).map(({ name }) => name)).size;
 
-/** Put the best employers on this person's list. Everything already in portals.yml stays as it is, and a copy is kept. */
+/** Put the best employers on this person's list. Everything already in portals.yml stays as it is, and a copy is kept. `want.only`: which employers may be added. */
 export async function addEmployers(want = {}, { root = getCallbackRoot(), dryRun = false } = {}) {
   const file = portalsFile(root);
   return withPipelineLock(file, () => {

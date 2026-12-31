@@ -53,7 +53,7 @@ import { setStatus } from './status.mjs';
 import { silentStretch } from './stuck.mjs';
 import { calledOff, daysFrom, dayWords, invitations, plus, workingDayAfter } from './timeline.mjs';
 import { says } from './untrue.mjs';
-import { wantedCompanies } from './wanted.mjs';
+import { uncheckedWanted, wantedCompanies } from './wanted.mjs';
 import { lookingFor, missedTitle, newNames, newSkips, skippedOver } from './wishes.mjs';
 import { everythingTold, knownOf, theirWords } from './told.mjs';
 import { addWork, isWork, listWork } from './work.mjs';
@@ -264,6 +264,8 @@ function onCvs(root, line, edit) {
 }
 
 const NOT_SENT = /^(ready|looked)$/;
+/** Is there an application on its way at this company? */
+const underWay = (applications) => oneOf(applications.filter(({ stage }) => /^(?:ready|looked|applied|interview)$/.test(stage)).map(({ company }) => company));
 /** Change what the CV of one application still has to say, or to leave out, and have it written again. One that was sent stays as it was. `write`: false when only the page offers to write it again. */
 function ontoCv(root, n, edit, write = true) {
   const { stage, job_id, company } = loadApplications(root).find((a) => a.n === String(Number(n))) ?? {};
@@ -1052,7 +1054,7 @@ const KINDS = {
     from({ applications, jobs, root }) {
       const news = [...allResearch(root).values()].flatMap((research) => newThere(research, LEADS_NEWLY).filter(({ kind, who }) => kind === 'leader' && who).slice(0, 1).map((one) => ({ ...one, company: research.company })));
       if (!news.length || applications.some(({ stage }) => stage === 'offer')) return [];
-      const [wanted, isUnderWay] = [wantedCompanies(jobs, root), oneOf(applications.filter(({ stage }) => /^(?:ready|looked|applied|interview)$/.test(stage)).map(({ company }) => company))];
+      const [wanted, isUnderWay] = [wantedCompanies(jobs, root), underWay(applications)];
       return news.flatMap(({ company: name, who, when }) => {
         const company = companyNamed(wanted, name);
         const pitch = company && loadPitch(company.name, root);
@@ -1066,6 +1068,25 @@ const KINDS = {
           choices: [yes(job ? 'See the job' : pitch ? 'Read the proposal' : 'Propose a job', { href: job ? `/jobs?job=${job.id}` : page, told: true, best: true }), no('Not now')],
           otherwise: `It stays on the page about ${company.name}.`, done: 'I will not bring it up again.', to: {},
         }];
+      });
+    },
+    keep: () => ({}),
+    back: () => {},
+  },
+  /** An employer they named whose jobs I do not check. Without a word from me they would think that it has none. */
+  dream: {
+    weight: 45,
+    from({ applications, jobs, root }) {
+      const theirs = applications.some(({ stage }) => stage === 'offer') ? [] : uncheckedWanted(root);
+      if (!theirs.length) return [];
+      const [wanted, isUnderWay, isOnList] = [wantedCompanies(jobs, root), underWay(applications), oneOf((searchSettings(root).tracked_companies ?? []).map((entry) => entry?.name ?? ''))];
+      return theirs.filter(({ name }) => companyNamed(wanted, name) && !isUnderWay(name) && !isOnList(name)).map(({ name, careers, reason, shut }) => {
+        const page = `/companies?company=${encodeURIComponent(name)}`;
+        return {
+          id: `dream:${slug(name)}`, by: null, company: name, href: page, what: shut ? `I cannot check the jobs at ${name}. Will you look there yourself?` : `Shall I look for jobs at ${name}?`, why: `You would like to work there. ${reason}`,
+          choices: [shut ? yes('Open their jobs page', { href: careers, told: true, best: true }) : yes('Look for their jobs', { href: page, told: true, best: true }), no('Not now')],
+          otherwise: `I tell you about a job at ${name} only when I find it somewhere else.`, done: { yes: shut ? 'When a job there fits you, copy its link and give it to me. I do the rest.' : 'I will not bring it up again.', no: 'I will not bring it up again.' }, to: {},
+        };
       });
     },
     keep: () => ({}),
@@ -1509,7 +1530,7 @@ export async function takeBack(id, root = getCallbackRoot()) {
 }
 
 /** Changed where it stands: on the job it is about, in its own place under You, or in Settings. */
-const ON_THE_JOB = /^(doubt|stranger|when|asked|friend|ended|which|settle|sooner|others|visa|permit|morning|ten|leader)$/;
+const ON_THE_JOB = /^(doubt|stranger|when|asked|friend|ended|which|settle|sooner|others|visa|permit|morning|ten|leader|dream)$/;
 /** Is what they said yes to still in force? They can also change a limit or a way of writing by hand. */
 const holds = ({ kind, to }, root) => (kind === 'habit' ? voice(root).includes(to.rule) : to.company ? readText(path.join(root, 'data', 'blacklist.md')).split('\n').some((line) => line.startsWith('|') && line.includes(to.company)) : readNotes(readText(getProfilePath(root)), readText(YOU_FILES.notes(root))).rules.includes(to.rule));
 
