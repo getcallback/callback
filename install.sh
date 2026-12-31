@@ -153,7 +153,7 @@ irm https://raw.githubusercontent.com/$REPO/main/install.ps1 | iex" ;;
     new_enough "$node" || needs node "Node.js, about $([ $PACK = xz ] && echo 30 || echo 60) MB, from nodejs.org. It stays inside $SHOWN."
   fi
   if [ "$OS" = darwin ] && ! is_callback "$DIR"; then
-    words="Callback goes into $SHOWN. It is about $([ -d '/Applications/Google Chrome.app' ] && echo 300 || echo 500) MB and takes a few minutes. May I add these too?"
+    words="Callback goes into $SHOWN. It downloads about $([ -d '/Applications/Google Chrome.app' ] && echo 300 || echo 500) MB and takes a few minutes. May I add these too?"
     (PATH=$PATH:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin; command -v claude) > /dev/null || needs claude "Claude Code, about 340 MB, from Anthropic. I think with it. It may replace a copy that npm installed."
     [ -e "$HOME/Applications/Callback.app" ] || needs app "Callback beside your other apps, in a window of its own."
     [ -e "$HOME/Library/LaunchAgents/app.callback.web.plist" ] || needs start "Callback starts when you log in. Without this, you start it by hand."
