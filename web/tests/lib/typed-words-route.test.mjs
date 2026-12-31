@@ -109,7 +109,7 @@ test("the same correction from two windows is told once, until it is in their CV
   assert.deepEqual(await after({ words }), [200, 1]);
   standIn(t, "signed out"); // told again once it is in their CV, it is new, and no real Claude may read it here. Without PATH it is still found where it is installed
   assert.deepEqual(await after({ words, on: "2026-12-24" }), [200, 2]);
-  started = JSON.parse(readFileSync(file, "utf8")).working.introduce.pid;
+  started = JSON.parse(readFileSync(file, "utf8")).working.introduce?.pid; // it is gone from there once it gave up, which can be before I look
   assert.notEqual(started, process.pid);
 });
 
