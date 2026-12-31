@@ -50,7 +50,7 @@ import { afterAJob, answerVisa, endsSooner, permitAtHome, permitToAsk, visaFor }
 import { setStatus } from './status.mjs';
 import { silentStretch } from './stuck.mjs';
 import { calledOff, daysFrom, dayWords, invitations, plus, workingDayAfter } from './timeline.mjs';
-import { uncheckedWanted, wantedCompanies } from './wanted.mjs';
+import { strangers, uncheckedWanted, wantedCompanies } from './wanted.mjs';
 import { lookingFor, missedTitle, newNames, newSkips, skippedOver } from './wishes.mjs';
 import { everythingTold, knownOf, theirWords } from './told.mjs';
 import { addFact, changeLine, changeTitles, changeYou, digest, dropLine, endJob, keepNotice, NOT_SENT, NOTICE, noticeSaid, onCvs, onForms, ontoCv, printAgain, reword, setClient, setDates, setLinkedIn, setProfile, setRules, YOU_FILES } from './their-files.mjs';
@@ -1019,18 +1019,19 @@ const KINDS = {
     keep: () => ({}),
     back: () => {},
   },
-  /** An employer they named whose jobs I do not check. Without a word from me they would think that it has none. */
+  /** An employer they named whose jobs I do not check, or that I do not know at all. Without a word from me they would think that it has no jobs. */
   dream: {
     weight: 45,
     from({ applications, jobs, root }) {
-      const theirs = applications.some(({ stage }) => stage === 'offer') ? [] : uncheckedWanted(root);
-      if (!theirs.length) return [];
+      if (applications.some(({ stage }) => stage === 'offer')) return [];
+      const [theirs, unknown] = [uncheckedWanted(root), strangers(root).map((name) => ({ name, reason: 'It is not on my own list of employers, so I have to look for its job board first.' }))];
+      if (!theirs.length && !unknown.length) return [];
       const [wanted, isUnderWay, isOnList] = [wantedCompanies(jobs, root), underWay(applications), oneOf((searchSettings(root).tracked_companies ?? []).map((entry) => entry?.name ?? ''))];
-      return theirs.filter(({ name }) => companyNamed(wanted, name) && !isUnderWay(name) && !isOnList(name)).map(({ name, careers, reason, shut }) => {
+      return [...theirs.filter(({ name }) => companyNamed(wanted, name)), ...unknown].filter(({ name }) => !isUnderWay(name) && !isOnList(name)).map(({ name, careers, reason, shut }) => {
         const page = `/companies?company=${encodeURIComponent(name)}`;
         return {
           id: `dream:${slug(name)}`, by: null, company: name, href: page, what: shut ? `I cannot check the jobs at ${name}. Will you look there yourself?` : `Shall I look for jobs at ${name}?`, why: `You would like to work there. ${reason}`,
-          choices: [shut ? yes('Open their jobs page', { href: careers, told: true, best: true }) : yes('Look for their jobs', { href: page, told: true, best: true }), no('Not now')],
+          choices: [shut ? yes('Open their jobs page', { href: careers, told: true, best: true }) : yes('Look for their jobs', { href: `${page}&look`, told: true, best: true }), no('Not now')],
           otherwise: `I tell you about a job at ${name} only when I find it somewhere else.`, done: { yes: shut ? 'When a job there fits you, copy its link and give it to me. I do the rest.' : 'I will not bring it up again.', no: 'I will not bring it up again.' }, to: {},
         };
       });

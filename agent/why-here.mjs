@@ -3,8 +3,8 @@ import { extractSkills } from '../engine/skill-extract.mjs';
 import { cutText } from '../engine/lib/cut-text.mjs';
 import { unmarked } from '../engine/posting-guard.mjs';
 import { newThere, whenWords, worksOn } from '../web/src/lib/new-there.mjs';
-import { longDate } from '../web/src/lib/you/start.mjs';
-import { whoHires } from './companies.mjs';
+import { DREAM_ASKED, longDate } from '../web/src/lib/you/start.mjs';
+import { companyKey, whoHires } from './companies.mjs';
 import { guessedPronoun, inventedNumber, nameIn, problems, sentences, sharedWords } from './grounding.mjs';
 import { currentEmployers } from './network.mjs';
 import { PROFILE_SECTIONS, profileSections, WHY_THEY_LEAVE } from './person.mjs';
@@ -18,14 +18,20 @@ const QUOTE = 120;
 
 const NOT = /\b(?:but|not|no|never|except|without|avoid|nothing|unlike|other than|rather than|instead of)\b|n['’]t\b/i;
 const CAPITAL = /^[\p{Lu}\p{N}]/u;
+/** What they typed under my question about a company they dream of, piece by piece: "google, stripe or something in health" is three. With a "not" in it the pieces mean something else. */
+export const dreamsOf = (root) => profileSections(['Companies They Want'], root).split('\n').filter((line) => line.startsWith(`Asked "${DREAM_ASKED}"`))
+  .flatMap((line) => { const said = line.slice(line.indexOf('?"') + 2).match(/"(.*)"/)?.[1] ?? ''; return NOT.test(said) ? [] : said.split(/[,;/]|\b(?:or|and)\b/i); })
+  .map((piece) => piece.trim().replace(/[.!?]+$/, '')).filter((piece) => companyKey(piece) && !/^remote$/i.test(piece));
+
 /** Whether they named this company as one they want. A name that is also an ordinary word counts only as they would write a name, and in doubt it is none: what they said goes to Claude in any case. */
 export function named(root) {
   const said = theirWords(profileSections(['Companies They Want'], root)).split(/["“”\n]/).flatMap(sentences);
-  return ({ company }) => /[\p{Lu}\p{N}]/u.test(company) && said.some((sentence) => [...sentence.trim().matchAll(new RegExp(nameIn(company), 'giu'))].some(({ 0: written, index }) => {
+  const dreams = new Set(dreamsOf(root).map(companyKey));
+  return ({ company }) => dreams.has(companyKey(company)) || (/[\p{Lu}\p{N}]/u.test(company) && said.some((sentence) => [...sentence.trim().matchAll(new RegExp(nameIn(company), 'giu'))].some(({ 0: written, index }) => {
     const after = sentence.trim().slice(index + written.length);
     const isStart = index === 0 && !/\s/.test(written) && (/^remote$/i.test(written) || !/^\s*(?:[,;.!?/&)]|$|(?:or|and|would)\b)/.test(after)); // "Linear paths matter to me"
     return (CAPITAL.test(written) || written === company) && !isStart && !NOT.test(sentence.trim().slice(0, index));
-  }));
+  })));
 }
 
 const KINDS = { permanent: 'permanent', fixed_term: 'for a fixed time', contract: 'a contract', internship: 'an internship', part_time: 'part time' };

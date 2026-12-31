@@ -332,6 +332,9 @@ export const yearsShown = (years) => (years === null ? "" : yearsWords({ years }
 export const yearsAsked = (years) => (years < 1 ? "0 to 1 year" : `${years}+ years`);
 const experience = (/** @type {Want} */ want) => (isNew(want) ? "New to the work" : yearsWords(want));
 
+/** The one question whose answer is names and nothing else, so the names are read from the words under it. */
+export const DREAM_ASKED = "Is there a company you dream of?";
+
 /** What they want of the next job, each under its own heading in their notes. Whoever reads jobs for them has to read all of these (PROFILE_SECTIONS in agent/person.mjs). */
 export const WISHES = Object.freeze({ level: "Level They Want", size: "Company Size They Want", drains: "Work They Want Less Of", trade: "What They Would Trade", companies: "Companies They Want" });
 

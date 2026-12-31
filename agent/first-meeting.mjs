@@ -24,7 +24,7 @@ import { changeHistory } from '../web/src/lib/you/history.mjs';
 import { readPasted, shortName } from '../web/src/lib/pasted.mjs';
 import { hasLeft, noSuchDay, setField, startInFull, startWhen } from '../web/src/lib/you/notes.mjs';
 import { typeset } from '../web/src/lib/typeset.mjs';
-import { answersFor, BACK_AT_WORK, contactFrom, isDay, isEmail, isNew, longDate, notesFor, officeWords, placeName, readForm, rightHint, RIGHTS, rightWords, rulesFor, TOLD, TRACKS, WHY_NOW } from '../web/src/lib/you/start.mjs';
+import { answersFor, BACK_AT_WORK, contactFrom, DREAM_ASKED, isDay, isEmail, isNew, longDate, notesFor, officeWords, placeName, readForm, rightHint, RIGHTS, rightWords, rulesFor, TOLD, TRACKS, WHY_NOW } from '../web/src/lib/you/start.mjs';
 import { fableAway } from './account.mjs';
 import { avoidCompany } from './companies.mjs';
 import { inHistory } from './contact.mjs';
@@ -132,7 +132,7 @@ function nextOf({ intro, details }) {
     { id: 'next:level', kind: 'level', name: 'Level', ask: first ? 'A job, or an internship first?' : 'A step up, or the same level?', options: levels.map(([value, name]) => pick(value, name)) },
     { id: 'next:size', kind: 'size', name: 'Company size', ask: 'How big may the company be?', many: true, options: SIZES.map((size, i) => pick(size, i ? size.replace(' people', '') : size, SIZE_MEANS[i])) },
     { id: 'next:matters', kind: 'trade', name: 'Matters most', ask: 'What matters most to you?', hint: 'Choose two. When a job cannot give you everything, these count first.', many: true, most: 2, options: MATTERS.map((one) => pick(one)) },
-    { id: 'next:companies', kind: 'companies', name: 'Companies', ask: 'Is there a company you dream of?', box: 'Its name, or what it makes', options: [] },
+    { id: 'next:companies', kind: 'companies', name: 'Companies', ask: DREAM_ASKED, box: 'Its name, or what it makes', options: [] },
   ];
 }
 const small = (words) => words[0].toLowerCase() + words.slice(1);

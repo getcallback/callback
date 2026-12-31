@@ -234,11 +234,13 @@ function Watch({ company, watched: loaded, unchecked }: { company: string; watch
     setProblem(error);
     setBusy(false);
   };
+  // They said yes to it on Today already, so nobody presses the same thing twice. The address follows a moment after a press on another company.
+  useEffect(() => { const at = new URLSearchParams(location.search); if (at.has("look") && at.get("company") === company && !loaded && !unchecked?.shut) void ask(false); }, []);
   if (watched) return <p className="text-sm text-quiet">I check their job board every time I look for new jobs.</p>;
   if (problem) return <Note kind="problem" title={problem} className="w-full" action={<Button size="sm" variant="secondary" onClick={() => ask(false)}>Try again</Button>} />;
   const theirs = unchecked && <a href={unchecked.careers} target="_blank" rel="noreferrer" className="link">See their jobs page</a>;
   if (unchecked?.shut) return <p className="text-sm text-quiet">I cannot check their jobs. {unchecked.reason} {theirs}</p>;
-  if (board === null) return <p data-said className="text-sm text-quiet">I could not find a job board of theirs that I can read. {theirs || "Look at their careers page."}</p>;
+  if (board === null) return <p data-said className="text-sm text-quiet">I could not find a job board of theirs that I can read. {theirs || "When a job on their careers page fits you, copy its link and give it to me."}</p>;
   if (board) {
     return (
       <Note title={`I found a job board with ${board.jobs} open ${board.jobs === 1 ? "job" : "jobs"}. Is it theirs?`} className="w-full" action={<Button size="sm" variant="secondary" disabled={busy} onClick={() => ask(true)}>{busy ? "Adding it" : "Yes, watch it"}</Button>}>
