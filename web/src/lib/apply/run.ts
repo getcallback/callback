@@ -20,7 +20,7 @@ import { cvUploadName, letterUploadName } from "./upload-name.mjs";
 import { isUnsafeApplyUrlError } from "./url-guard.mjs";
 
 type Run = {
-  state: ApplyState; sessionId?: string; cvPath?: string; leaving?: ReturnType<typeof setTimeout>; ended?: boolean;
+  /** The number of the application. */ n: string; state: ApplyState; sessionId?: string; cvPath?: string; leaving?: ReturnType<typeof setTimeout>; ended?: boolean;
   /** The page I filled in last, and how many of their jobs and schools the form had before it and with it. A later page goes on from there. */
   last?: { print: string; before?: Used; used: Used };
   /** The first page of the form that had their name. A name on any other one is somebody else's. */
@@ -122,7 +122,7 @@ export function openApply(n: string): ApplyState {
   const old = RUNS.get(n);
   if (old && old.state.phase !== "stopped" && !old.state.closed) return old.state;
   if (old) void end(old);
-  const run: Run = { state: { phase: "opening", site: "", questions: [], done: [], cv: { name: "", state: "waiting" }, notes: [], unanswered: null, shown: false, sent: null, closed: false, stop: null, copy: [], next: false, later: null } };
+  const run: Run = { n, state: { phase: "opening", site: "", questions: [], done: [], cv: { name: "", state: "waiting" }, notes: [], unanswered: null, shown: false, sent: null, closed: false, stop: null, copy: [], next: false, later: null } };
   RUNS.set(n, run);
   void read(run, n).catch(async (err) => {
     console.error(`apply ${n}:`, err);
@@ -441,6 +441,12 @@ async function handOver(run: Run & { sessionId: string }) {
 /** Anything a person could still fill in, so the next page of a form counts as the form. A search box does not. */
 const TO_FILL_IN = "[data-co-field], textarea, input:not([type=hidden], [type=search], [type=submit], [type=button], [type=image], [type=reset])";
 
+/** Their page says that it went in, so it is saved here: nobody has to keep Callback's page open for that, or come back to it. One that has moved on since stays where it is. */
+async function saveSent(n: string) {
+  const { setStatus } = await agent<{ setStatus(root: string, ...args: string[]): Promise<void> }>("status");
+  await setStatus(callbackRoot(), "--report", n, "Applied", "--expect-status", "Evaluated", "--source", "web").catch((err) => console.error(`Application ${n} went in, and I could not save that`, err));
+}
+
 /** Look, without touching anything, for the page that says the application went in: the form is gone, and they thank the user for it. */
 function watch(run: Run & { sessionId: string }) {
   const page = getSession(run.sessionId)?.page;
@@ -455,7 +461,9 @@ function watch(run: Run & { sessionId: string }) {
       // A frame that did not answer is one that is loading, so this look says nothing.
       if (!frames.includes(null) && run.state.phase === "filled") {
         const form = frames.some((frame) => frame!.form);
-        if (!form) run.state.sent = saysSent(frames.map((frame) => frame!.text).join("\n"));
+        const sent = form ? null : saysSent(frames.map((frame) => frame!.text).join("\n"));
+        if (sent) await saveSent(run.n);
+        run.state.sent = sent;
         run.state.next = form && !frames.some((frame) => frame!.read); // none of its fields is one I have read
       }
     } catch {

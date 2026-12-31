@@ -85,7 +85,9 @@ async function worker(item) {
   }
   if (item.kind === 'outcome') { const { row, status } = (await applicationsNow(root)).find((a) => a.n === item.subject); await fileOutcome(item.subject, { row, status }, root); }
 }
-const work = () => runQueue(worker, root, { idleMs: 1 });
+// The morning starts it without waiting, and one that is still on its way out would turn the next one away.
+let worked = Promise.resolve();
+const work = () => (worked = worked.then(() => runQueue(worker, root, { idleMs: 1 })));
 
 /** What the companies do, by day. Day 0 is a Monday, and Tara is away from day 11 to day 17. */
 const WORLD = {

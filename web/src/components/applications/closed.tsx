@@ -3,7 +3,6 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "@/lib/use-router";
-import { askAgent } from "@/components/job-list/use-work";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Filter } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
@@ -30,7 +29,7 @@ export function Closed({ application, kit, people, ending, saving, onBack }: { a
     ? <Band title="This job has closed." why="It closed before you applied. What I wrote stays here in case it opens again." />
     : <Band title="You said this one is not for you."><Button variant="secondary" disabled={saving} onClick={onBack}>Bring it back</Button></Band>;
   const keep = async (reason: string) => {
-    const wrong = (await send(`/api/applications/${n}/outcome`, "POST", { reason, stage: no ? stage : null, said })) ?? (await askAgent("outcome", n, `${company}: save how it ended`));
+    const wrong = await send(`/api/applications/${n}/outcome`, "POST", { reason, stage: no ? stage : null, said });
     setProblem(wrong);
     if (wrong) return;
     setChanging(false);

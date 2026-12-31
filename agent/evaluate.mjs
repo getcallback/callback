@@ -28,6 +28,7 @@ import { fitScore, LOW_PAY, mostAgainst, WORTH_APPLYING } from './score.mjs';
 import { passedBecause } from './corrections.mjs';
 import { lessons } from './outcome.mjs';
 import { run } from './run.mjs';
+import { setStatus } from './status.mjs';
 import { knownOf, theirWords } from './told.mjs';
 import { notPublic, TRY_FIRST } from './try-first.mjs';
 import { newThere } from '../web/src/lib/new-there.mjs';
@@ -322,7 +323,7 @@ export async function recordTalk({ company, title }, root = getCallbackRoot()) {
   const known = loadApplications(root).find((entry) => companyKey(entry.company) === companyKey(company) && titleKey(entry.title) === titleKey(title));
   if (known && !/^evaluated$/i.test(known.status)) return known.n;
   const n = known?.n ?? String(Number(await recordJob({ job: { id: null, url: '', company, title, score: null, trust: { verdict: null } }, post: 'You told me about this one yourself, so I have no post.' }, root)));
-  await run(process.execPath, [path.join(CODE_ROOT, 'engine/set-status.mjs'), '--report', n, 'Applied', '--json'], { env: { ...process.env, CALLBACK_ROOT: root }, timeout: 60_000 });
+  await setStatus(root, '--report', n, 'Applied');
   if (oneOf(currentEmployers(root))(company)) saveKit(n, { keeps: true }, root);
   return n;
 }

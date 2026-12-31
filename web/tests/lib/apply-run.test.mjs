@@ -35,7 +35,8 @@ const kitFile = join(root, "data/applications/007.json");
 const before_env = { root: process.env.CALLBACK_ROOT, path: process.env.PATH };
 for (const dir of ["config", "data/applications", "output", "bin"]) mkdirSync(join(root, dir), { recursive: true });
 writeFileSync(join(root, "config/profile.yml"), "candidate:\n  full_name: Ada Person\n  email: ada@example.test\nlocation:\n  city: Testville\n  needs_sponsorship: false\n");
-writeFileSync(join(root, "data/applications.md"), "| # | Date | Company | Role | Score | Status | PDF | Report | Notes |\n|---|---|---|---|---|---|---|---|---|\n| 3 | 2026-01-01 | Acme | Test Engineer | 4.5/5 | Evaluated | ✅ | [7](../reports/007-acme-2026-01-01.md) | |\n");
+const tracker = "| # | Date | Company | Role | Score | Status | PDF | Report | Notes |\n|---|---|---|---|---|---|---|---|---|\n| 3 | 2026-01-01 | Acme | Test Engineer | 4.5/5 | Evaluated | ✅ | [7](../reports/007-acme-2026-01-01.md) | |\n";
+writeFileSync(join(root, "data/applications.md"), tracker);
 writeFileSync(join(root, CV), "%PDF-1.4\n");
 writeFileSync(join(root, "output/cv-ada-test.json"), JSON.stringify({ experience: [{ role: "Tester", company: "Farco", dates: "Mar 2024 - Now", bullets: ["Built 9 forms"] }] }));
 writeFileSync(join(root, "bin/claude"), "#!/bin/sh\nexit 1\n", { mode: 0o755 }); // no real Claude, so matching by meaning fails and the page asks instead
@@ -267,6 +268,8 @@ describe("with a real form", { skip: !process.env.APPLY_UPLOAD_BROWSER_TEST, con
     assert.equal(submitted, 1);
     for (let tries = 0; !(await state()).sent && tries < 60; tries += 1) await new Promise((resolve) => { setTimeout(resolve, 100); });
     assert.match((await state()).sent, /^Thank you for applying/, "I notice it by myself");
+    assert.match(readFileSync(join(root, "data/applications.md"), "utf8"), /\| Applied \|/, "and save it, whether or not their page of Callback is still open");
+    writeFileSync(join(root, "data/applications.md"), tracker);
     submitted = 0;
   });
 

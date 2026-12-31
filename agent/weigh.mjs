@@ -11,7 +11,6 @@ import { bannedPhrase, inventedNumber, inventedPay, plainPauses, problems, sente
 import { loadKit, readJson, writeWhole } from './kits.mjs';
 import { houseRules, noticeWords, PROFILE_SECTIONS, profileSections, readProfile } from './person.mjs';
 import { list, shape } from './schema.mjs';
-import { addWork } from './work.mjs';
 
 const PROMPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'prompts', 'weigh.md');
 const FILE = path.join('data', 'offers-weighed.json');
@@ -52,9 +51,10 @@ export function weighed(applications, root = getCallbackRoot()) {
   return now && { said: key === now.key ? said : null };
 }
 
-/** An offer came or went, so I weigh the ones they have now by myself. Null when what I said still holds, or there is nothing to weigh. */
-export function weighAgain(root = getCallbackRoot()) {
-  return weighed(loadApplications(root), root)?.said === null ? addWork({ kind: 'weigh', subject: 'offers', label: 'Your offers beside each other', input: { auto: true } }, root) : null;
+/** A name for their offers and wishes as they are now, when I have not weighed these. Null when what I said still holds, or there is nothing to weigh. */
+export function weighDue(applications, root = getCallbackRoot()) {
+  const key = toWeigh(applications, root)?.key ?? null;
+  return key && key !== readJson(path.join(root, FILE))?.key ? key : null;
 }
 
 function checkWeighed({ rests_on, why, change }, { told, wants }) {

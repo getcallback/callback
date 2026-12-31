@@ -111,10 +111,7 @@ export function ApplicationScreen({ application, kit, past, connected, people, s
     if (next === "Hired") {
       setRests(saved.rests === true);
       if (!saved.rests) setProblem("I could not stop what I am doing. To stop it, press the line about it in the menu.");
-      if (!keeps) void askAgent("outcome", n, `${company}: save how it ended`);
     }
-    // They may ask what you want to earn on the first call, so the figure is there before it.
-    if (/^(Responded|Interview)$/.test(next) && !talk.on) void askAgent("pay", n, `${company}: what the job pays`);
     setMoved(next);
     setKept(null);
     return true;

@@ -332,13 +332,13 @@ export function viewSession(session, root) {
 }
 
 /**
- * Go on with what a stop cut off, once, and with what Claude was away for, once it is back. They sit and look at it, so I ask every few minutes at the latest.
+ * Go on with what a stop cut off, once, and with what Claude was away for, once it is back. They sit and look at it, so I ask every few minutes at the latest. `patient`: nobody looks, so I wait until Claude is back.
  * @param {object} saved a session, or the first meeting @param {(edit: (now: object) => object | null) => Promise<unknown>} write @param {(names: string[]) => Promise<unknown>} start
  */
-export async function resumeSteps(saved, write, start) {
+export async function resumeSteps(saved, write, start, { patient = false } = {}) {
   const { working } = viewSession(saved);
   const same = (now, name) => JSON.stringify([now.working[name], now.problems[name]]) === JSON.stringify([saved.working[name], saved.problems[name]]);
-  const over = ({ at = 0, ...problem }) => (problem.error !== OLD && Date.now() - Date.parse(at) > TRY_AGAIN_MS) || isBack({ ...problem, endedAt: at });
+  const over = ({ at = 0, ...problem }) => (!patient && problem.error !== OLD && Date.now() - Date.parse(at) > TRY_AGAIN_MS) || isBack({ ...problem, endedAt: at });
   const names = [];
   for (const [name, work] of Object.entries(saved.working)) {
     const problem = saved.problems[name];
@@ -350,7 +350,7 @@ export async function resumeSteps(saved, write, start) {
   await write((now) => { mine = names.filter((name) => same(now, name)); return { working: { ...now.working, ...Object.fromEntries(mine.map((name) => [name, { ...mark(process.pid), again: true, held: now.problems[name]?.held }])) } }; });
   if (mine.length) await start(mine);
 }
-export const resumeSession = async (id, root = getCallbackRoot(), start = startSteps) => { const saved = loadSession(id, root); return saved && saved.kind !== 'plan' && resumeSteps(saved, (edit) => change(id, edit, root), (names) => start(id, names, root)); };
+export const resumeSession = async (id, root = getCallbackRoot(), start = startSteps, how) => { const saved = loadSession(id, root); return saved && saved.kind !== 'plan' && resumeSteps(saved, (edit) => change(id, edit, root), (names) => start(id, names, root), how); };
 
 /* What the app asks for. These return at once; the caller starts the steps that follow. */
 

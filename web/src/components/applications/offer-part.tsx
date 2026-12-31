@@ -73,7 +73,6 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
     if (!(await onStatus("Discarded"))) return;
     // It is closed already. Without the reason the page asks for it.
     if (await send(`/api/applications/${n}/outcome`, "POST", { reason: "I turned the offer down" })) return;
-    void askAgent("outcome", n, `${company}: save how it ended`);
     router.refresh();
   };
   /** I write the reply right after I have read their message. One about a test stands with the test. */

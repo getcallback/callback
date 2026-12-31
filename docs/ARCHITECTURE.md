@@ -32,6 +32,35 @@ How Callback is put together. [DATA_CONTRACT.md](DATA_CONTRACT.md) says which fi
 
 `agent/morning.mjs` does steps 1 to 5 every day, on a Mac, on Windows or on Linux with systemd, once the person says yes to it. It rests after they sign, and during a break they planned (`setPause` in `agent/today.mjs`), until the day they are back.
 
+## Who does what
+
+There is no single long conversation with Claude. There is a team, and each one of them has one job, sees only what that job needs, and answers in a fixed shape. `agent/models.mjs` says which model does which.
+
+| Role | What it does | Where | Who looks at its work |
+|---|---|---|---|
+| Sorter | Leaves out the titles that cannot fit | `agent/left-out.mjs` | What it left out gets a second look when the person wants something else |
+| Reader | Turns a post, an email or an alert into facts, each with its quote | `agent/read-jobs.mjs`, `agent/reply.mjs` | Code: every quote must stand in the text |
+| Researcher | Searches the web for the company and the people. It is told nothing about the person | `agent/research.mjs`, `agent/people.mjs` | Code: every fact needs a page that the search gave back |
+| Judge | Says whether a job is worth it, which comes first, and which offer | `agent/evaluate.mjs`, `agent/shortlist.mjs`, `agent/weigh.mjs` | Code works out the score, and checks each number and quote |
+| Writer | Writes the CV, the letter, the answers and the messages | `agent/cv.mjs`, `agent/letter.mjs`, `agent/application.mjs`, `agent/message.mjs` | Code: every claim must stand in the person's own files |
+| Second reader | Reads the CV as the hiring manager would, and says what is weak | `agent/review.mjs` | The writer gets it back once |
+| Interviewer | Finds out what the person wants, and practises with them | `agent/first-meeting.mjs`, `agent/interview.mjs` | The person |
+
+They never talk to each other. Each one leaves its result in a file, and the next one reads that. So any of them can stop, fail or be done again without the others noticing, and the person can read all of it. An answer that fails a check goes back with the reason, a few times at most, and then it is left out and said.
+
+One worker (`agent/work.mjs`) takes work from a queue in `data/work/`. What the person asked for goes ahead of what Callback began by itself, one place is always free for it, and two pieces of work about the same job never run at the same time. When the Claude plan is used up, or there is no internet, work waits and goes on by itself.
+
+## What sets off what
+
+A change never says what has to follow it. If it did, the next piece of code that makes the same change would forget it. A change only says "look".
+
+1. **One door for a status.** `setStatus` in `agent/status.mjs` is the only way it changes, whether a button was pressed, a company wrote, or an employer's page said that the application went in. What the change leaves to put right in the files is put right there.
+2. **One table for the rest.** Each rule in `agent/follows.mjs` reads the files and says what is owed now: two offers that nobody has weighed, a day for an interview without a plan, a message that is due tomorrow, an email in the folder. `look()` begins it, once for each reason.
+
+It looks when something was saved, when a piece of work ends, every half a minute while the app runs, and in the morning. The first two make it quick. The last two make it certain: it does not matter that the app was closed, that the computer was off, or that a file was changed by hand.
+
+`data/work/followed.json` remembers what was begun and why. So a look can come as often as it likes, and work that failed or was stopped is not begun again behind the person's back. `tests/agent/status.test.mjs` fails when another file changes a status, and `tests/agent/follows.test.mjs` holds the rest in place.
+
 ## The two layers
 
 **System files** are Callback, and an update replaces them. **User files** are the person's, and an update never touches them: `cv.md`, `config/profile.yml`, `modes/_profile.md`, `portals.yml`, `data/`, `reports/`, `output/`, `jds/` and a few more. The list is `USER_PATHS` in `engine/lib/user-paths.mjs`. User files can live in a folder of their own (`CALLBACK_ROOT`), so a script always asks `engine/path-resolver.mjs` where they are and never uses its own folder.

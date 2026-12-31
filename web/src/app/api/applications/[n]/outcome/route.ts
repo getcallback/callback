@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { agent, kits, readApplications } from "@/lib/agent/server";
+import { agent, kits, lookNow, readApplications } from "@/lib/agent/server";
 import { callbackRoot } from "@/lib/callback";
 import { readJsonObject } from "@/lib/json-body";
 
@@ -14,5 +14,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ n: stri
   if (!application || typeof body?.reason !== "string" || !reasonsFor(application.status).includes(body.reason)) return NextResponse.json({ error: "Pick why it ended." }, { status: 400 });
   const stage = typeof body.stage === "string" && STAGES.includes(body.stage) ? body.stage : null;
   (await kits()).saveKit(n, { company: application.company, title: application.title, outcome: { reason: body.reason, stage, said: typeof body.said === "string" ? body.said.slice(0, 500) : null, at: new Date().toISOString() } }, callbackRoot());
+  await lookNow();
   return NextResponse.json({ ok: true });
 }

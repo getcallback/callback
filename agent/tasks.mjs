@@ -60,7 +60,7 @@ import { pauseNow } from './today.mjs';
 import { openedOn } from './trust.mjs';
 import { markAgain, says, withoutThem } from './untrue.mjs';
 import { followWanted } from './wanted.mjs';
-import { weighAgain, weighOffers } from './weigh.mjs';
+import { weighOffers } from './weigh.mjs';
 import { lookWider } from './wider.mjs';
 import { answeredBefore } from '../web/src/lib/apply/match-answers.mjs';
 
@@ -420,7 +420,7 @@ const WORK = {
     saveKit(n, ({ offer: last, offer_before: before }) => ({ offer: { at: new Date().toISOString(), logged: sent.length, text: input.offer, ...read, package: parts, ...(heard && { heard }) }, ...(last && { offer_before: last.text.trim() === input.offer.trim() ? before : last }) }));
     if (kit.offer?.lever && !was?.answered) await WORK.reason(n, step); // they agreed to it, and it has not gone out yet
     step('Looking back at your interviews');
-    await lookBack(n).catch(unlessAway).finally(() => weighAgain()); // what they saw there is part of the weighing
+    await lookBack(n).catch(unlessAway); // what they saw there is part of the weighing, which follows
     saveKit(n, { offer_halves: undefined });
   },
   async weigh(_, step) {

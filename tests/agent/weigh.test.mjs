@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { loadApplications } from '../../agent/applications.mjs';
 import { offerFigures } from '../../agent/ctc.mjs';
 import { saveKit } from '../../agent/kits.mjs';
-import { weighAgain, weighed, weighOffers } from '../../agent/weigh.mjs';
+import { weighDue, weighed, weighOffers } from '../../agent/weigh.mjs';
 
 const root = mkdtempSync(path.join(tmpdir(), 'callback-weigh-'));
 test.after(() => rmSync(root, { recursive: true, force: true }));
@@ -58,9 +58,9 @@ test('one more offer is weighed with the others by itself, however it came to be
   held('2', 'Fern', 5_200_000, 'Remote from anywhere in India.');
   const track = (second) => writeFileSync(path.join(root, 'data', 'applications.md'), `| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n${[['Kite', 'Offer'], ['Fern', second]].map(([company, status], i) => `| ${i + 1} | 2026-12-01 | ${company} | Engineer | 4.2/5 | ${status} |  | [00${i + 1}](reports/00${i + 1}.md) |  |  |`).join('\n')}\n`);
   track('Applied');
-  assert.equal(weighAgain(root), null, 'the other one is not an offer yet');
+  assert.equal(weighDue(loadApplications(root), root), null, 'the other one is not an offer yet');
   track('Offer');
-  assert.equal(weighAgain(root).id, 'weigh--offers');
+  assert.match(weighDue(loadApplications(root), root), /^[\da-f]{16}$/);
   await weighOffers(loadApplications(root), { root, ask: async () => made });
-  assert.equal(weighAgain(root), null, 'what I said still holds');
+  assert.equal(weighDue(loadApplications(root), root), null, 'what I said still holds');
 });
