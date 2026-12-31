@@ -8,6 +8,7 @@ const root = mkdtempSync(path.join(os.tmpdir(), 'callback-settle-'));
 process.env.CALLBACK_ROOT = root;
 const { dates, datesToCheck, followSigning, itTook, lastDay, onACheck, planFirstDays, saveSettle, settling, signedFor } = await import('../../agent/settle.mjs');
 const { saveKit } = await import('../../agent/kits.mjs');
+const { leavingRules } = await import('../../agent/leaving-rules.mjs');
 const { loadApplications } = await import('../../agent/applications.mjs');
 const { screenNow } = await import('../../agent/today.mjs');
 const { addWork, listWork } = await import('../../agent/work.mjs');
@@ -69,11 +70,26 @@ test('before they resign there is one letter, and it never says where they are g
   const now = person()();
   assert.equal(now.stage, 'resign');
   assert.deepEqual(now.letters.map(({ id }) => id), ['resign']);
-  assert.match(now.letters[0].note, /^The last day in it counts from today, so copy it on the day you send it\./, 'a letter that waits a week has another day in it');
+  assert.match(now.letters[0].note, /The last day in it counts from today, so copy it on the day you send it\./, 'a letter that waits a week has another day in it');
   assert.match(now.letters[0].body, /relieving letter/);
   assert.match(now.letters[0].body, /5 March 2027/);
   assert.doesNotMatch(JSON.stringify(now.letters[0]), /Lumen/);
   assert.ok(now.papers.some(({ id }) => id === 'form130') && !now.papers.some(({ id }) => id === 'gratuity'));
+});
+
+test('the letter thanks them for the time it was, and the note says to tell the manager first', () => {
+  const [letter] = person()().letters;
+  assert.match(letter.note, /^Tell your manager in person first, then send this\. The last day in it counts from today/);
+  assert.match(letter.body, /Thank you for your trust since March 2024\./);
+  const [german] = person({ country: 'Germany', days: 90, start: '2027-06-01' })().letters;
+  assert.match(german.note, /^Tell your manager in person first, then hand this in\. .*Print it and sign it by hand\./);
+});
+
+test('in India only the rule of their own state is named', () => {
+  const notice = (city) => leavingRules('india', { company: 'Lumen Labs', now: { company: 'Kitebird Labs' }, years: 1, city }).careful[0];
+  assert.doesNotMatch(notice('Bengaluru').what, /Delhi/);
+  assert.equal(notice('Bengaluru').link, null, 'what I have not read has no page to show for it');
+  assert.match(notice('New Delhi').what, /In Delhi the law asks for at least a month/);
 });
 
 test('what the CV says in brackets after the name of the company is not in the letter', () => {
@@ -110,9 +126,10 @@ test('an offer that depends on a check is no reason to resign before the check i
   tracker([7, 'Lumen Labs', 'Hired']);
   const open = at();
   assert.deepEqual([open.check, open.resign_by, open.letters.map(({ id }) => id)], [true, TODAY, ['check', 'resign']]);
-  assert.match(open.wait, /finish it before you resign\. If it takes longer than 4 January, ask Lumen Labs/);
+  assert.equal(open.wait, 'Their offer depends on a background check, so do not resign before it is done. To start on 6 March you have to resign by 4 January. If the check takes longer, ask for a later start.');
   const { next, waiting } = screenNow({ applications: loadApplications(root, { today: TODAY, followUps: new Map() }), jobs: [], now: Date.parse(`${TODAY}T10:00`) }, root);
-  assert.deepEqual([next.title, waiting.map(({ title }) => title)], ['Tell Sana if your HR allows a buyout.', ['Resign from Kitebird Labs once the background check is done.']]);
+  assert.deepEqual([next.title, waiting.map(({ title }) => title)], ['Tell Sana if your HR allows a buyout.', ['Ask Lumen Labs about the check.']]);
+  assert.deepEqual([waiting[0].button, waiting[0].href], ['Read the note', '/applications/7#check'], 'the button opens the note about the check, and not the resignation');
   assert.match(open.letters[0].body, /accepts my resignation\. I will send it to you after that/);
   assert.deepEqual(open.papers.filter(({ id }) => id.startsWith('asked')).map(({ what }) => what), asks.slice(1), 'what they asked for stays, and the answer has been given');
   saveSettle('7', { checked_on: TODAY }, root);

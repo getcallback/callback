@@ -3,9 +3,10 @@ import { parsePeriod } from '../engine/cv-experience-order.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { callWords } from '../web/src/lib/applications.mjs';
+import { phoneWords, sayAloud, settledOnPhone } from '../web/src/lib/offers.mjs';
 import { readPay } from '../web/src/lib/money.mjs';
 import { asksPresentPay } from '../web/src/lib/apply/sensitive-questions.mjs';
-import { midSentence, onDay } from '../web/src/lib/interviews/words.mjs';
+import { dayWords, midSentence, onDay } from '../web/src/lib/interviews/words.mjs';
 import { NO_REASON_YET } from '../web/src/lib/you/start.mjs';
 import { sentences } from './grounding.mjs';
 import { cvOf, seeKit } from './kits.mjs';
@@ -104,8 +105,10 @@ const calledFirst = ({ date }, kit) => !kit?.cv && Boolean(kit?.replies?.at(-1)?
 const wentOut = (entry, kit) => !/^(ready|looked)$/.test(entry.stage) && !entry.unsent && !calledFirst(entry, kit) && (entry.stage !== 'closed' || /^rejected$/i.test(entry.status) || entry.no_answer || Boolean(kit?.replies?.length));
 
 /** Where they stand with this company: when they applied, who waits for whom, and what was said last. */
-function stands(entry, kit) {
+function stands(entry, kit, today) {
   const { stage, status, applied, next, waits, wrote } = entry;
+  const { stands: about } = offerCall(entry, kit, today) ?? {};
+  if (about) return about;
   const sent = stage === 'ready' ? 'Your application is written, and you have not told me that you sent it.' : stage === 'looked' ? 'You have not applied. I only studied the post.' : wentOut(entry, kit) ? `You applied ${onDay(applied)}.` : calledFirst(entry, kit) && 'I know them from their call.';
   const [last] = kit?.replies ?? [];
   const since = waits?.since && !/^You applied/.test(waits.since) ? ended(waits.since) : null;
@@ -114,11 +117,26 @@ function stands(entry, kit) {
 }
 
 /** What the job is and where, from my study of it, and what they were told on an earlier call. */
-function jobLines({ evaluation: { role, pay } = {}, replies = [] } = {}) {
-  const told = [...new Set(replies.filter(({ call, kept, scam }) => call && kept && !scam).flatMap(({ facts }) => facts.map(({ says }) => ended(says))))].join(' '); // two calls can say the same
+function jobLines({ evaluation: { role, pay } = {}, replies = [] } = {}, offer = null) {
+  // With an offer there, its letter and the call after it say what counts: a pay from an older call is an old one.
+  const told = offer ? (offer.phone?.also ?? []).map(ended).join(' ') : [...new Set(replies.filter(({ call, kept, scam }) => call && kept && !scam).flatMap(({ facts }) => facts.map(({ says }) => ended(says))))].join(' '); // two calls can say the same
   if (!role) return told ? [told] : [];
   return [told,[role.function, role.domain].filter(Boolean).map(ended).join(' '), [role.place && ended(role.place), pay?.stated && `The post says ${ended(pay.stated)}`].filter(Boolean).join(' ')].filter(Boolean);
 }
+
+/** The offer they have there: what it pays, what to say, what is open and by which day. A call then is about that, and no longer about who they are. Null without one, and once they have signed. */
+export function offerCall({ offer, status, signed_with, answer_by: by }, kit, today = localToday()) {
+  if (!kit?.offer || !offer || signed_with || !/^offer$/i.test(status)) return null;
+  const { phone, figures } = offer;
+  const letter = figures.fixed ? `Their letter says ${phoneWords({ fixed: figures.fixed, figures, terms: [], also: [] })}.` : 'Their letter does not say plainly what it pays.';
+  const open = [...(phone?.terms.length ? ['What they said on the phone, in a new letter'] : []), ...(kit.offer.settle ?? []).map(({ what }) => what)].filter((what) => !settledOnPhone(phone)({ what }) || /^What they said/.test(what));
+  return {
+    stands: [letter, phone && `On the phone they said ${phoneWords(phone)}.`, by && `${by < today ? 'They wanted' : 'They want'} your answer by ${dayWords(by)}.`].filter(Boolean),
+    say: sayAloud(kit.offer.reply, phone), open: open.slice(0, MOST_OPEN),
+    asks: [...(kit.offer.questions_for_them ?? []).slice(0, 3), 'By which day will I have the new letter, and by which day do you need my answer?'],
+  };
+}
+const MOST_OPEN = 4;
 
 /** All of it, for every application at once: they type while the phone is at their ear, and nothing may have to load then. @param {object[]} applications from `applicationsNow` */
 export function onTheCall(applications, root = getCallbackRoot(), today = localToday()) {
@@ -130,9 +148,10 @@ export function onTheCall(applications, root = getCallbackRoot(), today = localT
     applications: applications.map((entry) => {
       const { n, row, company, title, stage, scam } = entry;
       const kit = seeKit(n, root);
+      const onOffer = offerCall(entry, kit, today);
       const opens = cvOf(kit, root)?.candidate?.title;
       const earns = wentOut(entry, kit) && kit?.answers?.find(({ question, answer, needs_you: theirs }) => theirs && answer && asksPresentPay(question))?.answer;
-      return { n, company, title, stage, scam, stands: stands(entry, kit), job: jobLines(kit ?? {}), cv: kit?.cv ? { sent: wentOut(entry, kit), opens: opens || null } : null, pay: { ...sayPay(kit, row, root, secret, mine), ...(earns && { earns }) }, asks: toAsk(kit) };
+      return { n, company, title, stage, scam, stands: stands(entry, kit, today), offer: onOffer, job: jobLines(kit ?? {}, onOffer && entry.offer), cv: kit?.cv ? { sent: wentOut(entry, kit), opens: opens || null } : null, pay: { ...sayPay(kit, row, root, secret, mine), ...(earns && { earns }) }, asks: toAsk(kit) };
     }),
   };
 }

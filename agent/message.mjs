@@ -54,9 +54,17 @@ const REPLY_SCHEMA = { ...MESSAGE_SCHEMA, required: [...MESSAGE_SCHEMA.required,
 /** What to ask in the note after a call, when nobody named it on the phone. */
 const STILL_OPEN = { day: 'on which day they want to talk', time: 'at which hour they want to talk', due: 'by which day they want the task back', hear: 'by when the engineer will hear from them' };
 /** An offer they only spoke of. */
-const IN_WRITING = 'Thank it for that, say neither yes nor no, and ask for the offer in writing, with the day by which it wants an answer.';
+const IN_WRITING = 'Thank it for that, say neither yes nor no, and ask for the offer in writing, with the day by which it wants an answer. Nothing is agreed yet, so do not say that it is, in the subject too.';
+/** They have its letter, and the phone changed it. Nobody has agreed to anything yet, so the email does not say so. */
+const NEW_LETTER = 'The engineer has the offer of this company in a letter already, and what it said on the phone is not in that letter. Say what it said, each figure and day as in the notes, say neither yes nor no, and ask for a new letter that has all of it. Nothing is agreed yet, so do not say that it is, in the subject too.';
+/** What to ask for after a call that changed an offer, in the same few sentences for every company. The figures and days come from code, so nobody has to check them. */
+function newLetterNote({ title, answer_by: by, offer, on_phone: phone }, notes, channel) {
+  const lines = phone.terms.map(({ what, says }) => `${what}: ${says}`);
+  const body = `Thank you for the call on ${dayWords(phone.on)}. This is what I noted:\n\n${lines.join('\n')}\n\n${offer.text && by ? `Could you send me a new letter with this in it, so that I can give you my answer by ${dayWords(by)}?` : 'Could you send me a new letter with this in it, and tell me by which day you need my answer?'}`;
+  return { subject: channel === 'Email' ? `${title}: a new letter after our call` : null, body: asMessage(body, { to: notes.signed, me: approvedCv()?.candidate?.name }), doubts: [], purpose: 'reply', channel, to: null, at: new Date().toISOString() };
+}
 /** The note after a phone call. The company has never seen the engineer's notes of it, so they are no message from it. */
-function afterCall({ kind, facts = [], ...notes }, { interview_on: on, interview, hear_by }) {
+function afterCall({ kind, facts = [], ...notes }, { interview_on: on, interview, hear_by, on_phone: phone }) {
   const [clash] = notes.clash?.replace(/^Your/, 'the').split('. ') ?? [];
   const agreed = !clash && notes.interview?.on && notes.interview.on === on ? `They agreed to talk on ${dayWords(on)}${interview?.at ? ` at ${interview.at}${interview.there ? ` (${interview.there})` : ''}` : ''}.` : '';
   const open = leftOpen({ ...notes, kind, hear_by: notes.hear_by ?? hear_by });
@@ -66,7 +74,7 @@ function afterCall({ kind, facts = [], ...notes }, { interview_on: on, interview
     'The engineer talked with the company on the phone, and <notes_of_the_call> holds what they typed for themselves. The company has not seen it. Write the short email that puts in writing what was agreed: thanks for the call in half a sentence, the next step with its day and hour, and what each side said it will send or do. Three or four sentences, and no example of their work.',
     'What is only a thought, a doubt or a wish of theirs in the notes stays out, and so does what they earn now. Agree to nothing that the notes do not say they agreed to.', notes.signed && `They talked with ${notes.signed}, so greet that person by name.`, agreed, wants,
     clash && `One day in the notes cannot be right: ${clash}. So do not confirm that day. Name the weekday and the date, and ask which of the two they mean.`,
-    kind === 'offer' && `The company made an offer on the phone. ${IN_WRITING}`,
+    phone ? NEW_LETTER : kind === 'offer' && `The company made an offer on the phone. ${IN_WRITING}`,
     open && `Nobody said ${STILL_OPEN[open]}, so ask that in one sentence.`,
   ].filter(Boolean).join(' ') };
 }
@@ -137,7 +145,7 @@ export function filledIn({ before, after }, text) {
 /** `lately`: what the company brought out in the last months, for a question about it. `paidWeek`: they offer to work a paid week there first. */
 /** `others`: what colleagues of this person have had from the engineer. `history`: what the engineer already had with this company, from `toWriters`. */
 /** `job.wants`: what the company asks for in what this answers. `job.choice`: the interview as the company wrote about it: the `times` it offers, the one they `picked`, or `none` when no time works. */
-/** `job.asks`: the one figure they ask this company for, from `payToAsk`. `job.applied`: the day they applied, null while they have not, and undefined when nobody told me. `job.ask_letter`: they said that they want them, and the offer has not come. `job.clash`: another company has them at the hour of this one's interview. */
+/** `job.asks`: the one figure they ask this company for, from `payToAsk`. `job.applied`: the day they applied, null while they have not, and undefined when nobody told me. `job.on_phone`: what the last call changed in the letter they have, from `onPhone`. `job.ask_letter`: they said that they want them, and the offer has not come. `job.clash`: another company has them at the hour of this one's interview. */
 export async function writeMessage({ job, post = '', purpose, channel, person = null, note = '', received = '', answers = [], until = '', others = '', history = '', lately = '', paidWeek = false, ask = askClaude }) {
   if (!PURPOSES[purpose]) throw new Error(`Unknown kind of message "${purpose}".`);
   if (purpose === 'reply' && !received.trim()) throw new Error('Paste what they wrote first.');
@@ -153,6 +161,7 @@ export async function writeMessage({ job, post = '', purpose, channel, person = 
   const has = hand ? `The engineer has an offer from another company${hand.by ? ` and has to answer it by ${dayWords(hand.by)}.${hear < hand.by && hear >= localToday() ? ` That day is ${onWeekend(hand.by, countriesOf(job)) ? 'on a weekend' : 'a public holiday'}, so the engineer asks to hear from the company by ${dayWords(hear)}.` : ''}` : '. Nobody said by which day they have to answer it, so name no day for it.'}` : '';
   const taken = purpose === 'reply' && Boolean(job.clash);
   const notes = purpose === 'reply' ? job.replies?.find(({ call, text }) => call && text.trim() === received.trim()) : null;
+  if (notes && job.on_phone?.at === notes.at && !job.on_phone.also.length && languageOf(job.offer?.text) === 'en' && (notes.asks ?? []).every((ask) => /\b(?:answer|decision|decide|sign|reply)\b/i.test(ask))) return newLetterNote(job, notes, channel);
   const talk = notes && afterCall(notes, job);
   const { times = [], picked: chosen = null, none = false } = (purpose === 'reply' && job.choice) || {};
   const inTheirs = (time) => time && daysIn(time, languageOf(received));
@@ -199,6 +208,7 @@ export async function writeMessage({ job, post = '', purpose, channel, person = 
       purpose === 'reply' && asksLess(body, job.asks, `${before}\n${theirs}`),
       talk && otherPay(body, `${theirs}\n${job.asks?.words ?? ''}`),
       (talk || aboutPay(received)) && leakedPay(body, secret(1000), 1000), // a smaller bare figure in a whole message is a day or a team
+      notes && (job.on_phone ? /\b(?:we|i) (?:have )?(?:agreed|accept)/i.test(`${subject ?? ''} ${body}`) : notes.kind === 'offer' && /\bagreed?\b/i.test(subject ?? '')) && 'nothing is agreed yet. Say what they said on the phone, in the subject too.',
       talk?.clash && !body.includes('?') && 'one day in the notes cannot be right, and it does not ask about it. Ask which of the two they mean.',
       hush && /\[[^\]]*\bearn/i.test(body) && 'what they earn now is private. Leave that question out, and the gap for it too.',
       slips && !(PAYSLIPS.test(body) && AN_OFFER.test(body)) && 'they ask for payslips. Say that they get them once there is an offer, and never that the engineer will not send them.',

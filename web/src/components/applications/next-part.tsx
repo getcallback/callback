@@ -3,14 +3,14 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "@/lib/use-router";
-import { refresh, useWorkItem } from "@/components/job-list/use-work";
+import { askAgent, refresh, useWorkItem } from "@/components/job-list/use-work";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
 import { sends } from "@/components/ui/press";
 import { Takes } from "@/components/ui/takes";
 import type { Application, Kit, Message, Person } from "@/lib/agent/types";
-import { pasteAt, pasteName, toMove, toWhom } from "@/lib/applications.mjs";
+import { chosen, pasteAt, pasteName, toMove, toWhom } from "@/lib/applications.mjs";
 import { onLeaving } from "@/lib/offers.mjs";
 import { useCommand } from "@/lib/use-command";
 import { atWords, Band, onDay, send, today } from "./band";
@@ -59,6 +59,18 @@ function DayForm({ n, day, at, onSaved }: { n: string; day: string; at: string; 
 function NextDay({ n }: { n: string }) {
   const [open, setOpen] = useState(false);
   return open ? <DayForm n={n} day="" at="" onSaved={() => setOpen(false)} /> : <button type="button" onClick={() => setOpen(true)} className="link block min-h-11 text-sm">We agreed on a day to talk</button>;
+}
+
+/** They signed somewhere else, and still have an interview here. */
+function SayNo({ application: { n, company, out }, main }: { application: Application & { out: boolean }; main: boolean }) {
+  const router = useRouter();
+  const [problem, setProblem] = useState<string | null>(null);
+  const say = async () => {
+    const wrong = await send(`/api/applications/${n}`, "PATCH", { goodbye: !out }) ?? (out ? null : await askAgent("message", n, `${company}: draft a message`, { purpose: "withdraw", channel: "Email" }));
+    setProblem(wrong);
+    router.refresh();
+  };
+  return <>{problem && <Note kind="problem" title={problem} />}<Button variant={out ? "ghost" : main ? "primary" : "secondary"} onClick={say}>{out ? "I will still go" : "Tell them no"}</Button></>;
 }
 
 /** As long as I ask them to thank somebody for an interview, or to ask for news about it: nobody from the company came. */
@@ -110,12 +122,13 @@ function Coming({ application, kit, draft, people, practice, planned, main }: { 
   const now = day === today();
   const read = now && planned;
   const [href, words] = read ? [`/interviews?application=${n}`, "Read this 15 minutes before"] : [practice ? `/interviews/${practice}` : `/interviews?application=${n}`, practice ? "Continue your practice" : "Practise for it"];
-  const green = main && (read || !now);
+  const no = application.signed_with && !application.checking; // they took another job, so to say no is what most people do
+  const green = main && !no && (read || !now);
   const router = useRouter();
   const keys = useCommand(green && { id: "open", title: words, main: true, run: () => router.push(href) });
   const practise = <Link href={href} aria-keyshortcuts={keys} className={buttonVariants({ variant: green ? "primary" : "secondary" })}>{words}</Link>;
   return (
-    <Band title={day ? `You meet ${company} ${onDay(day)}${call?.at ? ` at ${atWords(call.at, call.there)}` : ""}.` : `You have an interview with ${company}.`} why={day ? undefined : "Give me the day and I will remind you, and tell you when to thank them."}>
+    <Band title={day ? `You meet ${company} ${onDay(day)}${call?.at ? ` at ${atWords(call.at, call.there)}` : ""}.` : `You have an interview with ${company}.`} why={application.signed_with ? application.checking ? `${application.signed_with} still checks your background, so going keeps this one open.` : `${chosen({ company: application.signed_with, keeps: application.staying })}. If you do not go, tell them soon, so the time is free for someone else.` : day ? undefined : "Give me the day and I will remind you, and tell you when to thank them."}>
       {/* The reply that waits above says it already. */}
       {clash && !(application.owes && application.drafted) && <Overlap clash={clash} />}
       {invited && <Write n={n} company={company} purpose="reply" people={people} received={invited} main={false} />}
@@ -125,7 +138,9 @@ function Coming({ application, kit, draft, people, practice, planned, main }: { 
       {met && <p className="text-sm text-quiet">You met {new Intl.ListFormat("en").format(met.with) || "them"} {onDay(met.on)}.{kit?.review?.on !== met.on && <> <Link href={`/interviews?open=real&job=${n}`} className="link">Go over what they asked</Link></>}</p>}
       {changing && <DayForm n={n} day={day ?? ""} at={call?.at ?? ""} onSaved={() => setChanging(false)} />}
       <div className="flex flex-wrap items-center gap-2">
+        {application.signed_with && no && <SayNo application={{ ...application, out: false }} main={main} />}
         {practise}
+        {application.signed_with && !no && <SayNo application={{ ...application, out: false }} main={false} />}
         {call?.starts && !application.may_be_no_show && <a href={`/api/applications/${n}/calendar`} className={buttonVariants({ variant: "secondary" })}>Add it to my calendar</a>}
         {!changing && <Button variant="ghost" onClick={() => setChanging(true)}>Change the day</Button>}
         {application.may_be_no_show && <NoShow n={n} />}
@@ -195,6 +210,7 @@ export function NextPart({ application, kit, people, practice, planned, saving, 
       {status === "Hired" && kit?.offer && application.offer && onLeaving(kit.offer.clauses, application.offer.figures).map((quote) => <p key={quote} className="text-sm text-quiet">Their offer says &ldquo;{quote}&rdquo;</p>)}
       {goOver}
       {words}
+      {now.purpose === "withdraw" && day && day >= today() && !application.staying && kit?.out_since && <div className="-ml-4"><SayNo application={{ ...application, out: true }} main={false} /></div>}
       {/^(thank_you|chase)$/.test(now.purpose) && absent}
       {/^(chase|new_time)$/.test(now.purpose) && named}
     </Band>

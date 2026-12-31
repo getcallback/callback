@@ -18,7 +18,7 @@ import { MAX_CV_SOURCE_CHARS, TOO_LONG } from "@/lib/cv/upload.mjs";
 import { isNear, longDay } from "@/lib/interviews/words.mjs";
 import { asChanged, isNewVersion, money, moneyName, partsOf } from "@/lib/money.mjs";
 import { mailLink } from "@/lib/mail-link.mjs";
-import { againstNow, askAboutShares, askTime, dayOff, leftOut, monthly, notSalary, notYet, sayNo, sayYes, sharesCount, weekAfter, onThePhone } from "@/lib/offers.mjs";
+import { againstNow, askAboutShares, askedIn, askTime, dayOff, isToSign, leftOut, monthly, notSalary, notYet, phoneWords, restIsSame, sayAloud, sayNo, sayYes, settledOnPhone, sharesCount, weekAfter, onThePhone } from "@/lib/offers.mjs";
 import { asMessage, languageOf, saysIn } from "@/lib/their-language.mjs";
 import { useCommand } from "@/lib/use-command";
 import { useDraft } from "@/lib/use-draft";
@@ -37,8 +37,8 @@ const SHORTEST_OFFER = 80;
 const MORE_TIME = "Asking for more time";
 const and = new Intl.ListFormat("en", { type: "conjunction" });
 
-/** The offer: pasted or dropped, then what it comes to, what to settle and what to write back. The rest folds away. `named`: the pay they told this company. `backing`: work of theirs that supports asking for more. `short`: how far it is under their lowest and under the post. `time`: the day to ask for instead of theirs. `reason`: the other offer they could give as one. `beside`: I have read another offer too. `main`: nothing else on the page is more pressing. `onStatus`: they signed it, or said no. */
-export function OfferPart({ application, kit, work, pay: mine, named, backing, short, time, reason, reasoning, beside, people, me, saving, onStatus, main = true }: { application: Application; kit: Kit | null; /** Reading it. */ work?: Work; pay: PayNotes | null; named: string | null; backing: string[]; short: string | null; time: MoreTime | null; reason: Reason | null; /** Writing the reply with it. */ reasoning?: Work; beside: boolean; people: Person[]; /** Their own name. */ me?: string; saving: boolean; onStatus: (next: string) => Promise<boolean>; main?: boolean }) {
+/** The offer: pasted or dropped, then what it comes to, what to settle and what to write back. The rest folds away. `named`: the pay they told this company. `backing`: work of theirs that supports asking for more. `short`: how far it is under their lowest. `standing`: how it stands against what they want, the post and what they earn now. `time`: the day to ask for instead of theirs. `reason`: the other offer they could give as one. `beside`: I have read another offer too. `main`: nothing else on the page is more pressing. `onStatus`: they signed it, or said no. */
+export function OfferPart({ application, kit, work, pay: mine, named, backing, short, standing, time, reason, reasoning, beside, people, me, saving, onStatus, main = true }: { application: Application; kit: Kit | null; /** Reading it. */ work?: Work; pay: PayNotes | null; named: string | null; backing: string[]; short: string | null; standing: string | null; time: MoreTime | null; reason: Reason | null; /** Writing the reply with it. */ reasoning?: Work; beside: boolean; people: Person[]; /** Their own name. */ me?: string; saving: boolean; onStatus: (next: string) => Promise<boolean>; main?: boolean }) {
   const { n, company, keeps } = application;
   const router = useRouter();
   const offer = kit?.offer;
@@ -114,10 +114,15 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
       </form>
     );
   }
-  const known = ([["The post says", kit?.evaluation?.pay.stated], ["You told them", named], ["You ask for", mine?.goal], ["You would be happy with", mine?.happy], ["You will not take less than", mine?.floor]] as const).filter(([, figure]) => figure);
+  const { figures: letter, phone } = application.offer;
+  /** The offer as it stands now: the letter, with what they said on the phone in it. The money of the letter itself stays with the letter. */
+  const now = phone?.figures ?? letter;
+  const inWords = (of: typeof letter) => [of.fixed && `${money(of.fixed, of.currency)} fixed`, of.total && `${money(of.total.amount, of.currency)} in all`].filter(Boolean).join(", ") || null;
+  const known = ([[phone?.fixed ? "This offer, in the letter" : "This offer", inWords(letter)], ["This offer, on the phone", phone?.fixed ? inWords(phone.figures) : null], ["The post says", kit?.evaluation?.pay.stated], ["You earn now", mine?.now], ["You told them", named], ["You ask for", mine?.goal], ["You would be happy with", mine?.happy], ["You will not take less than", mine?.floor]] as const).filter(([, figure]) => figure);
   const unread = work?.status === "failed" ? work.error : null; // the new version, whose words are still in the box
-  const figures = application.offer.figures;
-  const { month, total, currency, sure, unsure, leaving, missing } = figures;
+  const figures = letter;
+  const { month, total, currency, sure, unsure, missing } = figures;
+  const { leaving, start_on: start } = now;
   const { answer_by: answer, agreed } = application;
   const turn = offerTurn(application);
   const draft = unsent(kit, application);
@@ -130,24 +135,31 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
   const waiting = answered && (offerWait(application) !== null || (application.test !== null && !application.offer.asked));
   const abroad = figures.stock_terms?.in_total && !figures.stock ? figures.stock_terms.value : null;
   /** What I read in it, which my reply asks for, and what the code finds, which the reply is never told of. */
-  const inReply: Point[] = [
-    ...offer.promised.filter((item) => item.state !== "in the offer").map((item) => ({ what: item.promise, why: item.note, state: item.state === "missing" ? "Not written" : "Written differently" })),
+  const reply = offer.lever?.reply ?? offer.reply;
+  const spokenOf = settledOnPhone(phone);
+  const found: Point[] = [
+    ...offer.promised.filter((item) => item.state !== "in the offer" && !restIsSame(item.promise)).map((item) => ({ what: item.promise, why: item.note, state: item.state === "missing" ? "Not written" : "Written differently" })),
     ...(offer.disagree ?? []).map(({ about, says, quote, against, other }) => ({ what: about, why: says, state: against === "post" ? "Not as in the post" : "Says two things", quotes: [["The offer", quote], [against === "post" ? "The post" : "And also", other]] as [string, string][] })),
+    ...(offer.week ? [{ what: "How many days are in the office?", why: `${offer.week.from} ${offer.week.office} days in the office, and ${offer.week.home_from} ${offer.week.home} days at home. Both cannot be right, so my reply asks which it is.` }] : []),
     ...(offer.settle ?? []),
-  ];
-  const besides: Point[] = [
+  ].filter((point) => !spokenOf(point));
+  const mineToo: Point[] = [
     ...application.offer.points,
     ...(missing && total ? [{ what: `The parts do not add up to ${money(total.amount, currency)}`, why: missing > 0 ? `What they list comes to ${money(missing, currency)} less. ${abroad ? `The rest may be the shares, which they state in ${moneyName(abroad.currency)}. Ask how much of the total they are.` : "Ask what the rest is."}` : `What they list comes to ${money(-missing, currency)} more. Ask which figure is right.` }] : []),
-    ...(leaving?.short_by ? [{ what: "They want you before you can leave", why: `${leaving.resigned ? "Your last day where you work now is" : "If you resign today, your last day is"} ${longDay(leaving.last_day)}. They want you on ${leaving.short_by === 1 ? "that same day" : `${longDay(figures.start_on!)}, ${leaving.short_by - 1} ${leaving.short_by === 2 ? "day" : "days"} before it`}. Ask ${company} to move the start or pay for the buyout, and ask your employer if they allow one.` }] : []),
-    ...(leaving?.resign_by && !leaving.short_by && answer && leaving.resign_by < answer ? [{ what: "The start is close to the day you answer", why: `You have to give ${leaving.mine} days of notice, so a start on ${longDay(figures.start_on!)} means that you resign by ${longDay(leaving.resign_by)}. Ask ${company} for a start that is at least ${leaving.mine} days after you sign.` }] : []),
-    ...(!keeps && figures.start_on && dayOff(figures.start_on) ? [{ what: `The first day is ${dayOff(figures.start_on)}`, why: `Ask ${company} on which day they expect you, and whether your pay counts from ${longDay(figures.start_on)}.` }] : []),
+    ...(leaving?.short_by ? [{ what: "They want you before you can leave", why: `${leaving.resigned ? "Your last day where you work now is" : "If you resign today, your last day is"} ${longDay(leaving.last_day)}. They want you on ${leaving.short_by === 1 ? "that same day" : `${longDay(start!)}, ${leaving.short_by - 1} ${leaving.short_by === 2 ? "day" : "days"} before it`}. Ask ${company} to move the start or pay for the buyout, and ask your employer if they allow one.` }] : []),
+    ...(leaving?.resign_by && !leaving.short_by && answer && leaving.resign_by < answer ? [{ what: "The start is close to the day you answer", why: `You have to give ${leaving.mine} days of notice, so a start on ${longDay(start!)} means that you resign by ${longDay(leaving.resign_by)}. Ask ${company} for a start that is at least ${leaving.mine} days after you sign.` }] : []),
+    ...(!keeps && start && dayOff(start) ? [{ what: `The first day is ${dayOff(start)}`, why: `Ask ${company} on which day they expect you, and whether your pay counts from ${longDay(start)}.` }] : []),
     ...askAboutShares(figures.stock_terms),
   ];
+  // Some of it the reply does ask for, and then it does not leave it out.
+  const [inReply, besides] = [[...found, ...mineToo.filter((point) => askedIn(point, reply))], mineToo.filter((point) => !askedIn(point, reply))];
   const settle = [...inReply, ...besides];
   const { changes } = application.offer;
   const writable = !agreed && !(application.message && "purpose" in application.message && application.message.purpose === "withdraw") && Boolean(newer || writing || !waiting);
   /** The reply on the page is the one I wrote with the offer. */
-  const asking = writable && !newer && !writing && !answered;
+  const asking = writable && !newer && !writing && !answered && !phone;
+  /** They said more on the phone than the letter has, and nobody has asked for it in writing. */
+  const askForLetter = Boolean(phone) && !phone!.asked && !agreed && writable;
   const askedTime = Boolean(application.waits?.time);
   const until = day ?? time?.until ?? (answer ? weekAfter(answer) : "");
   /** They can ask for a later day while the one they have is still ahead, once. */
@@ -157,15 +169,17 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
   const open = pressed === undefined ? (soon || timeNote ? "time" : null) : pressed;
   const against = keeps ? againstNow({ ...application, offer: application.offer }) : [];
   // Where they work already there is no first day.
-  const ties = { ...figures, answer_by: answer, ...(keeps && { start_on: null }) };
+  const ties = { ...figures, start_on: start, leaving, answer_by: answer, ...(keeps && { start_on: null }) };
   const others = time?.others.length ? `${time.others.length > 3 ? `${time.others.length} other companies` : and.format(time.others)} ${time.others.length === 1 ? "has" : "have"} not decided yet.` : time?.offers.length ? `You also have an offer from ${and.format(time.offers)}.` : null;
   const theirs = languageOf(offer.text);
   const offers = kit.replies?.filter(({ kind }) => kind === "offer");
   const mail = (text: string) => asMessage(text, { to: toWhom({ company, replies: offers?.length ? offers : kit.replies }, "more_time")?.name, me }, theirs);
   const message = { to: addressFor({}, offers, people) ?? addressFor({}, kit.replies, people), subject: saysIn(theirs)?.offer(application.title) ?? `Your offer for ${application.title}`, saving };
+  const yes = sayYes({ ...application, offer: application.offer }, theirs, isToSign(offer.text));
   const answers: [Answer, string][] = [...(agreed ? [] : [["yes", "Say yes"] as [Answer, string]]), ["no", "Say no"], ...(canWait ? [["time", "Ask for more time"] as [Answer, string]] : [])];
   const signed = <Button variant={agreed && main && !open ? "primary" : "secondary"} disabled={saving} onClick={() => onStatus("Hired")}>{keeps ? "I am staying" : "We have both signed"}</Button>;
-  const reply = offer.lever?.reply ?? offer.reply;
+  const newVersion = (words: string) => { setText(words); setAgain(true); };
+  const aloud = sayAloud(reply, phone);
   const lines: Part[] = [
     { id: "money", name: "What the offer says", about: sure && month ? `${money(sure, currency)} in a full year for certain${figures.stock_terms && !sharesCount(figures) ? ", without the shares" : ""}` : null, body: (
       <div className="space-y-10">
@@ -175,11 +189,12 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
         <section><h3 className="font-semibold">Clause by clause</h3><p className="mt-3">{offer.summary}</p><ul role="list" className="mt-3 divide-y divide-line">{offer.clauses.map((clause) => <li key={clause.quote}><details><summary className="py-3"><span className="font-semibold">{clause.about}.</span> {clause.says}</summary><blockquote className="pb-3 pl-5 text-sm text-quiet">&ldquo;{clause.quote}&rdquo;</blockquote></details></li>)}</ul></section>
         <Questions title="What you could ask them" list={offer.questions_for_them} />
         <Questions title="What to ask a lawyer" list={offer.lawyer_questions} />
-        <Button variant="secondary" onClick={() => { setText(pasted ?? offer.text); setAgain(true); }}>They sent a new version</Button>
+        <Button variant="secondary" onClick={() => newVersion(pasted ?? offer.text)}>They sent a new version</Button>
       </div>
     ) },
     { id: "call", name: "What to say on the phone", body: (
       <div className="space-y-6">
+        {aloud.length > 0 && <div className="space-y-2 text-lg">{aloud.map((line) => <p key={line} className="text-pretty">&ldquo;{line}&rdquo;</p>)}</div>}
         {backing.length > 0 && <div><h3 className="font-semibold">What backs you, if they ask why</h3><ul className="mt-1 list-disc space-y-1 pl-5">{backing.map((proof) => <li key={proof}>{proof}</li>)}</ul></div>}
         <p className="text-quiet">Practise it first. I play the recruiter. They know this offer and what is still open, and I never tell them the lowest you would take. Afterwards I show you what to say better.</p>
         {unstarted && <Note kind="problem" title={unstarted} />}
@@ -190,12 +205,16 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
   return (
     <div className="space-y-10">
       {unread && <Note kind="problem" title="I could not read the new version of their offer." action={<Button size="sm" variant="secondary" onClick={() => setAgain(true)}>Try again</Button>}>{unread}</Note>}
-      {pasted && !unread && <Note title={unnamed(`${company} has changed the offer since.`)} action={<Button size="sm" variant="secondary" onClick={() => { setText(asChanged(pasted, offer.text)); setAgain(true); }}>Read the new version</Button>}>What follows is still about the version before.</Note>}
-      <Band title={turn.title} why={turn.why || (asking && !soon && inReply.length > 0 ? notYet(settle.length) : "")}>
+      {pasted && !unread && <Note title={unnamed(`${company} has changed the offer since.`)} action={<Button size="sm" variant="secondary" onClick={() => newVersion(asChanged(pasted, offer.text))}>Read the new version</Button>}>What follows is still about the version before.</Note>}
+      <Band title={turn.title} why={askForLetter ? "What they said on the phone is not in their letter yet. Ask for the new letter before you say yes." : turn.why || (asking && !soon && inReply.length > 0 ? notYet(settle.length) : "")}>
         <div>
-          {month ? <><p className="text-2xl font-semibold tabular-nums">About {monthly(month)}</p><p className="text-quiet">a month in your bank.{total && ` They call it ${money(total.amount, currency)} a year.`}</p></>
+          {phone && <p className="text-pretty text-2xl font-semibold tabular-nums">On the phone: {phoneWords(phone)}.</p>}
+          {phone?.fixed ? <p className="text-quiet">Not in writing yet. The letter says {letter.fixed ? `${money(letter.fixed, currency)} fixed` : "something else"}{month && `, about ${monthly(month)} a month`}.</p>
+            : phone ? <p className="text-quiet">Not in writing yet.{month && ` The letter comes to about ${monthly(month)} a month in your bank.`}</p>
+            : month ? <><p className="text-2xl font-semibold tabular-nums">About {monthly(month)}</p><p className="text-quiet">a month in your bank.{total && ` They call it ${money(total.amount, currency)} a year.`}</p></>
             : sure ? <><p className="text-2xl font-semibold tabular-nums">{money(sure, currency)}</p><p className="text-quiet">a year that you can count on. {notSalary(figures)}{unsure > 0 && ` Another ${money(unsure, currency)} comes only if they pay all of the variable part.`} {leftOut(figures)}</p></>
             : <p className="font-medium">{total ? `They call it ${money(total.amount, currency)} a year. Part of it is not certain, and they do not say how much, so ask them what is fixed.` : "I could not find what it pays in the offer."}</p>}
+          {standing && <p className="mt-2 text-pretty">{standing}</p>}
           {short && <p className="mt-2 font-medium text-careful">{short}</p>}
           {beside && <p className="mt-2 text-sm"><Link href="/applications/offers" className="link-alone">See it beside your other offers</Link></p>}
         </div>
@@ -203,9 +222,11 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
           {agreed && signed}
           {answers.map(([id, name]) => <Button key={id} variant="secondary" aria-expanded={open === id} onClick={() => press(open === id ? null : id)} className="aria-expanded:bg-wash aria-expanded:text-link">{name}</Button>)}
         </div>
-        {open === "yes" && !agreed && (
-          <Ready {...message} text={mail(sayYes({ ...application, offer: application.offer }, theirs))} what="how to say yes" main={main} onSent={() => log(YES_REPLY)} after={signed}>
-            {settle.length > 0 && <p className="text-pretty font-medium text-careful">This says yes to the offer as they wrote it. Settle the points below first, or it says yes without them.</p>}
+        {open === "yes" && !agreed && !yes && <p className="text-pretty font-medium">Ask for the new letter first. A yes now is a yes to the letter as it is, without what they said on the phone.</p>}
+        {open === "yes" && !agreed && yes && (
+          <Ready {...message} text={mail(yes)} what="how to say yes" main={main && !askForLetter} onSent={() => log(YES_REPLY)} after={signed}>
+            {phone && <p className="text-pretty font-medium text-careful">This says yes to what they said on the phone. {phone.also.length > 0 && <>It leaves out: {phone.also.join(" ")} </>}Their letter does not have it yet, so it is safer to ask for the new letter first.</p>}
+            {!phone && settle.length > 0 && <p className="text-pretty font-medium text-careful">This says yes to the offer as they wrote it. Settle the points below first, or it says yes without them.</p>}
             <p className="text-pretty text-quiet">{keeps ? "If you said yes in a talk, wait until you have it in writing before you turn anything else down." : "Until both of you have signed, keep any job you have and turn nothing else down."}</p>
           </Ready>
         )}
@@ -220,7 +241,15 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
         <SentToday application={application} />
       </Band>
       {kit.signs && <SignsNote signs={kit.signs} company={company} />}
-      {changes && (
+      {phone && (
+        <section>
+          <h2 className="text-lg font-semibold">What they said on the phone</h2>
+          <Points items={[...phone.terms.map(({ what, says, letter }) => ({ what: `${what}: ${says}`, why: letter ? `The letter says ${letter}.` : "The letter does not say.", state: "Not in writing" })), ...phone.also.map((says) => ({ what: says, why: "", state: "Not in writing" }))]} />
+          <p className="mt-3 text-sm text-quiet">I hold the new letter against this once you paste it.</p>
+          {!askForLetter && <Button className="mt-3" variant={main && !open ? "primary" : "secondary"} onClick={() => newVersion("")}>Paste the new letter</Button>}
+        </section>
+      )}
+      {changes && !phone && (
         <section>
           <h2 className="text-lg font-semibold">What changed since their last version</h2>
           {changes.length ? <Points items={changes} /> : <p className="mt-1 text-quiet">I find no difference in the pay, the dates or the clauses.</p>}
@@ -230,11 +259,11 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
       {/* While they have to answer there is nothing to write, and "Messages" takes what they send. */}
       {writable && (
         <section>
-          <h2 className="text-lg font-semibold">{application.test ? "Your reply about the offer" : "Your reply to them"}</h2>
+          <h2 className="text-lg font-semibold">{askForLetter ? "Ask for the new letter" : application.test ? "Your reply about the offer" : "Your reply to them"}</h2>
           {soon && <p className="mt-1 text-sm font-medium">Ask for more time first. This one can wait for their answer.</p>}
           {newer ? <div className="mt-3"><Send key={newer.at} application={application} replies={kit.replies} message={newer} people={people} main={main && !open} /></div>
             : writing ? <p data-said data-wait className="at-work mt-1 text-quiet">I am writing it now. <Takes seconds={30} /></p>
-            : answered ? <div className="mt-3"><Write n={n} company={company} purpose="reply" people={people} received={kit.replies?.find((reply) => reply.kept && reply.answer && !reply.test)?.text} main={main && !open} /></div>
+            : answered || phone ? <div className="mt-3"><Write n={n} company={company} purpose="reply" people={people} received={phone?.text ?? kit.replies?.find((reply) => reply.kept && reply.answer && !reply.test)?.text} main={main && !open} /></div>
             : <>
               {/* Hart, Bear and Ren 2024, doi 10.1016/j.obhdp.2024.104319: 1.73 of 26.9 offers, as the managers remembered it. */}
               {!keeps && Boolean(offer.settle?.length) && <p className="mt-1 text-sm text-quiet">Asking once rarely costs an offer. Managers in <a href="https://phys.org/news/2024-07-job.html" target="_blank" rel="noreferrer" className="link">one study</a> remembered making about 27 offers each, and taking back fewer than two after somebody asked for more.</p>}

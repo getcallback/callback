@@ -38,7 +38,7 @@ const NOTICE = {
 };
 
 const RULES = {
-  india: ({ now, years }) => ({
+  india: ({ now, years, city }) => ({
     papers: [
       item('letters', 'old', 'Relieving letter and experience letter', `The next company will probably ask for both. I found no law that promises you a relieving letter, so ask when you resign, and get the day they will send it in writing.`),
       item('settlement', 'old', 'Full and final settlement', 'The law gives them two working days to pay your last wages. Bonus, leave and gratuity can come later, so ask for a sheet with every amount and its date.', CODE_ON_WAGES),
@@ -53,7 +53,8 @@ const RULES = {
       item('exit', 'new', 'Check your exit date in the EPFO member portal', `If ${now?.company ?? 'your old employer'} has not entered it two months after you left, you can enter it yourself under Mark Exit.`, page('EPFO booklet for employees', 'https://www.epfo.gov.in/wp-content/themes/epfo-child/assets/pdfs/Employees_Information_Booklet.pdf')),
     ],
     careful: [
-      { what: 'Your contract sets the notice. Some states set a least one too: in Delhi it is a month, in writing, once you have worked there for three months, or you pay a month of pay instead.', link: page('Delhi Shops and Establishments Act, section 30', 'https://indiacode.gov.in/server/api/core/bitstreams/956ac45e-8b35-4a9e-8934-28ceb1f8ae8e/content') },
+      !/\bdelhi\b/i.test(city) ? { what: 'Your contract sets the notice. Your state can have a rule of its own, and I have not read it, so ask HR.', link: null }
+        : { what: 'Your contract sets the notice. In Delhi the law asks for at least a month, in writing, once you have worked there for three months, or you pay a month of pay instead.', link: page('Delhi Shops and Establishments Act, section 30', 'https://indiacode.gov.in/server/api/core/bitstreams/956ac45e-8b35-4a9e-8934-28ceb1f8ae8e/content') },
       { what: 'If they ask for money under a bond, or for a joining bonus back, get the amount in writing. The law allows them reasonable compensation, up to the amount in the contract. Ask a labour lawyer before you pay.', link: CONTRACT_ACT },
       { what: 'If they say you cannot join a competitor, ask a labour lawyer. The law makes most promises like that void.', link: CONTRACT_ACT },
     ],
@@ -116,7 +117,7 @@ export const ruleCountry = (name) => { const said = String(name ?? '').trim().to
 /** The countries whose own pages I have read. */
 export const RULED = Object.keys(RULES);
 
-/** @param {string} country from `ruleCountry` @param {{ company: string, now: { company: string } | null, years: number | null, register_by?: string | null }} job `register_by`: the day the law sets for it, once they have resigned */
+/** @param {string} country from `ruleCountry` @param {{ company: string, now: { company: string } | null, years: number | null, register_by?: string | null, city?: string }} job `city`: where they live, because in India each state has its own rule. `register_by`: the day the law sets for it, once they have resigned */
 export function leavingRules(country, job) {
   const known = RULES[country]?.(job);
   if (known) return { checked: RULES_CHECKED, ...known };

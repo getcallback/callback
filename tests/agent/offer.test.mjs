@@ -8,7 +8,7 @@ const root = process.env.CALLBACK_ROOT = mkdtempSync(path.join(tmpdir(), 'callba
 test.after(() => rmSync(root, { recursive: true, force: true }));
 mkdirSync(path.join(root, 'config'));
 writeFileSync(path.join(root, 'config', 'profile.yml'), "location: { country: India, city: 'Pune, Mumbai' }\ncompensation: { minimum: 36 LPA }\ncover_letter: { notice_period_days: 60 }\n");
-const { hasHeard, heardOf, moreTime, namedPay, payToAsk, readOffer, reasonToGive, replyWithReason, shortfall, withReason } = await import('../../agent/offer.mjs');
+const { hasHeard, heardOf, howItStands, moreTime, namedPay, payToAsk, readOffer, reasonToGive, replyWithReason, shortfall, withReason } = await import('../../agent/offer.mjs');
 const { asChanged } = await import('../../web/src/lib/money.mjs');
 
 test('an offer is read with the rules of their country, and the reply never gives their limit away', async () => {
@@ -117,6 +117,12 @@ test('an offer under their lowest or under the post says by how much, to them al
   for (const more of [{ minimum: '40 LPA CTC' }, { minimum: '40 LPA', target_range: '45 LPA total' }]) assert.equal(shortfall(offer, null, more), null, 'who names a total means all of it');
   assert.equal(shortfall(offer, '₹40 to 45 lakh', {}), null, 'a post that does not say may mean everything');
   assert.equal(shortfall({ ...offer, currency: 'EUR' }, null, floor), null, 'two currencies are never compared');
+});
+
+test('one sentence says how the offer stands against their goal, the post and what they earn now', () => {
+  const figures = { currency: 'INR', fixed: 4_400_000 };
+  assert.equal(howItStands(figures, { stated: '₹50 to 62 lakh fixed', now: '₹36 lakh', compensation: { target_range: '₹55 lakh fixed' } }), '₹44 lakh fixed is ₹11 lakh under your goal, ₹6 lakh under where their post starts, and ₹8 lakh more than you earn now.');
+  assert.equal(howItStands(figures, { stated: null, now: null, compensation: {} }), null, 'with nothing to hold it against I say nothing');
 });
 
 test('more time is worth asking for while another company is still deciding, another offer stands, or a day or two is all there is', () => {

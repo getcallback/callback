@@ -7,6 +7,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
 import { sends } from "@/components/ui/press";
+import { Takes } from "@/components/ui/takes";
 import type { Application, Kit, Message, Person } from "@/lib/agent/types";
 import { addressFor, leftUnsaid, MESSAGE_NAMES, toWhom, unnamed } from "@/lib/applications.mjs";
 import { gmailLink, mailLink } from "@/lib/mail-link.mjs";
@@ -117,6 +118,7 @@ export function Write({ n, company, purpose, first = null, people, received = ""
       {until ? <Field label="Ask for time until" className="max-w-field"><Input type="date" required min={today()} value={day} onChange={(e) => setDay(e.target.value)} /></Field> : purpose === "thank_you" && Mention}
       {(problem ?? (work?.status === "failed" ? work.error : null)) && <Note kind="problem" title={problem ?? work?.error ?? ""} />}
       <Button type="submit" variant={main ? "primary" : "secondary"} aria-keyshortcuts={keys} disabled={busy}>{busy ? "Writing it" : "Write it for me"}</Button>
+      {busy && <p className="at-work text-sm text-quiet"><Takes seconds={30} /></p>}
       <details><summary className="text-sm font-medium">Change who it goes to</summary><div className="mt-3 grid gap-4 @sentence:grid-cols-2">{Where}{To}{purpose !== "thank_you" && !fixed && Mention}</div></details>
     </form>
   );

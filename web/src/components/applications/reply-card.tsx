@@ -100,13 +100,14 @@ const Times = ({ times, disabled, onPick }: { times: NonNullable<Application["ti
 );
 
 /** What they wrote, read and waiting for one press. */
-export function ReplyCard({ n, company, keeps, reply, passed, clash, times, status, first, onStatus, onKept, onDone }: { n: string; company: string; /** They work there now. */ keeps: boolean; reply: Reply; passed: Application["passed"]; clash: Application["clash"]; times: Application["times"]; status: string; /** The first day there that I have. */ first: string | null; onStatus: (next: string) => Promise<boolean>; /** Saved, and it can be taken back. */ onKept: (moved: boolean) => void; onDone: () => void }) {
+export function ReplyCard({ n, company, keeps, reply, passed, clash, times, status, first, letterDay = null, onStatus, onKept, onDone }: { n: string; company: string; /** They work there now. */ keeps: boolean; reply: Reply; passed: Application["passed"]; clash: Application["clash"]; times: Application["times"]; status: string; /** The first day there that I have. */ first: string | null; /** The last day for an answer in the offer they have. */ letterDay?: string | null; onStatus: (next: string) => Promise<boolean>; /** Saved, and it can be taken back. */ onKept: (moved: boolean) => void; onDone: () => void }) {
   const set = reply.interview ?? reply.test;
   const start = !set && reply.start_on;
   const [[date, time], setWhen] = useState([set?.on ?? "", set?.at ?? ""]);
   const open = leftOpen(reply);
   const [changing, setChanging] = useState(open !== null && open !== "hear");
   const [hear, setHear] = useState("");
+  const [wanted, setWanted] = useState("");
   const [fixing, setFixing] = useState(false);
   const work = useWorkItem("reply", n);
   const [wrong, setWrong] = useDraft(`wrong-${reply.at}`, work?.status);
@@ -121,7 +122,7 @@ export function ReplyCard({ n, company, keeps, reply, passed, clash, times, stat
     const moved = !moves || (await onStatus(reply.status!));
     // The answer that is there says yes to the time they wrote.
     const anew = none || (reply.answer && (reply.call || (changing && !picked && date && reply.interview?.on && (date !== reply.interview.on || (time || null) !== reply.interview.at))));
-    const wrong = moved ? await send(`/api/applications/${n}/reply`, "POST", { at: reply.at, none, start, hear_by: hear, ...(picked ? { date: picked.on, time: picked.at } : changing ? { date, time } : {}) }) ?? (anew ? await askAgent("message", n, `${company}: draft a message`, { purpose: "reply", channel: "Email", received: reply.text }) : null) : null;
+    const wrong = moved ? await send(`/api/applications/${n}/reply`, "POST", { at: reply.at, none, start, hear_by: hear, answer_by: wanted, ...(picked ? { date: picked.on, time: picked.at } : changing ? { date, time } : {}) }) ?? (anew ? await askAgent("message", n, `${company}: draft a message`, { purpose: "reply", channel: "Email", received: reply.text }) : null) : null;
     setSaving(false);
     setProblem(wrong);
     if (!moved || wrong) return;
@@ -176,6 +177,14 @@ export function ReplyCard({ n, company, keeps, reply, passed, clash, times, stat
       {reply.clash && <Note title={reply.call ? "The date does not add up." : "Their date does not add up."}>{reply.clash}</Note>}
       {open && <p id="missing" className="font-medium">{ASK[open]} <span className="font-normal text-quiet">If nobody said, leave it empty. The note to them then asks.</span></p>}
       {open === "hear" && <Field label="Day" className="max-w-field"><Input type="date" value={hear} aria-describedby="missing" onChange={(e) => setHear(e.target.value)} /></Field>}
+      {reply.answer_days && (
+        <div role="group" aria-labelledby="by" className="max-w-field">
+          <h3 id="by" className="font-medium">By which day do they want your answer? <span className="font-normal text-quiet">Your notes can mean more than one.</span></h3>
+          <div className="mt-2 grid gap-2">{reply.answer_days.map((day) => <Button key={day} variant="secondary" aria-pressed={wanted === day} disabled={saving} onClick={() => setWanted(wanted === day ? "" : day)} className="h-auto min-h-11 justify-between gap-x-4 whitespace-normal py-2 text-left aria-pressed:bg-wash aria-pressed:text-link"><span>{longDay(day)}</span>{day === letterDay && <span className="text-sm font-normal text-quiet">As in the letter</span>}</Button>)}</div>
+          <Field label="Another day" className="mt-3"><Input type="date" min={today()} value={reply.answer_days.includes(wanted) ? "" : wanted} onChange={(e) => setWanted(e.target.value)} /></Field>
+          {!wanted && <p className="mt-2 text-sm text-quiet">{letterDay ? "If you do not know, save it as it is. The day in the letter then stands." : "If you do not know, save it as it is. The note to them then asks."}</p>}
+        </div>
+      )}
       {set && changing && (
         <div className="flex max-w-field flex-wrap gap-3">
           <Field label={reply.interview && reply.test ? "Day you meet" : "Day"} className="min-w-0 flex-1 basis-40"><Input type="date" value={date} onChange={(e) => setWhen([e.target.value, time])} /></Field>

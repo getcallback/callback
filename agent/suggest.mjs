@@ -18,6 +18,8 @@ export const COPIED = ['from'];
 // "His reason was [the risk he saw]." says nothing until they fill it in.
 const ONLY_A_GAP = /^(?:\S+\s+){1,8}(?:was|were|is|are) \[[^\]]+\]\W*$/;
 
+/** "My reason is the range in your own post": the pay they wrote down is a reason anybody can give. */
+const THEIR_PAY = /\byour (?:own )?(?:job )?(?:post|letter|offer)\b/i;
 const ABOUT_THEM = /\b(?:I|me|my|we|us|our)\b/i;
 
 /**
@@ -28,7 +30,7 @@ function wrongWith({ says, from }, { asks_about: about }, { given, question, job
   const theirs = ABOUT_THEM.test(says);
   const stray = from.find((quote) => !standsIn(quote, given));
   if (stray && !standsIn(stray, job)) return `"${stray}" in \`from\` is not in what they gave you.`;
-  if (stray && theirs) return `"${stray}" in \`from\` is the company's, and "${says}" is about them. Say what the company wants in a sentence of its own.`;
+  if (stray && theirs && !(THEIR_PAY.test(says) && /\d/.test(stray) && !saysTheyDid(says))) return `"${stray}" in \`from\` is the company's, and "${says}" is about them. Say what the company wants in a sentence of its own.`;
   const ended = endedOtherwise(says, given);
   if (ended) return ended;
   // What they ask the interviewer says nothing about them.
@@ -46,6 +48,14 @@ function wrongWith({ says, from }, { asks_about: about }, { given, question, job
 export function notBacked(answer, known) {
   const wrong = problems(...answer.sentences.map((sentence) => wrongWith(sentence, answer, known)));
   return wrong && `${wrong} They would be saying something about themselves that is not known. Say only what the copied words say, or put what is missing in square brackets.`;
+}
+
+/** Words that my advice tells them to leave out, after this answer or one before it, and that the stronger answer says all the same. @param {{ sentences: { says: string }[] }} answer @param {(string | undefined)[]} advice */
+export function saysLeftOut(answer, advice) {
+  const said = answer.sentences.map(({ says }) => says).join(' ');
+  const out = advice.flatMap((fix) => [...String(fix ?? '').matchAll(/\b(?:leave out|drop|cut|skip|avoid|do not say|instead of|without)\b((?:(?!\b(?:say|give|ask|use|begin|start|then)\b)[^.;])*)/gi)].flatMap(([, rest]) => [...rest.matchAll(/["\u201c]([^"\u201d]{3,60})["\u201d]/g)].map(([, words]) => words)));
+  const again = out.find((words) => standsIn(words, said));
+  return again ? `\`stronger\` says "${again}", and your advice tells them to leave that out. Say it another way.` : null;
 }
 
 /** The answer as they would say it. A sentence that still says more than they gave me is left for them. */

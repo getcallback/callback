@@ -31,8 +31,9 @@ import { list, shape } from './schema.mjs';
 import { postSigns } from './signs.mjs';
 import { filesLate, permitEnds, workRights } from './sponsor.mjs';
 import { setStatus } from './status.mjs';
+import { daysNamed } from './on-phone.mjs';
 import { addTest, dropTest } from './test-task.mjs';
-import { countriesOf, dayWords, invitations, standing, standsAt, workingDayAfter } from './timeline.mjs';
+import { countriesOf, dayWords, invitations, plus, standing, standsAt, workingDayAfter } from './timeline.mjs';
 import { addWork, startWorker } from './work.mjs';
 import { addressIn, theirNo } from '../web/src/lib/applications.mjs';
 import { MAX_CV_SOURCE_CHARS, TOO_LONG } from '../web/src/lib/cv/upload.mjs';
@@ -170,6 +171,25 @@ function settledIn({ date, quote }, said) {
   return new RegExp(`(?<!\\d)0?${Number(date.slice(8))}(?!\\d)`).test(words) && !ASKED.test(sentence);
 }
 
+/**
+ * The day they want an answer by, from notes of a call. "By Friday" on a Thursday can be tomorrow or a week later, and a day before the one in the letter takes time away from them, so those are asked for and never guessed.
+ * @param {string | null} day as I read it @param {string | null} letter the last day in the offer they have
+ * @returns {{ answer_by: string | null, answer_days?: string[] }} `answer_days`: the likely ones to choose from, when it is not clear
+ */
+export function answerDay(day, said, letter, today) {
+  if (!day) return { answer_by: null };
+  const name = WEEKDAYS[new Date(`${day}T12:00Z`).getUTCDay()];
+  const named = daysNamed(said, today).includes(day) || (/\b(?:today|tonight|tomorrow)\b/i.test(said) && day <= plus(today, 1));
+  const weekday = new RegExp(`\\b${name.slice(0, 3)}(?:${name.slice(3)}|\\b)`, 'i').test(said);
+  const plain = named || (weekday && day > plus(today, 1) && day <= plus(today, 7) && !new RegExp(`\\bnext ${name.slice(0, 3)}`, 'i').test(said));
+  if (plain && !(day < letter)) return { answer_by: day };
+  if (!plain && !weekday && !/\b(?:weeks?|months?|days?)\b/i.test(said)) return { answer_by: null }; // nobody said a day at all
+  const first = Array.from({ length: 7 }, (_, i) => plus(today, i + 1)).find((one) => new Date(`${one}T12:00Z`).getUTCDay() === WEEKDAYS.indexOf(name));
+  return { answer_by: null, answer_days: [...new Set([...(named || !weekday ? [day] : [first, plus(first, 7)]), ...(letter >= today ? [letter] : [])])].sort() };
+}
+/** My words on it, without a date that nobody named. */
+const undated = (text, day) => { const [name, ...date] = dayWords(day).split(' '); return text.replace(new RegExp(`(?:\\b${name},? )?(?:the )?(?<!\\d)(?:${date[0]}(?:st|nd|rd|th)? (?:of )?${date[1]}|${date[1]} ${date[0]}(?!\\d))(?:,? \\d{4})?`, 'gi'), name); };
+
 /** One moment on the clock of this computer. Without a zone, that is the clock it was said on. A day without a time stays a day. */
 export function momentOf({ date, time, zone }, lastMinute = false) {
   if (!date) return { on: null, at: null, starts: null, there: null };
@@ -231,13 +251,17 @@ export async function readReply({ company, title, status, received, call = false
     ...Object.fromEntries(['interview', 'test', 'hear_by', 'answer_by', 'start_on', 'permit_by', 'ended', 'told_pay', 'signed'].map((part) => [part, null])), kind: 'other', facts: [], asks: [], against: [], declined: false,
     meaning: `You talked about a job at ${elsewhere}, so I changed nothing here. Your notes can go there as they are, and the job gets its own page.`,
   });
+  // "By Friday" is a day only when it can be no other one.
+  const known = kit?.offer?.package?.answer_by ?? null;
+  const { answer_by, answer_days } = call && !scam ? answerDay(data.answer_by, said, known, today) : { answer_by: data.answer_by };
+  if (data.answer_by && !answer_by) Object.assign(data, { meaning: undated(data.meaning, data.answer_by), asks: data.asks.map((ask) => undated(ask, data.answer_by)), answer_by: null });
   const against = scam ? [] : [filesLate(data.permit_by?.date, permitEnds(location)), ...(data.against ?? []).map(({ says }) => plainPauses(says))].filter(Boolean);
   // One message can hold both. What it only mentions, and I know already, is not set again.
   const task = data.test && momentOf(data.test, true);
-  const [both, known] = [data.kind === 'interview' && task && !(task.on < today), kit?.test];
+  const [both, had] = [data.kind === 'interview' && task && !(task.on < today), kit?.test];
   const meets = data.kind === 'interview' || (data.kind === 'test' && Boolean(data.interview && (data.interview.date || data.interview.off || data.interview.times?.length)));
   const interview = meets && !scam ? { ...momentOf(data.interview ?? {}), off: data.interview?.off === true, times: offeredTimes(data.interview ?? {}, today), was: data.interview?.was ?? null, minutes: data.interview?.minutes ?? null, link: findMeetingUrl(said), ...fromInvite(said, data.interview?.zone), round: data.interview?.round ?? null, round_name: ROUNDS[data.interview?.round]?.name ?? null, with: data.interview?.with ?? [], ...rolesIn(data.interview), says: (data.interview?.says ?? []).filter((line) => hidePrivatePay(line) === line), notes: [isAIInterviewerPlatform(said) && 'The interviewer is a program, not a person.', ...extractConstraints(said).filter((key) => key !== 'panel' || data.interview?.with.length > 1).map((key) => WARNINGS[key])].filter(Boolean) } : null;
-  const test = (data.kind === 'test' || (both && (!known || (task.on ? task.on !== known.on : known.sent)))) && !scam ? { what: data.test.what, hand_in: data.test.hand_in, ...task, ...(call && data.test_comes > today && { comes: data.test_comes }) } : null;
+  const test = (data.kind === 'test' || (both && (!had || (task.on ? task.on !== had.on : had.sent)))) && !scam ? { what: data.test.what, hand_in: data.test.hand_in, ...task, ...(call && data.test_comes > today && { comes: data.test_comes }) } : null;
   // Only the company they signed with moves their first day, and only they put it down.
   const start = !scam && !kit?.keeps && /^hired$/i.test(status) && data.start_on?.date >= today && data.start_on.date !== (kit?.settle?.start_on ?? kit?.offer?.package?.start_on) && settledIn(data.start_on, said) ? { on: data.start_on.date, quote: data.start_on.quote } : null;
   const clear = data.kind === 'rejection' && FITS_A_NO.test(type) && !scam && (call || !data.answer) && !data.asks.length && !data.hear_by && !data.interview && !data.test && !invites(said);
@@ -249,7 +273,7 @@ export async function readReply({ company, title, status, received, call = false
   return {
     ...(call && { call, ...(declined && { declined }), ...(elsewhere && { elsewhere }), facts: scam ? [] : data.facts.map((fact) => ({ ...fact, says: plainPauses(fact.says) })), ...(data.told_pay && !scam && { told_pay: data.told_pay }) }),
     ...(clear && { clear }), ...(data.kind === 'rejection' && (call || data.ended) && { ended: { reason: null, quote: null, ...data.ended, ...(call && { talked: true }) } }), at: new Date().toISOString(), dated: writtenOn(said, today), text: said, from: letter.from || null, signed: data.signed ?? null, kind: data.kind, scam, status: next, meaning: plainPauses(data.meaning), quote: data.quote,
-    interview, test, ...(start && { start_on: start }), hear_by: scam ? null : data.hear_by ?? test?.comes ?? null, answer_by: scam ? null : data.answer_by ?? null, ...(!scam && data.answer_by && data.answer_at && { answer_at: data.answer_at }), asks: scam ? [] : data.asks.map(plainPauses), against, answer: (call ? !declined && !elsewhere && data.kind !== 'rejection' : data.answer || comes) && !scam, clash: scam ? null : [data.interview?.date, data.test?.date, start?.on, ...(data.interview?.times ?? []).map(({ date }) => date)].map((day) => dayClash(day, said)).find(Boolean)?.replace(/^They wrote/, call ? 'Your notes say' : 'They wrote') ?? null, kept: null,
+    interview, test, ...(start && { start_on: start }), hear_by: scam ? null : data.hear_by ?? test?.comes ?? null, answer_by: scam ? null : data.answer_by ?? null, ...(answer_days && { answer_days }), ...(!scam && data.answer_by && data.answer_at && { answer_at: data.answer_at }), asks: scam ? [] : data.asks.map(plainPauses), against, answer: (call ? !declined && !elsewhere && data.kind !== 'rejection' : data.answer || comes) && !scam, clash: scam ? null : [data.interview?.date, data.test?.date, start?.on, ...(data.interview?.times ?? []).map(({ date }) => date)].map((day) => dayClash(day, said)).find(Boolean)?.replace(/^They wrote/, call ? 'Your notes say' : 'They wrote') ?? null, kept: null,
   };
 }
 
@@ -335,8 +359,8 @@ function heldBefore(kit) {
 /** Nobody came to the last talk, so a new day is for the same round with the same people, unless they say otherwise. */
 const sameRound = (kit, now) => { const was = !kit?.interview_on && kit?.no_show?.interview; return was && !now.round ? { ...now, round: was.round, round_name: was.round_name, with: now.with.length ? now.with : was.with, ...sameRoles(now, was) } : now; };
 
-/** Save what a message set: the interview, the test and the day to write again. `none`: none of the times they offer works, or the one they set has passed without a talk. `start`: the first day at work it names is theirs from now on. `hear_by`: the day by which they hear from the company, when only the person knew it. The status is saved apart, through the tracker's own route. */
-export async function keepReply(n, at, { date = null, time = null, none = false, start = false, hear_by: promised = null } = {}, root = getCallbackRoot()) {
+/** Save what a message set: the interview, the test and the day to write again. `none`: none of the times they offer works, or the one they set has passed without a talk. `start`: the first day at work it names is theirs from now on. `hear_by`: the day by which they hear from the company, when only the person knew it. `answer_by`: the day they chose from `answer_days`. The status is saved apart, through the tracker's own route. */
+export async function keepReply(n, at, { date = null, time = null, none = false, start = false, hear_by: promised = null, answer_by: wanted = null } = {}, root = getCallbackRoot()) {
   const kit = loadKit(n, root);
   const read = kit?.replies?.find((entry) => entry.at === at);
   if (!read) throw new Error('That message is no longer here. Paste it again.');
@@ -344,7 +368,7 @@ export async function keepReply(n, at, { date = null, time = null, none = false,
   const part = read.interview ? 'interview' : 'test';
   const picked = date && read.interview?.times?.find((one) => one.on === date && one.at === time);
   const set = none ? { none, on: null, at: null, starts: null } : picked ? { on: picked.on, at: picked.at, starts: picked.starts, zone: picked.zone, there: picked.there ?? null, picked: picked.theirs } : date && !(date === read[part]?.on && time === read[part]?.at) ? onThisClock({ ...momentOf({ date, time }, part === 'test'), ...(read[part]?.zone && { zone: read[part].zone }) }) : null; // another hour stands on the company's clock too, because the answer proposes it
-  const reply = { ...read, ...(set?.on && !picked && { clash: null }), ...(read[part] && set && { [part]: { ...read[part], ...set } }), ...(promised && { hear_by: promised }) };
+  const reply = { ...read, ...(set?.on && !picked && { clash: null }), ...(read[part] && set && { [part]: { ...read[part], ...set } }), ...(promised && { hear_by: promised }), ...(read.answer_days && { answer_days: undefined, answer_by: wanted }) };
   // The answer I wrote says yes to what they wrote. With another time, or none, the page asks me for a new one.
   const anew = none || Boolean(set?.on && !picked && read.interview?.on && read.answer && !read.call);
   // What they were told about the rounds is what the practice goes by, unless they wrote it down themselves.
@@ -359,7 +383,7 @@ export async function keepReply(n, at, { date = null, time = null, none = false,
   const next = reply.interview && !off && !ahead && on !== kit.interview_on;
   // What stood before, for Undo.
   const { interview_on = null, interview = null, met = null, hear_by = null, test = null, no_test = null, no_show } = kit;
-  const stood = { interview_on, interview, met, hear_by, test, no_test, no_show, pins, read: { interview: read.interview, test: read.test, hear_by: read.hear_by, clash: read.clash }, ...(rounds && { told_rounds: '' }), ...(start && { start_on: kit.settle?.start_on ?? null }), ...(anew && { messages: (kit.messages ?? []).filter(answersTo(at, kit.replies)) }) };
+  const stood = { interview_on, interview, met, hear_by, test, no_test, no_show, pins, read: { interview: read.interview, test: read.test, hear_by: read.hear_by, clash: read.clash, ...(read.answer_days && { answer_by: null, answer_days: read.answer_days }) }, ...(rounds && { told_rounds: '' }), ...(start && { start_on: kit.settle?.start_on ?? null }), ...(anew && { messages: (kit.messages ?? []).filter(answersTo(at, kit.replies)) }) };
   const saved = saveKit(n, (now) => ({
     replies: now.replies.map((entry) => (entry.at === at ? { ...reply, kept: new Date().toISOString(), by_itself: undefined, stood } : entry.stood ? { ...entry, stood: undefined } : entry)),
     ...(next && kit.interview_on && heldBefore(kit)),

@@ -820,8 +820,8 @@ const KINDS = {
     weight: 70,
     from({ applications, root }) {
       const signed = signedFor(applications, root);
-      // Until they have saved what the new company wrote, nobody hears a no.
-      const open = signed && !signed.wrote ? applications.filter((a) => /^(responded|assessment|interview|offer)$/i.test(a.status) && !a.keeps && !(a.agreed && !a.signed_with) && !seeKit(a.n, root)?.out_since) : [];
+      // Until they have saved what the new company wrote, and it has checked their past, nobody hears a no.
+      const open = signed && !signed.wrote && !settling(signed.n, signed.company, root).check ? applications.filter((a) => /^(responded|assessment|interview|offer)$/i.test(a.status) && !a.keeps && !(a.agreed && !a.signed_with) && !seeKit(a.n, root)?.out_since) : [];
       const [first] = open.filter((a) => a.answer_by >= localToday()).sort((a, b) => a.answer_by.localeCompare(b.answer_by));
       return open.length ? [{
         id: `others:${signed.n}`, now: true, by: first?.answer_by ?? null, company: signed.company, href: '/applications', what: `Shall I write to ${few(open.map((a) => a.company), 3)} that you ${signed.keeps ? 'are staying where you are' : 'took another job'}?`,

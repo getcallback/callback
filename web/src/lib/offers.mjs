@@ -1,8 +1,8 @@
 /** What the pages about an offer say in words: the month, the shares, what a sum leaves out, and one offer beside another. */
 import { capital } from "./typeset.mjs";
 import { lastDay, longDay } from "./interviews/words.mjs";
-import { money, moneyName } from "./money.mjs";
-import { dayIn, saysIn } from "./their-language.mjs";
+import { money, moneyName, namesPay } from "./money.mjs";
+import { dayIn, languageOf, saysIn } from "./their-language.mjs";
 
 /** @typedef {import("./agent/types").OfferFigures} OfferFigures */
 /** @typedef {import("./agent/types").Application} Application */
@@ -103,8 +103,8 @@ function firstDay({ start_on: on, leaving: left }) {
 export function offerRows(offers, today = new Date()) {
   const say = (/** @type {string | null | undefined} */ main, /** @type {(string | null | false)[]} */ ...notes) => (main ? { main, notes } : null);
   const rows = /** @type {[string, (entry: (typeof offers)[number]) => Cell, string?][]} */ ([
-    ["In your bank, a month", ({ offer: { figures: f } }) => say(f.month && monthly(f.month)), "Not clear yet"],
-    ["Fixed pay, a year", ({ offer: { figures: f, now } }) => say(f.fixed && money(f.fixed, f.currency), insideFixed(f), now?.pay && `You earn ${now.pay} now`)],
+    ["In your bank, a month", ({ offer: { figures: f, phone } }) => say(f.month && monthly(f.month), Boolean(phone?.fixed && phone.figures.month) && `${monthly(/** @type {{ low: number, high: number }} */ (phone?.figures.month))} with what they said on the phone`), "Not clear yet"],
+    ["Fixed pay, a year", ({ offer: { figures: f, now, phone } }) => say(f.fixed && money(f.fixed, f.currency), Boolean(phone?.fixed) && `On the phone: ${money(/** @type {number} */ (phone?.fixed), f.currency)}. Not in writing yet`, insideFixed(f), now?.pay && `You earn ${now.pay} now`)],
     ["In a full year", ({ offer: { figures: f } }) => !f.sure && f.total?.amount ? say(money(f.total.amount, f.currency), "They do not say how much of it is certain") : say(f.sure && money(f.sure, f.currency), notSalary(f)?.slice(0, -1), Boolean(f.variable) && (f.unsure ? `${money(f.unsure, f.currency)} more is variable, and not certain` : `${money(f.variable, f.currency)} of it is variable, and guaranteed`), paidOnce(f), f.stock_terms && !sharesCount(f) && "Without the shares")],
     ["Shares", ({ offer: { figures: f } }) => say(sharesWorth(f.stock_terms) ?? f.stock_terms?.what, Boolean(f.stock_terms?.value && f.stock_terms.first_months) && `The first part after ${months(/** @type {number} */ (f.stock_terms?.first_months))}`, Boolean(f.stock_terms?.options) && "They bring you money only when a share is worth more than the price in the offer", f.stock_terms?.leaving ?? null), "None named"],
     ["Answer by", ({ answer_by: by, signed_with: signed, keeps }) => (signed && keeps ? say("You do not have to answer") : say(by && capital(lastDay(by, today))))],
@@ -149,16 +149,56 @@ export function sayNo(keeps, lang = "en") {
   return `Thank you for the offer, and for ${keeps ? "wanting me to stay" : "the time you all gave me"}. I have thought about it, and I will not accept it.${keeps ? "" : " I hope we speak again one day."}`;
 }
 
+/** @typedef {import("./agent/types").OnPhone} OnPhone */
+/** What they said on the phone, for the top of the page: "₹47.52 lakh fixed, about ₹3,08,000 a month". @param {OnPhone} phone */
+export function phoneWords({ fixed, figures: { currency, month }, terms, also }) {
+  if (fixed) return `${money(fixed, currency)} fixed${month ? `, about ${monthly(month)} a month` : ""}`;
+  return terms.length ? terms.map(({ what, says }, at) => `${at ? what[0].toLowerCase() + what.slice(1) : what} ${says}`).join(", ") : also[0].replace(/[.!]$/, "");
+}
+/** The same terms inside a sentence of theirs to the company. @param {OnPhone["terms"]} terms */
+const inTheirYes = (terms) => and.format(terms.map(({ id, says }) => ({ pay: `a fixed pay of ${says}`, start: `${says} as my first day`, office: `${says.replace(" a week", "")} days a week in the office` })[id]).sort((a, b) => Number(a.endsWith("first day")) - Number(b.endsWith("first day"))));
+
 /**
- * How to say yes to an offer as it is written. It names the first day only when the offer has one and I know that their notice is over by then, because a day they cannot keep is no yes.
- * @param {Pick<Application, "keeps" | "answer_by"> & { offer: { figures: OfferFigures } }} entry @param {Lang} [lang]
+ * How to say yes to an offer: as it is written, or with what they said on the phone while the letter does not have it, because a plain yes would be a yes to less.
+ * It names the first day only when the offer has one and I know that their notice is over by then, because a day they cannot keep is no yes.
+ * Null when I have no words for it: shortcut: a letter in another language and new terms from a call, until those terms stand in their-language.mjs.
+ * @param {Pick<Application, "keeps" | "answer_by"> & { offer: { figures: OfferFigures, phone?: OnPhone } }} entry @param {Lang} [lang] @param {boolean} [toSign] the offer is the paper to sign
  */
-export function sayYes({ keeps, answer_by: by, offer: { figures: { start_on: on, leaving: left } } }, lang = "en") {
+export function sayYes({ keeps, answer_by: by, offer: { figures: { start_on: on, leaving: left }, phone } }, lang = "en", toSign = false) {
   const says = saysIn(lang);
+  if (phone) return says || !phone.terms.length ? null : `Thank you for the offer${keeps ? "" : ", and for the time you all gave me"}. I say yes to it with what you said on the phone: ${inTheirYes(phone.terms)}. Please send me the letter with this in it, and I will sign it.`;
   if (keeps) return says ? `${says.wanted} ${says.yes}. ${says.stay}` : "Thank you for the offer. I have thought about it, and I say yes to it as you wrote it. I am staying. Please confirm it to me in writing.";
   const makes = on && left && !left.short_by && (left.resigned || (left.resign_by && !(by && left.resign_by < by)));
-  if (says) return `${says.thanks} ${says.yes}${makes ? says.first(dayIn(on, lang, { ...(lang !== "it" && { weekday: undefined }), year: "numeric" })) : ""}. ${says.sign}`;
-  return `Thank you for the offer, and for the time you all gave me. I say yes to it as you wrote it${makes ? `, with ${longDay(on)} as my first day` : ""}. Please send me what I have to sign.`;
+  if (says) return `${says.thanks} ${says.yes}${makes ? says.first(dayIn(on, lang, { ...(lang !== "it" && { weekday: undefined }), year: "numeric" })) : ""}.${toSign ? "" : ` ${says.sign}`}`;
+  return `Thank you for the offer, and for the time you all gave me. I say yes to it as you wrote it${makes ? `, with ${longDay(on)} as my first day` : ""}. ${toSign ? "I will sign the letter and send it back to you." : "Please send me what I have to sign."}`;
+}
+/** The letter itself is what they sign. @param {string} offer */
+export const isToSign = (offer) => /\bsign(?:ed)?\b[^.\n]{0,40}\b(?:return|copy|letter|below|offer)\b|\b(?:return|copy|letter)\b[^.\n]{0,40}\bsigned\b/i.test(offer);
+
+/** What a point is about, and how a reply would ask for it. */
+const ASKED_AS = /** @type {[RegExp, RegExp][]} */ ([
+  [/^They want you before|^The start is close|^The first day/, /\b(?:start(?:s|ing)?(?: date| day)?|first day|date of joining|joining date|join)\b/i], [/\b(?:visa|permit)\b/i, /\b(?:visa|permit|sponsor\w*)\b/i],
+  [/^The parts do not add up/, /\badds? up\b/i], [/shares are there in all/, /\bshares?\b.*\bin (?:all|total)\b|\btotal (?:number of )?shares\b/i], [/pay for each share/, /\b(?:strike|exercise) price\b|\bpay for each\b/i], [/shares become mine|first part of the shares/, /\bvest/i], [/shares when I leave/, /\b(?:shares?|options)\b.*\bleave\b/i], [/last price/, /\blast price\b/i],
+]);
+/** Does the reply ask for this already? Then the page does not say that it leaves it out. @param {{ what: string }} point @param {string} reply */
+export const askedIn = ({ what }, reply) => ASKED_AS.some(([about, words]) => about.test(what) && words.test(reply)) || (/^Your own project, /.test(what) && reply.toLowerCase().includes(what.slice(18).toLowerCase()));
+
+const SETTLED = /** @type {Record<OnPhone["terms"][number]["id"], RegExp>} */ ({ pay: /\b(?:fixed|base|salary)\b/i, start: /\bstart|\bfirst day\b|\bjoining (?:date|day)\b|\bdate of joining\b/i, office: /\b(?:office|home|remote|hybrid)\b/i });
+/** They spoke of it on the phone, so what the page said of it before is old. @param {OnPhone | undefined} phone */
+export const settledOnPhone = (phone) => (/** @type {{ what: string }} */ { what }) => Boolean(phone?.terms.some(({ id }) => SETTLED[id].test(what)));
+
+const SAID_MOST = 3;
+/** What to say on the phone, in the words of the reply that is written already: the pay first, then what they ask for, and that they want it in writing. @param {string} reply @param {OnPhone} [phone] what they said there last @returns {string[]} */
+export function sayAloud(reply, phone) {
+  const last = "Could you put that in a new letter for me?";
+  if (phone?.terms.length) return [`On our last call you said ${inTheirYes(phone.terms).replace("as my first day", "as the first day")}.`, "Is that still right?", last];
+  const said = reply.split(/\n+/).slice(1).flatMap((line) => line.replace(/^\s*(?:\d+[.)]|[-•*])\s*/, "").split(/(?<=[.?!])\s+(?=\p{Lu})/u)).map((one) => one.trim());
+  const pay = said.find((one) => /^(?:I|My)\b/.test(one) && namesPay(one));
+  const asks = said.filter((one) => one.endsWith("?") && one !== pay && !/\b(?:send|share|update|updated|revised)\b.*\b(?:letter|copy|offer|version)\b/i.test(one));
+  // A question that goes with the pay, such as "If that cannot move, which part can?", comes right after it.
+  const with_pay = pay ? asks.filter((one) => said.indexOf(one) > said.indexOf(pay)).slice(0, 1).filter((one) => /\bpay|\bfixed|\bsalary|₹|\bmove\b/i.test(one)) : [];
+  const words = [...(pay ? [pay] : []), ...with_pay, ...asks.filter((one) => !with_pay.includes(one))].slice(0, SAID_MOST);
+  return !words.length ? [] : languageOf(reply) === "en" ? [...words, last] : words;
 }
 
 /** The same day a week later, to ask for when nothing else says how long they need. @param {string} day */
@@ -180,5 +220,8 @@ export function apart(rows) {
   return { rows: rows.filter((row) => !alike(row)), same: rows.filter(alike) };
 }
 
+/** "The rest stays the same" promises nothing that a letter could have. @param {string} says */
+export const restIsSame = (says) => /\b(?:rest|everything else|all else|nothing else|others?(?: terms| parts| things)?)\b.*\b(?:same|unchanged|as (?:it )?(?:is|was)|changes?)\b/i.test(says) && !/\d/.test(says);
+
 /** What the company told them on the phone, as they noted it and I kept it: what an offer is held against. @param {{ replies?: { call?: boolean, kept?: string | null, scam?: boolean, elsewhere?: string, facts?: { says: string }[] }[] } | null | undefined} kit */
-export const onThePhone = (kit) => (kit?.replies ?? []).filter(({ call, kept, scam }) => call && kept && !scam).flatMap(({ facts = [] }) => facts.map(({ says }) => says)).join("\n");
+export const onThePhone = (kit) => (kit?.replies ?? []).filter(({ call, kept, scam }) => call && kept && !scam).flatMap(({ facts = [] }) => facts.map(({ says }) => says)).filter((says) => !restIsSame(says)).join("\n");

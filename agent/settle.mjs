@@ -119,6 +119,9 @@ function letters({ country, now, company, name, dates: { last_day: last, gap }, 
   const manager = '[your manager’s name]';
   const german = country === 'germany';
   const india = country === 'india';
+  // The one thing I know of their time there that is true in any case.
+  const began = parsePeriod(now.dates)?.start;
+  const since = began?.month && new Date(Date.UTC(began.year, began.month - 1)).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
   const free = start ? plus(start, -1) : null;
   const late = gap !== null && gap < 0;
   const hi = hello ?? 'Hi [the person who sent your offer],';
@@ -132,15 +135,15 @@ function letters({ country, now, company, name, dates: { last_day: last, gap }, 
       body: `${hi}\n\nI am looking forward to joining. ${resigned || !days ? `My notice where I am now runs until ${fullDay(last)}` : `My notice where I am now is ${days} days, and I resign once we have agreed on the date${check ? ' and the background check is done' : ''}`}, so I cannot be with you on ${fullDay(start)}.\n\nCould we move my start to ${begin}? I will also ask to leave earlier, and tell you as soon as I know.\n\n${name}`,
     },
     check && !late && {
-      id: 'check', to: company, name: `Ask ${company} to finish the check first`, subject: 'The background check', note: 'Your job is safe until they have told you the result.',
+      id: 'check', to: company, name: `Ask ${company} about the check`, subject: 'The background check', note: 'If they say that they check only after you start, ask for that in writing.',
       body: `${hi}\n\nThank you for the offer. It depends on the background check, so I would like to resign once that is done. Could you tell me when you expect the result?\n\n${asked.some((ask) => /resign/i.test(ask)) ? 'You asked for the email that accepts my resignation. I will send it to you after that.\n\n' : ''}${name}`,
     },
     !resigned && {
       id: 'resign', to: now.company, name: 'Your resignation', subject: german ? null : `Resignation, ${name}`,
-      note: `${last ? 'The last day in it counts from today, so copy it on the day you send it. ' : ''}${german ? `Print it and sign it by hand. German law does not accept a resignation by email. It says you resign on time, asks them to confirm the date, and asks for a full reference. ${IF_THEY_ASK}` : `It does not say where you are going or why. You do not owe them either. ${IF_THEY_ASK}`}`,
+      note: `${german ? 'Tell your manager in person first, then hand this in. ' : 'Tell your manager in person first, then send this. '}${last ? 'The last day in it counts from today, so copy it on the day you send it. ' : ''}${german ? `Print it and sign it by hand. German law does not accept a resignation by email. It says you resign on time, asks them to confirm the date, and asks for a full reference. ${IF_THEY_ASK}` : `It does not say where you are going or why. You do not owe them either. ${IF_THEY_ASK}`}`,
       body: german
         ? `${name}\n[Ihre Adresse]\n\n${now.company}\n[Adresse der Firma]\n\n[Ort], [Datum]\n\nKündigung meines Arbeitsverhältnisses\n\nSehr geehrte Damen und Herren,\n\nhiermit kündige ich mein Arbeitsverhältnis fristgerecht zum ${last ? fullDay(last, 'de-DE') : '[Datum]'}, hilfsweise zum nächstmöglichen Termin.\n\nBitte bestätigen Sie mir den Erhalt dieses Schreibens und das Datum meines letzten Arbeitstags schriftlich. Außerdem bitte ich um ein qualifiziertes Arbeitszeugnis.\n\nVielen Dank für die gute Zusammenarbeit.\n\nMit freundlichen Grüßen\n\n\n${name}`
-        : `Hi ${manager},\n\nI am resigning from my role as ${now.role}. ${last ? `Going by my notice period, my last working day is ${fullDay(last)}.` : 'Please tell me what my last working day will be, going by my notice period.'}\n\nI will hand my work over properly before then. Tell me who should take over what, and I will start with that.\n\nCould you ask HR to confirm the date in writing, and to tell me how and when I will get ${papers}?\n\nThank you for the time here.\n\n${name}`,
+        : `Hi ${manager},\n\nI am resigning from my role as ${now.role}. ${last ? `Going by my notice period, my last working day is ${fullDay(last)}.` : 'Please tell me what my last working day will be, going by my notice period.'}\n\nI will hand my work over properly before then. Tell me who should take over what, and I will start with that.\n\nCould you ask HR to confirm the date in writing, and to tell me how and when I will get ${papers}?\n\nThank you for your trust${since ? ` since ${since}` : ''}. I learned a lot here, and I am glad that I was part of it.\n\n${name}`,
     },
     late && {
       id: 'early', to: now.company, name: `Ask ${now.company} to let you go earlier`, subject: 'My last working day',
@@ -194,7 +197,7 @@ export function settling(n, company, root = getCallbackRoot(), today = localToda
   const begun = Boolean(start && start <= today);
   const stage = !now ? 'start' : !saved.resigned_on ? (begun ? 'start' : 'resign') : when.last_day && when.last_day < today ? 'start' : 'notice';
   const name = cv?.candidate?.name ?? profile.candidate?.full_name ?? '';
-  const rules = leavingRules(country, { company, now, years: now && yearsThere(now, today), register_by: saved.resigned_on && when.last_day ? registerBy(when.last_day, saved.resigned_on) : null });
+  const rules = leavingRules(country, { company, now, years: now && yearsThere(now, today), city: profile.location?.city, register_by: saved.resigned_on && when.last_day ? registerBy(when.last_day, saved.resigned_on) : null });
   const there = jobCountry(kit, country, root);
   // Their own words about a permit. Nothing here guesses that somebody needs one.
   const visa = visaAnswers(profile.location).find(({ name, needs }) => needs && ruleCountry(name) === there)?.where ?? null;
@@ -205,7 +208,7 @@ export function settling(n, company, root = getCallbackRoot(), today = localToda
     company, now, country: place, start_on: start, notice_days: days, stage, ...when, resigned_on: saved.resigned_on ?? null, looking: saved.looking === true, done: saved.done ?? [], plan: saved.plan ?? null,
     letters: now && stage !== 'start' ? letters({ country, now, company, name, dates: begun ? { ...when, gap: null } : when, start, resigned: saved.resigned_on, hello: kit.offer?.reply?.match(GREETING)?.[0], there: countriesOf(kit), today, days, check, asked }) : [], // nobody asks for a later start once that day has come
     // No day to resign holds while one of these can still fall through. A yes on the phone is not signed either.
-    wait: check && !visa ? `Their offer depends on a background check, so let them finish it before you resign.${when.resign_by ? ` If it takes longer than ${dayOf(when.resign_by)}, ask ${company} for a later start.` : ''} If they check only after you start, ask for that in writing.`
+    wait: check && !visa ? `Their offer depends on a background check, so do not resign before it is done.${when.resign_by ? ` To start on ${dayOf(start)} you have to resign by ${dayOf(when.resign_by)}. If the check takes longer, ask for a later start.` : ''}`
       : `Do not resign while a signature${saved.checked_on ? '' : ', a background check'} or ${visa ? 'your' : 'a'} visa is still open.${when.resign_by ? ` If that takes longer${visa ? ` than ${dayOf(when.resign_by)}` : ''}, ask ${company} for a later start.` : ''}`, visa, check,
     probation_ends: start && months ? monthsOn(start, months) : null,
     papers: [...(kit.promised ?? []).flatMap((one, i) => (one.done ? [] : [{ id: `promise-${i + 1}`, when: 'new', what: one.what.replace(/[.!]$/, ''), why: `You promised ${company} this.`, link: null, ...(one.by && { by: one.by }) }])),

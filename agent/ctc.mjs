@@ -6,9 +6,10 @@ import { computeAllIn } from '../engine/all-in-comp.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { askClaude } from './claude.mjs';
 import { inDigits, moneyIn, namesPay, partsOf, sayMoney } from '../web/src/lib/money.mjs';
+import { restIsSame } from '../web/src/lib/offers.mjs';
 import { isDay } from '../web/src/lib/you/start.mjs';
 import { whoHires } from './companies.mjs';
-import { flat, inventedQuote, plainPauses, problems, within } from './grounding.mjs';
+import { flat, inventedQuote, plainPauses, problems, sharedWords, within } from './grounding.mjs';
 import { marketRules } from './market.mjs';
 import { list, shape } from './schema.mjs';
 import { dates } from './settle.mjs';
@@ -277,7 +278,11 @@ export function offerChanges(before, now) {
   const letter = flat(partsOf(before.text).at(-1)); // what stood only in an email about it is no part of the letter that is gone
   const isTold = (quote) => said.some((one) => one.includes(quote) || quote.includes(one));
   for (const { about, says, quote } of now.clauses) if (!old.includes(flat(quote)) && !isTold(flat(quote))) add(about, says, 'New words');
-  for (const { about, quote } of before.clauses) if (letter.includes(flat(quote)) && !text.includes(flat(quote)) && !now.clauses.some((clause) => flat(clause.about) === flat(about)) && !namesPay(quote)) add(about, `I do not find these words in it any more: \u201c${quote.replace(/\.$/, '')}\u201d.`, 'Gone');
-  for (const { promise, state } of now.promised) if (state === 'missing') add(promise, 'They promised it, and this version does not have it.', 'Still missing');
+  for (const { about, quote } of before.clauses) if (letter.includes(flat(quote)) && !text.includes(flat(quote)) && !now.clauses.some((clause) => flat(clause.about) === flat(about)) && !namesPay(quote)) {
+    // Three words that say something in common: the clause they asked to change. That it is gone is what they wanted.
+    const wanted = (before.settle ?? []).some(({ what, why }) => sharedWords(`${what} ${why}`, `${about} ${quote}`) > 2);
+    add(about, `${wanted ? 'You asked for this. ' : ''}I do not find these words in it any more: \u201c${quote.replace(/\.$/, '')}\u201d.`, wanted ? 'Better' : 'Gone');
+  }
+  for (const { promise, state } of now.promised) if (state === 'missing' && !restIsSame(promise)) add(promise, 'They promised it, and this version does not have it.', 'Still missing');
   return changes.sort((a, b) => STATES.indexOf(a.state) - STATES.indexOf(b.state));
 }

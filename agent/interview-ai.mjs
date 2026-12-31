@@ -28,7 +28,7 @@ import { runCases, RUNS } from './run-code.mjs';
 import { list, shape } from './schema.mjs';
 import { workRights } from './sponsor.mjs';
 import { onlyTold, STORY, storyProblem, storyWords } from './story.mjs';
-import { COPIED, notBacked, spoken, suggested } from './suggest.mjs';
+import { COPIED, notBacked, saysLeftOut, spoken, suggested } from './suggest.mjs';
 import { knownOf, theirWords } from './told.mjs';
 import { problemOf, startWorker } from './work.mjs';
 import { aboutPay } from '../web/src/lib/apply/sensitive-questions.mjs';
@@ -296,7 +296,7 @@ const asksUnder = (words, onTheTable, { job }, root) => asksLess(words, job ? lo
 const PAY_TALK = 'This is a talk about money. An offer, a deadline or a market figure that they do not have is a mistake, whatever it wins, so never suggest one. Another offer that they do have is the best reason they can give, said without who made it. A good answer says one figure once, or a range that starts at it, with one reason, and stops. When a part cannot move, it asks which part can. It never gives the lowest they would take: that figure is in the private notes, and nothing they are to say aloud may hold it. A name does not say "he" or "she", so call the recruiter by name or "they".';
 
 /** Words that say nothing about them, so they may stand in any answer on that call. */
-const ANYONE_MAY_SAY = 'I would like the fixed pay to be this figure. My reason is one thing. If that part of the offer cannot move, which part can? Can you change it, and put it in the letter in writing?';
+const ANYONE_MAY_SAY = 'I would like the fixed pay to be this figure. My reason is one thing. If that part of the offer cannot move, which part can? Can you change it, and put it in the letter in writing? Your own post gives this range, and my figure lies inside it.';
 
 const theirs = (problem) => problem?.replace('not in the post', 'not in what they said') ?? null;
 
@@ -465,8 +465,8 @@ async function judge(session, index, root, ask, run) {
   const before = session.turns.slice(0, index);
   const offered = offerWords(session, root);
   const others = session.round === 'pay' ? othersOf(session, root) : [];
-  const sources = [proven(root), offered, otherWords(others), turn.question, turn.answer, ...before.map((t) => t.answer), TALKS_PAY.test(session.round) ? openFigures(session, root) : ''].join(' ');
   const { sent, job } = paperOf(session, root);
+  const sources = [proven(root), offered, otherWords(others), turn.question, turn.answer, ...before.map((t) => t.answer), TALKS_PAY.test(session.round) ? `${openFigures(session, root)} ${job}` : ''].join(' ');
   const known = { given: given([turn.answer, ...before.map((t) => t.answer), offered, otherWords(others), ...sent], root), question: `${turn.question} ${TALKS_PAY.test(session.round) ? ANYONE_MAY_SAY : ''}`, job };
   const round = roundFor(session.round, session);
   const at = (made) => change(session.id, (s) => ({ turns: s.turns.map((t, i) => (i === index ? { ...t, ...made } : t)) }), root);
@@ -486,7 +486,7 @@ async function judge(session, index, root, ask, run) {
   }) : await ask({
     task: 'interview', schema: FEEDBACK, system: coach('feedback', session, root),
     prompt: `The round: ${round.name}. It listens for: ${round.listens.join('; ')}.\n\n${before.length ? `<earlier_in_this_round>\n${transcript(before)}\n</earlier_in_this_round>\n\n` : ''}The question: ${turn.question}\n\nTheir answer (${howSaid(turn)}${turn.again ? ', their second try at this question' : ''})\n<answer>\n${turn.answer}\n</answer>`,
-    exact: COPIED, check: (made, attempt) => problems(checkFeedback(made, { answer: turn.answer, forbidden: forbiddenPhrases(root) }), givesAway(says(made.stronger), offered, root, onPay(session, turn.question)), asksUnder(says(made.stronger), offered, session, root), attempt === 0 && made.stronger && notBacked(made.stronger, known), attempt === 0 && session.offer && guessedPronoun(`${made.verdict} ${made.fix}`, `${offered} ${turn.answer}`), attempt === 0 && wrongAboutOthers([made.verdict, made.fix, made.wrong, made.unbacked, made.quote_why].join(' '), says(made.stronger), others)),
+    exact: COPIED, check: (made, attempt) => problems(checkFeedback(made, { answer: turn.answer, forbidden: forbiddenPhrases(root) }), givesAway(says(made.stronger), offered, root, onPay(session, turn.question)), asksUnder(says(made.stronger), offered, session, root), attempt === 0 && made.stronger && notBacked(made.stronger, known), attempt < 2 && made.stronger && saysLeftOut(made.stronger, [...before.map(({ feedback }) => feedback?.fix), made.fix]), attempt === 0 && session.offer && guessedPronoun(`${made.verdict} ${made.fix}`, `${offered} ${turn.answer}`), attempt === 0 && wrongAboutOthers([made.verdict, made.fix, made.wrong, made.unbacked, made.quote_why].join(' '), says(made.stronger), others)),
   });
   // The problem left the order open, so what came in another one is right.
   const freed = data.works === 'yes' && ran?.some((test) => test.mixed);
