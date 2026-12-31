@@ -126,7 +126,7 @@ test("an update waits for a form that is open, and not for one that was sent, cl
   assert.deepEqual([open({ phase: "ready" }), open({ phase: "opening" }), open({ phase: "handed", sent: "2027-01-05" }), open({ phase: "ready", closed: true }), open({ phase: "stopped" }), open({ phase: "ready" }, { ended: true })], [true, true, false, false, false, false]);
 });
 
-test("a form that I read ahead is closed again untouched, and opens later without another question to Claude", async (t) => {
+test("a form that I read ahead is closed again untouched, and opens later without another question to Claude", { skip: process.platform === "win32" && "a script cannot stand in for a program there" }, async (t) => {
   const claude = join(root, "bin/claude");
   const was = readFileSync(claude, "utf8");
   t.after(() => { writeFileSync(claude, was); clearTimeout(globalThis.__coIdleTimer); delete globalThis.__applyAhead; });
