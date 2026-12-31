@@ -15,7 +15,7 @@ import { loadJobs } from '../../agent/jobs.mjs';
 import { saveKit, writeWhole } from '../../agent/kits.mjs';
 import { readProfile } from '../../agent/person.mjs';
 import { setInterview } from '../../agent/reply.mjs';
-import { listWork, runQueue } from '../../agent/work.mjs';
+import { addWork, listWork, runQueue } from '../../agent/work.mjs';
 
 // Nothing here may reach the real Claude: with no PATH a call fails at once.
 process.env.PATH = '';
@@ -190,9 +190,14 @@ test('a job at the company they dream of is read too when they named it after I 
   });
   await saveAnswer({ rows: [{ id: 'next:companies', picked: [], said: 'I would love to work at Lumen Labs.' }] }, root);
   await settle({ start: nobody }, root);
+  addWork({ kind: 'look', subject: 'first job' }, root); // a computer that was closed while I searched
+  await runQueue(async ({ kind }) => { if (kind === 'look') throw new Error('I was cut off.'); }, root, { idleMs: 1 });
+  const failed = () => listWork(root).filter(({ status }) => status === 'failed').map(({ kind }) => kind);
+  assert.deepEqual(failed(), ['look']);
   const seen = [];
   await firstJob(nobody, root, { start: nobody, research: async () => {}, read: async ({ company }) => { seen.push(company); } });
   assert.deepEqual(seen, ['Lumen Labs']);
+  assert.deepEqual(failed(), [], 'the search is through, so nothing says that it stopped');
 });
 
 test('a job I cannot read is said on the page, and the rest goes on', async (t) => {

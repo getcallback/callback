@@ -39,7 +39,7 @@ import { scanList } from './sources.mjs';
 import { plus } from './timeline.mjs';
 import { named } from './why-here.mjs';
 import { followPlaces, lookingFor, passedOver } from './wishes.mjs';
-import { addWork, limitIn, listWork, startWorker, workId } from './work.mjs';
+import { addWork, limitIn, listWork, removeWork, startWorker, workId } from './work.mjs';
 import { waitWords } from '../web/src/lib/when-back.mjs';
 import { placeName, yearsAsked } from '../web/src/lib/you/start.mjs';
 
@@ -433,6 +433,7 @@ export function toTry(root, years) {
 export async function firstJob(step = () => {}, root = getCallbackRoot(), parts = {}) {
   try {
     await look(step, root, parts);
+    for (const { id, kind, status } of listWork(root)) if (kind === 'look' && status === 'failed') removeWork(id, root); // done now, so Today has nothing to say about it
     const { years } = factsOf(loadMeeting(root));
     if (!readJson(progressFile(root))?.carried) {
       await readTheirs(root, step, parts.add); // one they gave me after I had looked
