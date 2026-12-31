@@ -8,7 +8,7 @@ import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
 import { sends } from "@/components/ui/press";
 import type { Application, Kit, Message, Person } from "@/lib/agent/types";
-import { addressFor, leftUnsaid, toWhom, unnamed } from "@/lib/applications.mjs";
+import { addressFor, leftUnsaid, MESSAGE_NAMES, toWhom, unnamed } from "@/lib/applications.mjs";
 import { mailLink } from "@/lib/mail-link.mjs";
 import { useCommand } from "@/lib/use-command";
 import { useDraft } from "@/lib/use-draft";
@@ -17,7 +17,6 @@ import { Done } from "./done";
 import { isRunning, usePageWork } from "./use-page-work";
 import { Copy, Doubts, NotSaved, patch, useSaved } from "./words";
 
-const NAMES: Record<string, string> = { reply: "Your reply", follow_up: "Your follow-up", thank_you: "Your thank-you", new_time: "Asking for a new time", chase: "Asking for news", withdraw: "Withdrawing your application", more_time: "Asking for more time", sooner: "Asking them to answer faster", after_no: "Your closing note" };
 const CHANNELS = ["Email", "LinkedIn"] as const;
 const KNOWN = { wrote: "who wrote to you", written: "whom you wrote to", found: "from the web" };
 /** The hiring team, when they would rather not write to the person I chose. */
@@ -26,7 +25,7 @@ const TEAM = "team";
 export function Written({ message, children }: { message: Message; children?: React.ReactNode }) {
   return (
     <div>
-      <h3 className="text-sm text-quiet">{NAMES[message.purpose] ?? "A message"}{message.to ? ` to ${message.to}` : ""}, {message.channel}</h3>
+      <h3 className="text-sm text-quiet">{MESSAGE_NAMES[message.purpose] ?? "A message"}{message.to ? ` to ${message.to}` : ""}, {message.channel}</h3>
       {message.subject && <p className="mt-2 font-semibold">{message.subject}</p>}
       {children ?? <p className="mt-2 whitespace-pre-line break-words">{message.body}</p>}
     </div>
@@ -40,7 +39,7 @@ export const THEN = "When you have sent it, press “I sent it” here.";
 export const unsent = (kit: Kit | null, { draft }: Application) => kit?.messages?.find((message) => message.at === draft) ?? null;
 
 /** The message to send now, theirs to change: open it in their mail, or copy it, then say it went. I never send it. `main`: nothing else on the page is more pressing. `name`: what the log calls it, when its purpose does not say enough. */
-export function Send({ application, replies, message, people, main = true, name = NAMES[message.purpose] }: { application: Application; replies: Kit["replies"]; message: Message; people: Person[]; main?: boolean; name?: string }) {
+export function Send({ application, replies, message, people, main = true, name = MESSAGE_NAMES[message.purpose] }: { application: Application; replies: Kit["replies"]; message: Message; people: Person[]; main?: boolean; name?: string }) {
   const { n, row, company, title } = application;
   const router = useRouter();
   const saved = useSaved(`message-${n}-${message.at}`, message.body, (body, from) => patch(n, { message: message.at, body, from }));

@@ -14,6 +14,8 @@ const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 /** What the log says about my reply to a test that stands beside an offer. It answers nothing about the offer. */
 export const TEST_REPLY = "Your reply about the test";
+/** What the log calls each message that went out. @type {Record<string, string>} */
+export const MESSAGE_NAMES = { reply: "Your reply", follow_up: "Your follow-up", thank_you: "Your thank-you", new_time: "Asking for a new time", chase: "Asking for news", withdraw: "Withdrawing your application", more_time: "Asking for more time", sooner: "Asking them to answer faster", after_no: "Your closing note" };
 /** What it says about the message that says yes to an offer. */
 export const YES_REPLY = "Your yes to the offer";
 

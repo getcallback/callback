@@ -17,7 +17,7 @@ const THANKS_WITHIN = 3;
 const MOST_UNANSWERED = 3;
 /** What the log calls the note that says they are out. */
 const GOODBYE = /^Withdrawing your application$/;
-/** What the log says about a note that asked them to decide sooner, and about a thank-you (`NAMES` in message.tsx). */
+/** What the log says about a note that asked them to decide sooner, and about a thank-you (`MESSAGE_NAMES` in applications.mjs of the app). */
 const SOONER = /^Asking them to (?:answer faster|decide sooner)$/; // the second stands in older logs
 const THANKS = 'Your thank-you';
 /** The note that goes out after a phone call. It thanks them for the call. */
