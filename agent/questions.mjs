@@ -448,7 +448,7 @@ const KINDS = {
     weight: 50,
     from: ({ ready, root }) => (!ready.length || readProfile(root).candidate?.linkedin ? [] : [{
       id: 'linkedin', now: true, by: null, company: '', href: '/you', what: 'What is the link to your LinkedIn profile?', why: 'Most forms ask for it, and it is not on your CV.',
-      choices: [no('I have none')], words: { label: 'The link, or your name in it', type: 'text' }, otherwise: 'That box stays empty on forms.', done: { no: 'I leave that box empty.', other: 'I fill it in on forms, and I am putting it on the CVs you have not sent.' }, to: {},
+      choices: [no('I have none')], words: { label: 'The link to it', type: 'text' }, otherwise: 'That box stays empty on forms.', done: { no: 'I leave that box empty.', other: 'I fill it in on forms, and I am putting it on the CVs you have not sent.' }, to: {},
     }]),
     async keep(_, { value }, root) {
       if (value === 'no') return {};

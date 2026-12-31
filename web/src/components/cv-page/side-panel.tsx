@@ -65,7 +65,7 @@ export function SidePanel({ n, cv, dirty, jobId, company, asks, told, leftOut, p
       {needs.length > 0 && (
         <section className="border-t border-line pt-6">
           <h2 className="px-5 text-base font-semibold">What the job asks for</h2>
-          <p className="px-5 text-sm text-quiet">The page proves {proven} of {needs.length}.</p>
+          <p className="px-5 text-sm text-quiet">This page shows {proven} of the {needs.length} things they would like.</p>
           <ul role="list" className="mt-1 px-2">
             {needs.map(({ need, path, facts }) => {
               const on = Boolean(path) && picked === need;

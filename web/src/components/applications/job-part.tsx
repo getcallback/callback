@@ -14,7 +14,7 @@ import { onDay } from "./band";
 export function real({ checked, legitimacy: { tier, doubt } }: Pick<Evaluation, "checked" | "legitimacy">, url: string) {
   const site = siteName(url);
   const looked = !checked ? "" : `${checked.open_on ? `I opened this post ${onDay(checked.open_on)} and it was taking applications.` : `I studied this post ${onDay(checked.on)}, but could not open its page to see if it is still taking applications.`} ${checked.own_page ? `The employer runs the page it is on, ${site}.` : `It is on ${site}, which is not the employer’s own page.`} `;
-  return looked + (doubt?.what ?? (tier === "High Confidence" ? "I found no sign that the post is fake." : tier === "Suspicious" ? "What I found suggests it may not be real." : "Nothing I found outside the post shows that this employer and this job are real. Look them up before you apply."));
+  return looked + (doubt?.what ?? (tier === "High Confidence" ? "Nothing about it looks wrong." : tier === "Suspicious" ? "What I found suggests it may not be real." : "Nothing I found outside the post shows that this employer and this job are real. Look them up before you apply."));
 }
 /** Whether they may do the job where it is, and what the public list says about the employer. Said only when it is a question. */
 function permission({ where, work_auth: auth, visa_record: record }: Evaluation, applied: boolean) {

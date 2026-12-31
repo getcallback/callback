@@ -212,7 +212,7 @@ function Papers({ first: { n, company, cv, letter, letter_unasked: unasked, answ
   const parts = [
     { done: Boolean(cv), words: cv ? <>{unnamed(`Your CV, written for ${company}.`)} {read("/cv")}</> : doing ? "Writing your CV for this job" : "Your CV for this job, not written yet" },
     { done: unasked ? null : letter, words: unasked ? "No letter, because their form has no place for one" : letter ? <>A letter. {read("#letter")}</> : doing ? "Writing a letter" : "A letter, not written yet" },
-    { done: letter && yours > 0 ? null : letter, words: answers ? <>{[answers > yours && `${some(answers - yours, "answer", "answers")} for the form`, yours > 0 && `${some(yours, "question", "questions")} only you can answer`].filter(Boolean).join(", and ")}. {read("#answers", `${yours ? "Answer" : "Read"} ${(yours || answers) === 1 ? "it" : "them"}`)}</> : letter ? "No questions on the form that need an answer from me" : doing ? "Writing the answers for the form" : "The answers for the form, not written yet" },
+    { done: letter && yours > 0 ? null : letter, words: answers ? <>{[answers > yours && `${some(answers - yours, "answer", "answers")} for the form`, yours > 0 && `${some(yours, "question", "questions")} only you can answer. I ask ${yours === 1 ? "it" : "them"} when you open the form`].filter(Boolean).join(", and ")}. {read("#answers", `${yours ? "Answer" : "Read"} ${(yours || answers) === 1 ? "it" : "them"}${yours ? " now" : ""}`)}</> : letter ? "No questions on the form that need an answer from me" : doing ? "Writing the answers for the form" : "The answers for the form, not written yet" },
   ];
   return (
     <section aria-labelledby="papers">
