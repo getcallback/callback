@@ -21,7 +21,7 @@ before(() => {
   process.env.CALLBACK_DATA_DIR = "";
   process.env.CALLBACK_TRACKER = tracker;
   // A changed status begins what follows it. No worker runs that here: it would hold this folder open.
-  process.env.NODE_OPTIONS = "--import=data:text/javascript,process.argv[1]?.endsWith('work.mjs')&&process.exit()";
+  process.env.NODE_OPTIONS = "--import=data:text/javascript,process.argv.some((a)=>a.endsWith('work.mjs'))&&process.exit()";
 });
 
 after(() => {
