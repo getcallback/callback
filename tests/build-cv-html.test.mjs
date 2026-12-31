@@ -53,6 +53,11 @@ test('what is not there leaves no empty place, and a link that is not a web addr
   assert.deepEqual([contacts(less), contacts(unsafe)], [contacts(html) - 1, contacts(html) - 1]);
 });
 
+test('the town stands at every job or at none', () => {
+  const jobs = (...towns) => build({ ...CV, candidate: { ...CV.candidate, location: 'Kochi, India' }, experience: towns.map((location, i) => ({ company: `Acme ${i}`, role: 'Engineer', dates: `202${i}`, location, bullets: ['Built it'] })) });
+  assert.deepEqual([times(jobs('Kochi', 'Trivandrum'), 'class="job-location"'), times(jobs('Kochi', 'Kochi'), 'class="job-location"')], [2, 0]);
+});
+
 test('a part with the wrong names or without text is refused, and a name that is not known is a warning', () => {
   const errors = (more) => validatePayload({ ...CV, ...more }).errors;
   const warnings = (more) => validatePayload({ ...CV, ...more }).warnings;

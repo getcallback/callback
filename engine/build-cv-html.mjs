@@ -12,7 +12,7 @@ import { existsSync, readFileSync, realpathSync } from 'fs';
 import { resolve, dirname, basename, join, extname, isAbsolute } from 'path';
 import { fileURLToPath } from 'url';
 import { styleOf } from '../web/src/lib/cv-page/design.mjs';
-import { elsewhere, shortPlace, shownUrl, withBars } from '../web/src/lib/cv-page/one-row.mjs';
+import { placed, shortPlace, shownUrl, withBars } from '../web/src/lib/cv-page/one-row.mjs';
 import { datesAlike } from '../web/src/lib/cv-page/periods.mjs';
 import { loadYaml } from './lib/yaml-document.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
@@ -630,7 +630,7 @@ function renderReport(given, partials) {
   const payload = datesAlike(given);
   const sectionTitles = { ...DEFAULT_SECTION_TITLES, ...(payload.sections || {}) };
   const candidate = payload.candidate || {};
-  const placed = (list) => (Array.isArray(list) ? list.map((one) => (one?.location ? { ...one, location: elsewhere(String(one.location), candidate.location) } : one)) : list);
+  const inTowns = (list) => (Array.isArray(list) ? placed(list, candidate.location) : list);
   const pageWidth = PAGE_WIDTHS[resolvePageFormat(payload.page_format, { profilePath: getProfilePath() })];
 
   const substitutions = {
@@ -642,11 +642,11 @@ function renderReport(given, partials) {
     SECTION_COMPETENCIES: escapeHtml(sectionTitles.competencies),
     COMPETENCIES: buildCompetencies(payload.competencies, partials.get('competencies')),
     SECTION_EXPERIENCE: escapeHtml(sectionTitles.experience),
-    EXPERIENCE: buildExperience(placed(payload.experience), partials.get('experience')),
+    EXPERIENCE: buildExperience(inTowns(payload.experience), partials.get('experience')),
     SECTION_PROJECTS: escapeHtml(sectionTitles.projects),
     PROJECTS: buildProjects(payload.projects, partials.get('projects')),
     SECTION_EDUCATION: escapeHtml(sectionTitles.education),
-    EDUCATION: buildEducation(placed(payload.education), partials.get('education')),
+    EDUCATION: buildEducation(inTowns(payload.education), partials.get('education')),
     SECTION_CERTIFICATIONS: escapeHtml(sectionTitles.certifications),
     CERTIFICATIONS: buildTitleOrgYear('certifications', 'cert', payload.certifications, partials.get('certifications')),
     SECTION_AWARDS: escapeHtml(sectionTitles.awards),

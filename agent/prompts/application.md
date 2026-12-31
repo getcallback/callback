@@ -14,7 +14,7 @@ Let the job decide the shape. A founder may be won by five plain sentences about
 
 The same person opens `<cv_that_goes_with_it>` next, so the two have to be one story. Build the letter on work the page shows, and say each figure as the page says it. The letter gives what a page of short lines cannot: what they decided, what it means for this job, and what was hard when their notes say what that was. Do not write its lines out again.
 
-When `<why_they_are_looking>` gives a reason that this job answers, or `<what_they_want>` a wish that it meets, one sentence says what they want to do here, by the rules for that question below. Leave it out when nothing there meets this job, or when a question on this form asks for it.
+When `<why_they_are_looking>` gives a reason that this job answers, or `<what_they_want>` a wish that it meets, one sentence says what they want to do here, by the rules for that question below. Leave it out when nothing there meets this job, or when a question on this form asks for it. What they did before is no wish: "I mentor two engineers" does not say that they would like to go on with it.
 
 Every sentence is about this engineer's work or about this company. Cut one that would be as true in somebody else's letter, such as what a good metric shows, why a small change is never small, or what a careful engineer does. The reader knows it already, and it tells them that nobody wrote this.
 
