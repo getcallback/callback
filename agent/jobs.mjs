@@ -352,7 +352,7 @@ function countMusts({ needs = [] }) {
 }
 
 /** "₹32 to 45 lakh for this job on Glassdoor, which may be an estimate": it stands behind "My estimate", so a doubt after the figure is said twice. */
-const shortPay = (found) => found.replace(/[,;] (?:which|but|though|and it|not|(?:the |its )?fixed (?:part|pay)|(?:the )?bonus|this|that)\b[^₹$€£\d]*$/i, '');
+export const shortPay = (found) => found.replace(/[,;] (?:which|but|though|and it|not|(?:the |its )?fixed (?:part|pay)|(?:the )?bonus|this|that)\b[^₹$€£\d]*$/i, '');
 
 /**
  * A job has one verdict, the newest. A study reads far more than the post, so once there is one, its reasons, its catch and its questions stand beside its score. When it doubts the employer or finds the job gone, that counts here too.

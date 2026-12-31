@@ -5,7 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { tmpdir } from 'node:os';
 import { makeDemo } from '../../agent/demo.mjs';
-import { loadJobs } from '../../agent/jobs.mjs';
+import { catchOf, loadJobs, shortPay } from '../../agent/jobs.mjs';
 import { loadReads, saveNote } from '../../agent/job-reads.mjs';
 import { writeWhole } from '../../agent/kits.mjs';
 
@@ -40,4 +40,18 @@ test('the list is made once, and again as soon as any file it is made from chang
   const later = new Date(now.getTime() + 3 * 86_400_000);
   assert.equal(jobs(later).find((job) => job.ids.includes(id)).ageDays, jobs().find((job) => job.ids.includes(id)).ageDays + 3, 'an age is from now');
   assert.throws(() => { jobs()[0].score = 5; }, TypeError, 'one caller cannot change the list of the others');
+});
+
+test('what may be against a good job says the most serious first, and two things at most', () => {
+  const study = (score, risks = []) => ({ score, risks, fit: { skills: 3, company: 4 }, fit_why: { skills: 'Kubernetes is new to you.', company: 'Well known.' } });
+  const post = { min_years: 6, top_worry: 'Kubernetes is new to you.' };
+  assert.match(catchOf(study(4.3, ['The company cut 1,600 jobs in October.']), post, 5), /^The company cut 1,600 jobs in October\. They ask for 6 years or more, and you have 5\.$/);
+  assert.match(catchOf(study(4.3), post, 5), /^They ask for 6 years or more, and you have 5\. Kubernetes/);
+  assert.doesNotMatch(catchOf(study(4.3), post, 6), /years/, 'who has the years hears nothing of them');
+  assert.doesNotMatch(catchOf(study(4.3), post, null), /years/, 'nor does somebody whose years I do not know');
+});
+
+test('an estimate of the pay loses only the doubt behind it', () => {
+  assert.equal(shortPay('₹30 to 38 lakh a year, which includes a bonus nobody confirms'), '₹30 to 38 lakh a year');
+  for (const whole of ['For SDE 1, ₹12 to 18 lakh fixed', '₹30 lakh a year, the fixed part is ₹26 lakh']) assert.equal(shortPay(whole), whole);
 });
