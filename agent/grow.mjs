@@ -679,6 +679,8 @@ function degreeOf(words) {
   return { title: parts.slice(0, at).join(', '), org: parts.slice(at).join(', ') };
 }
 
+/** "A paper -- A journal" is how the history is typed. On a page it reads "A paper, A journal". */
+const withCommas = (line) => line.replace(/\s+(?:--|[\u2013\u2014])\s+/g, ', ');
 /** "Degree, School, September 2022 - June 2026, 3.4 of 4": the dates between two commas, in the brackets where the layout has them. */
 const datesInBrackets = (line) => line.replace(/^([^()]*?), ((?:\p{L}{3,9}\.? )?\d{4}(?:\s*(?:[-\u2013\u2014]|to)\s*(?:(?:\p{L}{3,9}\.? )?\d{4}|present))?)(?=,|$)/iu, '$1 ($2)');
 
@@ -735,9 +737,9 @@ export function firstCv(cv) {
     experience,
     projects: bullets(MADE).map((line) => { const [, title, badge = '', description = ''] = line.match(/^(\*\*.+?\*\*|\[[^\]]+\]\([^)\s]+\))\s*(?:\(((?:[^()]|\([^()]*\))*)\))?\s*(?:--|\u2014|:)?\s*(.*)$/) ?? [null, line]; return { name: withLink(title), badge, description: withLink(description) }; }),
     skills: [...bullets(/skill/i), ...(spoken ? [`**${bullets(/skill/i).some((line) => /^\*\*languages\b/i.test(line)) ? 'Spoken languages' : 'Languages'}:** ${spoken}`] : [])].map((line) => { const [, category = '', items] = line.match(/^\*\*(.+?):?\*\*:?\s*(.*)$/) ?? [null, '', line]; return { category, items: plain(items).split(/,\s*(?![^(]*\))/).join(' | ') }; }),
-    awards: bullets(AWARDS).map((line) => ({ ...datedAtEnd(withLink(line)), org: '' })),
-    certifications: bullets(/certif|\bcourses\b/i).map((line) => ({ title: plain(line), url: line.match(/\((https?:[^)]+)\)/)?.[1] ?? '' })),
-    education: nested(cv, /education/i).map(({ words: line, under }) => { const [, words, year = '', description = ''] = datesInBrackets(line).replace(/\s+(?:--|[\u2013\u2014])\s+/g, ', ').match(/^(.*?)(?:\s*\(((?:[^()]|\([^()]*\))*\d{4}(?:[^()]|\([^()]*\))*)\)(?:,\s*(.+))?)?$/); return { ...degreeOf(words), year, description: [description, ...under].filter(Boolean).join('. ') }; }),
+    awards: bullets(AWARDS).map((line) => ({ ...datedAtEnd(withCommas(withLink(line))), org: '' })),
+    certifications: bullets(/certif|\bcourses\b/i).map((line) => ({ title: withCommas(plain(line)), url: line.match(/\((https?:[^)]+)\)/)?.[1] ?? '' })),
+    education: nested(cv, /education/i).map(({ words: line, under }) => { const [, words, year = '', description = ''] = datesInBrackets(withCommas(line)).match(/^(.*?)(?:\s*\(((?:[^()]|\([^()]*\))*\d{4}(?:[^()]|\([^()]*\))*)\)(?:[,.;:]\s*(.+)?)?)?$/); return { ...degreeOf(words), year, description: [description, ...under].filter(Boolean).join('. ') }; }),
   };
 }
 

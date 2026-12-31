@@ -15,7 +15,7 @@ import { ruler } from './habits.mjs';
 import { jobId, loadPost, loadReads, seePost } from './job-reads.mjs';
 import { neverAnswered, readJson, readText, seeKit, studyDoubt } from './kits.mjs';
 import { knownByJob, workedAt } from './network.mjs';
-import { belowMinimum, profileSections, readProfile, wherePerson } from './person.mjs';
+import { belowMinimum, OTHER_WORK, profileSections, readProfile, wherePerson } from './person.mjs';
 import { isAboveSenior, quality } from './quality.mjs';
 import { employerKey, hostOf, numberInUrl, openings, plainTitle, titleKey } from './same-job.mjs';
 import { DEALBREAKER_CAP, fitScore, fitWords, heldBy, mostAgainst, NEAR_MISS, scoreChange, WORTH_APPLYING } from './score.mjs';
@@ -323,24 +323,26 @@ function wouldLift(job) {
 
 /** From here down, what I found about the employer is a warning, and is said however little it takes from the score. */
 const POOR_EMPLOYER = 2.5;
+/** The post does not say what it pays, and the most that I found for this work there is under the least they would take. Their figure stays out of the sentence. */
+export const LOW_FOUND = 'The pay I found elsewhere is lower than you want, so ask what they pay in the first call.';
 /** An employer that lets people go, or does not pay them. Whoever leaves a job wants to know that first, however well the work fits. */
 const SHRINKS = /\b(?:lay-?offs?|la(?:id|ying) off|job cuts?|cut(?:ting)? (?:about |around |over |nearly |more than )?\d[\d,.]*%? (?:of (?:its|the) )?(?:jobs|staff|people|workforce)|insolven\w+|bankrupt\w*|unpaid (?:salar\w+|wages)|salar\w+ (?:are|were|is|was) (?:paid )?late)\b/i;
 /**
  * What may be against a job, the most serious first and two things at most: where the score is held back, or an employer in trouble, or more years than they have. In a good job a skill that the post only likes to see comes after those.
- * @param {{ top_worry?: string, min_years?: number | null }} read what the post alone said @param {number | null} [years]
+ * @param {{ top_worry?: string, min_years?: number | null }} read what the post alone said @param {number | null} [years] @param {boolean} [low] the pay I found is under the least they would take
  */
-export function catchOf(study, read, years = null) {
+export function catchOf(study, read, years = null, low = false) {
   const most = mostAgainst(study) ?? read.top_worry;
   const poor = study.fit?.company && study.fit.company <= POOR_EMPLOYER && study.fit_why?.company;
   const shrinks = !SHRINKS.test(`${poor || ''} ${most ?? ''}`) && study.risks?.find((risk) => SHRINKS.test(risk));
   const short = years !== null && read.min_years > years && !/\d\+? years/.test(most ?? '') && `They ask for ${read.min_years} years or more, and you have ${years}.`;
-  const says = study.score >= WORTH_APPLYING ? [poor, shrinks, short, most] : [most, poor, shrinks, short];
+  const says = study.score >= WORTH_APPLYING ? [poor, shrinks, low && LOW_FOUND, short, most] : [most, poor, shrinks, low && LOW_FOUND, short];
   return [...new Set(says.filter(Boolean))].slice(0, 2).join(' ');
 }
 
 /** What a study says of a job, in place of what the post alone made me think. The post's own words, such as its pay and its summary, stay. */
 const asStudied = (read, study, years) => ({
-  ...read, fit: study.fit, dealbreakers: study.dealbreakers, top_reason: study.strengths?.[0] ?? read.top_reason, top_worry: catchOf(study, read, years),
+  ...read, fit: study.fit, dealbreakers: study.dealbreakers, top_reason: study.strengths?.[0] ?? read.top_reason, top_worry: catchOf(study, read, years, !study.pay?.stated && !read.pay && !OTHER_WORK.test(study.pay?.found ?? '') && lowest.tooLow(study.pay?.found)),
   must_have: study.needs.filter(({ match }) => match === 'strong').map(({ need }) => need), missing: possible(study.gaps.map(({ gap }) => gap)), ask_first: study.ask_first, fit_why: study.fit_why, close_to: study.close_to ?? null,
 });
 

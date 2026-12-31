@@ -231,7 +231,7 @@ export const underMinimum = (stated, compensation, home, day) => belowMinimum(co
 
 const CLEARLY = 1.1;
 /** Pay that is said to be for other work than this: it tells nothing about what this job pays. */
-const OTHER_WORK = /\b(?:different|another|other|unrelated) (?:\w+ )?(?:role|job|title|position|kind of (?:work|job|role))s?\b/i;
+export const OTHER_WORK = /\b(?:different|another|other|unrelated) (?:\w+ )?(?:role|job|title|position|kind of (?:work|job|role))s?\b/i;
 /** Whether what a job pays reaches clearly above the most they plan to ask for. Two currencies are never compared. */
 export function aboveGoal(pay, { target_range: goal, currency } = readProfile().compensation ?? {}, home = null) {
   if (OTHER_WORK.test(pay ?? '')) return false;
