@@ -162,11 +162,12 @@ function toWeigh(root) {
   return waiting.filter(({ company, url }) => !avoids(company, url));
 }
 
-/** How many posts I found and no look has read yet. */
-export function leftToRead(root) {
+/** The posts I found and no look has read yet. */
+export function unreadJobs(root) {
   const reads = loadReads(root);
-  return toWeigh(root).filter(({ id }) => !reads.has(id)).length;
+  return toWeigh(root).filter(({ id }) => !reads.has(id));
 }
+export const leftToRead = (root) => unreadJobs(root).length;
 
 /** Jobs already in the tracker that never went through the waiting list. One that has ended is not worth a reading. */
 export function trackedJobs(rows) {

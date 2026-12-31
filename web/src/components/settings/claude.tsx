@@ -4,14 +4,15 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Note } from "@/components/ui/note";
-import { AsWide } from "@/components/ui/press";
+import { AsWide, Press } from "@/components/ui/press";
 import { Skeleton } from "@/components/ui/skeleton";
 import { askAccount, useAccount } from "@/components/shell/use-account";
 import { send } from "@/components/you/post";
+import { cn } from "@/lib/cn";
 import { copyText } from "@/lib/copy";
 import { askWhileSeen } from "@/lib/once.mjs";
 
-export type Account = { installed: boolean; /** Claude Code has to be updated first. Nobody is asked who is signed in then. */ old?: boolean; email: string | null; /** Claude turned a saved sign-in away. */ refused?: boolean; limits: { rows: { label: string; percent: number; resets: string | null }[] } | null; /** Whether Fable leads the first meeting. Null when their plan does not include it, or the meeting is over. */ fable?: { on: boolean } | null; accounts: { dir: string; email: string; active: boolean }[]; /** What to type, and where, when a button fails. */ by_hand: { place: string; install: string; /** No button can update it, so they type `update`. */ admin: boolean; update: string | null; signIn: string } };
+export type Account = { installed: boolean; /** Claude Code has to be updated first. Nobody is asked who is signed in then. */ old?: boolean; email: string | null; /** Claude turned a saved sign-in away. */ refused?: boolean; /** The address whose plan has no Claude Code in it. */ no_plan?: string; /** It looks like their employer's, and they have not said yet that it is fine. */ work?: boolean; limits: { rows: { label: string; percent: number; resets: string | null }[] } | null; /** Whether Fable leads the first meeting. Null when their plan does not include it, or the meeting is over. */ fable?: { on: boolean } | null; accounts: { dir: string; email: string; active: boolean }[]; /** What to type, and where, when a button fails. */ by_hand: { place: string; install: string; /** No button can update it, so they type `update`. */ admin: boolean; update: string | null; signIn: string } };
 
 /** Asked before anybody pays. The figure is from Anthropic's own page, 28 December 2026. It is also in README.md and site/index.html: change all three together. */
 const Price = () => <>The cheapest, Claude Pro, costs 20 dollars a month before tax. <a href="https://claude.com/pricing" target="_blank" rel="noreferrer" className="link">See the prices</a></>;
@@ -30,25 +31,74 @@ export function Command({ children }: { children: string }) {
   </>;
 }
 
+/** Claude's own page, opened in their browser. `another`: for one more account, and the one in use stays signed in. `typed`: once it is open, what to run by hand if it is not. */
+function useSignIn(place: string, another = false) {
+  const [typed, setTyped] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const start = async () => {
+    const { data, error } = await send<{ by_hand: string }>("/api/account", { signIn: true, another });
+    setProblem(error);
+    setTyped(data?.by_hand ?? null);
+  };
+  return { start, typed, waiting: <>
+    {problem && <p role="alert" className="text-sm font-medium text-problem">{problem}</p>}
+    {typed && (
+      <div className="space-y-3 text-sm text-quiet">
+        <p data-said>Claude&rsquo;s own page is open in your browser. Sign in there{another && " with the other account"}, and I continue by myself. If no page opened, run this in {place}:</p>
+        <Command>{typed}</Command>
+      </div>
+    )}
+  </> };
+}
+
+/** One more account beside the one in use, which stays signed in where it is. `children`: what stands before the button, in one line with it. */
+export function UseAnother({ place, onCheck, className, children }: { place: string; onCheck: () => Promise<unknown>; className?: string; children?: React.ReactNode }) {
+  const { start, typed, waiting } = useSignIn(place, true);
+  useEffect(() => (typed ? askWhileSeen(onCheck, 3_000) : undefined), [typed, onCheck]);
+  const words = typed ? "Open the page again" : "Use another account";
+  return (
+    <div className={cn("space-y-3", className)}>
+      {children ? <p className="text-pretty text-sm text-quiet">{children} <Press type="button" className="link finger:min-h-11" onClick={start}>{words}</Press></p> : <Button variant="secondary" onClick={start}>{words}</Button>}
+      {waiting}
+    </div>
+  );
+}
+
+/** Asked once before their CV goes there. */
+export function WorkAccount({ email, place, onCheck, onFine }: { email: string; place: string; onCheck: () => Promise<unknown>; onFine: (account: Account) => void }) {
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const fine = async () => {
+    setBusy(true);
+    const { data, error } = await send<Account>("/api/account", { fine: true });
+    setBusy(false);
+    setProblem(error);
+    if (data) onFine(data);
+  };
+  return (
+    <div className="space-y-4">
+      <p>You are signed in as <strong className="[overflow-wrap:anywhere]">{email}</strong>. Is that all right for your job search? Your CV and all that I write go through this account, and whoever looks after it at your work may be able to read them.</p>
+      <Button disabled={busy} onClick={fine}>Yes, use it</Button>
+      {problem && <p role="alert" className="text-sm font-medium text-problem">{problem}</p>}
+      <UseAnother place={place} onCheck={onCheck} />
+    </div>
+  );
+}
+
 /** The way back to Claude: getting Claude Code or a newer one, signing in when nobody is, or another of their accounts when they have one. */
 export function SwitchAccount() {
   const account = useAccount();
-  const way = account && (!account.installed ? "Install Claude Code" : account.old ? "Update Claude Code" : !account.email ? "Sign in" : account.accounts.some((entry) => !entry.active) && "Switch account");
+  const way = account && (!account.installed ? "Install Claude Code" : account.old ? "Update Claude Code" : account.no_plan ? "See what is missing" : !account.email ? "Sign in" : account.accounts.some((entry) => !entry.active) && "Switch account");
   return way && <Link href="/settings#claude" className={buttonVariants({ size: "sm", variant: "secondary" })}>{way}</Link>;
 }
 
 /** Install Claude Code, update it, or sign in to it. Each is one button, with a command to run by hand only when the button fails. */
 export function ClaudeSetup({ account, onCheck }: { account: Account; onCheck: () => Promise<unknown> }) {
   const [installing, setInstalling] = useState(false);
-  const [signingIn, setSigningIn] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const { start, typed, waiting } = useSignIn(account.by_hand.place);
   // They install it or sign in, here or by hand, and this goes on with nothing more to press. Each look starts Claude Code, so a page that nobody sees asks nothing.
   useEffect(() => askWhileSeen(onCheck, 3_000), [onCheck]);
-  const signIn = async () => {
-    const { error } = await send("/api/account", { signIn: true });
-    setProblem(error);
-    setSigningIn(!error);
-  };
   const install = async () => {
     setInstalling(true);
     setProblem(null);
@@ -80,18 +130,23 @@ export function ClaudeSetup({ account, onCheck }: { account: Account; onCheck: (
       )}
     </div>
   );
+  if (account.no_plan) return (
+    <div className="space-y-4">
+      <p><strong className="[overflow-wrap:anywhere]">{account.no_plan}</strong> has no plan that I can use. I think with Claude Code, which is not part of the free plan, nor of a plan that has ended. You pay Anthropic for it, and I cost nothing. <Price /></p>
+      <a href="https://claude.ai/upgrade" target="_blank" rel="noreferrer" className={buttonVariants()}>Choose a plan at Claude</a>
+      <p>Once you have one, sign in again, and I continue where I stopped.</p>
+      <Button variant="secondary" onClick={start}>{typed ? "Open the page again" : "Sign in again"}</Button>
+      {waiting}
+      <UseAnother place={account.by_hand.place} onCheck={onCheck}>Do you have a paid plan with another address?</UseAnother>
+    </div>
+  );
   return (
     <div className="space-y-4">
       <p>{active ? `${active.email} is signed out of Claude.` : account.refused ? "Claude no longer accepts the sign-in on this computer. Sign in again, and I continue where I stopped." : <>I read and write with Claude, the AI made by Anthropic, on your own plan. I cost nothing, but the plan has to be a paid one, which you pay to Anthropic. <Price /></>}</p>
-      <Button onClick={signIn}>{signingIn ? "Open the page again" : "Sign in"}</Button>
-      {account.refused && <p>If that does not help, look at the plan of this account. The free one does not include Claude Code. <Price /></p>}
-      {problem && <p role="alert" className="text-sm font-medium text-problem">{problem}</p>}
-      {signingIn && (
-        <div className="space-y-3 text-sm text-quiet">
-          <p data-said>Claude&rsquo;s own page is open in your browser. Sign in there, and I continue by myself. If no page opened, run this in {account.by_hand.place}:</p>
-          <Command>{account.by_hand.signIn}</Command>
-        </div>
-      )}
+      <Button onClick={start}>{typed ? "Open the page again" : "Sign in"}</Button>
+      {waiting}
+      {account.refused && <UseAnother place={account.by_hand.place} onCheck={onCheck}>If that does not help, look at the plan of this account. The free one does not include Claude Code. <Price />. With a paid plan on another address:</UseAnother>}
+      <p className="text-pretty text-sm text-quiet">If you have an Anthropic API key and no plan, run <code className="break-words">{account.by_hand.signIn} --console</code> in {account.by_hand.place} instead. Then you pay for each use.</p>
     </div>
   );
 }
@@ -164,6 +219,7 @@ export function Claude() {
           </ul>
         </div>
       )}
+      {account.email && <UseAnother place={account.by_hand.place} onCheck={ask} className="mt-6" />}
     </div>
   );
 }

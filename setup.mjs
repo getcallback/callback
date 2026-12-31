@@ -40,6 +40,9 @@ const PLAYWRIGHT = path.join(HERE, 'node_modules', 'playwright', 'cli.js');
 const COMPUTER = MAC ? 'Mac' : 'computer';
 /** GB, measured on a Mac: 1.2 with Google Chrome there, 1.6 without. */
 const NEEDS = 2;
+/** What install.sh asked for already, in its one question, such as `claude:yes start:no`. Nothing is asked twice. */
+const SAID = new Map((process.env.CALLBACK_SAID ?? '').trim().split(/\s+/).map((answer) => answer.split(':')));
+const REPORT = 'https://github.com/getcallback/callback/issues/new?template=bug.yml';
 
 const args = process.argv.slice(2);
 const has = (flag) => args.includes(flag);
@@ -70,15 +73,29 @@ function remember(facts) {
 }
 
 const stopped = () => `Stopped. To carry on later: ${AGAIN}`;
-/** Enter means yes. With nobody there to answer it means no, because every question is about something outside this folder. */
-function ask(question) {
-  if (has('--yes')) return Promise.resolve(true);
-  if (!process.stdin.isTTY) return Promise.resolve(false);
+/** What they type. Enter alone means yes. With nobody there to answer it is a no, because every question is about something outside this folder. */
+function typed(question) {
+  if (has('--yes')) return Promise.resolve('');
+  if (!process.stdin.isTTY) return Promise.resolve('no');
   const reader = createInterface({ input: process.stdin, output: process.stdout });
   return new Promise((resolve, reject) => {
     reader.on('SIGINT', () => { reader.close(); say(); reject(new Stop(stopped())); });
-    reader.question(`${question} [Y/n] `, (answer) => { reader.close(); resolve(!/^\s*n/i.test(answer)); });
+    reader.question(question, (answer) => { reader.close(); resolve(answer); });
   });
+}
+const ask = async (question) => !/^\s*n/i.test(await typed(`${question} [Y/n] `));
+
+/** Of these names, the ones they said yes to: before, in install.sh, or now. `answer` has the numbers of what they leave out, counted among what is still open, or a no to all. */
+export function agreed(names, answer, said = SAID) {
+  const open = names.filter((name) => !said.has(name));
+  const no = /n/i.test(answer) ? open : (answer.match(/\d+/g) ?? []).map((number) => open[number - 1]);
+  return names.filter((name) => said.get(name) === 'yes' || (open.includes(name) && !no.includes(name)));
+}
+/** One question for all of it, in the words of install.sh. `things`: a name and what it is. @returns the names they said yes to */
+async function askOnce(things) {
+  const open = things.filter(([name]) => !SAID.has(name));
+  const list = open.map(([, what], at) => `  ${at + 1}  ${what}\n`).join('');
+  return agreed(things.map(([name]) => name), open.length ? await typed(`May I add ${open.length > 1 ? 'these' : 'this'}?\n\n${list}\nPress ${WIN ? 'Enter' : 'Return'} for all of it. To leave something out, type its number first: `) : '');
 }
 
 /** What to do when nothing answers. A proxy that was saved at work does not answer at home, and who installs at work may not know that there is one. */
@@ -87,30 +104,35 @@ export function online(again, { HTTPS_PROXY, https_proxy: proxy = HTTPS_PROXY } 
   return `When your connection is back, run: ${again}${state.port ? '' : '\nOn the network of a company, first put the address of its proxy in HTTPS_PROXY.'}`;
 }
 
+/** The last lines of a log as anybody may read them: the name of their home folder is often their own, and a proxy can have a password in its address. */
+export const forReport = (printed, home = homedir()) => printed.replace(/\x1b\[[\d;?]*[A-Za-z]/g, '').split(/[\r\n]+/).filter((line) => line.trim()).slice(-12)
+  .map((line) => [home, encodeURI(home), JSON.stringify(home).slice(1, -1)].reduce((text, folder) => text.replaceAll(folder, '~'), line).replaceAll(path.basename(home), '~').replace(/\/\/[^/\s@]*@/g, '//').slice(0, 200));
+
 /** The one thing to do about a step that failed, from what the tools printed. */
-export function whatToDo(printed, again = has('--back') ? `${AGAIN} --back` : has('--update') || has('--updated') ? `${AGAIN} --update` : AGAIN, log = short(LOG)) {
+export function whatToDo(printed, again = has('--back') ? `${AGAIN} --back` : has('--update') || has('--updated') ? `${AGAIN} --update` : AGAIN) {
   if (/ENOSPC|no space left|out of diskspace|unable to write/i.test(printed)) return `The disk is full. Free up about 2 GB, then run: ${again}`;
   if (/connect E(?:ACCES|PERM)\b|FetchError[^]*\bE(?:ACCES|PERM)\b/.test(printed)) return `A firewall or a virus scanner on this computer does not let Node.js reach the internet. Allow that, then run: ${again}`;
   if (WIN && /EACCES|EPERM|EBUSY|permission denied/i.test(printed)) return `Windows would not let me change a file, because another program has it open. Close Callback and any editor that has this folder open, then run: ${again}`;
   if (/EACCES|EPERM|permission denied/i.test(printed)) return `Something in this folder belongs to another user, often after using sudo. Make it yours with: sudo chown -R $(whoami) ${short(HERE)}   Then run: ${again}`;
   if (/\b407\b[^\n]*Proxy|Proxy Authentication/i.test(printed)) return `The proxy of your company asks for a name and a password, and I have none. Ask whoever looks after this computer for a proxy without them, put its address in HTTPS_PROXY, then run: ${again}`;
   if (/ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ERR_SOCKET_TIMEOUT|could not resolve host/i.test(printed)) return `I lost the internet connection. ${online(again)}`;
-  return `Run it once more: ${again}\nIf it stops here again, the reason is at the end of ${log}. Open an issue with those lines and we will fix it.`;
+  const lines = forReport(printed);
+  return `Run it once more: ${again}\nIf it stops here again, tell us at ${REPORT}${lines.length ? `\nand paste the lines below. They say why. Look through them first, because everybody can read a report.\n\n  ${lines.join('\n  ')}` : ''}`;
 }
 
 /** What runs now. It can be two: the browser comes while the app is built. */
 const working = new Set();
 let cut = false;
 const endSteps = () => { cut = true; for (const child of working) child.kill('SIGKILL'); };
-/** Everything it prints goes to the log, and what it printed last comes back: as the answer, or as the message of the error. `apart`: into the log in one piece at the end, because something else writes there meanwhile. */
-function run(command, argv, { more = {}, apart = false } = {}) {
+/** Everything it prints goes to the log, and what it printed last comes back: as the answer, or as the message of the error. `apart`: into the log in one piece at the end, because something else writes there meanwhile. `heard` gets each piece at once. */
+function run(command, argv, { more = {}, apart = false, heard = () => {} } = {}) {
   let printed = `\n[${new Date().toISOString()}] ${command} ${argv.join(' ')}\n`;
   if (!apart) toLog(printed);
   return new Promise((resolve, reject) => {
     const child = spawn(command, argv, { cwd: HERE, env: { ...env, ...more }, stdio: ['ignore', 'pipe', 'pipe'] });
     working.add(child);
     for (const stream of [child.stdout, child.stderr]) {
-      stream.on('data', (chunk) => { if (!apart) toLog(chunk); printed = (printed + chunk).slice(-20_000); });
+      stream.on('data', (chunk) => { if (!apart) toLog(chunk); heard(String(chunk)); printed = (printed + chunk).slice(-20_000); });
     }
     const finish = (failed) => {
       working.delete(child);
@@ -122,11 +144,23 @@ function run(command, argv, { more = {}, apart = false } = {}) {
   });
 }
 
-/** One long job behind one line that counts the seconds. */
-async function show([doing, done], about, job) {
+/** How far npm is, from how much bigger its own folder is by now. Nothing new there means that nothing has to come. */
+function npmBrings(total) {
+  const size = () => readdirSync(env.npm_config_cache, { recursive: true, withFileTypes: true }).reduce((sum, file) => sum + (file.isFile() ? statSync(path.join(file.parentPath, file.name), { throwIfNoEntry: false })?.size ?? 0 : 0), 0);
+  let far = `about ${total} MB`;
+  let before = 0;
+  try { before = size(); } catch { /* the folder is not there yet */ }
+  return () => {
+    try { const got = Math.round((size() - before) / 1e6); if (got > 0) far = `${Math.min(got, total)} of about ${total} MB`; } catch { /* a folder in it went while I looked */ }
+    return far;
+  };
+}
+
+/** One long job behind one line that counts the seconds. `far`: how far it is, in words. */
+async function show([doing, done], about, job, far = () => about) {
   const started = Date.now();
   const took = () => `${Math.round((Date.now() - started) / 1000)}s`;
-  const draw = () => process.stdout.write(`\r\x1b[K    ${doing}, ${about}  ${took()}`);
+  const draw = () => process.stdout.write(`\r\x1b[K    ${doing}, ${far()}  ${took()}`);
   const ticking = process.stdout.isTTY ? setInterval(draw, 1000) : null;
   if (ticking) draw(); else say(`    ${doing}, ${about}`);
   const end = (line) => { clearInterval(ticking); if (ticking) process.stdout.write('\r\x1b[K'); say(line); };
@@ -139,7 +173,7 @@ async function show([doing, done], about, job) {
     throw new Stop(cut ? stopped() : whatToDo(err.message));
   }
 }
-const step = (words, about, command, argv) => show(words, about, run(command, argv));
+const step = (words, about, command, argv, far) => show(words, about, run(command, argv), far);
 
 function service(...argv) {
   const { status, stdout, stderr } = spawnSync(process.execPath, [SERVICE, ...argv], { cwd: HERE, env, encoding: 'utf8' });
@@ -234,32 +268,43 @@ async function choosePort() {
   return port;
 }
 
-/** What is left to do about Claude, or null. Signing in is the app's: on a Mac, Claude Code's own sign-in crashes on the terminal that a piped installer has. */
-async function getClaude() {
+/**
+ * Claude Code on this computer. `thing`: what the one question has to ask about it, if anything. `get`: does it after a yes, and says what is left to do, or null.
+ * Signing in is the app's: on a Mac, Claude Code's own sign-in crashes on the terminal that a piped installer has.
+ */
+async function lookAtClaude() {
   const { byHand, claudeEnv, INSTALL_CLAUDE, tooOld, updateClaude } = await import('./agent/account.mjs');
   const claude = (...argv) => spawnSync('claude', argv, { env: claudeEnv(env), encoding: 'utf8' });
   const signedIn = () => { try { return JSON.parse(claude('auth', 'status', '--json').stdout).loggedIn === true; } catch { return false; } };
+  const last = async () => (signedIn() ? null : `One thing is left: sign in to Claude. Callback has a button for that${existsSync(path.join(await personalFolder(), 'cv.md')) ? ' in Settings' : ' on its first page'}.`);
 
   // It looks beyond PATH too: see claudeFolders(). A copy missed here would be replaced for nothing.
   const { status, error, stdout } = claude('--version');
   if (status !== 0) {
-    if (dry) return 'Would ask to install Claude Code, which Callback does its thinking with.';
-    say(`Callback does its thinking with Claude Code, which ${error?.code === 'ENOENT' ? `I cannot find on this ${COMPUTER}` : `is on this ${COMPUTER} but does not start`}.`);
-    if (!await ask(`May I run Anthropic's own installer, from claude.ai? It puts Claude Code in ${WIN ? '.local, in your user folder' : '~/.local'}, and may replace another copy that was installed with npm.`)) return 'Callback needs Claude Code to read and write. It can install it for you when you open it.';
-    // Without it the rest still works, and the app has a button that tries again.
-    if (!await step(['Installing Claude Code', 'Installed Claude Code'], 'about a minute', ...INSTALL_CLAUDE).then(() => true, () => false)) return "I could not install Claude Code. Callback can try again when you open it.";
-  } else if (tooOld(stdout)) {
-    const [, folders] = Object.entries(claudeEnv(env)).find(([name]) => name.toUpperCase() === 'PATH');
-    const bin = folders.split(path.delimiter).map((folder) => path.join(folder, WIN ? 'claude.exe' : 'claude')).find((file) => existsSync(file));
-    const { admin, update } = byHand(bin);
-    if (admin) return `Callback cannot read or write until you update Claude Code, which is too old for the models it uses. It takes an administrator. Run: ${update}`;
-    if (dry) return 'Would ask to update Claude Code, which is too old for the models Callback uses.';
-    say(`Callback does its thinking with Claude Code, and the one on this ${COMPUTER} is too old for the models it uses.`);
-    if (!await ask(`May I update it? This runs: ${update}`)) return 'Callback cannot read or write until Claude Code is updated. It has a button for that when you open it.';
-    const updated = await step(['Updating Claude Code', 'Updated Claude Code'], 'about a minute', ...updateClaude(bin)).then(() => !tooOld(claude('--version').stdout), () => false);
-    if (!updated) return `I could not get a Claude Code that is new enough. Callback can try again when you open it, or you run: ${update}`;
+    if (dry) return { get: () => 'Would ask to install Claude Code, which Callback does its thinking with.' };
+    return {
+      thing: ['claude', `Claude Code, about 340 MB, from Anthropic. I think with it${error?.code === 'ENOENT' ? '' : ', and the one that is here does not start'}. It may replace a copy that npm installed.`],
+      async get(yes) {
+        if (!yes) return 'Callback needs Claude Code to read and write. It can install it for you when you open it.';
+        // Without it the rest still works, and the app has a button that tries again.
+        return await step(['Installing Claude Code', 'Installed Claude Code'], 'about 340 MB', ...INSTALL_CLAUDE).then(() => true, () => false) ? last() : 'I could not install Claude Code. Callback can try again when you open it.';
+      },
+    };
   }
-  return signedIn() ? null : `One thing is left: sign in to Claude. Callback has a button for that${existsSync(path.join(await personalFolder(), 'cv.md')) ? ' in Settings' : ' on its first page'}.`;
+  if (!tooOld(stdout)) return { get: last };
+  const [, folders] = Object.entries(claudeEnv(env)).find(([name]) => name.toUpperCase() === 'PATH');
+  const bin = folders.split(path.delimiter).map((folder) => path.join(folder, WIN ? 'claude.exe' : 'claude')).find((file) => existsSync(file));
+  const { admin, update } = byHand(bin);
+  if (admin) return { get: () => `Callback cannot read or write until you update Claude Code, which is too old for the models it uses. It takes an administrator. Run: ${update}` };
+  if (dry) return { get: () => 'Would ask to update Claude Code, which is too old for the models Callback uses.' };
+  return {
+    thing: ['newer-claude', `A newer Claude Code. The one that is here is too old for the models I use. This runs: ${update}`],
+    async get(yes) {
+      if (!yes) return 'Callback cannot read or write until Claude Code is updated. It has a button for that when you open it.';
+      const updated = await step(['Updating Claude Code', 'Updated Claude Code'], 'about 340 MB', ...updateClaude(bin)).then(() => !tooOld(claude('--version').stdout), () => false);
+      return updated ? last() : `I could not get a Claude Code that is new enough. Callback can try again when you open it, or you run: ${update}`;
+    },
+  };
 }
 
 /** Google Chrome fills in the forms, where it is. Then the smaller part of Chromium that draws the PDFs is enough, and 200 MB less to download. */
@@ -268,9 +313,9 @@ export const browserParts = (chrome = hasChrome()) => ['install', ...(chrome ? [
 export const browserLine = (node = process.execPath, windows = WIN, apt = existsSync('/usr/bin/apt-get')) => `${windows && short(node).startsWith('"') ? '& ' : ''}${short(node)} ${short(PLAYWRIGHT)} install ${apt ? '--with-deps ' : ''}chromium`;
 
 const DRAWS = ['--input-type=module', '-e', "import { chromium } from 'playwright'; await (await chromium.launch()).close();"];
-/** A download that breaks off is tried once more. */
-async function getBrowser() {
-  const get = () => run(process.execPath, [PLAYWRIGHT, ...browserParts()], { apart: true });
+/** A download that breaks off is tried once more. `heard` gets what Playwright says of how far it is. */
+async function getBrowser(heard) {
+  const get = () => run(process.execPath, [PLAYWRIGHT, ...browserParts()], { apart: true, heard });
   await get().catch((err) => { if (cut) throw err; return get(); });
   return run(process.execPath, DRAWS, { apart: true });
 }
@@ -486,6 +531,8 @@ function open(address, app) {
   spawn(command, argv, { stdio: 'ignore', detached: true, windowsHide: true, env: { ...env } }).on('error', () => {}).unref(); // the address is on screen too
 }
 
+const logged = (file) => { try { return readFileSync(file, 'utf8'); } catch { return ''; } }; // it wrote nothing
+
 async function install() {
   const mine = await personalFolder();
   if (!existsSync(mine)) throw new Stop(`Your files belong in ${short(mine)}, and that folder is not there. If it is on another disk, connect that. Otherwise make the folder, or set CALLBACK_ROOT to the right one. Then run: ${AGAIN}`);
@@ -524,8 +571,7 @@ async function install() {
   const room = (bavail * bsize) / 1e9;
   // Asked and not refused: a Mac makes room by itself for more than it says.
   if (first && room < NEEDS && process.stdin.isTTY && !await ask(`This ${COMPUTER} has ${room.toFixed(1)} GB free, and Callback needs about ${NEEDS}. Go on all the same?`)) throw new Stop(`Stopped. When there is more room, run: ${AGAIN}`);
-  const claudeNote = await getClaude();
-  if (claudeNote) notes.push(claudeNote);
+  const claude = await lookAtClaude();
 
   let login = atLogin();
   const leave = dry && login === 'ours'; // a dry run leaves the service as it is, and its port with it
@@ -534,28 +580,30 @@ async function install() {
   const app = appFile;
   let wantsApp = Boolean(app && state.app);
   if (app && !wantsApp && existsSync(app)) notes.push(`${short(app)} belongs to another copy of Callback, so I left it as it is.`);
-  if (!has('--updated') || !state.port) { // pasted again after a first install that stopped, the same line counts as an update
-    const canStart = login === 'none';
-    const canBeApp = app && !wantsApp && !existsSync(app);
-    const question = canBeApp ? `Make Callback an app on this ${COMPUTER}${canStart ? ', ready whenever you log in' : ''}?` : 'Start Callback by itself when you log in?';
-    if ((canStart || canBeApp) && await ask(question)) {
-      if (canStart) login = 'ours';
-      if (canBeApp) wantsApp = true;
-    }
-  }
+  const asks = !has('--updated') || !state.port; // pasted again after a first install that stopped, the same line counts as an update
+  const yes = await askOnce([
+    claude.thing,
+    asks && app && !wantsApp && !existsSync(app) && ['app', 'Callback beside your other apps, in a window of its own.'],
+    asks && login === 'none' && ['start', 'Callback starts when you log in. Without this, you start it by hand.'],
+  ].filter(Boolean));
+  if (yes.includes('app')) wantsApp = true;
+  if (yes.includes('start')) login = 'ours';
+  const claudeNote = await claude.get(yes.includes(claude.thing?.[0]));
+  if (claudeNote) notes.unshift(claudeNote);
 
   if (state.before) env.PLAYWRIGHT_SKIP_BROWSER_GC = '1'; // the version before may need its own browser again
   if (!dry) await endWork();
   if (WIN) await stopRunning(); // it has files open, and Windows moves none of those
   setAside(state.before ? PARTS : PARTS.slice(0, 1)); // the same version keeps its build
-  await show(['Getting the parts Callback is built from', 'Got the parts'], first ? 'about 30 MB' : 'a few seconds', run(...npmCommand('ci', '--no-audit', '--no-fund'), { more: { PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1' } }));
+  await show(['Getting the parts', 'Got the parts'], first ? 'about 30 MB' : 'a few seconds', run(...npmCommand('ci', '--no-audit', '--no-fund'), { more: { PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1' } }), first ? npmBrings(30) : undefined);
   // It comes while the app is built: one mostly waits for the internet, and the other for the computer.
-  const browser = dry ? null : getBrowser();
+  let part = `about ${hasChrome() ? 120 : 330} MB`;
+  const browser = dry ? null : getBrowser((text) => { const [far, size] = text.match(/\d+% of ([\d.]+) MiB(?![^]*\d+% of)/) ?? []; if (far) part = `${far.split(' ')[0]} of ${Math.round(size * 1.048576)} MB`; });
   browser?.catch(() => {}); // looked at below
-  await step(['Getting the rest and building the app', 'Built the app'], first ? 'about 120 MB' : 'about a minute', process.execPath, [SERVICE, 'prepare']).catch((err) => { endSteps(); throw err; });
+  await step(['Getting the rest and building the app', 'Built the app'], first ? 'about 120 MB' : 'about a minute', process.execPath, [SERVICE, 'prepare'], first ? npmBrings(120) : undefined).catch((err) => { endSteps(); throw err; });
   let draws = false;
   if (dry) say('  Would download the Chromium browser that draws PDFs, unless it is there already');
-  else await show(['Getting ready to make PDFs', 'It can make a PDF'], first ? `about ${hasChrome() ? 120 : 330} MB` : 'a few seconds', browser).catch(getLibraries).then(() => { draws = true; }, (err) => {
+  else await show(['Getting the Chromium browser, which draws your PDFs', 'It can make a PDF'], first ? part : 'a few seconds', browser, first ? () => part : undefined).catch(getLibraries).then(() => { draws = true; }, (err) => {
     if (cut) throw err;
     notes.push(`Callback cannot make PDFs yet, because the browser that draws them is not here or does not start. When you are online, run: ${browserLine()}`);
   });
@@ -586,7 +634,7 @@ async function install() {
 
   const address = `http://127.0.0.1:${port}`; // not localhost, where another program could answer on the other kind of address
   for (let tries = 0; !leave && await whoAnswers(address, HERE) !== 'ours'; tries++) {
-    if (cut || tries === 60) throw new Stop(cut ? 'Stopped.' : `Callback is built but it did not start. ${whatToDo('', undefined, short(login === 'ours' && !dry ? path.join(mine, 'data', 'web-service.log') : path.join(OURS, 'server.log')))}`);
+    if (cut || tries === 60) throw new Stop(cut ? 'Stopped.' : `Callback is built but it did not start. ${whatToDo(logged(login === 'ours' && !dry ? path.join(mine, 'data', 'web-service.log') : path.join(OURS, 'server.log')))}`);
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
   const broken = leave ? [] : await failing(state.worked ?? [], mine);
@@ -620,7 +668,7 @@ async function install() {
 
   say(`\nCallback is open: ${address}`);
   if (!existsSync(path.join(mine, 'cv.md'))) say('It starts with your CV, so have that ready. No CV is fine too.');
-  if (wantsApp) say(`From now on, open it like any other app. It is in ${MAC ? 'the Applications folder of your user folder' : WIN ? 'the Start menu' : 'your list of apps'}.`);
+  if (wantsApp) say(`From now on, open it like any other app. It is in ${MAC ? 'the Applications folder of your user folder. To keep it in the Dock, press its picture there with the right button, then Options and Keep in Dock' : WIN ? 'the Start menu' : 'your list of apps'}.`);
   else if (login !== 'ours') say(`After a restart, open it again with: ${AGAIN}`);
   for (const note of notes) say(`\n${note}`);
 }
@@ -725,7 +773,7 @@ async function main() {
     process.exitCode = spawnSync(process.execPath, [SELF, ...args], { stdio: 'inherit' }).status ?? 1;
     return;
   }
-  say(state.port ? `\nChecking Callback in ${short(HERE)}\n` : `\nSetting up Callback in ${short(HERE)}. It downloads about ${hasChrome() ? 270 : 480} MB and takes a few minutes, longer on a slow connection. The Chromium browser goes into the folder Playwright shares between programs.\n`);
+  say(state.port ? `\nChecking Callback in ${short(HERE)}\n` : `\nSetting up Callback. It takes a few minutes, longer on a slow connection.\n`);
   remember({ by: process.pid });
   await install().catch((err) => {
     putBack();
@@ -737,7 +785,10 @@ async function main() {
 if (isMainModule(import.meta.url)) {
   main().catch((err) => {
     if (err instanceof Stop) console.error(`\n${err.message}`);
-    else console.error(err, /^(?:ENOSPC|EACCES|EPERM|EBUSY)$/.test(err.code) ? `\n\n${whatToDo(err.code)}` : '');
+    else {
+      toLog(`\n${err.stack}\n`);
+      console.error(`\nSomething went wrong that I did not expect. ${whatToDo(`${err.stack}`)}`);
+    }
     process.exitCode = 1;
   });
 }

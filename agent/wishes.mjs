@@ -67,12 +67,13 @@ export function newSkips(portals, names, root) {
 }
 /** The words to skip that would hide a job of one of these names, such as "Junior". @param {string[]} names */
 export const skippedOver = (portals, names) => (portals.title_filter?.negative ?? []).filter((word) => !names.every(buildTitleFilter({ negative: [word] })));
-/** What my search passed over for its title since that day, read once until the next search: the file holds every post I ever met. Read on an earlier day, it holds more. */
-const passedOver = (root, since) => readShared(path.join(root, 'data', 'scan-history.tsv'), (file) => {
+/** What my search passed over for its title or its place since that day, read once until the next search: the file holds every post I ever met. Read on an earlier day, it holds more. */
+export const passedOver = (root, since) => readShared(path.join(root, 'data', 'scan-history.tsv'), (file) => {
   const posts = [];
   forEachScanHistoryLine(file, (line) => {
     const cell = (name) => scanHistoryCell(line, name);
-    if (cell('first_seen') >= since && cell('status') === 'skipped_title') posts.push({ day: cell('first_seen'), title: cell('title'), company: cell('company'), place: cell('location') });
+    const why = cell('status');
+    if (cell('first_seen') >= since && /^skipped_(?:title|location)$/.test(why)) posts.push({ why, day: cell('first_seen'), title: cell('title'), company: cell('company'), place: cell('location'), ...(why === 'skipped_location' && { url: cell('url'), workMode: cell('work_mode') }) });
   });
   return posts;
 });
@@ -86,7 +87,7 @@ export function missedTitle(portals, root, since, not = []) {
   const [posts, negative] = [passedOver(root, since), portals.title_filter?.negative ?? []];
   const asked = JSON.stringify([words, places, negative, since]);
   if (counted.posts === posts && counted.asked === asked) return counted.answer;
-  const passed = new Map(posts.filter(({ day, place: where }) => day >= since && places.some((place) => says(where, place))).map(({ company, title }) => [lower(`${company} ${title}`), title]));
+  const passed = new Map(posts.filter(({ why, day, place: where }) => why === 'skipped_title' && day >= since && places.some((place) => says(where, place))).map(({ company, title }) => [lower(`${company} ${title}`), title]));
   const answer = words.map((word) => {
     const found = [...passed.values()].filter(buildTitleFilter({ positive: [word], negative })).sort((a, b) => a.length - b.length);
     return { word, name: word.includes(' + ') ? found[0] : shown(word), posts: found.length }; // "Ingenier + Datos" is no title, and "Ingeniera de Datos" is

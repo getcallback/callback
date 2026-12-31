@@ -7,6 +7,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { whoIn } from '../../agent/account.mjs';
 import { askClaude, BUSY, inParallel, MISSING, OLD, OUT, SIGNED_OUT } from '../../agent/claude.mjs';
 import { jobId, loadReads, saveRead } from '../../agent/job-reads.mjs';
 import { morning } from '../../agent/morning.mjs';
@@ -132,6 +133,13 @@ test('a sign-in that Claude refuses is known as refused until a call goes throug
   assert.deepEqual(await after(root), ['answered', false, false]);
   assert.deepEqual(await after(folder(t, 0, NOT_IN).root), [SIGNED_OUT, false, false], 'when nobody is signed in, Claude Code says so itself');
 
+  // The words of Claude Code 2.1 for a free plan, and for one that has ended.
+  for (const said of ["Claude Code isn't included in your plan · Upgrade to Pro to keep going: https://claude.ai/upgrade", "Claude Code can't use your Claude subscription, usually because your plan has ended"]) {
+    const { root: free } = folder(t, 0, JSON.stringify({ is_error: true, result: said }), true);
+    assert.deepEqual(await after(free), [SIGNED_OUT, true, false]);
+    assert.equal(JSON.parse(readFileSync(path.join(free, 'data', 'claude-refused.json'), 'utf8')).no_plan, true);
+  }
+
   // They sign in again from Terminal. That sign-in ends at another time, so nobody has to wait for a call to see it.
   const { root: again } = folder(t, 0, refusal, true);
   const status = (text) => writeFileSync(path.join(again, 'bin', 'claude'), readFileSync(path.join(again, 'bin', 'claude'), 'utf8').replace(/\{"loggedIn".*?\}/, text), { mode: 0o755 });
@@ -145,6 +153,13 @@ test('a sign-in that Claude refuses is known as refused until a call goes throug
   assert.equal(await seen(), 'false');
   status('{"loggedIn": true, "loginExpiresAt": "2027-01-24T09:00:00.000Z"}');
   assert.equal(await seen(), 'true');
+});
+
+test('an account of a team, or with an address of a company, looks like one of their work', () => {
+  const work = (email, subscriptionType = 'pro') => whoIn({ loggedIn: true, email, subscriptionType }).work;
+  assert.deepEqual([work('ira@gmail.com', 'team'), work('ira@gmail.com', 'enterprise'), work('ira@quillstack.example')], [true, true, true]);
+  assert.deepEqual([work('ira@gmail.com'), work('ira@icloud.com', null), work('ira@students.kitebird.ac.in'), work('ira@kitebird.edu'), work(undefined)], [false, false, false, false, false]);
+  assert.equal(whoIn({ loggedIn: false, email: 'ira@gmail.com' }), null);
 });
 
 test('when every call fails, a look stops after a few in a row, says so, and blames none of the posts', windows, async (t) => {

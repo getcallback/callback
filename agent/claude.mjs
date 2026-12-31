@@ -23,6 +23,8 @@ const LIMIT_RE = /(?:hit|reached) your .{0,40}limit|(?:usage|hour|weekly|session
 const REFUSED_RE = /usage policy|safeguards flagged|can't help with this|content filtering|unable to respond to this request/i;
 const OLD_RE = /Claude Code [\d.]+ (?:does not support this model|or later is required)|older than the minimum version|claude_code_version_too_old/i; // code.claude.com/docs/en/errors
 const BEHIND_RE = /issue with the selected model|\bmodel '[^']*' not found|is not available with the .{0,30}plan|requires usage credits|unknown option '--/i; // the same page, and what the program says of an option it no longer has
+/** What Claude Code says when the plan they signed in with has no Claude Code in it: the free one, and one that has ended. */
+const NO_PLAN_RE = /Claude Code isn['’]t included in your plan|can['’]t use your Claude subscription/i;
 const MODEL_RE = /\b(Opus|Sonnet)(?: weekly)? limit/; // a limit for one model names it, and the other models go on
 const RESET_RE = /(?:resets?|until)\s+(?:at\s+)?([^·\n.(]+)/i; // without the "(Europe/Paris)" after it: it is this computer's own time
 
@@ -137,6 +139,7 @@ function claudeProblem(text, prose = false) {
   if (refused) return Object.assign(new Error("Claude's own safety checks stopped this one, and asking again will not change that.", { cause }), { refused, final: true });
   if (prose) return new Error('Claude did not answer in the way I asked. Try again.', { cause });
   if (OLD_RE.test(text)) return away('old', cause); // first, because a version can hold a number such as 401
+  if (NO_PLAN_RE.test(text)) return Object.assign(away('signedOut', cause), { noPlan: true }); // the page where they sign in says what plan it takes
   if (BEHIND_RE.test(text)) return away('behind', cause); // it can tell them to log in again
   if (/log ?in|logged out|oauth|authenticat|401|subscription access|access has not been granted/i.test(text)) return away('signedOut', cause);
   if (/overloaded|529|high load|rate.?limit|temporarily/i.test(text)) return away('busy', cause);
@@ -214,7 +217,7 @@ async function askUntilRight({ task, fable, system, systemFile, prompt, schema, 
       Object.defineProperties(problem, { fix: { value: wrong }, answer: { value: answer } }); // not enumerable, so that no log prints a draft of their CV
     } catch (err) {
       ended = endOf(err);
-      if (log && err.signedOut) await setRefused();
+      if (log && err.signedOut) await setRefused(undefined, err.noPlan);
       if (log && err.old && !fable) await setOld();
       if (fable) throw err; // Opus answers sooner than a second try
       if ((claudeIsAway(err) && !err.busy) || err.refused || err.theirs || (err.slow && problem?.slow)) throw err; // slow once can be a laptop that slept

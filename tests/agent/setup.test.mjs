@@ -9,7 +9,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { nodeFloor } from '../../engine/lib/node-floor.mjs';
-import { browserLine, browserParts, online, taken, whatToDo, withPort } from '../../setup.mjs';
+import { agreed, browserLine, browserParts, forReport, online, taken, whatToDo, withPort } from '../../setup.mjs';
 import { hasChrome } from '../../engine/lib/computer.mjs';
 import { launchdPlist } from '../../agent/morning.mjs';
 import { addWork, listWork, pauseWork } from '../../agent/work.mjs';
@@ -22,17 +22,27 @@ const ZOE = "Zoë's old Mac";
 const inSh = (file) => file.replaceAll("'", "'\\''");
 
 test('a failed step names the one thing to do', () => {
-  assert.match(whatToDo('npm error code ENOSPC', 'again', 'log'), /disk is full/);
-  assert.match(whatToDo('npm error EACCES: permission denied', 'again', 'log'), process.platform === 'win32' ? /Close Callback and any editor/ : /chown/);
-  assert.match(whatToDo('npm error code ENOTFOUND', 'again', 'log'), /internet connection/);
-  assert.match(whatToDo('npm error code EHOSTUNREACH', 'again', 'log'), /internet connection/);
-  assert.match(whatToDo('npm error code EACCES\nnpm error FetchError: request to https://registry.npmjs.org/yaml failed, reason: connect EACCES 192.0.2.1:443', 'again', 'log'), /firewall/, 'no file is closed to them, the way out is');
-  assert.match(whatToDo('npm error 407 Proxy Authentication Required', 'again', 'log'), /asks for a name and a password/);
+  assert.match(whatToDo('npm error code ENOSPC', 'again'), /disk is full/);
+  assert.match(whatToDo('npm error EACCES: permission denied', 'again'), process.platform === 'win32' ? /Close Callback and any editor/ : /chown/);
+  assert.match(whatToDo('npm error code ENOTFOUND', 'again'), /internet connection/);
+  assert.match(whatToDo('npm error code EHOSTUNREACH', 'again'), /internet connection/);
+  assert.match(whatToDo('npm error code EACCES\nnpm error FetchError: request to https://registry.npmjs.org/yaml failed, reason: connect EACCES 192.0.2.1:443', 'again'), /firewall/, 'no file is closed to them, the way out is');
+  assert.match(whatToDo('npm error 407 Proxy Authentication Required', 'again'), /asks for a name and a password/);
   assert.match(online('again', { HTTPS_PROXY: 'http://tara:secret@proxy.example.com:8080' }, false), /through the proxy http:\/\/proxy\.example\.com:8080\. When that answers again, run: again\nIf you need no proxy here, run: HTTPS_PROXY= again$/);
   assert.match(online('again', { HTTPS_PROXY: 'http://proxy.example.com:8080' }, true), /run: \$env:NO_PROXY = '\*'; again$/);
-  const unknown = whatToDo('Type error: nope', 'again', 'the log');
-  assert.match(unknown, /again/);
-  assert.match(unknown, /the log/);
+  assert.match(whatToDo('Type error: nope', 'again'), /^Run it once more: again\nIf it stops here again, tell us at https:\/\/github\.com\/getcallback\/callback\/issues\/new\?template=bug\.yml\nand paste [^]*\n\n {2}Type error: nope$/);
+});
+
+test('the lines for a report have the last of the log, without the name of their folder or the password of a proxy', () => {
+  const log = `${Array.from({ length: 40 }, (_, at) => `line ${at}`).join('\n')}\n\x1b[31mnpm error path /Users/zoe quill/callback/web\x1b[0m\n\nnpm error file:///Users/zoe%20quill/x as zoe quill\nnpm error http://tara:secret@proxy.example.com:8080\n`;
+  const lines = forReport(log, '/Users/zoe quill');
+  assert.deepEqual([lines.length, ...lines.slice(-3)], [12, 'npm error path ~/callback/web', 'npm error file://~/x as ~', 'npm error http://proxy.example.com:8080']);
+});
+
+test('one answer to the one question: all, none, or all but the numbers they type', () => {
+  const [names, none] = [['claude', 'app', 'start'], new Map()];
+  assert.deepEqual([agreed(names, '', none), agreed(names, 'no', none), agreed(names, '1, 3', none), agreed(names, '13', none)], [names, [], ['app'], names]);
+  assert.deepEqual(agreed(names, '1', new Map([['claude', 'no'], ['start', 'yes']])), ['start'], 'what install.sh asked is not on the list, so the first number is the app');
 });
 
 test('the line that repairs the browser downloads it too, and is one that the terminal takes', () => {
@@ -207,6 +217,47 @@ test('a new Mac, where /usr/bin/git only opens a dialog of Apple, is asked for t
   const { stdout, stderr } = spawnSync('sh', [path.join(home, 'install.sh'), '--yes'], { cwd: home, env: { HOME: home, PATH: `${bin}:/usr/bin:/bin` }, encoding: 'utf8', timeout: 30_000 });
   assert.match(stdout, /^Press Install in the window that just opened\..*\nGetting Callback into ~\/callback, about 25 MB\n$/);
   assert.match(stderr, /I could not download Callback/, 'the git in this test reaches nothing');
+});
+
+/** A new Mac without Apple's tools, whose window is closed at once. They come when it is opened for the time `comes`. */
+function closedWindow(t, comes) {
+  const home = mkdtempSync(path.join(tmpdir(), 'callback-install-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const [bin, tools, opened] = ['bin', 'tools', 'opened'].map((name) => path.join(home, name));
+  mkdirSync(bin);
+  const does = { uname: '[ "$1" = -m ] && echo arm64 || echo Darwin', sleep: 'exit 0', pgrep: 'exit 1', git: 'exit 1', node: 'exit 1', curl: 'exit 1',
+    'xcode-select': `case $1 in --install) echo x >> '${opened}'; [ $(wc -l < '${opened}') -lt ${comes} ] || { mkdir -p '${tools}/usr/bin'; cp '${bin}/git' '${tools}/usr/bin/git'; } ;; *) [ -d '${tools}' ] && echo '${tools}' ;; esac` };
+  for (const [name, what] of Object.entries(does)) writeFileSync(path.join(bin, name), `#!/bin/sh\n${what}\n`, { mode: 0o755 });
+  copyFileSync(path.join(ROOT, 'install.sh'), path.join(home, 'install.sh'));
+  return { home, times: () => (existsSync(opened) ? readFileSync(opened, 'utf8').trim().split('\n').length : 0), how: { cwd: home, env: { HOME: home, PATH: `${bin}:/usr/bin:/bin` }, encoding: 'utf8', timeout: 60_000 } };
+}
+
+test('a closed window of Apple does not keep the install waiting for ever', { skip: process.platform === 'win32' }, (t) => {
+  const { times, how } = closedWindow(t, 99);
+  const { status, stdout, stderr } = spawnSync('sh', ['install.sh', '--yes'], { ...how, detached: true }); // apart, so that no terminal is there
+  assert.deepEqual([status, times()], [1, 1], stderr);
+  assert.match(stdout, /^Press Install in the window that just opened\..*\nApple's window is closed, and its tools are not here yet\..*\n$/);
+  assert.match(stderr, /^\nApple's tools did not come, so I stopped\. Nothing is installed yet\. Get them with: xcode-select --install\n.*run the same line again\.\n$/);
+});
+
+test('on a new Mac one question names all that is missing, and Return opens a closed window of Apple again', { skip: process.platform !== 'darwin' && 'script takes other flags there' }, async (t) => {
+  const { home, times, how } = closedWindow(t, 2);
+  mkdirSync(path.join(home, 'Library', 'LaunchAgents'), { recursive: true });
+  writeFileSync(path.join(home, 'Library', 'LaunchAgents', 'app.callback.web.plist'), ''); // it starts at login already
+  const installing = spawn('sh', ['-c', 'cat | script -q /dev/null sh install.sh'], how); // `script` gives it a terminal, and takes no socket
+  let stdout = '';
+  let answered = 0;
+  installing.stdout.on('data', (text) => {
+    stdout += text;
+    if (answered < (stdout.match(/type its number first: |I open it again\./g) ?? []).length) { answered += 1; installing.stdin.write('\n'); }
+    if (/I could not download Callback|so I stopped/.test(stdout)) installing.stdin.end();
+  });
+  await once(installing, 'close');
+  assert.match(stdout, /1 {2}Apple's command line tools[^]*2 {2}Node\.js, about 30 MB[^]*Callback beside your other apps/);
+  assert.doesNotMatch(stdout, /log in/, 'what is there is not on the list');
+  assert.equal(stdout.match(/Press Return for all of it/g).length, 1);
+  assert.match(stdout, /Getting Callback into ~\/callback/);
+  assert.equal(times(), 2);
 });
 
 test('the pasted line updates the Callback folder it stands in and takes a short path, and the file in that folder repairs it', (t) => {
@@ -444,7 +495,7 @@ test('Anthropic\'s installer, which can replace another copy of Claude Code, doe
   setup();
   setup('--dry-run', '--yes');
   assert.equal(existsSync(asked), false);
-  assert.match(readFileSync(path.join(ROOT, 'setup.mjs'), 'utf8'), /ask\(`May I run Anthropic's own installer.*may replace another copy that was installed with npm/);
+  assert.match(readFileSync(path.join(ROOT, 'setup.mjs'), 'utf8'), /\['claude', `Claude Code.*from Anthropic\..*It may replace a copy that npm installed/);
 });
 
 // setup.mjs looks beside Node first, and a real Claude Code there would be updated.
@@ -455,12 +506,12 @@ test('a Claude Code that is too old is updated after a yes, and once it is new n
   const claude = (update) => standIn('claude', `[ "$1" = --version ] && cat '${version}'\n[ "$1" = update ] && { echo update >> '${did}'; ${update}; }\nexit 0`);
   writeFileSync(version, '2.1.219 (Claude Code)');
   claude(':');
-  const said = (...flags) => { const { stdout } = setup(...flags); return [/too old for the models it uses/.test(stdout), existsSync(did) ? readFileSync(did, 'utf8').trim().split('\n').length : 0]; };
-  assert.deepEqual(said(), [true, 0], 'nobody was there to say yes');
-  assert.deepEqual(said('--dry-run', '--yes'), [false, 0]);
-  assert.deepEqual(said('--yes'), [true, 1]);
+  const updates = (...flags) => { setup(...flags); return existsSync(did) ? readFileSync(did, 'utf8').trim().split('\n').length : 0; };
+  assert.equal(updates(), 0, 'nobody was there to say yes');
+  assert.equal(updates('--dry-run', '--yes'), 0);
+  assert.equal(updates('--yes'), 1);
   claude(`echo '9.0.0 (Claude Code)' > '${version}'`);
-  assert.deepEqual([said('--yes'), said('--yes')], [[true, 2], [false, 2]]);
+  assert.deepEqual([updates('--yes'), updates('--yes')], [2, 2]);
 });
 
 test('two installs at once do not take each other apart', UNIX, (t) => {
@@ -612,10 +663,13 @@ test('a first install that was stopped is made again by the same line, wherever 
   writeFileSync(person, 'process.stdin.isTTY = true;');
   delete env.CALLBACK_ROOT; // their files will be in this folder, and there are none yet
   const update = () => spawnSync(process.execPath, ['setup.mjs', '--update'], { cwd: fresh, env: { ...env, NODE_OPTIONS: `--require "${person}"` }, encoding: 'utf8', input: 'n\n' }).stdout;
-  const asks = () => / log in\? \[Y\/n\]/.test(update());
+  const asks = () => / \d {2}Callback starts when you log in\./.test(update());
   assert.equal(asks(), true);
+  env.CALLBACK_SAID = 'claude:yes app:no start:no'; // install.sh asked already
+  assert.equal(asks(), false);
+  delete env.CALLBACK_SAID;
   release('3.0.0'); // and by now there is a newer one
-  assert.match(update(), /between programs\.\n\n  ✓ Got the newest version\n/, 'nothing of theirs is there to copy first');
+  assert.match(update(), /slow connection\.\n\n  ✓ Got the newest version\n/, 'nothing of theirs is there to copy first');
   writeFileSync(path.join(fresh, '.callback', 'setup.json'), JSON.stringify({ port: 3987 }));
   assert.equal(asks(), false, 'an update of one that was set up asks nothing');
 });
@@ -837,7 +891,7 @@ test('Ctrl and C while the browser is still coming stops it and everything else'
   for (const stream of [setup.stdout, setup.stderr]) {
     stream.on('data', (text) => {
       said += text;
-      if (/Getting ready to make PDFs/.test(text)) setup.kill('SIGINT');
+      if (/Getting the Chromium browser/.test(text)) setup.kill('SIGINT');
     });
   }
   const [code] = await once(setup, 'close');

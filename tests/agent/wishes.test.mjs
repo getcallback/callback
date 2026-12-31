@@ -228,6 +228,7 @@ test('what the search passed over is read once until the file changes', (t) => {
     return missedTitle({ title_filter: { positive: ['Backend', 'Software Engineer'] }, location_filter: { allow: ['Bengaluru'] } }, root, '2026-12-14')?.name ?? null;
   };
   assert.deepEqual([found('skipped_title', 1_000), found('skipped_other', 1_000), found('skipped_other', 2_000)], ['Staff Engineer', 'Staff Engineer', null]);
+  assert.equal(found('skipped_location', 3_000), null, 'left out for its place, and not for its title');
 });
 
 test('a title that names no kind of work is offered to those it fits, and goes with the last kind of engineering', (t) => {

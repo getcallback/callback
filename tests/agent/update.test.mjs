@@ -28,7 +28,7 @@ test('the page says what setup.mjs is at, and why it stopped, without a command 
   const back = '\nThe update did not finish, so Callback is back on the version you had, and works as it did before.\n';
   assert.equal(reasonIn(`${building}  ✗ Getting the rest and building the app\n\n${whatToDo('ENOSPC', line)}\n${back}`), 'The disk is full. Free up about 2 GB, then press the button again.');
   assert.equal(reasonIn(`${begun}\nI could not reach the place new versions come from. ${online(line, {})}\n`).split('\n')[0], 'I could not reach the place new versions come from. When your connection is back, press the button again.');
-  assert.match(reasonIn(`${building}  ✗ Building\n\n${whatToDo('', line)}\n${back}`), /^Press the button again\.\nIf it stops here again, the reason is at the end of /);
+  assert.match(reasonIn(`${building}  ✗ Building\n\n${whatToDo('', line)}\n${back}`), /^Press the button again\.\nIf it stops here again, tell us at https:/);
   assert.equal(reasonIn(`${begun}Before an update I copy your files, and that did not work: no room\n\nI changed nothing.\n`), 'Before an update I copy your files, and that did not work: no room\nI changed nothing.');
   assert.match(reasonIn(`${building}TypeError: x is undefined\n    at take (file:///Users/tara/callback/setup.mjs:1:1)\n`), /^It stopped before the end\. The reason is at the end of /);
 });

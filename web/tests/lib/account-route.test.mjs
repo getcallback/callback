@@ -85,3 +85,51 @@ test("a page knows who is signed in before it is drawn, without a look of its ow
   const before = looks();
   assert.deepEqual([(await claudeNow()).signedIn, looks()], [true, before], "the menu found that they signed in");
 });
+
+/** A stand-in for Claude Code. In its usual folder it prints `status`. In a folder that it is told to use, it is signed in as somebody else once `claude auth login` ran there. */
+function standIn(t, status) {
+  const root = mkdtempSync(path.join(tmpdir(), "callback-who-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, "data"));
+  writeFileSync(path.join(root, "status"), JSON.stringify(status));
+  writeFileSync(path.join(root, "claude"), `#!/bin/sh
+case "$1 $2" in
+  "auth login") echo in > "$CLAUDE_CONFIG_DIR/in" ;;
+  "auth status") if [ -z "$CLAUDE_CONFIG_DIR" ]; then cat '${root}/status'; elif [ -e "$CLAUDE_CONFIG_DIR/in" ]; then echo '{"loggedIn":true,"email":"ira@gmail.com","subscriptionType":"pro"}'; else echo '{"loggedIn":false}'; fi ;;
+  *) echo '99.0.0 (Claude Code)' ;;
+esac
+`, { mode: 0o755 });
+  delete process.env.CLAUDE_CONFIG_DIR;
+  process.env.CALLBACK_ROOT = root;
+  process.env.PATH = `${root}${path.delimiter}${process.env.PATH}`;
+  return root;
+}
+const asks = async () => {
+  const { GET, POST } = await import("../../src/app/api/account/route.ts");
+  return { look: async () => (await GET(new Request("http://127.0.0.1/api/account?fresh"))).json(), press: async (body) => (await POST(new Request("http://127.0.0.1/api/account", { method: "POST", body: JSON.stringify(body) }))).json() };
+};
+
+test("an employer's account is asked about once, before their CV goes there", { skip: process.platform === "win32" && "a script cannot stand in for a program there" }, async (t) => {
+  standIn(t, { loggedIn: true, email: "ira@quillstack.example", subscriptionType: "team" });
+  const [{ look, press }, { claudeReady }] = await Promise.all([asks(), import("../../src/lib/agent/claude-account.ts")]);
+  assert.deepEqual([(await look()).work, (await claudeReady()).work], [true, true]);
+  assert.deepEqual([(await press({ fine: true })).work, (await look()).work, (await claudeReady()).work], [false, false, false]);
+});
+
+test("a plan without Claude Code in it is said as that, with nobody to ask through it", { skip: process.platform === "win32" && "a script cannot stand in for a program there" }, async (t) => {
+  standIn(t, { loggedIn: true, email: "ira@gmail.com", subscriptionType: "free" });
+  const { email, no_plan } = await (await asks()).look();
+  assert.deepEqual([email, no_plan], [null, "ira@gmail.com"]);
+});
+
+test("another account comes beside the one in use, which stays signed in and on the list", { skip: process.platform === "win32" && "a script cannot stand in for a program there" }, async (t) => {
+  const root = standIn(t, { loggedIn: true, email: "ira@quillstack.example" });
+  const { look, press } = await asks();
+  const { by_hand } = await press({ signIn: true, another: true });
+  const [, dir] = by_hand.match(/^CLAUDE_CONFIG_DIR="(.+?)" .*claude auth login$/);
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (let tries = 0; tries < 200 && (await look()).email !== "ira@gmail.com"; tries += 1) await new Promise((done) => setTimeout(done, 50));
+  assert.deepEqual((await look()).accounts, [{ dir: "", email: "ira@quillstack.example", active: false }, { dir, email: "ira@gmail.com", active: true }]);
+  assert.equal((await press({ dir: "" })).email, "ira@quillstack.example");
+  assert.equal(JSON.parse(readFileSync(path.join(root, "data", "claude-accounts.json"), "utf8")).active, "");
+});

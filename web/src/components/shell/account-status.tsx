@@ -12,6 +12,7 @@ export function useAccountSays() {
   return !account ? null
     : !account.installed ? "Claude Code is not installed"
     : account.old ? "Claude Code has to be updated"
+    : account.no_plan ? "Your Claude plan is not one I can use"
     : !account.email ? "Claude is signed out. Sign in"
     : !fullest || fullest.percent < 85 ? null
     : fullest.percent >= 100 ? `Claude is used up${model ? ` for ${model}` : ""}${fullest.resets ? ` until ${fullest.resets}` : ""}`

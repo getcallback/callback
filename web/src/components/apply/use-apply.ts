@@ -4,12 +4,21 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ApplyState } from "@/lib/apply/types";
 import { STOPPED } from "@/lib/stopped";
 
-type Action = { do: "open" | "fill" | "next" | "show" | "sent" | "leave" } | { do: "answer"; id: string; value: string };
+type Action = { do: "ahead" | "open" | "fill" | "next" | "show" | "sent" | "leave" } | { do: "answer"; id: string; value: string };
 /** When to look again. With the form in their hands, their own page can say at any moment that it was sent, or show its next page. */
 const LOOK_MS: Partial<Record<ApplyState["phase"], number>> = { ready: 10_000, stopped: 10_000, filled: 2_000 };
 
 const send = (n: string, action: Action) =>
   fetch(`/api/apply/${n}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(action), keepalive: action.do === "leave" });
+
+/** They read an application that is ready, so I read its form meanwhile. Not for one that they only pass by. `n`: null when it is not its turn. */
+export function useAhead(n: string | null) {
+  useEffect(() => {
+    if (!n) return;
+    const timer = setTimeout(() => void send(n, { do: "ahead" }).catch(() => {}), 2_000); // without it, opening the form takes as long as ever
+    return () => clearTimeout(timer);
+  }, [n]);
+}
 
 /** Follows the form the server has open, and opens it when there is none. Leaving the page closes it. */
 export function useApply(n: string) {
