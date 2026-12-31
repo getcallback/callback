@@ -72,7 +72,9 @@ export function onPhone(offer, replies = [], figures) {
   const office = read(using(({ quote, says }) => { const { office: days } = weekIn(quote); return days ?? weekIn(says).office; }));
   // A figure the letter does not have, or a change to its words. "They cannot go higher" changes nothing.
   const inLetter = moneyIn(offer.text).map(({ low }) => low);
-  const changes = ({ about, says, quote }) => (about === 'pay' ? /%|\bper ?cent\b/i.test(quote) || moneyIn(quote).some(({ low, could }) => ![low, ...could].some((amount) => inLetter.includes(amount))) : LETTER.test(says) && !NO.test(says));
+  const periods = (text) => [...inDigits(text).matchAll(/(\d+)[ -](day|week|month|year)/gi)].map(([, n, unit]) => `${n} ${unit.toLowerCase()}`);
+  const otherSum = (quote) => /%|\bper ?cent\b/i.test(quote) || moneyIn(quote).some(({ low, could }) => ![low, ...could].some((amount) => inLetter.includes(amount))) || periods(quote).some((time) => !periods(offer.text).includes(time)); // "pay it back only within 12 months", and not 18
+  const changes = ({ about, says, quote }) => (about === 'pay' && otherSum(quote)) || (LETTER.test(says) && !NO.test(says));
   const also = [...new Set(facts.filter((fact) => !used.has(fact) && changes(fact)).map(({ says }) => says))];
   const terms = [
     fixed && { id: 'pay', what: 'Fixed pay', says: `${sayMoney(fixed, letter.currency)} a year`, letter: letter.fixed ? `${sayMoney(letter.fixed, letter.currency)} a year` : null },

@@ -184,8 +184,9 @@ const ASKED_AS = /** @type {[RegExp, RegExp][]} */ ([
 export const askedIn = ({ what }, reply) => ASKED_AS.some(([about, words]) => about.test(what) && words.test(reply)) || (/^Your own project, /.test(what) && reply.toLowerCase().includes(what.slice(18).toLowerCase()));
 
 const SETTLED = /** @type {Record<OnPhone["terms"][number]["id"], RegExp>} */ ({ pay: /\b(?:fixed|base|salary)\b/i, start: /\bstart|\bfirst day\b|\bjoining (?:date|day)\b|\bdate of joining\b/i, office: /\b(?:office|home|remote|hybrid)\b/i });
-/** They spoke of it on the phone, so what the page said of it before is old. @param {OnPhone | undefined} phone */
-export const settledOnPhone = (phone) => (/** @type {{ what: string }} */ { what }) => Boolean(phone?.terms.some(({ id }) => SETTLED[id].test(what)));
+const SAME_POINT = [/\b(?:joining|sign(?:ing)?-?on|signing) bonus\b/i, /\bprobation\b/i];
+/** They spoke of it on the phone, so what the page said of it before is old. @param {Pick<OnPhone, "terms"> & Partial<Pick<OnPhone, "also">> | undefined} phone */
+export const settledOnPhone = (phone) => (/** @type {{ what: string }} */ { what }) => Boolean(phone?.terms.some(({ id }) => SETTLED[id].test(what)) || SAME_POINT.some((point) => point.test(what) && phone?.also?.some((said) => point.test(said))));
 
 const SAID_MOST = 3;
 /** What to say on the phone, in the words of the reply that is written already: the pay first, then what they ask for, and that they want it in writing. @param {string} reply @param {OnPhone} [phone] what they said there last @returns {string[]} */

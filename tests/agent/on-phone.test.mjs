@@ -18,6 +18,7 @@ const { loadTarget } = await import('../../agent/interview.mjs');
 const { daysNamed, heldAgainst, onPhone, weekClash, weekIn } = await import('../../agent/on-phone.mjs');
 const { answerDay, keepReply, undoReply } = await import('../../agent/reply.mjs');
 const { screenNow } = await import('../../agent/today.mjs');
+const { settledOnPhone } = await import('../../web/src/lib/offers.mjs');
 test.after(() => { mock.timers.reset(); rmSync(root, { recursive: true, force: true }); });
 
 const put = (file, content) => writeWhole(path.join(root, file), content);
@@ -42,6 +43,15 @@ test('what they said on the phone about pay, the start and the office stands bes
   assert.ok(said.figures.month.low > figures(OFFER).month.low);
   for (const [replies, why] of [[[{ ...CALL, kept: null }], 'they have not saved it'], [[{ ...CALL, scam: true }], 'a fraud'], [[{ ...CALL, at: '2027-01-03T09:00:00Z' }], 'the letter came after it'], [[{ ...CALL, facts: CALL.facts.slice(3) }], 'nothing in it is new']]) assert.equal(onPhone(OFFER, replies, figures), null, why);
   assert.equal(onPhone(OFFER, [{ ...CALL, facts: [{ about: 'pay', says: 'They can add 3 lakh', quote: '3 lakh more fixed' }] }], figures).fixed, null, 'a raise is no figure for the whole');
+});
+
+test('a shorter payback and a notice they pay for are worth money too, so both go into the note that asks for a new letter', () => {
+  const offer = { ...OFFER, text: `${LETTER} A joining bonus of ₹2,00,000 must be repaid if you leave within 18 months.` };
+  const facts = [...CALL.facts, { about: 'pay', says: 'The joining bonus stays at 2 lakh, and you pay it back only if you leave within 12 months', quote: 'bonus stays 2 lakh, repay only within 12 months, they cant remove it' }, { about: 'pay', says: 'They pay the rest of your notice if your company asks for it', quote: 'they pay rest of my notice' }];
+  const said = onPhone(offer, [{ ...CALL, facts }], figures);
+  assert.deepEqual(said.also, facts.slice(-2).map(({ says }) => says));
+  assert.deepEqual(['No repayment of the joining bonus', 'What happens to my shares when I leave?'].map((what) => settledOnPhone(said)({ what })), [true, false]);
+  assert.deepEqual(onPhone(offer, [{ ...CALL, facts: [...CALL.facts, { about: 'pay', says: 'You pay the bonus back within 18 months', quote: '2 lakh back within 18 months' }] }], figures).also, [], 'as in the letter');
 });
 
 test('days of a week and named days are read from the words, and two that make no week of five are no fact', () => {
