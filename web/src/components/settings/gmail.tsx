@@ -89,7 +89,7 @@ export function Gmail({ gmail: { on, away, looked, more, asks, read, connect }, 
         : away ? <Note kind="problem" title="I cannot reach your Gmail any more.">Google or Claude ended the connection. Connect it again, and I go on where I stopped.</Note>
         : <p>I look in your Gmail every two hours while Callback runs, and every morning. My reply to an email waits in your drafts there, and you press Send.</p>}
       <ul role="list" className="space-y-1 text-sm text-quiet">
-        <li>I search only for companies where you applied. Every other email stays closed.</li>
+        <li>I search only for companies where you applied or have an application ready. Every other email stays closed.</li>
         <li>What these companies wrote goes to Claude to be read, like an email you paste here.</li>
         <li>I send, move and delete nothing.</li>
       </ul>

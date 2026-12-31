@@ -15,7 +15,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { saveKit } from '../agent/kits.mjs';
-import { normalizeTextForATS } from '../engine/generate-pdf.mjs';
+import { inlineLocalFonts, normalizeTextForATS } from '../engine/generate-pdf.mjs';
 import { onOneRow, spread } from '../web/src/lib/cv-page/one-row.mjs';
 
 const SITE = path.dirname(fileURLToPath(import.meta.url));
@@ -25,9 +25,9 @@ const PORT = process.env.PORT || '3190';
 
 const WINDOW = { width: 1200, height: 750 };
 const SCHEMES = ['light', 'dark'];
-/** The moving picture in the README, four times six seconds. There it is too small to read the app in it, so these words stand in it, large. */
-const CHAPTER = 6;
-const WORDS = ['A post that looks fake, and why', 'A good one: score, reason, catch', 'The CV, letter and answers, ready', 'An offer, and what is missing in it'];
+/** The moving picture in the README, five times five seconds. There it is too small to read the app in it, so these words stand in it, large. */
+const CHAPTER = 5;
+const WORDS = ['Every morning: what is worth your time', 'A good one: score, reason, catch', 'One to skip, and why', 'The CV, letter and answers, ready', 'An offer, and what is missing in it'];
 
 const demo = execFileSync(process.execPath, [path.join(ROOT, 'web', 'tests', 'fixtures', 'demo.mjs')], { encoding: 'utf8' }).trim();
 saveKit('7', { offer: JSON.parse(readFileSync(path.join(SITE, 'offer.json'), 'utf8')) }, demo); // a made-up letter, as the agent read it
@@ -112,10 +112,13 @@ async function film() {
     await hold((end - count) / 10);
   };
 
-  await chapter('/jobs?view=rest', async () => { await hold(0.8); await press(/Remote AI Specialist/); });
-  await chapter('/jobs', async () => { await hold(0.8); await press(/AI Engineer, Search/); await hold(1.8); await down(240); });
-  await chapter('/applications/1', async () => { await hold(2.2); await down(450); });
-  await chapter('/applications/7', async () => { await hold(2.2); await down(450); });
+  await open(page, '/jobs?view=rest');
+  const fake = new URL(await page.getByRole('link', { name: /Remote AI Specialist/ }).first().getAttribute('href'), page.url());
+  await chapter('/', async () => { await hold(2.2); await down(300); });
+  await chapter('/jobs', async () => { await hold(0.6); await press(/AI Engineer, Search/); await hold(1.6); await down(240); });
+  await chapter(`${fake.pathname}${fake.search}`, async () => {}); // open from its first picture on, because its words stand under that one too
+  await chapter('/applications/1', async () => { await hold(1.8); await down(450); });
+  await chapter('/applications/7', async () => { await hold(1.8); await down(450); });
   await context.close();
 
   // The words are drawn as pictures too, because not every ffmpeg can write.
@@ -138,7 +141,7 @@ try {
 
   // The CV on the card below, drawn as the PDF maker draws it: that is where **bold** turns into bold.
   const cv = path.join(demo, 'output', readdirSync(path.join(demo, 'output')).find((file) => /^001-.*\.html$/.test(file)));
-  writeFileSync(cv, normalizeTextForATS(readFileSync(cv, 'utf8')).html);
+  writeFileSync(cv, await inlineLocalFonts(normalizeTextForATS(readFileSync(cv, 'utf8')).html));
   const paper = await browser.newPage({ viewport: { width: 794, height: 1123 } });
   await paper.goto(`file://${cv}`);
   await paper.addStyleTag({ content: 'html { padding: var(--page-margin) }' }); // printing adds it, a screenshot does not

@@ -44,7 +44,7 @@ Be careful when you test installing. Use another `HOME`, and put stand-ins for `
 - **Anything that submits or sends.** Callback fills in the form, and the person presses the button. The same goes for messages, posts and accounts.
 - **Anything that gets around a refusal.** When a site keeps software out, by its rules, a sign-in, a puzzle, a block or a limit, Callback stays out.
 - **Anything that invents a fact.** A number, a quote, a link or a skill comes from the person's own history, and code checks that. When Callback is not sure, it says so.
-- **Anything that sends the person's data somewhere new.** What leaves the computer is listed in the [README](README.md#what-leaves-your-computer), and it is meant to stay that short.
+- **Anything that sends the person's data somewhere new.** [What leaves the computer](docs/WHAT_LEAVES_YOUR_COMPUTER.md) is one list, and it is meant to stay that short.
 
 ## Send it
 

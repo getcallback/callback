@@ -59,7 +59,7 @@ b { font-weight: 600; }
 .top a { display: flex; align-items: center; min-height: 2.75rem; text-decoration: none; }
 .top nav a:hover { text-decoration: underline; }
 .brand { gap: 0.625rem; color: var(--ink); font-size: 1.0625rem; font-weight: 600; }
-main > * + *, .pair > * + * { margin-top: var(--between); }
+main > * + * { margin-top: var(--between); }
 
 /* The first screen: what it is, what it costs, the way on, and the app itself. The rest of the page proves it. */
 .hero { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; padding-top: 1.5rem; }
@@ -102,11 +102,10 @@ button.quiet { background: var(--fill); color: var(--ink); }
 @media (hover: hover) { button.quiet:hover { background: var(--fill-strong); } }
 button:disabled { cursor: default; opacity: 0.5; transform: none; }
 button[hidden] { display: none; }
-@media (scripting: none) { button:not(#submit), .wish, .most, .tries, .try { display: none; } }
+@media (scripting: none) { button:not(#submit), .hours, .wish, .most, .tries, .try { display: none; } }
 
 /* What can be chosen or typed, on every part that answers. */
 textarea { display: block; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; resize: none; }
-textarea::placeholder { color: var(--quiet); opacity: 1; }
 textarea:focus-visible { outline: none; }
 .tries { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
 .verdict { margin-top: 1.25rem; }
@@ -121,6 +120,27 @@ textarea:focus-visible { outline: none; }
 .choice label:has(:checked) { background: var(--picked); color: var(--ink); box-shadow: var(--ring); }
 @media (hover: hover) { .choice label:hover { color: var(--ink); } }
 
+/* One day on a line that can be dragged. Each moment says what I do and what Tara sees, and all of them keep the room of the longest, so nothing under them moves. Without a script they are a list. */
+.hours { margin-top: 1.75rem; }
+.hours p { display: flex; justify-content: space-between; max-width: none; font-size: 0.875rem; line-height: 1.4; color: var(--quiet); font-variant-numeric: tabular-nums; }
+.hours span { display: grid; justify-content: center; width: 1.75rem; padding-block: 0.25rem; white-space: nowrap; cursor: pointer; } /* as wide as the knob, so each hour stands under its place */
+.hours span:first-child { justify-content: start; }
+.hours span:last-child { justify-content: end; }
+.hours .now { color: var(--ink); font-weight: 600; }
+.moments { display: grid; grid-template-columns: minmax(0, 1fr); margin-top: 1rem; }
+.moments li { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 1rem; padding: 1.25rem var(--pad) 1.375rem; border-top: 1px solid var(--line); }
+.moments p { margin-top: 0.375rem; font-size: 1rem; line-height: 1.5; color: var(--quiet); }
+.moments time { display: block; font-size: 0.9375rem; font-weight: 500; color: var(--accent); }
+.moments .alert { position: relative; margin: 0 0 0.75rem; padding: 0.75rem 1rem 0.75rem 3.75rem; border-radius: 16px; background: var(--picked); box-shadow: var(--ring), 0 8px 20px -10px rgb(0 0 0 / 0.3); font-size: 0.9375rem; line-height: 1.4; color: var(--ink); }
+.alert b { display: block; }
+.alert::before { content: ""; position: absolute; left: 0.875rem; top: 0.875rem; width: 2rem; height: 2rem; background: url(icon.svg) center / contain; }
+.moments .none { margin: 0; }
+@media screen and (scripting: enabled) {
+  .moments { border-radius: 14px; background: var(--page); box-shadow: var(--ring); }
+  .moments li { grid-area: 1 / 1; border: 0; }
+  .moments li:not(.now) { visibility: hidden; }
+}
+
 /* Twenty-four posts against three wishes. Those that stay go to the front, and each other one says why it goes. */
 .wish { display: grid; gap: 1.25rem; margin-top: 1.75rem; }
 .switch, .slide { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.5rem 1rem; font-size: 0.9375rem; font-weight: 500; }
@@ -130,9 +150,9 @@ textarea:focus-visible { outline: none; }
 .switch input::after { content: ""; position: absolute; left: 0.125rem; top: 0.125rem; width: 1.375rem; height: 1.375rem; border-radius: 50%; background: var(--page); box-shadow: 0 1px 3px rgb(0 0 0 / 0.3); }
 .switch input:checked::after { translate: 1.125rem; }
 .slide output { font-weight: 600; font-variant-numeric: tabular-nums; }
-.slide input { appearance: none; width: 100%; height: 1.75rem; margin: 0; background: linear-gradient(to right, var(--accent) var(--at, 40%), var(--fill-strong) 0) center / 100% 0.25rem no-repeat; cursor: pointer; }
-.slide input::-webkit-slider-thumb { appearance: none; width: 1.75rem; height: 1.75rem; border-radius: 50%; background: #ffffff; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.08), 0 2px 6px rgb(0 0 0 / 0.22); }
-.slide input::-moz-range-thumb { width: 1.75rem; height: 1.75rem; border: 0; border-radius: 50%; background: #ffffff; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.08), 0 2px 6px rgb(0 0 0 / 0.22); }
+.slide input, .hours input { appearance: none; width: 100%; height: 1.75rem; margin: 0; background: linear-gradient(to right, var(--accent) var(--at, 40%), var(--fill-strong) 0) center / 100% 0.25rem no-repeat; cursor: pointer; }
+.slide input::-webkit-slider-thumb, .hours input::-webkit-slider-thumb { appearance: none; width: 1.75rem; height: 1.75rem; border-radius: 50%; background: #ffffff; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.08), 0 2px 6px rgb(0 0 0 / 0.22); }
+.slide input::-moz-range-thumb, .hours input::-moz-range-thumb { width: 1.75rem; height: 1.75rem; border: 0; border-radius: 50%; background: #ffffff; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.08), 0 2px 6px rgb(0 0 0 / 0.22); }
 .wishes .proof { container: posts / inline-size; margin-top: 2rem; }
 .count { max-width: none; padding-bottom: 0.875rem; color: var(--quiet); }
 .count b { color: var(--ink); font-variant-numeric: tabular-nums; }
@@ -148,7 +168,7 @@ textarea:focus-visible { outline: none; }
 .posts .gone, .posts .gone .pay { color: var(--quiet); }
 .posts .gone::before { background: none; box-shadow: inset 0 0 0 1.5px var(--line); }
 .more-posts { margin-top: 1rem; }
-@media screen and (scripting: enabled) { @container posts (width < 40rem) { .posts:not(.all) li:nth-child(n+11) { display: none; } } } /* ten, and the rest when somebody asks */
+@media screen and (scripting: enabled) { @container posts (width < 40rem) { .posts:not(.all) li:nth-child(n+10) { display: none; } } } /* nine, and the rest when somebody asks */
 @container posts (width < 15rem) { .posts li { display: block; } .posts li > * { display: block; text-align: left; } }
 @container posts (width >= 40rem) { .more-posts { display: none; } .posts { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); grid-template-rows: repeat(12, auto); } }
 @container posts (width >= 64rem) { .posts { grid-template-rows: repeat(8, auto); } }
@@ -190,15 +210,13 @@ p.words { text-wrap: balance; }
 
 /* One line of a CV that they can write in. What is new lies under the letters as a mark, so the field stays a plain field. */
 .write { display: grid; min-height: 7.25rem; padding: 1rem 1.125rem; border-radius: 14px; background: var(--page); box-shadow: var(--ring); font: 400 1.25rem/1.4 Barlow, sans-serif; letter-spacing: 0; }
-.write:focus-within, #given:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+.write:focus-within { box-shadow: 0 0 0 2px var(--accent); }
 .write > * { grid-area: 1 / 1; max-width: none; white-space: pre-wrap; overflow-wrap: break-word; text-wrap: wrap; }
 .write textarea { overflow: hidden; }
 .behind { color: transparent; pointer-events: none; }
 mark { border-radius: 3px; background: color-mix(in srgb, var(--careful) 20%, transparent); box-shadow: 0 2px 0 var(--careful); color: inherit; }
-#given { min-height: 7.25rem; padding: 0.75rem 1.125rem; border-radius: 14px; background: var(--page); box-shadow: var(--ring); font-size: 0.9375rem; line-height: 1.47; }
 /* Room for the longest answer before it is given, so nothing jumps. */
 .room { min-height: 16rem; }
-#given-says { min-height: 6rem; }
 #vouch { margin-top: 1rem; }
 
 /* One page for two jobs. Paper is white in the dark too. */
@@ -275,6 +293,7 @@ summary::before { content: ""; position: absolute; left: 0.125rem; width: 0.4rem
 .more details:last-child { border-bottom: 1px solid var(--line); }
 .more summary { width: auto; padding-block: 0.8125rem; }
 .more h3 { display: inline; font-size: 1rem; font-weight: 500; }
+.also h3 { display: inline; }
 .more p { margin: 0; padding: 0 0 1.25rem 1.375rem; color: var(--quiet); }
 
 .start { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2rem; }
@@ -297,13 +316,12 @@ footer { display: grid; gap: 0.5rem; margin-top: var(--between); padding-block: 
 @media screen and (pointer: coarse) {
   :root:not(.computer) .on-computer { display: none; }
   :root:not(.computer) .on-phone { display: block; }
-  :root:not(.computer) .friend { grid-column: 1 / -1; }
 }
 @media (pointer: coarse) {
   .promises a, .words a { padding-block: 0.25rem; }
   .words p > a:last-child, .never .small a { display: inline-block; margin-block: -0.375rem; padding-block: 0.6875rem; }
   .choice label { min-height: 2.75rem; }
-  .slide input { height: 2.75rem; }
+  .slide input, .hours input { height: 2.75rem; }
   .switch { min-height: 2.75rem; }
 }
 
@@ -311,15 +329,13 @@ footer { display: grid; gap: 0.5rem; margin-top: var(--between); padding-block: 
 @media (max-width: 37.49em) {
   .top nav a:first-child { display: none; } /* it also stands at the foot of the page */
   .hero { padding-top: 0.75rem; }
+  .files { display: none; }
   .on-phone .button, .friend button { width: 100%; }
 }
 @media (max-width: 24em) { .never .answer { min-height: 2.8em; } } /* the first answer has two rows there */
-@media (max-width: 22em) {
-  #given { min-height: 8.5rem; }
-  #given-says { min-height: 9rem; }
-}
 @media (max-width: 18em) {
   code span { white-space: normal; }
+  .hours p { display: none; } /* the moment says its hour too */
   .map div:not(.home) { margin-left: 0.25rem; padding-left: 1rem; }
   .map div:not(.home)::before { width: 0.625rem; }
 }
@@ -344,16 +360,18 @@ footer { display: grid; gap: 0.5rem; margin-top: var(--between); padding-block: 
 /* From 720 px, a tablet: what it is on the left, the way on on the right, and the promises beside each other. */
 @media (min-width: 45em) {
   :root { --edge: 2rem; --between: 7rem; }
-  .hero, .wishes, .order, .goes, .ask, .start { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.75rem 2.5rem; align-items: start; }
+  .hero, .day, .wishes, .order, .goes, .ask, .start { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.75rem 2.5rem; align-items: start; }
   .hero { padding-top: 2rem; }
-  .hero h1, .ask h2, .start h2, .wish, .wishes .proof, .ranks, .map { grid-column: 1 / -1; }
+  .hero h1, .ask h2, .start h2, .hours, .moments, .wish, .wishes .proof, .ranks, .map { grid-column: 1 / -1; }
   .hero h1, .start h2 { margin-left: -0.05em; } /* the A stands on the line that the words under it begin at */
   .way, .again { margin-top: -0.625rem; } /* its words, and not the room a finger needs around them, begin with the text beside it */
   .on-phone { padding-top: 0.875rem; }
   .first { margin-top: 1.75rem; }
   .promises { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.5rem; margin-top: 2.5rem; }
-  .words, .ask .proof, .wish, .wishes .proof, .ranks, .map, .goes .out { margin-top: 0; }
-  .ranks li { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2.5rem; }
+  .words, .ask .proof, .hours, .moments, .wish, .wishes .proof, .ranks, .map, .goes .out { margin-top: 0; }
+  .ranks li, .moments li { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2.5rem; }
+  .steps { grid-row: 2 / span 2; }
+  .friend { grid-area: 3 / 2 / span 2; }
   .wish { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem 2.5rem; }
   .wish fieldset { grid-column: 1 / -1; }
   .map { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 2.5rem; }
@@ -370,9 +388,9 @@ footer { display: grid; gap: 0.5rem; margin-top: var(--between); padding-block: 
 
 /* From 1100 px, a laptop: one line down the middle of the page that every second part begins at. */
 @media (min-width: 68.75em) {
-  :root { --edge: 2.5rem; --between: 8rem; }
-  .hero, .wishes, .order, .goes, .start { gap: 2rem var(--gap); }
-  .ranks li { gap: var(--gap); }
+  :root { --edge: 2.5rem; --between: 7.5rem; }
+  .hero, .day, .wishes, .order, .goes, .start { gap: 2rem var(--gap); }
+  .ranks li, .moments li { gap: var(--gap); }
   .map, footer { column-gap: var(--gap); }
   .map div:not(.home)::before { width: calc(var(--gap) - 0.625rem); }
   .hero { padding-top: 2.25rem; }
@@ -381,14 +399,15 @@ footer { display: grid; gap: 0.5rem; margin-top: var(--between); padding-block: 
   .wish fieldset { grid-column: auto; }
   .switch { flex-direction: column; align-items: start; gap: 0.875rem; } /* the three of them stand on one line */
   .slide { row-gap: 0.75rem; }
-  .never { padding-block: 6rem; }
-  .write, #given { min-height: 5.5rem; }
+  .never { padding-block: 5rem; }
+  .write { min-height: 5.5rem; }
   .room { min-height: 12rem; }
-  .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto auto 1fr; gap: 1.5rem var(--gap); }
-  .pair > .ask { grid-row: span 3; grid-template: subgrid / minmax(0, 1fr); gap: inherit; margin: 0; }
+  .ask { grid-template-rows: auto 1fr; gap: 1.25rem var(--gap); }
+  .ask h2 { grid-column: 1; }
+  .ask .proof { grid-area: 1 / 2 / span 2; }
   .short { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3rem 2.5rem; }
   .more { display: grid; grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--gap); align-items: start; }
-  .more details:nth-child(4) { border-bottom: 1px solid var(--line); }
+  .more details:nth-child(5) { border-bottom: 1px solid var(--line); }
 
   .page { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); align-items: start; }
   .page .words p, .job { max-width: 29rem; }
@@ -424,10 +443,10 @@ footer { display: grid; gap: 0.5rem; margin-top: var(--between); padding-block: 
   .never strong { font-size: 19rem; }
   .short { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--gap); }
   .more { grid-column: auto; grid-template-columns: minmax(0, 1fr); }
-  .more details:nth-child(4) { border-bottom: 0; }
+  .more details:nth-child(5) { border-bottom: 0; }
 }
 
-@media (forced-colors: active) { .command, .write, #given, .map .home, .sheet, .switch input, .slide input, .job label, button, .button { border: 1px solid; } .posts li::before, .switch input::after { forced-color-adjust: none; } .choice label:has(:checked), .tabs label:has(:checked), .job:has(:checked) label { outline: 2px solid Highlight; } }
+@media (forced-colors: active) { .command, .write, .moments, .map .home, .sheet, .switch input, .slide input, .hours input, .job label, button, .button { border: 1px solid; } .posts li::before, .switch input::after { forced-color-adjust: none; } .slide input::-webkit-slider-thumb, .hours input::-webkit-slider-thumb { background: CanvasText; forced-color-adjust: none; } .choice label:has(:checked), .tabs label:has(:checked), .job:has(:checked) label { outline: 2px solid Highlight; } }
 @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } button, .button, .choice label, .job label { transition: background-color var(--quick) ease, color var(--quick) ease, scale var(--quick) ease; }
   .switch input { transition: background-color var(--quick) ease; }
   .switch input::after { transition: translate var(--travel) var(--spring); }
@@ -438,7 +457,7 @@ footer { display: grid; gap: 0.5rem; margin-top: var(--between); padding-block: 
   @page { margin: 1.5cm; }
   html { font-size: 80%; }
   :root { color-scheme: light; --edge: 0rem; --between: 3rem; --quiet: var(--ink); --float: var(--ring); }
-  .top nav, .on-phone, .live, .tabs, .wish, .most, .tries, .try, #vouch, button, .again .command, .again .small { display: none; }
+  .top nav, .on-phone, .live, .tabs, .hours, .wish, .most, .tries, .try, #vouch, button, .again .command, .again .small { display: none; }
   .command { margin-top: 0.75rem; }
   .never { padding: 0; background: none; color: inherit; text-align: inherit; }
   .never .wrap { justify-items: start; }
@@ -450,7 +469,7 @@ footer { display: grid; gap: 0.5rem; margin-top: var(--between); padding-block: 
   .out dl { display: block; columns: 2; column-gap: 2rem; }
   .goes > .words { break-after: avoid; }
   .asks li::before, .sheet li { print-color-adjust: exact; }
-  .command, .write, .sheet, .posts li, .map, .friend, .out dd, .more details { break-inside: avoid; }
+  .command, .write, .sheet, .moments li, .posts li, .map, .friend, .out dd, .more details { break-inside: avoid; }
   h2, h3, dt { break-after: avoid; break-inside: avoid; }
   details::details-content { display: block; height: auto; content-visibility: visible; }
 }

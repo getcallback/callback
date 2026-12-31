@@ -143,7 +143,7 @@ test('the website in a browser', { skip }, async (t) => {
     const chosen = await page.evaluate(() => [document.querySelector('[name="home"]:checked').value, document.querySelector('.wish output').textContent]);
     assert.ok([['bengaluru', '₹42 lakh'].join(), ['london', '£70,000'].join()].includes(chosen.join()), `${chosen}: the browser puts the city back after the script has sorted the posts`);
     const phone = await visit(PHONE);
-    assert.equal(await phone.locator('.posts li:visible').count(), 10, 'those that stay, and three of those that go');
+    assert.equal(await phone.locator('.posts li:visible').count(), 9, 'those that stay, and two of those that go');
     await phone.getByRole('button', { name: 'Show the others' }).click();
     assert.equal(await phone.locator('.posts li:visible').count(), 24);
   });
@@ -191,12 +191,11 @@ test('the website in a browser', { skip }, async (t) => {
     assert.deepEqual([await verdict.innerText(), await height()], before);
   });
 
-  await t.test('somebody who only scrolls sees a line that goes back and a message that is known, with script and without', async () => {
-    const shown = async (page) => [await page.locator('.behind').textContent().then((text) => text.trim()), await page.locator('.behind mark').textContent(), await page.locator('#verdict').innerText(), await page.locator('#given').inputValue(), await page.locator('#given-says').innerText()];
+  await t.test('somebody who only scrolls sees a line that goes back, with script and without', async () => {
+    const shown = async (page) => [await page.locator('.behind').textContent().then((text) => text.trim()), await page.locator('.behind mark').textContent(), await page.locator('#verdict').innerText()];
     const [plain, ready] = [await shown(await visit({ ...DESK, javaScriptEnabled: false })), await shown(await visit(DESK))];
     assert.deepEqual(ready, plain);
     assert.equal(plain[1], '90%');
-    assert.match(plain[4], /^This is a message from Redthread Legal/);
   });
 
   await t.test('the CV puts first what each job asks for, stays one page, and each line keeps the rule for lines', async () => {
@@ -245,16 +244,25 @@ test('the website in a browser', { skip }, async (t) => {
     await turned('search');
   });
 
-  await t.test('the field says what a thing is, and keeps the place of its answer', async () => {
-    const page = await visit(DESK);
-    const height = () => page.locator('#any .proof').evaluate((part) => part.offsetHeight);
-    const before = await height();
-    for (const [name, says] of [['A link', 'This is a link to a job on jobs.example.com.'], ['A message', 'This is a message from Redthread Legal about an interview.'], ['An offer', 'This is an offer from Brindle.'], ['Notes of a call', 'These are notes of a call with Oakline Health.']]) {
-      await page.getByRole('button', { name, exact: true }).click();
-      assert.deepEqual([await page.locator('#given-says b').textContent(), await height()], [says, before]);
+  await t.test('her day goes by with the keys and with a press on an hour, one moment at a time, and nothing jumps', async () => {
+    for (const options of [DESK, PHONE]) {
+      const page = await visit(options);
+      const line = page.getByRole('slider', { name: 'The time of day' });
+      const seen = () => page.locator('.moments li').evaluateAll((all) => all.filter((one) => one.checkVisibility({ visibilityProperty: true })).map((one) => one.querySelector('h3').textContent));
+      const height = () => page.locator('.moments').evaluate((part) => part.offsetHeight);
+      const before = await height();
+      assert.deepEqual(await seen(), ['12:10 pm Redthread Legal has written']);
+      await line.focus();
+      await page.keyboard.press('ArrowRight');
+      assert.deepEqual([await seen(), await line.getAttribute('aria-valuetext')], [['3 pm Her call is in an hour'], '3 pm, Her call is in an hour']);
+      await page.keyboard.press('End');
+      assert.deepEqual([await seen(), await height()], [['9 pm I am quiet until 8'], before]);
+      await page.locator('.hours span').first().click();
+      assert.deepEqual([await seen(), await line.inputValue(), await height()], [['7 am I look for new jobs'], '0', before]);
+      await page.context().close();
     }
-    await page.locator('#given').fill('');
-    assert.match(await page.locator('#given-says').textContent(), /goes nowhere\.$/);
+    const plain = await visit({ ...DESK, javaScriptEnabled: false });
+    assert.deepEqual([await plain.locator('.moments li').evaluateAll((all) => all.filter((one) => one.checkVisibility({ visibilityProperty: true })).length), await plain.locator('.hours').isVisible()], [6, false], 'without a script the whole day can be read');
   });
 
   await t.test('only they press Submit, and asking me to do it does nothing', async () => {
