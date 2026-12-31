@@ -25,7 +25,7 @@ import { leavesAnyway, settling, signedFor } from './settle.mjs';
 import { permitDay, permitPace } from './sponsor.mjs';
 import { daysFrom, dayWords, plus } from './timeline.mjs';
 import { aboutFiles, aboutGone, aboutRows, putAside, rowsGone, rowsLeftOut } from './unread.mjs';
-import { listWork } from './work.mjs';
+import { atWork, listWork } from './work.mjs';
 
 const ON_SCREEN = 3;
 /** This many days after a job was first shown here, and nobody applied, it has had its turn. It stays on Jobs. */
@@ -503,8 +503,10 @@ function putAsideSince(root, day, applications) {
   };
 }
 
-/** What is holding me up, what still works, and when I go on. Null when nothing is. `written` and `listed`: there is something of mine to read, and there are jobs. On the first day there is neither. */
-export function stuck({ work, last, looks, written = false, listed = false, now = Date.now() }) {
+/** A morning may come late, and after this long one was missed. */
+const SILENT_MS = 36 * 3_600_000;
+/** What is holding me up, what still works, and when I go on. Null when nothing is. `on`: when I was told to look every morning. `written` and `listed`: there is something of mine to read, and there are jobs. On the first day there is neither. */
+export function stuck({ work, last, looks, on = null, written = false, listed = false, now = Date.now() }) {
   const [first, ...others] = [...Map.groupBy(work.filter((item) => item.status === 'waiting'), (item) => item.error)].map(([why, items]) => ({ why, wait: worthSaying(items).length })); // what Activity shows too
   const waits = (n) => count(n, 'thing waits', 'things wait');
   if (first) return {
@@ -513,8 +515,12 @@ export function stuck({ work, last, looks, written = false, listed = false, now 
   };
   const since = last && work.some((item) => /^(morning|find)$/.test(item.kind) && item.status === 'done' && item.endedAt > last.at); // I went on by myself
   const problem = last && !since && now - Date.parse(last.at) < 86_400_000 && last.problems.find((line) => line.startsWith('Finding and reading jobs: '));
+  const again = `${looks ? `I try again at ${nextLook(looks, now)}.` : ''} ${listed ? 'Everything already on your list is here.' : ''}`;
+  const searches = work.filter((item) => /^(morning|find|look)$/.test(item.kind));
+  const silent = !problem && on && !searches.some((item) => /^(queued|running)$/.test(item.status)) && [on, lookedAt(last), ...searches.filter(({ status }) => status === 'done').map((item) => item.endedAt)].filter(Boolean).sort().at(-1);
+  if (silent && now - Date.parse(silent) > SILENT_MS) return { title: `I have not looked for new jobs since ${dayWords(localToday(new Date(silent)))}.`, why: again.trim() };
   if (!problem) return null;
-  return { title: 'I could not look for new jobs this morning.', why: `${fullWords(problem).includes(OUT) ? 'Claude was signed out then.' : problem.slice('Finding and reading jobs: '.length)} ${looks ? `I try again at ${nextLook(looks, now)}.` : ''} ${listed ? 'Everything already on your list is here.' : ''}`.replace(/\s+/g, ' ').trim() };
+  return { title: 'I could not look for new jobs this morning.', why: `${fullWords(problem).includes(OUT) ? 'Claude was signed out then.' : problem.slice('Finding and reading jobs: '.length)} ${again}`.replace(/\s+/g, ' ').trim() };
 }
 
 /** "Only looking", and not "only looking for a remote job". */
@@ -535,7 +541,7 @@ function onlyOneTalk(applications, jobs, { next, waiting, list }, day) {
 
 /**
  * All of Today. The morning run, the page and the tests ask here, so they cannot disagree. `visit`: it goes on the screen, so what is said once has been said.
- * @param {{ applications: object[], jobs: object[], schedule?: { installed: boolean, time: string, last: object | null } | null }} input
+ * @param {{ applications: object[], jobs: object[], schedule?: { installed: boolean, time: string, last: object | null, on?: string | null } | null }} input
  */
 export function todayNow({ applications, jobs, schedule = null }, root = getCallbackRoot(), { visit = false, now = Date.now() } = {}) {
   const day = localToday(new Date(now));
@@ -565,7 +571,7 @@ export function todayNow({ applications, jobs, schedule = null }, root = getCall
   const unread = unreadNow(applications, root, day, { visit });
   const copy = aside || pause || unread.some(({ button }) => button) ? null : copyDue(root, day, { visit }); // the note about a damaged file asks for a copy already
   const written = applications.some((a) => a.written || a.drafted);
-  const held = signed || pause ? null : stuck({ work, last: schedule?.last ?? null, looks, written, listed: jobs.length > 0, now });
+  const held = signed || pause ? null : stuck({ work, last: schedule?.last ?? null, looks, on: since || atWork('morning', root) ? null : schedule?.on, written, listed: jobs.length > 0, now });
   return {
     ...screen, exercise: signed || pause || held || since || questions.length ? null : exerciseToday(screen, applications, root, day), questions, signed: signed && { n: signed.n, company: signed.company, keeps: signed.keeps }, pause, permit: permit && { ...permit, pace: pause ? null : pace }, away: since && !signed ? whileAway({ since, day, back, until, applications, jobs, looked: lookedAt(schedule?.last), resting: resting.filter((q) => daysFrom(q.shown, since) < RESTS_AFTER) }) : null,
     unread, stuck: held, written, pace: one?.says ?? null,

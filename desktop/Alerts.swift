@@ -22,10 +22,10 @@ enum Alerts {
   /// Only called when I look every morning: that is when there is something to say.
   static func allow() { center.requestAuthorization(options: [.alert]) { _, _ in } }
 
-  /// `Callback --notify <text> <place> <kind>`: this same program, run for a moment by agent/morning.mjs, also with no window open. Ends with 0 when macOS has it, and when they said no to alerts, which counts. Ends with 1 when they were never asked.
+  /// `Callback --notify <text> <place> <kind>`: this same program, run for a moment by agent/alerts.mjs, also with no window open. Ends with 0 when macOS has it, with 1 when they were never asked, and with 3 when they said no to alerts. Without words it only says which of them it is.
   static func send(_ words: ArraySlice<String>) -> Never {
     let words = Array(words)
-    guard words.count == 3 else { exit(2) }
+    guard words.isEmpty || words.count == 3 else { exit(2) }
     let reminder = UNNotificationAction(identifier: later, title: "Remind Me in an Hour")
     let practise = UNNotificationAction(identifier: "practise", title: "Practise Now", options: .foreground)
     center.setNotificationCategories([
@@ -34,10 +34,11 @@ enum Alerts {
     ])
     center.getNotificationSettings { now in
       if now.authorizationStatus == .notDetermined { exit(1) }
-      if now.authorizationStatus == .denied { exit(0) }
+      if now.authorizationStatus == .denied { exit(3) }
+      if words.isEmpty { exit(0) }
       let content = UNMutableNotificationContent()
       (content.title, content.body, content.categoryIdentifier, content.userInfo) = ("Callback", words[0], words[2], ["place": words[1]])
-      center.add(UNNotificationRequest(identifier: "morning", content: content, trigger: nil)) { exit($0 == nil ? 0 : 1) }
+      center.add(UNNotificationRequest(identifier: words[1], content: content, trigger: nil)) { exit($0 == nil ? 0 : 1) }
     }
     RunLoop.main.run(until: Date(timeIntervalSinceNow: 20))
     exit(1)

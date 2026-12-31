@@ -96,7 +96,7 @@ export const kits = () => agent<KitsModule>("kits");
 export type ReasonsModule = { reasonsOf(job: AgentJob, options?: { short: boolean }): Reasons };
 
 type NextStep = { kind: string; title: string; why: string; button: string | null; href: string; company: string; about: string; closing: string | null; /** The day it is for, "now" when somebody waits for it, or null when it can wait. */ day: string | null };
-type Schedule = { installed: boolean; time: string; last: { at: string; problems: string[] } | null };
+type Schedule = { installed: boolean; time: string; last: { at: string; problems: string[] } | null; /** When it was switched on. */ on: string | null };
 type TodayModule = {
   notToday(root: string): void;
   visited(root: string, options: { onToday: boolean }): void;

@@ -467,13 +467,15 @@ export function cannotSave(root = getCallbackRoot()) {
   }
 }
 
+/** `name`: worker, waiting or morning. */
+export const atWork = (name, root) => { const pid = Number(readText(path.join(workDir(root), `${name}.pid`))); return pid > 0 && alive(pid); };
+
 /** No step of any work lasts this long, with every try at it. */
 const QUIET_MS = 90 * 60_000;
 /** While the app is open, a worker that was killed is started again, and one that hangs is ended first. Quiet time is counted in looks, because a computer that sleeps does not look either. `follow`: begins what is owed since the last look. @returns one look */
 export function watchWork(root = getCallbackRoot(), { start = startWorker, everyMs = 30_000, quietMs = QUIET_MS, follow = async () => {} } = {}) {
   let last = '';
   let quiet = 0;
-  const atWork = (name) => { const pid = Number(readText(path.join(workDir(root), `${name}.pid`))); return pid > 0 && alive(pid); };
   const look = async () => {
     const live = listWork(root).filter((item) => LIVE.test(item.status));
     const now = JSON.stringify(live);
@@ -481,7 +483,7 @@ export function watchWork(root = getCallbackRoot(), { start = startWorker, every
     last = now;
     if (quiet >= quietMs) await endProgram('worker', root);
     if (cannotSave(root)) return;
-    if (live.length && !atWork('worker') && !atWork('waiting')) start(root);
+    if (live.length && !atWork('worker', root) && !atWork('waiting', root)) start(root);
     await follow();
   };
   let looking = false; // a look that has to end a program can take longer than the time to the next one

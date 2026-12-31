@@ -15,6 +15,7 @@ import { Ask } from "./ask";
 import type { Act } from "./first-meeting";
 import { CvAsRead } from "./introduction";
 import { progress, some, stepOf } from "./looking";
+import { Mornings } from "./mornings";
 import { Posts } from "./posts";
 import { Foot, InView, Place } from "./room";
 import { Noted } from "./talk";
@@ -154,6 +155,7 @@ export function Plan({ view, act, busy, error, nth, onNext, onJob, onBack }: { v
         {leftOpen.length > 0 && <li><details><summary className="py-3 text-sm font-medium hover:text-link">{some(leftOpen.length, "question", "questions")} you left open</summary><ul role="list" className="divide-y divide-line">{leftOpen.map(line)}</ul></details></li>}
       </ul>
       {!incomplete && who}
+      {!waits && <Mornings />}
       {/* They stay when one more question comes up, because they may be on one of them. Never off while something saves: leaving the box saves it, and a press here can be what leaves it. */}
       {!waits && <Posts posts={look.posts} stuck={stuck} error={error} say={(id, want, why) => void save(`post-${id}`, { do: "post", id, want, why })} />}
       {error && !stuck && !clash && <InView className="mt-6"><Note kind="problem" title={error} /></InView>}

@@ -9,10 +9,12 @@ import { existsSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot, getProfilePath } from '../engine/path-resolver.mjs';
+import { tell, toTell } from './alerts.mjs';
 import { applicationsNow } from './applications.mjs';
 import { draftsWait, gmailWaits } from './gmail.mjs';
 import { listSessions, planAhead, resumeSession } from './interview.mjs';
 import { asOneStep, readJson, readText, seeKit, writeWhole } from './kits.mjs';
+import { isMissed, schedule, startMissed } from './morning.mjs';
 import { filedAs } from './outcome.mjs';
 import { toReadAgain } from './read-jobs.mjs';
 import { mailWaits } from './saved-mail.mjs';
@@ -112,6 +114,14 @@ const RULES = [
     name: 'order', searching: true,
     owed: ({ root, today, calm }) => (calm() && toCompare(root) ? [{ why: today, work: { kind: 'shortlist', subject: 'all' } }] : []),
   },
+  { // The computer starts the search each morning. When it did not, I do.
+    name: 'search', app: true,
+    owed: ({ root, now, today, search }) => (isMissed(root, now) ? [{ why: today, run: () => { search(root); } }] : []),
+  },
+  { // What a good agent would phone for, once they said yes to that with the mornings. alerts.mjs knows the hours, the words and how many a day.
+    name: 'tell', app: true,
+    owed: (facts) => (schedule(facts.root).installed ? toTell(facts) : []).map(({ about, why, ...one }) => ({ about, why, run: () => tell(facts.root, { about, ...one }, facts) })),
+  },
 ];
 
 /** `meets`: the interview is today, and the thank-you should be there when they come out of it. */
@@ -151,11 +161,11 @@ function once(root, about, why, now, begin) {
 const troubles = new Map();
 /**
  * Begin what is owed. Rules that fail leave the others alone.
- * @param {{ start?: (root: string) => void, app?: boolean, now?: Date, rules?: typeof RULES }} how `app`: this is the app itself, which may also end what runs
+ * @param {{ start?: (root: string) => void, app?: boolean, now?: Date, rules?: typeof RULES, show?: typeof import('./alerts.mjs').showAlert, search?: typeof startMissed }} how `app`: this is the app itself, which may also end what runs. `show` and `search` reach outside this folder, so a test can stand in for them
  * @returns {Promise<string[]>} what was begun
  */
-export async function look(root = getCallbackRoot(), { start = startWorker, app = false, now = new Date(), rules = RULES } = {}) {
-  const facts = await factsOf(root, now);
+export async function look(root = getCallbackRoot(), { start = startWorker, app = false, now = new Date(), rules = RULES, show, search = startMissed } = {}) {
+  const facts = { ...await factsOf(root, now), show, search };
   const begun = [];
   for (const { name, owed, ...rule } of rules) {
     if ((rule.app && !app) || (rule.searching && facts.rests)) continue;

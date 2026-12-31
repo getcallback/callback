@@ -58,7 +58,7 @@ const Typed = ({ id, open, title, children }: { id?: string; open?: boolean; tit
   <details id={id} open={open} className="mt-3 text-sm"><summary className="font-medium">{title}</summary><div className="space-y-3 pt-1">{children}</div></details>
 );
 
-export function SettingsScreen({ search: loaded, schedule, signed, broken, mail, gmail, at, copy, lines, version, newer, button, before, came }: { /** Whether a button can update it, and not only the command. */ button: boolean; /** The version that going back brings. */ before: string | null; came: Came | null; /** When this page was read. */ at: string; mail: MailFolder; gmail: GmailState; version: string; /** The version that waits for them. */ newer: string | null; copy: React.ReactNode; lines: Lines; broken: BrokenBoard[]; search: Search | null | { error: string }; schedule: Schedule; /** The company they signed with: I do not look then. */ signed: string | null }) {
+export function SettingsScreen({ search: loaded, schedule, refused, signed, broken, mail, gmail, at, copy, lines, version, newer, button, before, came }: { /** Whether a button can update it, and not only the command. */ button: boolean; /** The version that going back brings. */ before: string | null; came: Came | null; /** When this page was read. */ at: string; mail: MailFolder; gmail: GmailState; version: string; /** The version that waits for them. */ newer: string | null; copy: React.ReactNode; lines: Lines; broken: BrokenBoard[]; search: Search | null | { error: string }; schedule: Schedule; refused: boolean; /** The company they signed with: I do not look then. */ signed: string | null }) {
   const [search, setSearch] = useState(loaded);
   const shown = usePart();
   const part = (id: PartId, children: React.ReactNode) => (
@@ -91,7 +91,7 @@ export function SettingsScreen({ search: loaded, schedule, signed, broken, mail,
           </Block>
         </>)}
         {part("morning", <>
-          <Morning schedule={schedule} signed={signed} />
+          <Morning schedule={schedule} signed={signed} refused={refused} />
           <section id="where" className="mt-10"><h3 className="mb-2 font-semibold">Where I look</h3>{!search ? <NoSearch /> : "error" in search ? <Note title="I cannot read these now.">What to mend is at the top of this page.</Note> : <Watching search={search} broken={broken} onChange={setSearch} />}</section>
         </>)}
         {part("email", <>

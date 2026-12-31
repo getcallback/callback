@@ -277,6 +277,15 @@ test('when I am stuck I say what still works and when I go on', () => {
   assert.match(stuck({ work: [], last, looks: '07:00', listed: true, now }).why, /tomorrow\. Everything already on your list is here\.$/);
 });
 
+test('when I have not looked for a day and a half, although I should each morning, Today says since when', () => {
+  const now = Date.parse('2026-01-09T10:00');
+  const says = (over) => stuck({ work: [], last: { at: '2026-01-07T07:30', problems: [] }, looks: '07:00', on: '2026-01-01T09:00', now, ...over })?.title ?? null;
+  assert.equal(says(), 'I have not looked for new jobs since Wednesday 7 January.');
+  assert.equal(says({ last: { at: '2026-01-08T23:00', looked_at: '2026-01-07T07:30', problems: [] } }), 'I have not looked for new jobs since Wednesday 7 January.', 'a morning that could not look counts for nothing');
+  const search = (status, endedAt) => ({ work: [{ kind: 'find', status, endedAt }] });
+  assert.deepEqual([says({ on: null }), says({ on: '2026-01-08T09:00' }), says({ last: { at: '2026-01-08T07:30', problems: [] } }), says(search('running')), says(search('done', '2026-01-08T15:00'))], Array(5).fill(null));
+});
+
 test('an application whose closing date has passed asks for a look at the post first', () => {
   const { next } = today({ jobs: [], applications: [application({ late: true, doubt: true, closing: 'Its closing date has passed', next: "Check that it is still open" })] });
   assert.deepEqual([next.title, next.button], ['The job at Lumen Labs may have closed.', "Check that it is still open"]);
