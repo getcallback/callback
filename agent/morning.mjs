@@ -421,7 +421,7 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
     if (!rests) await lookAgain();
     return result;
   }
-  const written = () => prepared.filter(isNew).map((job) => job.id);
+  const written = () => prepared.map((job) => job.id); // one I read before this morning is ready only now, and that is news
   keep({ ...result, untold: { since: began, written: written() } }); // the wait can take hours, and they can switch off before it ends
   await fillPlaces();
   if (!rests) await lookAgain();

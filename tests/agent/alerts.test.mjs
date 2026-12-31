@@ -132,7 +132,7 @@ test('what the morning found waits for eight while the app runs, and without the
   await install(root);
   mock.setTime(at('07:20').getTime());
   const heard = [];
-  const found = { text: 'One new job is ready for you to send: Sol.', place: '/jobs' };
+  const found = { text: 'One application is ready for you to send: Sol.', place: '/jobs' };
   await sayInMorning(root, found, { show: (text) => heard.push(text), running: async () => true });
   assert.deepEqual([heard, morningMaySay(root)], [[], false], 'one thing each morning');
   assert.deepEqual([await told(at('07:59')), await told(at('08:00'), { page: true }), await told(at('08:01'))], [[], [[found.text, found.place]], []]);

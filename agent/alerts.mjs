@@ -69,10 +69,10 @@ const isUrgent = ({ kind, title }) => SIGNED_DAY.test(title) || (!CAN_WAIT.test(
 export const dueToday = (steps) => steps.filter((step) => isUrgent(step) && /\btoday\b/.test(step.title)).map(({ title }) => title).join(' ');
 /**
  * What the morning says: one sentence worth being interrupted for, or null. Interviews and offers come before new jobs, and nothing is said twice.
- * `waiting`: the steps after `next`. `ask`: a question about leaving one job for the next, which has a day it is too late. `news`: what companies want, as sentences. `ready`: the companies I found and wrote for this morning. `newJobs`: good ones with nothing written yet.
+ * `waiting`: the steps after `next`. `ask`: a question about leaving one job for the next, which has a day it is too late. `news`: what companies want, as sentences. `ready`: the companies I wrote for this morning. `newJobs`: good ones with nothing written yet.
  */
 export function alertText({ next, waiting = [], ready = [], newJobs = [], news = [], said = [], ask = null, away = false, signedOut = false }) {
-  const [names, what] = ready.length ? [ready, 'ready for you to send'] : [newJobs, 'worth your time'];
+  const [names, thing, what] = ready.length ? [ready, 'application', 'ready for you to send'] : [newJobs, 'new job', 'worth your time'];
   return [
     isUrgent(next) && next.title,
     ask,
@@ -80,7 +80,7 @@ export function alertText({ next, waiting = [], ready = [], newJobs = [], news =
     next.kind === 'ready' && next.closing && next.title,
     waiting.find((step) => step.kind === 'ready' && lastCall(step))?.title,
     signedOut && 'Claude is signed out, so I cannot look for jobs. Open Callback to sign in.',
-    !away && names.length && (names.length === 1 ? `One new job is ${what}: ${names[0].company}.` : `${names.length} new jobs are ${what}, starting with ${names[0].company}.`),
+    !away && names.length && (names.length === 1 ? `One ${thing} is ${what}: ${names[0].company}.` : `${names.length} ${thing}s are ${what}, starting with ${names[0].company}.`),
   ].find((text) => text && !said.includes(text)) ?? null;
 }
 
