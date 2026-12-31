@@ -1,6 +1,6 @@
 {
   "name": "callback",
-  "version": "1.9.1",
+  "version": "1.10.0",
   "private": true,
   "description": "Callback: the app. It runs on this computer only.",
   "scripts": {
