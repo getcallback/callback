@@ -44,6 +44,7 @@ import { setStatus } from './status.mjs';
 import { askInTalk, queuePlan } from './talk.mjs';
 import { keepKinds } from './wishes.mjs';
 import { AT_MOST } from './unsaid.mjs';
+import { toolsFor, withUsed } from './used.mjs';
 import { addWork, startWorker } from './work.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -312,11 +313,13 @@ export function questionsOf(m) {
   // A page of its own for somebody with a notice to serve, and one more line of taps for everybody else.
   const start = { id: 'start', name: 'Can start', ask: 'When could you start a new job?', why: '', box: 'Or a month, such as June 2027', suggested: [], needed: false };
   const inDays = (days) => pick(String(days), startWords(days));
+  const used = toolsFor(facts.tracks.length ? facts.tracks : intro.tracks, m.cv?.markdown ?? '');
   const nearest = [...intro.tracks, ...intro.tracks.flatMap((id) => NEAR[id] ?? [])];
   const list = [
     { id: 'work', name: 'Work', many: true, ask: 'What work should I look for?', why: `I ticked what I see in ${m.file === TOLD ? TOLD : 'your CV'}.`, box: 'Something else, or more exactly',
       options: [...(intro.own ? [pick(`own:${intro.own.role}`, intro.own.role)] : []), ...[...TRACKS].sort((a, b) => rank(nearest, a.id) - rank(nearest, b.id)).map((t) => pick(t.id, t.name, t.about))],
       suggested: [...(intro.own ? [`own:${intro.own.role}`] : []), ...intro.tracks.slice(0, intro.own ? 1 : 2)], needed: !intro.tracks.length && !intro.own },
+    ...(asksUsed(m) && used.all.length ? [{ id: 'used', name: 'What you use', many: true, ask: 'Which of these have you used?', why: `${used.theirs.length ? 'I ticked what you told me. ' : ''}Employers look for these words. Tick only what you could talk about.`, box: 'Something else', options: [...new Set([...used.all, ...(answers.used?.picked ?? [])])].map((tool) => pick(tool)), suggested: used.theirs, needed: false }] : []),
     { id: 'where', name: 'Where', many: true, ask: 'Where do you want to work?', why: `${abroad ? `${whoSaid(m, abroad.quote)} “${abroad.quote}”, so I ticked that. ` : ''}${home && home === intro.country && intro.lives_there === false ? `I take it that you live in ${[intro.city, placeName(home)].filter(Boolean).join(', ')}. If not, write where. ` : ''}Pick all you would say yes to${home ? '' : ', and write which country you live in'}. Then I start to look, and each search downloads about 110 MB.`, box: home ? 'Another place, or more exactly' : 'The country you live in, and any other place',
       options: [...goals, ...[...new Set([abroad?.country, ...facts.from, home])].filter((name) => name !== undefined).map((name) => pick(remoteTick(name, home), name ? `Remote, from ${placeName(name)}` : 'Remote')), ...cities.map((city) => pick(`city:${city}`, placeName(city))).filter(({ value }) => !goals.some((goal) => goal.value === value)), ...(home && !cities.includes(home) ? [anywhere(home)] : [])],
       suggested: abroad ? [`city:${abroad.country}`] : ['remote', ...(intro.city ? [`city:${intro.city}`] : [])], needed: !home },
@@ -351,14 +354,18 @@ export function questionsOf(m) {
 /** Limits to pick from. Those for this one person come last, because they arrive while they may be reading the others. One they ticked stays, also when I would not offer it any more. */
 const limitsFor = (m, home) => [...rulesFor(home), ...(planOf(m)?.limits ?? []), ...(m.answers?.never?.picked ?? []).filter((value) => !value.startsWith('avoid:'))].filter((rule, i, all) => all.findIndex((other) => flat(other) === flat(rule)) === i);
 
+/** They told me about themselves, and it named no list of skills. */
+const asksUsed = ({ file, cv, answers }) => file === TOLD && Boolean(answers?.used || (cv && !/^## Skills/m.test(cv.markdown)));
+
 const PERMITS = { id: 'permits', title: 'Do you need a work permit in these countries?', why: 'Forms ask this. A citizen or a permanent resident needs none.' };
 /** Will I ask about a permit? As far as their CV can tell. */
 const asksPermit = (intro) => rightIn(intro, intro.abroad?.country ?? intro.country) === null;
 /** So many questions are enough for most people. What everybody is asked comes first, and what is left goes to the personal ones: two at most, and one at least. */
 const AT_BEST = 7;
 /** How many personal questions there is room for, by what the CV says alone. */
-export function roomFor({ intro }) {
-  const own = 5 + Number(asksPermit(intro)) + Number(Boolean(intro.employer) && !intro.start && typeof intro.notice !== 'number');
+export function roomFor(m) {
+  const { intro } = m;
+  const own = 5 + Number(asksUsed(m)) + Number(asksPermit(intro)) + Number(Boolean(intro.employer) && !intro.start && typeof intro.notice !== 'number');
   const room = intro.questions?.length ? intro.questions.filter(({ kind }) => !CAN_WAIT.includes(kind)).length : Math.max(1, Math.min(2, AT_BEST - own));
   return room;
 }
@@ -412,7 +419,7 @@ const needsReading = (id, said, country) => {
   if (!said) return false;
   // It goes on forms as it stands. A whole sentence may say more than an employer has to know, and a number of days less.
   if (id === 'start') { const when = startWhen(said); return when === null || startInFull(said) !== '' || (typeof when === 'string' && when.split(/\s+/).length > 6); }
-  if (id.startsWith('next:')) return false;
+  if (id.startsWith('next:') || id === 'used') return false;
   if (id !== 'pay' && id !== 'lowest') return true;
   const pay = payIn(said, country);
   return !pay || /\d/.test(pay.rest) || pay.rest.split(/\s+/).filter((word) => /[a-z]{4,}/i.test(word) && !/^(fixed|base|about|around|year|yearly|month|monthly|annual|euros?|dollars|gross|total)$/i.test(word)).length > 0;
@@ -451,7 +458,8 @@ export async function saveAnswer({ lowest, rows, ...answer }, root = getCallback
     const m = { ...given, ...taken };
     const due = planDue(m);
     if (due) steps.push('plan');
-    return { answers: m.answers, problems: m.problems, fixes: m.fixes, ...(due && { choosing: choosing(m) }) };
+    const tools = m.answers.used !== before.answers.used && before.cv && withUsed(before.cv.markdown, m.answers.used, before.answers.used);
+    return { answers: m.answers, problems: m.problems, fixes: m.fixes, ...(tools && { cv: { ...before.cv, markdown: tools } }), ...(due && { choosing: choosing(m) }) };
   }, root);
   return steps;
 }

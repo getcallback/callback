@@ -252,6 +252,8 @@ export async function look(step = () => {}, root = getCallbackRoot(), parts = {}
 
 /** Good enough to be the first one: it fits, it is on the employer's own page, and nothing in the post speaks against it. */
 const canBeFirst = (job) => job.score >= WORTH_APPLYING && job.trust.verdict === 'verified' && !job.quality.aside;
+/** As good, but I could not confirm the employer yet. They come last: for somebody new to the work they can be all there is. */
+const isUnsure = (job) => job.score >= WORTH_APPLYING && job.trust.verdict === 'check' && !job.quality.aside;
 
 /** Jobs in the order of the app's own list, with how early I picked each one for its employer and its age. One at the level they asked for loses nothing by coming late. */
 function ranked(root, years) {
@@ -392,7 +394,7 @@ const isMaybe = (job, root) => workFor(job, root)?.result?.stopped === 'ask';
  */
 export async function firstReady(jobs, root, { wait = 1_500, theirs = false, wanted = () => false, ahead = () => {} } = {}) {
   for (const [i, job] of jobs.entries()) {
-    addWork({ kind: 'prepare', subject: job.id, label: `${job.company}: application`, input: theirs ? null : { auto: true, pressed: true, ...(wanted(job) && { wanted: true }) } }, root);
+    addWork({ kind: 'prepare', subject: job.id, label: `${job.company}: application`, input: theirs ? null : { auto: true, pressed: true, ...(wanted(job) && { wanted: true }), ...(job.trust.verdict === 'check' && { unsure: true }) } }, root);
     ahead(jobs[i + 1]);
     for (;;) {
       const item = workFor(job, root);
@@ -416,6 +418,13 @@ export function firstOf(ready, tried, root, years) {
   return { id: job?.id ?? null, ready: Boolean(ready), ...(unfinished && { unfinished: true }) };
 }
 
+/** What I may prepare first, in this order: one for each employer, because two read as unsure. Nothing without its post. */
+export function toTry(root, years) {
+  const jobs = ranked(root, years).filter((job) => loadPost(job.id, root));
+  const best = [canBeFirst, isUnsure].flatMap((which) => firstToTry(jobs.filter(which), loadMeeting(root)));
+  return best.filter(({ company }, i) => best.findIndex((job) => job.company === company) === i);
+}
+
 /** Get one application ready, then start the full search whatever happened. */
 export async function firstJob(step = () => {}, root = getCallbackRoot(), parts = {}) {
   try {
@@ -435,8 +444,7 @@ export async function firstJob(step = () => {}, root = getCallbackRoot(), parts 
     ahead(theirs ?? firstToTry(ranked(root, years).filter(canBeFirst), loadMeeting(root))[0]);
     const isNamed = named(root);
     await Promise.all([readAgain(root, step), readNamed(root, isNamed, parts.read), findLogos(root).catch((err) => console.error('logos:', err))]);
-    const best = firstToTry(ranked(root, years).filter((job) => canBeFirst(job) && loadPost(job.id, root)), loadMeeting(root));
-    const good = best.filter(({ company }, i) => best.findIndex((job) => job.company === company) === i); // two to one employer read as unsure
+    const good = toTry(root, years);
     stage(root, 'prepare', { good: good.length });
     step(theirs ? 'Getting the one you came with ready' : 'Getting the best one ready');
     const tried = theirs ? [theirs] : good.slice(0, TRIES);

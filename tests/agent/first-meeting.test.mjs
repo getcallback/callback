@@ -12,7 +12,7 @@ import { bestEmployers } from '../../agent/employers.mjs';
 import { ClaudeLimitError } from '../../agent/claude.mjs';
 import { standIn } from './stand-in.mjs';
 import { makeDemo } from '../../agent/demo.mjs';
-import { carry, firstOf, firstReady, firstToTry, hearing, look, keepPasses, quickPortals, reasonsAgainst, saidSince, sayPost, unlike, viewLook, wantedFirst, widerPlaces } from '../../agent/first-look.mjs';
+import { carry, firstOf, firstReady, firstToTry, hearing, look, keepPasses, quickPortals, reasonsAgainst, saidSince, sayPost, toTry, unlike, viewLook, wantedFirst, widerPlaces } from '../../agent/first-look.mjs';
 import { jobId, loadReads, saveRead } from '../../agent/job-reads.mjs';
 import { changedBy } from '../../agent/read-jobs.mjs';
 import { loadJobs } from '../../agent/jobs.mjs';
@@ -132,6 +132,7 @@ test('somebody with no CV is asked once for what every CV has: the school, and t
   assert.match(school, /what is the degree called, and from when to when/);
   assert.match(made, /small things count/);
   assert.deepEqual(await asked(`${CV}\n## Projects\n\n- **Kite** -- Checks the wind\n\n## Education\n\n- BSc in Physics, Example College (2026)\n`), []);
+  assert.match((await asked(CV.replace('Jan 2022 - Present', '3 months')))[0], /From when to when were you at “Mock Metals”/, 'three months say nothing about when');
   assert.deepEqual(await asked(CV, { file: 'cv.pdf' }), [], 'a CV of theirs has what they want on it');
   assert.deepEqual(await asked(CV, { fixes: [{ words: 'I did not study.' }] }), [], 'they have been asked');
 });
@@ -1555,6 +1556,41 @@ test('my "worth a try" is enough for a job they want, and better than nothing wh
   };
   assert.deepEqual(await go({}), [maybe.company, [[weak.company, false], [maybe.company, false], [other.company, false], [maybe.company, true]], [maybe.company, other.company, undefined]]);
   assert.deepEqual((await go({ wanted: (job) => job === maybe })).slice(0, 2), [maybe.company, [[weak.company, false], [maybe.company, true]]], 'and I look no further');
+});
+
+test('a good job whose employer I could not confirm is tried after the others, and its study may go on', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'first-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  await makeDemo(root, { pdfs: false });
+  await change(() => ({ intro, answers: {}, fixes: [] }), root);
+  const jobs = toTry(root, 5);
+  assert.deepEqual([jobs.at(-1).company, jobs.filter(({ trust }) => trust.verdict !== 'verified').length], ['Larkspur Learning', 1]);
+  const asked = [];
+  addWork({ kind: 'first', subject: 'first job' }, root);
+  await runQueue(async ({ kind, input }) => {
+    if (kind === 'first') await firstReady(jobs.slice(-2), root, { wait: 1 });
+    else asked.push(Boolean(input.unsure));
+  }, root, { idleMs: 1 });
+  assert.deepEqual(asked, [false, true]);
+});
+
+test('somebody who only told me about themselves taps what they have used, and it stands on their CV', async (t) => {
+  const root = await meeting(t, { file: 'what you told me', cv: { markdown: `${CV}- Wrote the alarm in Python\n`, check: [] } });
+  const used = () => viewMeeting(root).questions.find(({ id }) => id === 'used');
+  const skills = () => loadMeeting(root).cv.markdown.split('## Skills\n\n')[1];
+  assert.deepEqual([used().options[0].name, used().suggested], ['Python', ['Python']], 'the one they told me is ticked');
+  await saveAnswer({ id: 'used', picked: ['Python', 'Docker'], said: 'grafana' }, root);
+  assert.equal(skills(), '- Python, Docker, Grafana');
+  await saveAnswer({ id: 'work', picked: ['frontend'] }, root);
+  assert.ok(used().options.some(({ name }) => name === 'Docker'), 'another kind of work takes no tick away');
+  // My next copy of their CV, after a correction, keeps them.
+  await change(() => ({ fixes: [{ words: 'I also made the login page.' }] }), root);
+  await copy(root, async () => ({ markdown: `${CV}- Made the login page\n`, check: [] }));
+  assert.equal(skills(), '- Python, Docker, Grafana');
+  await saveAnswer({ id: 'used', skipped: true }, root);
+  assert.equal(skills(), undefined);
+  const theirs = await meeting(t);
+  assert.ok(!viewMeeting(theirs).questions.some(({ id }) => id === 'used'), 'a CV of theirs names what they want on it');
 });
 
 test('the first search shows the boards it has checked and the job it is on, from what its scripts print', (t) => {

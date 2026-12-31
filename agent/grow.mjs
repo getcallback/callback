@@ -665,7 +665,8 @@ export function leftOff(given, markdown, said = []) {
 /** What the CV of somebody who only told me about themselves still needs. They have never seen what stands on one, and think that small things do not count. */
 export function notToldYet(markdown) {
   const { education: [degree], projects } = firstCv(markdown);
-  return [!(degree?.org && degree.year) && 'If you studied: where was that, what is the degree called, and from when to when?', !projects.length && 'What else have you made or done? A thesis, a course project, an app for friends, helping other people: one line for each is enough, and small things count.'].filter(Boolean);
+  const untimed = jobsOf(markdown).filter(({ role, dates }) => role && dates && !/\d{4}/.test(dates)).map(({ company }) => `“${company}”`);
+  return [untimed.length > 0 && `From when to when were you at ${untimed.join(' and ')}? The months and the year are enough.`, !(degree?.org && degree.year) && 'If you studied: where was that, what is the degree called, and from when to when?', !projects.length && 'What else have you made or done? A thesis, a course project, an app for friends, helping other people: one line for each is enough, and small things count.'].filter(Boolean);
 }
 
 const SCHOOL = /universi|institut|college|school|academ|polytech|hochschule|facul|\b(?:IIT|NIT|IIIT|IISc|BITS|MIT|ETH|EPFL)\b/i;

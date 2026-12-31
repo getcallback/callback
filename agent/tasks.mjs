@@ -264,7 +264,7 @@ const WORK = {
   },
   /**
    * Everything needed to apply. Each part is saved as it finishes, and a retry carries on from there. "Not for me", said while it waits or while I am at it, ends it before the next part.
-   * When the agent chose the job itself (`auto`), a study that ends in anything but Apply, that finds the pay too low, or that doubts the employer or the opening, stops it there. One they said yes to (`wanted`) goes on when it is worth a try.
+   * When the agent chose the job itself (`auto`), a study that ends in anything but Apply, that finds the pay too low, or that doubts the employer or the opening, stops it there. One they said yes to (`wanted`) goes on when it is worth a try, and one whose employer I could not confirm (`unsure`) is studied, because the study looks the employer up.
    */
   async prepare(id, step, input) {
     const { job, post } = findJob(id);
@@ -272,7 +272,7 @@ const WORK = {
     if (!job.own && !job.tracked?.report) {
       const { read, score, trust, state, tries, why, ...entry } = loadReads().get(job.id);
       const found = await jobReader(getCallbackRoot())(entry, { pasted: post, reading: read && { read, score }, step });
-      if (input?.auto && found.trust.verdict !== 'verified') return { stopped: true };
+      if (input?.auto && found.trust.verdict !== 'verified' && !(input.unsure && found.trust.verdict === 'check')) return { stopped: true };
       if (findJob(id).job.trust.verdict === 'closed') throw final('They have closed this job, so I wrote nothing for it.');
     }
     const kit = await study(id, step);

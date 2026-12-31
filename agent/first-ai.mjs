@@ -21,6 +21,7 @@ import { flat, foreignLines, historyLines, inventedNumber, inventedQuote, nameIn
 import { firstCv, fullYears, importCv, leftOff, nearYears, notToldYet } from './grow.mjs';
 import { codesOf, yearsWorked } from './person.mjs';
 import { list, shape } from './schema.mjs';
+import { withUsed } from './used.mjs';
 import { problemOf } from './work.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -206,7 +207,8 @@ export async function copy(root, ask = askClaude) {
   // The first application is written from a job or a project, so without one I would only get stuck later.
   if (!firstCv(cv.markdown)) throw Object.assign(new Error('I need one job, project or piece of coursework to write your CV from. Tell me one, and what you used for it.'), { more: true });
   if (file === TOLD && !before && !theirs) cv.check.push(...notToldYet(cv.markdown)); // once, and never again when they leave it out
-  const now = await change((m) => (m.source === source && m.cv?.markdown === before?.markdown ? { cv, fixes: m.fixes.map((fix, i) => (i < fixes.length ? { on: localToday(), ...fix } : fix)) } : null), root);
+  // What they ticked meanwhile under "Which of these have you used?" is in the CV they have now, and goes into this one.
+  const now = await change((m) => (m.source === source && [before?.markdown, before && withUsed(before.markdown, m.answers?.used)].includes(m.cv?.markdown) ? { cv: { ...cv, markdown: withUsed(cv.markdown, m.answers?.used) }, fixes: m.fixes.map((fix, i) => (i < fixes.length ? { on: localToday(), ...fix } : fix)) } : null), root);
   // What they ticked or put right while I wrote goes in next. Another CV has a copy of its own.
   if (now.source === source && now.cv && now.fixes.length > (now.cv.fixed ?? 0)) await copy(root, ask);
 }
