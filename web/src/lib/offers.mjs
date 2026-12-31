@@ -228,3 +228,17 @@ const SAID_NO = /\b(?:can(?:no|['\u2019]?)t|can not|won['\u2019]?t|will not|refu
 /** What the company told them on the phone, as they noted it and I kept it: what an offer is held against. A no that my words left out comes with theirs, so that nobody asks for it again. @param {{ replies?: { call?: boolean, kept?: string | null, scam?: boolean, elsewhere?: string, facts?: { says: string, quote?: string }[] }[] } | null | undefined} kit */
 export const onThePhone = (kit) => (kit?.replies ?? []).filter(({ call, kept, scam }) => call && kept && !scam).flatMap(({ facts = [] }) => facts).filter(({ says }) => !restIsSame(says))
   .map(({ says, quote = "" }) => (SAID_NO.test(quote) && !SAID_NO.test(says) ? `${says.replace(/\.$/, "")}. Your note: \u201c${quote}\u201d.` : says)).join("\n");
+
+
+/** Whether the company pays for the notice they do not serve, and where it says so. "Pay in lieu of notice", or a notice that they buy out themselves, is about leaving the new job. @param {Parameters<typeof onThePhone>[0] & { offer?: { text?: string } | null } | null | undefined} kit @returns {"letter" | "phone" | null} */
+export function paysNotice(kit) {
+  const said = (/** @type {string} */ line) => /\bnotice\b/i.test(line) && !SAID_NO.test(line) && !/\bin lieu\b|\byou (?:shall|will|must|may|can|have to|agree|leave|resign)\b/i.test(line);
+  const written = String(kit?.offer?.text ?? "").split(/(?<=[.!?])\s+|\n+/).some((line) => said(line) && /\b(?:reimburs\w*|buy-?out|cover)\b/i.test(line) && /\b(?:we|us|company|will be|shall be)\b/i.test(line));
+  return written ? "letter" : onThePhone(kit).split("\n").some((line) => said(line) && /^they\b.*\b(?:pay|cover|reimburse|buy)\b/i.test(line)) ? "phone" : null;
+}
+
+/** What comes first when their notice runs past the first day at the new company. @param {{ company: string, now: { company: string } | null, pays?: "letter" | "phone" | null, last_day: string | null, start_on: string | null }} settling @param {(day: string) => string} day how that page writes a day */
+export const beforeNotice = ({ company, now, pays, last_day, start_on }, day) => ({
+  title: pays === "phone" ? `Get it in writing that ${company} pays for your notice.` : pays ? `Ask ${company} if you can start later too.` : `Agree on a later start with ${company} first.`,
+  why: `If you resign today, your last day is ${day(last_day ?? "")}, and they want you on ${day(start_on ?? "")}.${pays ? ` They ${pays === "phone" ? "told you" : "wrote"} that they pay for the rest of your notice, but ${now?.company} can still say no.` : ""}`,
+});

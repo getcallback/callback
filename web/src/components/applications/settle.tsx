@@ -14,7 +14,7 @@ import { chosen, unnamed } from "@/lib/applications.mjs";
 import { cn } from "@/lib/cn";
 import { dayWords, longDay, midSentence } from "@/lib/interviews/words.mjs";
 import { Band, send, today } from "./band";
-import { dayOff } from "@/lib/offers.mjs";
+import { beforeNotice, dayOff } from "@/lib/offers.mjs";
 import { Looking } from "@/components/today/looking";
 import { Copy } from "./words";
 
@@ -96,14 +96,15 @@ export function Settle({ n, settling: s, dates }: { n: string; settling: Settlin
 function Now({ s, save, onNoJob, children }: { s: Settling; save: Save; onNoJob: () => void; children: React.ReactNode }) {
   const { now, company, last_day: last, resign_by: by, start_on: start, gap } = s;
   const late = gap !== null && gap < 0;
+  const first = late ? beforeNotice(s, longDay) : null;
   const unpaid = gap !== null && gap > 6 ? `${gap} days lie between the two jobs, most likely without pay.` : "";
   const [telling, setTelling] = useState(false);
   const resigned = <Ask name="resigned" max={today()} label="I resigned on" initial={today()} primary={!late} focus onSave={(resigned_on) => save({ resigned_on })} />;
   const agreed = <Ask key={start} name="start" min={today()} label={unnamed(`Your new first day at ${company}`)} hint="Once they agree to it." onSave={(start_on) => save({ start_on })} />;
   if (s.stage === "resign") {
     return (
-      <Band title={late ? `Agree on a later start with ${company} first.` : s.visa ? `Resign from ${now!.company} once your visa is settled.` : s.check ? unnamed(`Ask ${company} about the check.`) : by ? (by <= today() ? `Resign from ${now!.company} today.` : `Resign from ${now!.company} by ${longDay(by)}.`) : `Resign from ${now!.company} once both of you have signed.`} why={<>
-        {late ? `If you resign today, your last day is ${longDay(last!)}, and they want you on ${longDay(start!)}. Both letters are below.` : s.visa ? null : last && !by && !s.check ? `If you resign today, your last day is ${longDay(last)}.` : s.check ? null : start && by ? unnamed(`That leaves time for your full notice before you start at ${company} on ${longDay(start)}.`) : null} {s.wait}{unpaid && !s.visa && !s.check && ` If you resign today, ${unpaid}`}
+      <Band title={first ? first.title : s.visa ? `Resign from ${now!.company} once your visa is settled.` : s.check ? unnamed(`Ask ${company} about the check.`) : by ? (by <= today() ? `Resign from ${now!.company} today.` : `Resign from ${now!.company} by ${longDay(by)}.`) : `Resign from ${now!.company} once both of you have signed.`} why={<>
+        {first ? `${first.why} The letters to both are below.` : s.visa ? null : last && !by && !s.check ? `If you resign today, your last day is ${longDay(last)}.` : s.check ? null : start && by ? unnamed(`That leaves time for your full notice before you start at ${company} on ${longDay(start)}.`) : null} {s.wait}{unpaid && !s.visa && !s.check && ` If you resign today, ${unpaid}`}
       </>}>
         {late && agreed}
         {telling ? resigned : <div className="flex flex-wrap gap-2">

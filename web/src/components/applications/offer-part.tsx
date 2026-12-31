@@ -18,7 +18,7 @@ import { MAX_CV_SOURCE_CHARS, TOO_LONG } from "@/lib/cv/upload.mjs";
 import { isNear, longDay } from "@/lib/interviews/words.mjs";
 import { asChanged, isNewVersion, money, moneyName, partsOf } from "@/lib/money.mjs";
 import { mailLink } from "@/lib/mail-link.mjs";
-import { againstNow, askAboutShares, askedIn, askTime, dayOff, isToSign, leftOut, monthly, notSalary, notYet, phoneWords, restIsSame, sayAloud, sayNo, sayYes, settledOnPhone, sharesCount, weekAfter, onThePhone } from "@/lib/offers.mjs";
+import { againstNow, askAboutShares, askedIn, askTime, dayOff, isToSign, leftOut, monthly, notSalary, notYet, phoneWords, restIsSame, sayAloud, sayNo, sayYes, settledOnPhone, sharesCount, weekAfter, onThePhone, paysNotice } from "@/lib/offers.mjs";
 import { asMessage, languageOf, saysIn } from "@/lib/their-language.mjs";
 import { useCommand } from "@/lib/use-command";
 import { useDraft } from "@/lib/use-draft";
@@ -48,7 +48,7 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
   const pasted = kit?.replies?.find((reply) => reply.kind === "offer" && !reply.call && reply.at > (offer?.at ?? "") && isNewVersion(reply.text, offer?.text))?.text;
   const [text, setText] = useDraft(`offer-${n}`, work?.status, offer ? "" : pasted);
   // What they said on the phone, from the notes of those calls, is what the paper is held against.
-  const noted = onThePhone(kit);
+  const [noted, pays] = [onThePhone(kit), paysNotice(kit)];
   const [promised, setPromised] = useDraft(`promised-${n}`, work?.status, noted);
   const [opening, setOpening] = useState(false);
   const [over, setOver] = useState(false);
@@ -146,7 +146,7 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
   const mineToo: Point[] = [
     ...application.offer.points,
     ...(missing && total ? [{ what: `The parts do not add up to ${money(total.amount, currency)}`, why: missing > 0 ? `What they list comes to ${money(missing, currency)} less. ${abroad ? `The rest may be the shares, which they state in ${moneyName(abroad.currency)}. Ask how much of the total they are.` : "Ask what the rest is."}` : `What they list comes to ${money(-missing, currency)} more. Ask which figure is right.` }] : []),
-    ...(leaving?.short_by ? [{ what: "They want you before you can leave", why: `${leaving.resigned ? "Your last day where you work now is" : "If you resign today, your last day is"} ${longDay(leaving.last_day)}. They want you on ${leaving.short_by === 1 ? "that same day" : `${longDay(start!)}, ${leaving.short_by - 1} ${leaving.short_by === 2 ? "day" : "days"} before it`}. Ask ${company} to move the start or pay for the buyout, and ask your employer if they allow one.` }] : []),
+    ...(leaving?.short_by ? [{ what: "They want you before you can leave", why: `${leaving.resigned ? "Your last day where you work now is" : "If you resign today, your last day is"} ${longDay(leaving.last_day)}. They want you on ${leaving.short_by === 1 ? "that same day" : `${longDay(start!)}, ${leaving.short_by - 1} ${leaving.short_by === 2 ? "day" : "days"} before it`}. ${pays ? `They ${pays === "phone" ? "told you" : "write"} that they pay for the rest of your notice. Ask ${company} for a later start too, in case your employer needs you for all of it.` : `Ask ${company} to move the start or pay for the buyout, and ask your employer if they allow one.`}` }] : []),
     ...(leaving?.resign_by && !leaving.short_by && answer && leaving.resign_by < answer ? [{ what: "The start is close to the day you answer", why: `You have to give ${leaving.mine} days of notice, so a start on ${longDay(start!)} means that you resign by ${longDay(leaving.resign_by)}. Ask ${company} for a start that is at least ${leaving.mine} days after you sign.` }] : []),
     ...(!keeps && start && dayOff(start) ? [{ what: `The first day is ${dayOff(start)}`, why: `Ask ${company} on which day they expect you, and whether your pay counts from ${longDay(start)}.` }] : []),
     ...askAboutShares(figures.stock_terms),

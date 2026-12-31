@@ -4,6 +4,7 @@ import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { LATE_TEST, answerWords, atWords, chosen, clock, offerWait, passedWords } from '../web/src/lib/applications.mjs';
 import { readyWords } from '../web/src/lib/interviews/words.mjs';
+import { beforeNotice } from '../web/src/lib/offers.mjs';
 import { isPaused, whenBack } from '../web/src/lib/when-back.mjs';
 import { worthSaying } from '../web/src/lib/work-result.mjs';
 import { isDay, longDate } from '../web/src/lib/you/start.mjs';
@@ -276,7 +277,7 @@ const PROBATION_NEAR = 30;
 /** A day the law sets comes up this long before, and as long after: late is better than never. */
 const LAW_NEAR = 14;
 /** Today for someone who has signed: leaving the old job well, then what others wait for, then the new one. */
-function signedToday(steps, { n, company, keeps, now, stage, start_on: start, resign_by: by, last_day: last, gap, plan, wait, visa, check, probation_ends: ends, papers, done }, day) {
+function signedToday(steps, { n, company, keeps, now, stage, start_on: start, resign_by: by, last_day: last, gap, plan, wait, visa, check, pays, probation_ends: ends, papers, done }, day) {
   const counts = steps.filter((entry) => STILL_COUNTS.test(entry.kind));
   const isNews = (entry) => entry.kind === 'wrote' && entry.href === `/applications/${n}#next`;
   // What the new company wrote and they have not saved can take the job back, so it is read before they resign or tell anybody no.
@@ -284,12 +285,13 @@ function signedToday(steps, { n, company, keeps, now, stage, start_on: start, re
   const [others, passed] = [more.filter((entry) => !entry.passed), more.filter((entry) => entry.passed)];
   const about = (title, why, button = 'See what comes next', part = '', on = null) => step('signed', title, why, button, `/applications/${n}${part}`, company, title, null, on);
   const late = gap !== null && gap < 0; // their notice runs past the day the new job starts
+  const first = late && beforeNotice({ company, now, pays, last_day: last, start_on: start }, dayWords);
   const settlingIn = start && daysFrom(start, day) <= FIRST_DAYS;
   const probation = ends && day <= ends && daysFrom(day, ends) <= PROBATION_NEAR;
   const near = stage === 'notice' && last ? { 0: 'today', 1: 'tomorrow' }[daysFrom(day, last)] : null;
   const missing = papers.some((paper) => paper.when === 'old' && !done.includes(paper.id)) ? ` If a paper from ${now.company} is still missing, the list is there too.` : '';
   const mine = keeps ? about(`${chosen({ company, keeps })}.`, 'I have stopped looking for jobs. Everything I have is kept.', null)
-    : stage === 'resign' && late ? about(`Agree on a later start with ${company} first.`, `If you resign today, your last day is ${dayWords(last)}, and they want you on ${dayWords(start)}. Your letters to both are written.`, 'Read the letters')
+    : stage === 'resign' && late ? about(first.title, `${first.why} Your letters to both are written.`, 'Read the letters')
     : stage === 'resign' && check && !visa ? about(`Ask ${company} about the check.`, wait, 'Read the note', '#check')
     : stage === 'resign' ? about(visa ? `Resign from ${now.company} once your visa is settled.` : !by ? `Resign from ${now.company} once both of you have signed.` : by > day ? `Resign from ${now.company} by ${dayWords(by)}.` : `Resign from ${now.company} today.`, `${wait} Your letter is written.`, 'Read the letter')
     : stage === 'notice' && last ? about(`Your last day at ${now.company} is ${near ?? dayWords(last)}.`, ...(near === 'today' ? ['Take your papers with you. Here is the list.', 'See the list', '#papers-old']

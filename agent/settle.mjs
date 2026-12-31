@@ -24,6 +24,7 @@ import { countryOf, permitAtHome, visaAnswers } from './sponsor.mjs';
 import { howFar } from './stuck.mjs';
 import { countriesOf, daysFrom, isDayOff, plus, workingDayAfter } from './timeline.mjs';
 import { restWork, wakeWork } from './work.mjs';
+import { paysNotice } from '../web/src/lib/offers.mjs';
 import { isDay } from '../web/src/lib/you/start.mjs';
 
 const PROMPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'prompts', 'first-days.md');
@@ -108,14 +109,14 @@ const DEPENDS = /\b(?:subject to|conditional|contingent|conditions?|depends?|pro
 export const onACheck = (offer) => String(offer ?? '').split(/(?<=[.!?])\s+(?=\p{Lu})|\n+/u).some((line) => A_CHECK.test(line) && DEPENDS.test(line));
 
 /** What the company asked for beside their answer when it sent the offer, such as payslips. The answer itself they have had. */
-const askedWithOffer = ({ replies = [] }) => (replies.find(({ kind, scam, call }) => kind === 'offer' && !scam && !call)?.asks ?? []).filter((ask) => !/\b(?:decision|decide|accept (?:the|this|or)|if you accept|whether|your answer|signed (?:copy|offer|letter)|check that)\b/i.test(ask));
+const askedWithOffer = ({ replies = [] }) => (replies.find(({ kind, scam, call }) => kind === 'offer' && !scam && !call)?.asks ?? []).filter((ask) => !/\b(?:decision|decide|accept (?:the|this|or)|if you accept|your acceptance|whether|your answer|signed (?:copy|offer|letter)|check that)\b/i.test(ask));
 
 /** Days between today and the day they can resign: to agree on a start, and for a check that is still open. */
 const TO_AGREE = 7;
 const TO_CHECK = 21;
 
 /** The letters, in plain templates: nothing in them can be made up, and none says where they are going. */
-function letters({ country, now, company, name, dates: { last_day: last, gap }, start, resigned, hello, there, today, days, check, asked }) {
+function letters({ country, now, company, name, dates: { last_day: last, gap }, start, resigned, hello, there, today, days, check, asked, pays }) {
   const manager = '[your manager’s name]';
   const german = country === 'germany';
   const india = country === 'india';
@@ -130,7 +131,11 @@ function letters({ country, now, company, name, dates: { last_day: last, gap }, 
   const begin = late && fullDay(workingDayAfter(resigned || !days ? last : lastDay(country, plus(today, spare), days), there));
   const papers = india ? 'my relieving letter, my experience letter and the full and final settlement' : 'anything else you need from me';
   return [
-    late && {
+    late && pays && !resigned && {
+      id: 'start', to: company, name: pays === 'phone' ? `Ask ${company} to write down that they pay` : `Ask ${company} what happens if you have to stay longer`, subject: 'My notice and my start date', note: 'Send this one before you resign, so you know where you stand if your company says no.',
+      body: `${hi}\n\nI am looking forward to joining on ${fullDay(start)}. My notice where I am now is ${days} days, so I will ask to leave by ${fullDay(free)}.\n\n${pays === 'phone' ? `You told me that ${company} pays for the rest of my notice. Could you confirm that in writing?` : 'Your letter says that you pay for the rest of my notice. What do you need from me for that?'}\n\nIf they need me for all of it, could I start on ${begin} instead? I resign once I have your answer${check ? ' and the background check is done' : ''}.\n\n${name}`,
+    },
+    late && !(pays && !resigned) && {
       id: 'start', to: company, name: `Ask ${company} for a later start`, subject: `My start date`, note: resigned ? 'Send it today, so they know the day you can come.' : `Send this one before you resign, so the new date is agreed first. The day in it leaves you ${spare / 7 === 1 ? 'a week' : 'three weeks'} to ${check ? 'hear about the check and resign' : 'agree and resign'}.`,
       body: `${hi}\n\nI am looking forward to joining. ${resigned || !days ? `My notice where I am now runs until ${fullDay(last)}` : `My notice where I am now is ${days} days, and I resign once we have agreed on the date${check ? ' and the background check is done' : ''}`}, so I cannot be with you on ${fullDay(start)}.\n\nCould we move my start to ${begin}? I will also ask to leave earlier, and tell you as soon as I know.\n\n${name}`,
     },
@@ -147,7 +152,7 @@ function letters({ country, now, company, name, dates: { last_day: last, gap }, 
     },
     late && {
       id: 'early', to: now.company, name: `Ask ${now.company} to let you go earlier`, subject: 'My last working day',
-      note: `${india ? 'Many contracts let you pay for the days you do not serve. ' : ''}If it costs you something, ask ${company} whether they will cover it before you agree.`,
+      note: `${india ? 'Many contracts let you pay for the days you do not serve. ' : ''}${pays === 'letter' ? `${company} pays for them, by its letter. Ask what they need from you before you agree.` : pays ? `${company} told you that they pay for them. Have that in writing before you agree.` : `If it costs you something, ask ${company} whether they will cover it before you agree.`}`,
       body: `Hi ${manager},\n\nMy notice runs until ${fullDay(last)}. Could my last working day be ${fullDay(free)} instead? I will finish the handover by then.\n\nIf the days in between cannot be waived, please tell me what my contract asks me to pay for them, so I can decide.\n\n${name}`,
     },
   ].filter(Boolean);
@@ -204,9 +209,10 @@ export function settling(n, company, root = getCallbackRoot(), today = localToda
   const months = kit.offer?.package?.probation?.months;
   const check = Boolean(now) && stage === 'resign' && !saved.checked_on && onACheck(kit.offer?.text);
   const asked = askedWithOffer(kit);
+  const pays = paysNotice(kit);
   return {
-    company, now, country: place, start_on: start, notice_days: days, stage, ...when, resigned_on: saved.resigned_on ?? null, looking: saved.looking === true, done: saved.done ?? [], plan: saved.plan ?? null,
-    letters: now && stage !== 'start' ? letters({ country, now, company, name, dates: begun ? { ...when, gap: null } : when, start, resigned: saved.resigned_on, hello: kit.offer?.reply?.match(GREETING)?.[0], there: countriesOf(kit), today, days, check, asked }) : [], // nobody asks for a later start once that day has come
+    company, now, country: place, start_on: start, notice_days: days, stage, ...when, pays, resigned_on: saved.resigned_on ?? null, looking: saved.looking === true, done: saved.done ?? [], plan: saved.plan ?? null,
+    letters: now && stage !== 'start' ? letters({ country, now, company, name, dates: begun ? { ...when, gap: null } : when, start, resigned: saved.resigned_on, hello: kit.offer?.reply?.match(GREETING)?.[0], there: countriesOf(kit), today, days, check, asked, pays }) : [], // nobody asks for a later start once that day has come
     // No day to resign holds while one of these can still fall through. A yes on the phone is not signed either.
     wait: check && !visa ? `Their offer depends on a background check, so do not resign before it is done.${when.resign_by ? ` To start on ${dayOf(start)} you have to resign by ${dayOf(when.resign_by)}. If the check takes longer, ask for a later start.` : ''}`
       : `Do not resign while a signature${saved.checked_on ? '' : ', a background check'} or ${visa ? 'your' : 'a'} visa is still open.${when.resign_by ? ` If that takes longer${visa ? ` than ${dayOf(when.resign_by)}` : ''}, ask ${company} for a later start.` : ''}`, visa, check,
