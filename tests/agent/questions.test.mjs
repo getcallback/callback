@@ -196,6 +196,10 @@ test('every kind of question can be answered and taken back, and changes the rea
     assert.equal(await asked(), null);
     saveKit(ready.n, { evaluation: { ...evaluation, ask_you: what } }, root);
     assert.equal(await asked(), what, 'on the page of the job, whatever is asked on Today');
+    const { cover_letter: letter } = readProfile(root);
+    saveKit(ready.n, { evaluation: { ...evaluation, ask_you: 'How soon can you start full-time in the Bengaluru office?' } }, root);
+    assert.equal(await asked(), Number.isInteger(letter?.notice_period_days) || letter?.start_from ? null : 'How soon can you start full-time in the Bengaluru office?', 'when they can start is known from the first meeting');
+    saveKit(ready.n, { evaluation: { ...evaluation, ask_you: what } }, root);
     const [{ id }] = (await open()).filter((q) => q.kind === 'study');
     await answerQuestion(id, { value: '', words: 'In the top ten of 180' }, root);
     assert.match(history(root), /among the best of your year\?" Said by them on [\d-]+: "In the top ten of 180"/);

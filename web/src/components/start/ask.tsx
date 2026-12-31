@@ -39,6 +39,10 @@ export const Line = ({ onSend, ...props }: Omit<React.ComponentProps<typeof Text
   <Textarea {...props} onKeyDown={(event) => { if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return; event.preventDefault(); onSend(); }} className="field-sizing-content max-h-64 min-h-14 resize-none pr-12" />
 );
 
+/** When a tap last went on by itself. Many press "Next" right after it: that press is for the page they have just answered, and would skip the one after it unseen. */
+let tappedAt = 0;
+export const isEcho = () => Date.now() - tappedAt < 1_000;
+
 /** The ways to answer one question: tap, type or speak. `alone`: it is all there is on the page, so its buttons stand at the foot. `notes`: what I have to say about the answers, above those. `lowest`: asked under the pay as soon as there is one, so both figures take one page. */
 export function Ask({ q, lowest, busy, button, alone, notes, onAnswer, onSkip, children }: { q: Question; lowest?: Question; busy: boolean; button: string; alone?: boolean; notes?: React.ReactNode; onAnswer: (answer: Answer) => ReturnType<Act>; /** The way past it, when there is one. */ onSkip?: () => void; children?: React.ReactNode }) {
   // Kept in this browser like their words. On the last page Cancel puts it back, so there it is not.
@@ -107,18 +111,19 @@ export function Ask({ q, lowest, busy, button, alone, notes, onAnswer, onSkip, c
     // One answer is enough here, so the tap gives it. Unless they typed something too, or a day or a second question goes with it: then they are still at it.
     if (isPay) setSaid("");
     if (q.many || lowest || (said.trim() && !isPay) || hasDay(q, value)) setPicked(picked.includes(value) ? picked.filter((entry) => entry !== value) : q.many ? [...picked, value].slice(-(q.most ?? Infinity)) : [value]);
-    else { setPicked([value]); void send({ picked: [value], said: "" }); }
+    else { tappedAt = Date.now(); setPicked([value]); void send({ picked: [value], said: "" }); }
   };
   const tapLeast = (value: string) => {
     const on = !leastPicked.includes(value);
     setLeast(on ? [value] : []);
     setLeastSaid("");
-    if (on && !said.trim() && !leastSaid.trim()) give([value]);
+    if (on && !said.trim() && !leastSaid.trim()) { tappedAt = Date.now(); give([value]); }
   };
-  const keys = useCommand(!busy && { id: "open", title: button, main: true, run: () => give() });
+  const press = () => { if (!isEcho()) give(); };
+  const keys = useCommand(!busy && { id: "open", title: button, main: true, run: press });
   // With a pay above it, the second question is the one they skip. The pay stays.
   const skip = onSkip && (() => (under && namesPay(picked, said) ? give(leastPicked, lowest!.said) : onSkip()));
-  const buttons = <><Button disabled={busy} aria-keyshortcuts={keys} onClick={() => give()}>{button}</Button>{skip && <Button variant="ghost" disabled={busy} onClick={skip}>Skip</Button>}{children}</>;
+  const buttons = <><Button disabled={busy} aria-keyshortcuts={keys} onClick={press}>{button}</Button>{skip && <Button variant="ghost" disabled={busy} onClick={skip}>Skip</Button>}{children}</>;
   return (
     <div data-asks={q.id} className="contents">
       {options.length > 0 && (

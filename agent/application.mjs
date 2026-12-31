@@ -103,12 +103,15 @@ export function checkApplication(data, { questions, sources, own = sources, comp
   );
 }
 
-/** What the engineer typed stays. Only a change they asked for, which started from the answers in `seen`, writes over it, and even then not when only they can answer, or when they typed it since. */
+/**
+ * What the engineer typed stays. Only a change they asked for, which started from the answers in `seen`, writes over it, and even then not when only they can answer, or when they typed it since.
+ * After such a change a question I found on the open form stays too: the public list of questions does not have it.
+ */
 export function keepTyped(answers, before = [], seen = null) {
   const typed = before.filter((a) => a.from_you && a.answer);
   const asked = new Set(answers.map((a) => a.question));
   const replaced = (mine, a) => !a.needs_you && seen?.some((s) => s.question === mine.question && s.answer === mine.answer);
-  return [...answers.map((a) => typed.find((mine) => mine.question === a.question && !replaced(mine, a)) ?? a), ...typed.filter((mine) => !asked.has(mine.question))];
+  return [...answers.map((a) => typed.find((mine) => mine.question === a.question && !replaced(mine, a)) ?? a), ...(seen ? before : typed).filter((mine) => !asked.has(mine.question))];
 }
 
 /** The letter and answers as they are, kept beside a rewrite they asked for. `back`: they have put these aside for the older ones. */

@@ -79,6 +79,8 @@ export async function claimsWithoutProof(text, { kit, post = '', said = '' }, ro
     const { unsure } = wrongFigures(lines, own, history);
     // "My two projects" counts what stands on their CV.
     const myProjects = (claim) => /^\d+ projects?$/.test(claim) && Number.parseInt(claim, 10) <= (approvedCv(root)?.projects ?? []).length;
+    // "In two other places" counts what this text itself goes on to name.
+    const countsHere = (claim) => /^[1-3] others?(?: (?:places?|ways?|things?|projects?))?$/i.test(claim);
     const proven = (claim) => myProjects(claim) || !stillInvented([claim], lines, history).length && !unsure.some((line) => numbers(inDigits(line)).includes(numbers(claim)[0]));
     // "I can join in 2 months", from somebody with 60 days of notice.
     const isNotice = (claim) => /^\d+ months?$/.test(claim) && new RegExp(`\\b${Number.parseInt(claim, 10) * 30} days\\b`).test(own) && lines.some((line) => /\b(?:notice|start|join|leave|available)\b/i.test(line) && inDigits(line).includes(claim));
@@ -88,7 +90,7 @@ export async function claimsWithoutProof(text, { kit, post = '', said = '' }, ro
     // One doubt for one figure, also when its whole sentence is in doubt for it.
     const once = changeCheck(history);
     const twice = (claim) => counted.some((said) => Number.parseFloat(said) === Number.parseFloat(claim) || (typeof claim === 'string' && inDigits(claim).includes(said) && (once(claim) || /\bnotice\b/i.test(claim))));
-    return [...new Set([...counted.map(asWritten), ...unsupportedFacts.filter((fact) => !isTheirTool(fact, own)).map((fact) => fact.value), ...found.filter((claim) => !twice(claim))])];
+    return [...new Set([...counted.map(asWritten), ...unsupportedFacts.filter((fact) => !isTheirTool(fact, own)).map((fact) => fact.value), ...found.filter((claim) => !twice(claim))])].filter((claim) => !countsHere(claim));
   } finally {
     rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
   }

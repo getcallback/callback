@@ -188,11 +188,20 @@ export function LetterPart({ n, kit, letter, jobId, company, locked, sent, sourc
   const wrong = problem ?? (rewrite?.status === "failed" ? rewrite.error : null);
   const line = kit.letter_permit;
   // A German letter from an earlier version says it in English.
+  const ask = async (words: string) => { if (await flush()) setProblem(await askAgent("letter", jobId!, `${company}: rewrite the letter and answers`, { wish: words })); };
   const permit = line && [permitSentence(line, text), permitSentence(line)].map((said) => said.replace(/\.$/, "")).find((said) => text.includes(said));
+  // An empty sheet says nothing about what to do with it.
+  if (!letter && !had && !text && kit.letter_unasked && !sent && !locked && jobId) return (
+    <div className="max-w-reading">
+      <Rewritten n={n} kit={kit} />
+      <p>Their form has no place for a letter, so I wrote none.</p>
+      <Button variant="secondary" className="mt-4" onClick={() => ask("Write a letter for this job. Their form has no place for one, and I want to have one.")}>Write one anyway</Button>
+      {wrong && <p role="alert" className="mt-3 text-sm font-medium text-problem">{wrong}</p>}
+    </div>
+  );
   return (
     <div className="max-w-reading">
       {locked ? <Locked lock={locked} /> : !sent && <Rewritten n={n} kit={kit} />}
-      {!letter && kit.letter_unasked && !sent && <p className="mb-4">Their form has no place for a letter, so I wrote none. If you want one, ask below.</p>}
       {/* While nothing is written its place stays, so the sheet does not jump when they take everything out and start again. */}
       <div className={cn("mb-6 flex items-center gap-6", !text.trim() && "invisible")}><Copy text={text} what="the letter" /><a href={`/api/applications/${n}/file?letter`} target="_blank" rel="noreferrer" className="link-alone text-sm">Open as a PDF</a></div>
       {/* A sheet of paper is white in the dark too, and as long as what is on it. */}
@@ -208,7 +217,7 @@ export function LetterPart({ n, kit, letter, jobId, company, locked, sent, sourc
         </div>
       )}
       {jobId && (
-        <form className="mt-6 flex flex-wrap items-end gap-3" onSubmit={sends(async () => { if (await flush()) setProblem(await askAgent("letter", jobId, `${company}: rewrite the letter and answers`, { wish })); })}>
+        <form className="mt-6 flex flex-wrap items-end gap-3" onSubmit={sends(() => ask(wish))}>
           <Field label="Ask for a change" hint={locked ? "You can leave this page." : "I rewrite the letter and the answers, also the ones you typed. What only you can answer stays. You can undo it today."} className="min-w-0 flex-1 basis-64"><Input value={wish} readOnly={locked !== null} onChange={(e) => setWish(e.target.value)} placeholder="Shorter, and start with my newest project" /></Field>
           <Button type="submit" variant="secondary" className="min-h-11" disabled={!wish.trim() || locked !== null}>{locked ? "Rewriting" : "Rewrite"}</Button>
           {wrong ? <p role="alert" className="w-full text-sm font-medium text-problem">{wrong}</p>

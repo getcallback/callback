@@ -1096,6 +1096,31 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     }
   });
 
+  await t.test("Next right after a tap that went on by itself does not pass the page after it unseen", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const [file, at] = [path.join(root, "data", "first-meeting.json"), new Date().toISOString()];
+    const before = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
+    const said = (picked) => ({ picked, said: "", skipped: false, at, on: at.slice(0, 10) });
+    const intro = { text: "x", proof: "x", unsure: [], tracks: ["ai"], own: null, country: "India", city: "Pune", cities: ["Pune"], years: 5, employer: null, jobs: [], pay: [3_000_000, 4_000_000], questions: [] };
+    fs.writeFileSync(file, JSON.stringify({ at, source: "x", words: 40, cv: { markdown: "# Ira Sample", check: [] }, intro, agreed: at, fixes: [], answers: { work: said(["ai"]), where: said(["remote"]) }, details: {}, working: {}, problems: {}, done: null }));
+    const never = page.getByRole("heading", { name: "Which jobs should I never show you?" });
+    const next = page.getByRole("button", { name: "Next", exact: true });
+    try {
+      await page.goto(new URL("/start", url).href, { waitUntil: "networkidle" });
+      await page.getByRole("button", { name: /^₹30 lakh/ }).click();
+      await page.getByRole("button", { name: /^₹30 lakh.*no less/ }).click();
+      await never.waitFor();
+      await next.click();
+      await page.waitForTimeout(1_100);
+      assert.equal(await never.count(), 1);
+      await next.click();
+      await never.waitFor({ state: "detached" });
+    } finally {
+      if (before === null) fs.rmSync(file); else fs.writeFileSync(file, before);
+      await page.close();
+    }
+  });
+
   await t.test("the last page of the first meeting asks for the phone alone, folds what was left open, and Next never passes a page without a tap", async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     const [file, at] = [path.join(root, "data", "first-meeting.json"), new Date().toISOString()];

@@ -40,6 +40,8 @@ test('an answer the engineer typed survives a rewrite, unless they asked for the
   const fresh = [{ question: 'Why us?', answer: 'New' }, { question: 'Remote?', answer: 'No' }];
   assert.deepEqual(keepTyped(fresh, before).map((a) => a.answer), ['Mine', 'No', '30 days']);
   assert.deepEqual(keepTyped(fresh, before, before).map((a) => a.answer), ['New', 'No', '30 days']);
+  const found = [...before, { question: 'Website', answer: '', needs_you: true }];
+  assert.deepEqual([keepTyped(fresh, found, found).at(-1).question, keepTyped(fresh, found).at(-1).question], ['Website', 'Notice period?'], 'what only the open form asks is not lost with a new letter');
   // Typed while the agent was writing, or a question only they can answer: theirs stays.
   assert.equal(keepTyped(fresh, before, [{ question: 'Why us?', answer: 'Older', from_you: true }])[0].answer, 'Mine');
   assert.equal(keepTyped([{ question: 'Why us?', answer: '', needs_you: true }], before, before)[0].answer, 'Mine');
@@ -316,7 +318,7 @@ test('once a job is studied, its reasons, its catch, its place and its questions
   saveKit('001', (kit) => ({ evaluation: { ...kit.evaluation, before: { score: 3.9, fit: { ...fit, level: 1 }, dealbreakers: [] } } }), root);
   assert.match(loadJobs(root, { now: new Date('2026-01-05T12:00') })[0].rescored.words, /^I gave this 3\.9 the last time I studied it, and I give it 4\.4 now\.$/);
   saveKit('001', (kit) => ({ evaluation: { ...kit.evaluation, fit: { ...kit.evaluation.fit, company: 2.5 }, fit_why: { ...kit.evaluation.fit_why, company: 'People who work there give it 2.5 of 5.' } } }), root);
-  assert.equal(loadJobs(root, { now: new Date('2026-01-05T12:00') })[0].read.top_worry, 'It is a lead role, one step above yours. People who work there give it 2.5 of 5.', 'a poor employer is said however little it weighs');
+  assert.equal(loadJobs(root, { now: new Date('2026-01-05T12:00') })[0].read.top_worry, 'People who work there give it 2.5 of 5. It is a lead role, one step above yours.', 'a poor employer is said however little it weighs');
 });
 
 /** The job list of a folder that holds these posts, and what the tracker, the notes and the avoid list say. */

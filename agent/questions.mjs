@@ -11,6 +11,7 @@ import { getCallbackRoot, getProfilePath } from '../engine/path-resolver.mjs';
 import { doubtsOnce, theirNo, unsaved } from '../web/src/lib/applications.mjs';
 import { answeredBefore } from '../web/src/lib/apply/match-answers.mjs';
 import { sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
+import { noticeAnswer } from '../web/src/lib/apply/told-once.mjs';
 import { tooLong } from '../web/src/lib/cv/upload.mjs';
 import { asMeant } from '../web/src/lib/as-meant.mjs';
 import { noPay } from '../web/src/lib/you/asked-pay.mjs';
@@ -323,7 +324,9 @@ function whyLeave(root) {
 
 /** What the study of a job would have to know about them, and their history does not say. */
 function studyAsks({ n, stage, late, found, job_id: job, company }, root) {
-  const ask = /^(ready|looked)$/.test(stage) && !late && !found && seeKit(n, root)?.evaluation?.ask_you;
+  const asked = /^(ready|looked)$/.test(stage) && !late && !found && seeKit(n, root)?.evaluation?.ask_you;
+  // When they can start I know from the first meeting, and the study may still ask.
+  const ask = asked && !noticeAnswer({ label: asked.replace(/ (?:full[- ]time )?(?:in|at|from) (?:the|our|their) .*$/i, ''), type: 'text' }, readProfile(root), localToday())?.value && asked;
   return ask ? [{
     kind: 'study', id: `study:${slug(ask)}`, company, href: `/applications/${n}`, what: ask, why: `It can change what I think of the job at ${company}, and only you know.`,
     choices: [], words: { label: 'Your answer', type: 'text' }, otherwise: 'I judge it by what your CV says.', done: 'I keep it with your history, and I am weighing this job again with it.', to: { ask, job, company },
