@@ -223,6 +223,7 @@ function Watch({ company, watched: loaded, unchecked }: { company: string; watch
   const [board, setBoard] = useState<{ url: string; jobs: number } | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  // They said yes to it on Today already, so nobody presses the same thing twice.
   const ask = async (write: boolean) => {
     setBusy(true);
     setProblem(null);
@@ -234,6 +235,8 @@ function Watch({ company, watched: loaded, unchecked }: { company: string; watch
     setProblem(error);
     setBusy(false);
   };
+  // They said yes to it on Today already, so nobody presses the same thing twice.
+  useEffect(() => { if (new URLSearchParams(location.search).has("look") && !loaded && !unchecked?.shut) void ask(false); }, []);
   if (watched) return <p className="text-sm text-quiet">I check their job board every time I look for new jobs.</p>;
   if (problem) return <Note kind="problem" title={problem} className="w-full" action={<Button size="sm" variant="secondary" onClick={() => ask(false)}>Try again</Button>} />;
   const theirs = unchecked && <a href={unchecked.careers} target="_blank" rel="noreferrer" className="link">See their jobs page</a>;

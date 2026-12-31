@@ -6,7 +6,7 @@ import path from 'node:path';
 import { bestEmployers, loadEmployers, loadUnchecked } from '../../agent/employers.mjs';
 import { writeWhole } from '../../agent/kits.mjs';
 import { openQuestions, told } from '../../agent/questions.mjs';
-import { followWanted } from '../../agent/wanted.mjs';
+import { followWanted, strangers } from '../../agent/wanted.mjs';
 import { loadYaml } from '../../engine/lib/yaml-document.mjs';
 
 const folder = (t, wish, { companies = [], avoided = '' } = {}) => {
@@ -44,10 +44,22 @@ test('an employer they named that I cannot check is said once, with its own jobs
   const root = folder(t, 'Swiggy or Groww');
   assert.deepEqual(asks(root), [
     ['I cannot check the jobs at Swiggy. Will you look there yourself?', `You would like to work there. ${shut.reason}`, shut.careers],
-    ['Shall I look for jobs at Groww?', `You would like to work there. ${empty.reason}`, '/companies?company=Groww'],
+    ['Shall I look for jobs at Groww?', `You would like to work there. ${empty.reason}`, '/companies?company=Groww&look'],
   ].sort((a, b) => all.findIndex(({ name }) => a[0].includes(name)) - all.findIndex(({ name }) => b[0].includes(name))));
   assert.deepEqual(asks(root, [{ n: '1', company: 'Swiggy', stage: 'applied' }]).length, 1, 'they are in touch there already');
   assert.deepEqual(asks(root, [{ n: '1', company: 'Sol', stage: 'offer' }]), [], 'an offer comes first');
   assert.deepEqual([asks(folder(t, 'Swiggy', { companies: ['Swiggy'] })), asks(folder(t, 'Swiggy', { avoided: 'Swiggy' })), asks(folder(t, 'something in health'))], [[], [], []]);
   assert.deepEqual(told(root).answers, [], 'and it is no fact about them');
+});
+
+test('an employer they name in small letters is known, and one that no list of mine has is asked about, never passed over in silence', async (t) => {
+  assert.deepEqual([...new Set((await followWanted(folder(t, LAST.toLowerCase(), { companies: ['Fernbank'] }))).map(({ name }) => name))], [LAST]);
+  const names = (wish, more) => strangers(folder(t, wish, more));
+  assert.deepEqual(names('Kitebird Labs, Bank of Fernhill or something in health'), ['Kitebird Labs', 'Bank of Fernhill']);
+  for (const wish of ['Robotics', 'None', 'Startups', 'fast growing startups', 'AI companies', 'kitebird', 'Remote', 'Not Kitebird, Fernhill', LAST]) assert.deepEqual(names(wish), [], wish);
+  assert.deepEqual(names('Kitebird', { avoided: 'Kitebird' }), []);
+  const root = folder(t, 'Kitebird');
+  const [ask] = openQuestions({ applications: [], jobs: [] }, root).filter(({ kind }) => kind === 'dream');
+  assert.deepEqual([ask.what, ask.choices[0].href], ['Shall I look for jobs at Kitebird?', '/companies?company=Kitebird&look']);
+  assert.deepEqual(openQuestions({ applications: [], jobs: [] }, folder(t, 'Kitebird', { companies: ['Kitebird'] })).filter(({ kind }) => kind === 'dream'), [], 'I check it already');
 });

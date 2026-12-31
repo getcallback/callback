@@ -56,7 +56,7 @@ export function CompaniesScreen({ rows: loaded, country, open }: { rows: Company
   const names = useMemo(() => new Map(rows.map((row) => [row.id, row.name])), [rows]);
   const hrefOf = (company: string | null | undefined) => (company ? `/companies?company=${encodeURIComponent(company)}` : "/companies");
   const hrefTo = (id?: ListId) => `/companies${id || place ? "?" : ""}${new URLSearchParams({ ...(id && { list: id }), ...(place && { place }) })}`;
-  const here = { list: listId ?? null };
+  const here = { list: listId ?? null, look: null }; // the search for a job board that a link began is for the company it opened
   const pick = (id: string | null) => { setChanged(null); change({ ...here, company: names.get(id ?? "") ?? null }); };
   const filter = (changes: Record<string, string | null>) => { setChanged(null); change({ ...here, company: null, ...changes }); };
   // What changed is put in the row here. After router.refresh() Next can load the whole page anew under another address (see jobs-screen.tsx).
