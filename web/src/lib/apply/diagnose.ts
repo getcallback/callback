@@ -30,9 +30,10 @@ export function statusBlock(status: number | null | undefined, headers: Record<s
 
 const CONSENT_ROOTS =
   '#onetrust-banner-sdk, #CybotCookiebotDialog, #truste-consent-track, .qc-cmp2-container, #usercentrics-root, [id*="cookie" i][class*="banner" i], [class*="cookie-consent" i], [class*="cookiePolicy" i], [aria-label*="cookie" i]';
-const CONSENT_BUTTONS = [
-  "#onetrust-reject-all-handler",
-  "#CybotCookiebotDialogBodyButtonDecline",
+/** In this order, so that no "Accept" is pressed where a "Required only" stands beside it (TrustArc). */
+const REFUSE = ["#onetrust-reject-all-handler", "#CybotCookiebotDialogBodyButtonDecline", "#truste-consent-required"];
+const REFUSE_NAME = /^(?:reject|decline|deny|refuse|continue without|(?:(?:accept|allow|use) )?(?:only )?(?:strictly )?(?:necessary|essential|required))\b/i;
+const ACCEPT = [
   "#onetrust-accept-btn-handler",
   "#onetrust-button-accept-all",
   "#CybotCookiebotDialogBodyLevelButtonLevelOptinAllowAll",
@@ -40,7 +41,7 @@ const CONSENT_BUTTONS = [
   '.qc-cmp2-button[mode="primary"]',
   "#truste-consent-button",
 ];
-const CONSENT_NAMES = [/^(reject|decline|deny|refuse|(use )?(only )?(strictly )?(necessary|essential))/i, /^(accept|allow|agree|got it|i agree)/i];
+const ACCEPT_NAME = /^(accept|allow|agree|got it|i agree)/i;
 
 /** Click a control on a page that is only being opened. The page refuses to submit from here until showApply() hands it
  *  over. A control that cannot be read, or a page that cannot be blocked, is not clicked. null: something covers it. */
@@ -74,7 +75,7 @@ export async function dismissConsent(page: Page): Promise<void> {
     const root = page.locator(CONSENT_ROOTS).first();
     if (!(await root.count().catch(() => 0))) return;
     if (!(await root.isVisible().catch(() => false))) return;
-    for (const button of [...CONSENT_BUTTONS.map((sel) => root.locator(sel)), ...CONSENT_NAMES.map((name) => root.getByRole("button", { name }))]) {
+    for (const button of [...REFUSE.map((sel) => root.locator(sel)), root.getByRole("button", { name: REFUSE_NAME }), ...ACCEPT.map((sel) => root.locator(sel)), root.getByRole("button", { name: ACCEPT_NAME })]) {
       const b = button.first();
       if ((await b.count().catch(() => 0)) && (await b.isVisible().catch(() => false)) && (await clickToOpen(b, 2000))) return;
     }

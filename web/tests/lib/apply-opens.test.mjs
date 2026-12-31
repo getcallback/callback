@@ -84,6 +84,12 @@ chrome("a cookie box that I do not know is taken away from over Apply, and nothi
   assert.deepEqual(await open(t, { "/jobs/7": post("Sign in to see this job. You agree to our Terms and our Cookie Policy.") }), [], "a wall is not walked around");
 });
 
+chrome("cookies are refused when the box has a button for it, whatever it is called", async (t) => {
+  const post = (no) => `<main><button id="go">Apply now</button><div id="here"></div></main><div id="truste-consent-track" style="position:fixed;inset:0;background:#fff">We use cookies. <button id="truste-consent-button" onclick="document.title = 'agreed'; box()">Accept all</button><button onclick="box()">${no}</button></div>
+    <script>const box = () => document.getElementById("truste-consent-track").remove(); go.onclick = () => { here.innerHTML = ${JSON.stringify(FORM)} + (document.title === "agreed" ? "<label>Agreed <input></label>" : ""); };</script>`;
+  for (const no of ["Required only", "Accept only necessary cookies"]) assert.deepEqual(await open(t, { "/jobs/7": post(no) }), WHOLE);
+});
+
 chrome("a button in a frame that wants a new window gets the whole tab", async (t) => {
   const post = `<iframe src="/frame/7" width="600" height="600"></iframe>`, alone = `<div id="here"></div><script>if (top === self) here.innerHTML = ${JSON.stringify(FORM)};</script>`;
   assert.deepEqual(await open(t, { "/jobs/7": post, "/frame/7": `<button onclick="window.open('/apply/7')">Apply</button>`, "/apply/7": alone }), WHOLE);
