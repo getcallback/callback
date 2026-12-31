@@ -50,7 +50,7 @@ const JOBS = { ...list(30, shape({
 
 const INTRO_SCHEMA = shape({
   text, proof: text, unsure: list(2, shape({ what: text, quote: maybe })),
-  tracks: list(3, track), own: OWN, country: maybe, city: maybe, cities: list(4), abroad: orNull(shape({ country: text, cities: list(3), quote: text })), permit: PERMIT, rights: RIGHTS_ELSEWHERE, jobs: JOBS, employer: maybe, start: maybe, notice: { type: ['integer', 'null'], minimum: 0, maximum: 365 },
+  tracks: list(3, track), own: OWN, country: maybe, city: maybe, lives_there: { type: 'boolean' }, cities: list(4), abroad: orNull(shape({ country: text, cities: list(3), quote: text })), permit: PERMIT, rights: RIGHTS_ELSEWHERE, jobs: JOBS, employer: maybe, start: maybe, notice: { type: ['integer', 'null'], minimum: 0, maximum: 365 },
   pay_in: maybe, pay: list(3, { type: 'integer', minimum: 1 }),
 });
 const LEADS_SCHEMA = shape({ leads: list(8, shape({ n: { type: 'integer', minimum: 1, maximum: 3 }, about: { enum: ['done', ...Object.keys(LEAD_FOR)] }, says: text, quote: text, guess: { type: 'boolean' } })) });

@@ -870,6 +870,15 @@ test('the search cannot start without a country, so that question cannot be skip
   assert.deepEqual([asks(root), asks(await meeting(t))], [true, false], 'so it asks for the country, and only when the CV does not say it');
 });
 
+test('a place that comes from a job or a school is said, so that they can put it right, and the kinds of work nearest to theirs come first', async (t) => {
+  const page = async (more) => viewMeeting(await meeting(t, { intro: { ...intro, ...more } })).questions;
+  const why = async (lives_there) => (await page({ city: 'Indore', cities: ['Indore', 'Pune'], lives_there })).find(({ id }) => id === 'where').why;
+  assert.match(await why(false), /^I take it that you live in Indore, India\. If not, write where\. Pick all/);
+  assert.match(await why(true), /^Pick all/);
+  const [work] = await page({ tracks: ['frontend'] });
+  assert.deepEqual(work.options.slice(0, 4).map(({ name }) => name), ['Frontend', 'Full-stack', 'Mobile', 'Backend']);
+});
+
 test('everything goes to the files Callback reads, marked with who said it, and private pay stays private', async (t) => {
   const root = await meeting(t);
   await saveAnswer({ id: 'work', picked: ['ai'] }, root);

@@ -147,6 +147,8 @@ export function tappedWords(id, picked) {
 const A_LEVEL = /\b(?:staff|principal|lead|head|director|manager|senior|junior|intern(?:ship)?|trainee|graduate|fresher|working student)\b/i;
 const A_SIZE = /\b(?:start-?ups?|scale-?ups?|enterprises?|(?:small|mid|middle|medium|big|large)(?:er|gest)?(?:[- ]sized?)? (?:\w+ )?(?:compan(?:y|ies)|firms?|employers?)|\d[\d,.]* (?:people|employees))\b/i;
 
+/** The kinds of work that somebody of one kind says yes to most, the nearest first. They stand next to the one I ticked. */
+const NEAR = { ai: ['research', 'data', 'backend', 'forward'], research: ['ai', 'data'], forward: ['ai', 'fullstack', 'backend'], backend: ['fullstack', 'platform', 'data'], frontend: ['fullstack', 'mobile', 'backend'], fullstack: ['frontend', 'backend', 'mobile'], mobile: ['frontend', 'fullstack'], platform: ['backend', 'security'], data: ['ai', 'backend'], security: ['platform', 'backend'], testing: ['platform', 'backend'], embedded: ['platform', 'backend'], leading: ['backend', 'fullstack', 'platform'] };
 const trackName = (id) => TRACKS.find((track) => track.id === id)?.name;
 
 /** "remote" is from home, and "remote:Portugal" from there. */
@@ -310,11 +312,12 @@ export function questionsOf(m) {
   // A page of its own for somebody with a notice to serve, and one more line of taps for everybody else.
   const start = { id: 'start', name: 'Can start', ask: 'When could you start a new job?', why: '', box: 'Or a month, such as June 2027', suggested: [], needed: false };
   const inDays = (days) => pick(String(days), startWords(days));
+  const nearest = [...intro.tracks, ...intro.tracks.flatMap((id) => NEAR[id] ?? [])];
   const list = [
     { id: 'work', name: 'Work', many: true, ask: 'What work should I look for?', why: `I ticked what I see in ${m.file === TOLD ? TOLD : 'your CV'}.`, box: 'Something else, or more exactly',
-      options: [...(intro.own ? [pick(`own:${intro.own.role}`, intro.own.role)] : []), ...[...TRACKS].sort((a, b) => rank(intro.tracks, a.id) - rank(intro.tracks, b.id)).map((t) => pick(t.id, t.name, t.about))],
+      options: [...(intro.own ? [pick(`own:${intro.own.role}`, intro.own.role)] : []), ...[...TRACKS].sort((a, b) => rank(nearest, a.id) - rank(nearest, b.id)).map((t) => pick(t.id, t.name, t.about))],
       suggested: [...(intro.own ? [`own:${intro.own.role}`] : []), ...intro.tracks.slice(0, intro.own ? 1 : 2)], needed: !intro.tracks.length && !intro.own },
-    { id: 'where', name: 'Where', many: true, ask: 'Where do you want to work?', why: `${abroad ? `${whoSaid(m, abroad.quote)} “${abroad.quote}”, so I ticked that. ` : ''}Pick all you would say yes to${home ? '' : ', and write which country you live in'}. Then I start to look, and each search downloads about 110 MB.`, box: home ? 'Another place, or more exactly' : 'The country you live in, and any other place',
+    { id: 'where', name: 'Where', many: true, ask: 'Where do you want to work?', why: `${abroad ? `${whoSaid(m, abroad.quote)} “${abroad.quote}”, so I ticked that. ` : ''}${home && home === intro.country && intro.lives_there === false ? `I take it that you live in ${[intro.city, placeName(home)].filter(Boolean).join(', ')}. If not, write where. ` : ''}Pick all you would say yes to${home ? '' : ', and write which country you live in'}. Then I start to look, and each search downloads about 110 MB.`, box: home ? 'Another place, or more exactly' : 'The country you live in, and any other place',
       options: [...goals, ...[...new Set([abroad?.country, ...facts.from, home])].filter((name) => name !== undefined).map((name) => pick(remoteTick(name, home), name ? `Remote, from ${placeName(name)}` : 'Remote')), ...cities.map((city) => pick(`city:${city}`, placeName(city))).filter(({ value }) => !goals.some((goal) => goal.value === value)), ...(home && !cities.includes(home) ? [anywhere(home)] : [])],
       suggested: abroad ? [`city:${abroad.country}`] : ['remote', ...(intro.city ? [`city:${intro.city}`] : [])], needed: !home },
     ...Object.keys(facts.permits).map((country) => {
