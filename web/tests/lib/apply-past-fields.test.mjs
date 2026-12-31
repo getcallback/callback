@@ -33,6 +33,14 @@ test("a job they told me they left is not where they work now, whatever the CV s
   assert.deepEqual([...answers.values()].map(({ value, note }) => value ?? note), ["Farco", "No", "You told me that you left, and your CV does not say when."]);
 });
 
+test("a question about where they work gets the name, and nothing else", () => {
+  for (const label of ["Where have you most recently worked?", "Where do you currently work?*", "What company do you work for now?", "Most recent employer"]) assert.deepEqual(said(fields(label)), ["Farco"], label);
+  assert.deepEqual(said(fields("Where have you worked?", "Where do you work best?", "Where did you last work in a team?")), [undefined, undefined, undefined], "these want more than a name");
+  const left = { ...past, jobs: past.jobs.map((job) => ({ ...job, now: false })) };
+  const asked = fields("Where did you last work?", "Where do you work?");
+  assert.deepEqual(asked.map(({ id }) => pastAnswers(asked, left).answers.get(id)?.value), ["Farco", undefined], "without a job, only the last one can be named");
+});
+
 test("their highest degree is one they finished, and of a kind I can place", () => {
   const [bachelor] = past.schools;
   const school = (degree, more = {}) => ({ ...bachelor, school: `${degree} School`, degree, ...more });

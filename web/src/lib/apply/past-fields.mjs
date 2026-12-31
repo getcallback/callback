@@ -96,6 +96,16 @@ function lines({ type, maxLength = Infinity }, did) {
 }
 
 const NOW = /^(?:your )?(?:(?:current|present|most recent|latest)(?: (?:(?:or|and) )?(?:most recent|last|previous))?|last (?:(?:or|and) )?(?:current|present)) (?:(company|employer|organi[sz]ation)(?: name)?|(?:job |role )?(?:title|role|position|designation))$/;
+/** "Where have you most recently worked?" wants a name. "Where have you worked?" wants all of them. */
+const WORKS_AT = /^(?:where|(?:what|which) (?:company|employer|organi[sz]ation)) (?:(?:do|are) you (?:(?:currently|now) )?(?:work|working|employed)|(?:did|have) you (?:last|most recently) work(?:ed)?)(?: (?:at|for|by|with))?(?: (?:currently|now))?$/;
+/** The company or the title that a question about their present or last job wants. Null: it asks something else, or I do not know. @param {string} label @param {Past["jobs"]} jobs newest first */
+export function jobAsked(label, jobs) {
+  const key = questionKey(label);
+  const [asked, company] = key.match(NOW) ?? [];
+  const at = WORKS_AT.test(key);
+  const job = (asked || at) && (jobs.find((one) => one.now) ?? (/recent|latest|last|previous/.test(key) ? jobs[0] : null));
+  return (job && (company || at ? job.company : job.title)) || null;
+}
 
 const HIGHEST = /^(?:what (?:is|s) )?(?:your |the )?highest (?:(?:level|degree) of )?(?:(?:educational?|academic) )?(?:qualification|degree|education)(?: (?:level|held|obtained|earned|attained|completed|achieved)| you (?:have |ve )?(?:held|obtained|earned|attained|completed|achieved))?$|^level of education$/;
 /** In a survey about who they are, "Decline to self-identify" stands beside the degrees, and that is theirs to answer. */
@@ -119,9 +129,8 @@ export function pastAnswers(fields, past, used = { jobs: 0, schools: 0 }) {
   const top = highest(past.schools);
   for (const field of fields) {
     const key = questionKey(field.label);
-    const [asked, company] = key.match(NOW) ?? [];
-    const job = asked && (past.jobs.find((one) => one.now) ?? (/recent|latest|last|previous/.test(key) ? past.jobs[0] : null));
-    if (job && field.type !== "checkbox") answers.set(field.id, { value: company ? job.company : job.title });
+    const job = jobAsked(field.label, past.jobs);
+    if (job && field.type !== "checkbox") answers.set(field.id, { value: job });
     if (top && HIGHEST.test(key) && !field.options?.some((option) => SURVEY.test(option))) {
       const same = (field.options ?? []).filter((option) => levelOf(option) >= 0 && levelOf(option) === levelOf(top.degree));
       answers.set(field.id, { value: same.length === 1 ? same[0] : top.degree });
