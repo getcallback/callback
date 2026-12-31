@@ -320,6 +320,22 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await page.close();
   });
 
+  await t.test("a yes to look for the jobs of a company begins the look by itself, and only for that company", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const asked = [];
+    await page.route("**/api/companies/watch", (route) => { asked.push(route.request().postDataJSON().company); return route.fulfill({ json: { board: { url: "https://jobs.example.com/fernhill", jobs: 3 }, watched: false } }); });
+    try {
+      await page.goto(new URL("/companies?company=Fernhill&look", url).href, { waitUntil: "networkidle" });
+      await page.getByText("I found a job board with 3 open jobs. Is it theirs?").first().waitFor();
+      await page.locator("[data-row]").filter({ hasText: "Saltmarsh" }).first().click();
+      await page.getByRole("heading", { name: "Saltmarsh", level: 2 }).waitFor();
+      await page.waitForLoadState("networkidle");
+      assert.deepEqual([asked, new URL(page.url()).searchParams.has("look")], [["Fernhill"], false]);
+    } finally {
+      await page.close();
+    }
+  });
+
   await t.test("when feedback comes is chosen on the page before the practice, kept, and sent along with it", async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     const asked = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/api/interviews"));

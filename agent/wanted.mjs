@@ -19,7 +19,7 @@ export const followWanted = async (root = getCallbackRoot()) => (await addEmploy
 export const uncheckedWanted = (root = getCallbackRoot()) => loadUnchecked().filter(isTheirs(root));
 
 /** What people answer that is no company: a no, or a kind of company. */
-const NO_NAME = /^(?:no|none|nope|not|any|all|some|something|anything|nothing|yes|maybe|start-?ups?|products?|companies|ai|ml|saas|b2[bc]|(?:fin|ed|health|med|bio|agri|deep|big|climate)[- ]?tech|health(?:care)?|medicine|robot(?:ic)?s?|gam(?:es|ing)|climate|energy|space|crypto|web3|blockchain|bank(?:s|ing)?|finance|education|travel|food|security|cyber ?security|cloud|data|infra(?:structure)?|dev(?:eloper)? ?tools?|open source|[fm]aa?ng|e-?commerce|retail|media|music|semiconductors?|hardware|government|research|mobility|logistics|sports?|automotive|consulting)$/i;
+const NO_NAME = /^(?:.|no|none|nope|not|nil|na|idk|dunno|later|skip|open|any|all|some|something|anything|nothing|yes|maybe|start-?ups?|products?|companies|ai|ml|saas|b2[bc]|(?:fin|ed|health|med|bio|agri|deep|big|climate)[- ]?tech|health(?:care)?|medicine|robot(?:ic)?s?|gam(?:es|ing)|climate|energy|space|crypto|web3|blockchain|bank(?:s|ing)?|finance|education|travel|food|security|cyber ?security|cloud|data|infra(?:structure)?|dev(?:eloper)? ?tools?|open source|[fm]aa?ng|e-?commerce|retail|media|music|semiconductors?|hardware|government|research|mobility|logistics|sports?|automotive|consulting)$/i;
 /** Each word begins as a name does: "Fernbank", "Bank of Pune", and not "fast growing startups". */
 const A_NAME = /^[\p{Lu}\p{N}][^\s"]*(?: (?:of|the|de|[\p{Lu}\p{N}][^\s"]*)){0,3}$/u;
 /** The employers they dream of that are on no list of mine. shortcut: a name in small letters could be any word, so only one I know is taken from it. */
