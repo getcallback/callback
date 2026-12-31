@@ -21,7 +21,7 @@ test('messages that go out at the same moment all stand in the log, each with it
   const nums = await Promise.all([noteSent(KITE, root), noteSent({ ...KITE, company: 'Kite | Co\nLtd' }, root), noteSent(KITE, root)]);
   assert.deepEqual(nums.toSorted(), [1, 2, 3]);
   assert.deepEqual(rows().map((row) => row.split('|').length), [10, 10, 10]);
-  assert.ok(rows().includes('| 2 | 7 | 2026-12-30 | Kite / Co Ltd | AI Engineer | Email |  | Your reply |'));
+  assert.ok(rows().includes(`| ${nums[1]} | 7 | 2026-12-30 | Kite / Co Ltd | AI Engineer | Email |  | Your reply |`));
 });
 
 test('one that is taken back leaves every other line as it was, also what they wrote there by hand', async () => {

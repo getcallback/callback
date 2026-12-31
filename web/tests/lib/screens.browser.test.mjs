@@ -1790,4 +1790,27 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await page.getByRole("heading", { name: "Your reply about the test" }).waitFor({ state: "detached", timeout: 2_000 });
     await page.close();
   });
+
+  await t.test("they connect their Gmail with one press here and one at Claude, and the rest goes by itself", async () => {
+    const [program, connected] = [path.join(root, "bin", "claude"), path.join(root, "bin", "connected")];
+    const before = fs.readFileSync(program, "utf8");
+    fs.writeFileSync(program, before.replace('case "$1" in', `case "$1" in\n  mcp) [ -f "${connected}" ] && echo "  Status: ✔ Connected" ;;`));
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    await context.route(({ hostname }) => hostname === "claude.ai", (route) => route.fulfill({ contentType: "text/html", body: "Connect" }));
+    const page = await context.newPage();
+    await page.goto(new URL("/settings#email", url).href, { waitUntil: "networkidle" });
+    const [theirs] = await Promise.all([context.waitForEvent("page"), page.getByRole("link", { name: "Connect Gmail" }).click()]);
+    assert.match(theirs.url(), /^https:\/\/claude\.ai\/customize\/connectors/);
+    await page.getByText("I notice it by myself, and then I begin.").waitFor();
+    assert.equal(fs.existsSync(path.join(root, "data", "gmail.json")), false, "and nothing is on before they said yes there");
+    fs.writeFileSync(connected, "");
+    await page.getByRole("button", { name: "Stop looking there" }).waitFor({ timeout: 20_000 });
+    assert.ok(JSON.parse(fs.readFileSync(path.join(root, "data", "gmail.json"), "utf8")).on);
+    await page.getByRole("button", { name: "Stop looking there" }).click();
+    // Claude has it still, so the next time there is nothing to do at Claude.
+    await page.getByRole("button", { name: "Look in my Gmail" }).waitFor();
+    fs.rmSync(connected);
+    fs.writeFileSync(program, before);
+    await context.close();
+  });
 });

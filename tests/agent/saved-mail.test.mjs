@@ -1,6 +1,6 @@
 /** The folder where they save emails for me: none until they choose one, each file read once, nothing in it changed, and an answer that fits no application is never guessed. */
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, utimesSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -12,7 +12,7 @@ const { makeDemo } = await import('../../agent/demo.mjs');
 const { loadAlerts } = await import('../../agent/alert.mjs');
 const { loadApplications } = await import('../../agent/applications.mjs');
 const { loadKit, saveKit, writeWhole } = await import('../../agent/kits.mjs');
-const { chooseFolder, leaveFolder, mailFolder, mailWaits, readEarlier, readSaved, savedFile, settleSaved } = await import('../../agent/saved-mail.mjs');
+const { chooseFolder, leaveFolder, mailFolder, makeFolder, mailWaits, readEarlier, readSaved, savedFile, settleSaved } = await import('../../agent/saved-mail.mjs');
 const { morning } = await import('../../agent/morning.mjs');
 const { setStatus } = await import('../../agent/status.mjs');
 const { answerQuestion, takeBack, told } = await import('../../agent/questions.mjs');
@@ -296,4 +296,16 @@ test('what I wrote down about the folder can be of another kind than I expect, a
     assert.equal(savedFile('x', root), null, odd);
   }
   if (before === null) rmSync(kept); else writeWhole(kept, before);
+});
+
+test('I make the folder myself, with one press, and an email that is in it already is not lost', () => {
+  const [home, shown] = [path.join(base, 'home'), []];
+  mkdirSync(home);
+  makeFolder(root, { home, show: (folder) => shown.push(folder) });
+  const folder = path.join(home, 'Emails for Callback');
+  assert.deepEqual([shown, mailFolder(root).left], [[folder], 0], 'and it is opened, so that they can drag an email in');
+  writeFileSync(path.join(folder, 'old.txt'), 'Hello');
+  makeFolder(root, { home, show: () => {} });
+  assert.deepEqual([readFileSync(path.join(folder, 'old.txt'), 'utf8'), mailFolder(root).left], ['Hello', 1]);
+  leaveFolder(root);
 });

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { callbackRoot } from "@/lib/callback";
-import { agent, didOf, givesAway, habits, kits, questions, readApplications, readPost } from "@/lib/agent/server";
+import { agent, didOf, givesAway, habits, kits, lookNow, questions, readApplications, readPost } from "@/lib/agent/server";
 import type { Doubt, Kit } from "@/lib/agent/types";
 import { stillStand } from "@/lib/applications.mjs";
 import { isDay } from "@/lib/you/start.mjs";
@@ -70,6 +70,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ n: str
     const other = movedOn(body.from, saved.body, words);
     if (other) return NextResponse.json(other, { status: 409 });
     saveKit(n, ({ messages = [] }) => ({ messages: messages.map((message) => (message.at === at ? { ...message, body: words } : message)) }), callbackRoot());
+    await lookNow(); // the draft in their Gmail is this one
   } else if (typeof body?.letter === "string") {
     const other = movedOn(body.from, kit.letter, body.letter);
     if (other) return NextResponse.json(other, { status: 409 });

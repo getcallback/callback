@@ -1,2 +1,4 @@
 /** Opens a message in their own mail program. A line break is %0D%0A in such a link (RFC 6068), and some programs run the lines together when it is only %0A. @param {{ to?: string | null, subject?: string | null, body: string }} message */
 export const mailLink = ({ to, subject, body }) => `mailto:${encodeURIComponent(to ?? "")}?subject=${encodeURIComponent(subject ?? "")}&body=${encodeURIComponent(body.replace(/\r?\n/g, "\r\n"))}`;
+/** The same in their Gmail, in the browser. It opens with the words filled in, and they press Send. @param {{ to?: string | null, subject?: string | null, body: string }} message */
+export const gmailLink = ({ to, subject, body }) => `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(to ?? "")}&su=${encodeURIComponent(subject ?? "")}&body=${encodeURIComponent(body)}`;

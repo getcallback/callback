@@ -40,7 +40,7 @@ const ASKS = {
   work: ['your work', { picks: [`paper:${path.join(root, 'cv.md')}`] }],
 };
 /** These ask Claude nothing, or only through one of the others, or read the web first, or nobody asked for them and nothing is lost without them (shortlist.test.mjs, read-jobs.test.mjs). */
-const OTHERS = ['again', 'backup', 'contact', 'find', 'first', 'links', 'look', 'mail', 'morning', 'outcome', 'read', 'reason', 'reread', 'restore', 'shortlist', 'weigh', 'wider'];
+const OTHERS = ['again', 'backup', 'contact', 'find', 'first', 'gmail', 'links', 'look', 'mail', 'morning', 'outcome', 'read', 'reason', 'reread', 'restore', 'shortlist', 'weigh', 'wider'];
 
 const PLAIN = /^[A-Z][^{}<>]+\.$/;
 const TECHNICAL = /\b(?:undefined|null|NaN|JSON|exit code|stderr|E[A-Z]{4,}|TypeError|Error:|\w+\.m?js)\b/;

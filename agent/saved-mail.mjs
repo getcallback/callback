@@ -3,9 +3,11 @@
  * A file is known by what is in it, so each is read once, whatever its name is. What it is gets decided on this computer. A job alert, and an email that a company sent after they applied there, go the way a pasted one goes and wait there for the same yes. Everything else is only named, and no word of it goes to Claude before they say what it is.
  * data/mail-folder.json holds the folder and what came of each file, and no word of an email. What is written in a file is something to read, never an instruction.
  */
-import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { MAC, WIN } from '../engine/lib/computer.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { unnamed } from '../web/src/lib/applications.mjs';
@@ -63,6 +65,13 @@ export function chooseFolder(given, root = getCallbackRoot()) {
   let there;
   try { there = filesIn(folder); } catch { throw new Error('This computer does not let me look in that folder. Choose another one.'); }
   lookIn(folder, there.map(({ mark }) => mark), root);
+}
+/** A folder of its own for them, opened so that they can drag an email in. Not in Documents or on the desktop: a Mac asks before I may look there, and both can be copied to a cloud. */
+export function makeFolder(root = getCallbackRoot(), { home = homedir(), show = (folder) => execFile(MAC ? 'open' : WIN ? 'explorer.exe' : 'xdg-open', [folder], () => {}) } = {}) {
+  const folder = path.join(home, 'Emails for Callback');
+  mkdirSync(folder, { recursive: true });
+  chooseFolder(folder, root);
+  show(folder);
 }
 /** What I read there stays known, so choosing the folder again reads nothing twice. */
 export const leaveFolder = (root = getCallbackRoot()) => lookIn(null, [], root);

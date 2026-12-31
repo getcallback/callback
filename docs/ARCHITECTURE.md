@@ -55,7 +55,8 @@ One worker (`agent/work.mjs`) takes work from a queue in `data/work/`. What the 
 A change never says what has to follow it. If it did, the next piece of code that makes the same change would forget it. A change only says "look".
 
 1. **One door for a status.** `setStatus` in `agent/status.mjs` is the only way it changes, whether a button was pressed, a company wrote, or an employer's page said that the application went in. What the change leaves to put right in the files is put right there.
-2. **One table for the rest.** Each rule in `agent/follows.mjs` reads the files and says what is owed now: two offers that nobody has weighed, a day for an interview without a plan, a message that is due tomorrow, an email in the folder. `look()` begins it, once for each reason.
+2. **One door for a sent message.** `noteSent` in `agent/sent.mjs` writes it down, whether the person pressed "I sent it" or their Gmail shows that it went. What they promised in it is kept from then on.
+3. **One table for the rest.** Each rule in `agent/follows.mjs` reads the files and says what is owed now: two offers that nobody has weighed, a day for an interview without a plan, a message that is due tomorrow, an email in the folder, two hours without a look in their Gmail. `look()` begins it, once for each reason.
 
 It looks when something was saved, when a piece of work ends, every half a minute while the app runs, and in the morning. The first two make it quick. The last two make it certain: it does not matter that the app was closed, that the computer was off, or that a file was changed by hand.
 

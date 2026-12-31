@@ -9,9 +9,12 @@ const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'callback-gmail-'))
 const root = path.join(base, 'mine');
 process.env.CALLBACK_ROOT = root;
 const { makeDemo } = await import('../../agent/demo.mjs');
-const { loadApplications } = await import('../../agent/applications.mjs');
+const { applicationsNow, loadApplications } = await import('../../agent/applications.mjs');
 const { loadKit, saveKit, writeWhole } = await import('../../agent/kits.mjs');
-const { aboutTheJob, connection, draftsWaiting, gmail, gmailIsDue, lookInGmail, readGmail, saveDrafts, searchesFor, settleLetter, turnOff, turnOn, waitingLetter } = await import('../../agent/gmail.mjs');
+const { aboutTheJob, connection, draftsWait, gmail, gmailWaits, placeLetter, readGmail, saveDrafts, searchesFor, turnOff, turnOn, withDrafts } = await import('../../agent/gmail.mjs');
+const { look } = await import('../../agent/follows.mjs');
+const { answerQuestion, openQuestions, questionsNow } = await import('../../agent/questions.mjs');
+const { setStatus } = await import('../../agent/status.mjs');
 const { listWork, removeWork } = await import('../../agent/work.mjs');
 test.after(() => rmSync(base, { recursive: true, force: true }));
 
@@ -37,23 +40,24 @@ function mailbox(mails) {
   return { asked, press };
 }
 const waiting = (kind) => listWork(root).filter((item) => item.kind === kind);
+const waits = (now) => gmailWaits(loadApplications(root), root, now);
 const clear = () => { for (const { id } of listWork(root)) removeWork(id, root); };
 
 test('nothing is looked for before they switch it on, and then only for companies where they applied', async () => {
   await makeDemo(root, { pdfs: false });
   const { asked, press } = mailbox([]);
-  assert.deepEqual([await readGmail(root, undefined, { press }), gmailIsDue(root), lookInGmail(root, { now: true, start: () => {} }), asked.length, existsSync(kept)], [{}, false, false, 0, false]);
+  assert.deepEqual([await readGmail(root, undefined, { press }), waits(), draftsWait(loadApplications(root), root), asked.length, existsSync(kept)], [{}, null, null, 0, false]);
   turnOn(root);
-  assert.deepEqual([gmailIsDue(root), lookInGmail(root, { start: () => {} }), waiting('mail').map(({ subject }) => subject)], [true, true, ['gmail']]);
+  await look(root, { start: () => {}, app: false });
+  assert.deepEqual(waiting('gmail').map(({ subject }) => subject), ['look'], 'switching it on is reason enough for the first look');
   assert.deepEqual(await readGmail(root, undefined, { press }), { read: 0, asks: 0 });
   assert.deepEqual([...new Set(asked.map(({ tool }) => tool))], ['search_threads'], 'with nothing found, nothing is opened');
   const searched = asked.flatMap(({ inputs }) => inputs.map(({ query }) => query)).join('\n');
   const companies = loadApplications(root);
   for (const { company } of companies.filter(({ stage }) => /^(applied|interview|offer)$/.test(stage))) assert.ok(searched.includes(`from:"${company}"`), company);
-  for (const { company } of companies.filter(({ stage }) => stage === 'ready')) assert.ok(!searched.includes(`"${company}"`), company);
+  for (const { company } of companies.filter(({ stage, company }) => stage === 'looked' && !companies.some((one) => one.company === company && one.stage !== 'looked'))) assert.ok(!searched.includes(`"${company}"`), company);
   assert.match(searched, /-in:sent after:\d{4}\/\d\d\/\d\d$/m);
-  assert.equal(gmailIsDue(root), false, 'and the next look is in two hours');
-  assert.equal(gmailIsDue(root, Date.now() + 2.1 * HOUR), true);
+  assert.deepEqual([waits(), Boolean(waits(Date.now() + 2.1 * HOUR))], [null, true], 'and the next look is in two hours');
 });
 
 test('an invite goes its way, and an order, a friend and an attack go nowhere', async () => {
@@ -90,6 +94,7 @@ test('a receipt uses nothing of their plan, and one that fits two applications w
   clear();
   longAgo();
   const out = loadApplications(root).filter(({ stage }) => stage === 'applied');
+  const wrote = 'We would like to talk to you. Which day suits you?';
   const [one, two] = out;
   const { press } = mailbox([mail('receipt', [`${one.company} Careers`, 'no-reply@greenhouse-mail.io'], `Thank you for applying to ${one.company}`, 'We have received your application and will review it soon.', { hours: 1 })]);
   assert.deepEqual([(await readGmail(root, undefined, { press })).read, waiting('reply').length], [1, 0]);
@@ -100,12 +105,15 @@ test('a receipt uses nothing of their plan, and one that fits two applications w
   const before = readFileSync(tracker, 'utf8');
   writeWhole(tracker, before.replaceAll(`| ${two.company} |`, `| ${one.company} |`));
   longAgo();
-  const both = mailbox([mail('which', [`${one.company} Careers`, 'no-reply@greenhouse-mail.io'], `Your application to ${one.company}`, 'We would like to talk to you. Which day suits you?', { hours: 0.5 })]);
+  const both = mailbox([mail('which', [`${one.company} Careers`, 'no-reply@greenhouse-mail.io'], `Your application to ${one.company}`, wrote, { hours: 0.5 })]);
   assert.deepEqual(await readGmail(root, undefined, { press: both.press }), { read: 0, asks: 1 });
   const [asks] = gmail(root).asks;
-  assert.deepEqual([asks.choices.length, 'text' in asks, /Which day suits you/.test(waitingLetter('which', root)), waiting('reply').length], [2, false, true, 0]);
-  settleLetter('which', root);
-  assert.deepEqual([gmail(root).asks, waitingLetter('which', root)], [[], null], 'its words are gone once they said it');
+  assert.deepEqual([asks.choices.length, 'text' in asks, 'mail' in asks, waiting('reply').length], [2, false, false, 0]);
+  assert.deepEqual([placeLetter('which', '99999', root), placeLetter('other', two.n, root), placeLetter('which', two.n, root)], [false, false, true]);
+  const [reply] = waiting('reply');
+  assert.deepEqual([reply.subject, reply.input.text.includes(wrote), reply.input.mail.id, gmail(root).asks], [two.n, true, 'which', []]);
+  assert.ok(!readFileSync(kept, 'utf8').includes(wrote), 'its words are gone from here once they said it');
+  assert.equal(placeLetter('which', one.n, root), false, 'and they say it once');
   writeWhole(tracker, before);
 });
 
@@ -113,14 +121,14 @@ test('a connection that is gone is said, and what is on comes back where it stop
   longAgo();
   const gone = async () => { throw Object.assign(new Error('x'), { unconnected: true }); };
   await assert.rejects(readGmail(root, undefined, { press: gone }), { message: /Connect it again/, final: true });
-  assert.deepEqual([gmail(root).away, gmail(root).on, gmailIsDue(root)], [true, true, false]);
+  assert.deepEqual([gmail(root).away, gmail(root).on, waits(Date.now() + 3 * HOUR), Boolean(waits(Date.now() + 25 * HOUR))], [true, true, null, true], 'and I try it again once a day');
   longAgo();
   await assert.rejects(readGmail(root, undefined, { press: async ({ inputs }) => inputs.map(() => null) }), /did not answer/);
   longAgo();
   await readGmail(root, undefined, { press: mailbox([]).press });
   assert.equal(gmail(root).away, false);
   turnOff(root);
-  assert.deepEqual([gmail(root).on, lookInGmail(root, { now: true, start: () => {} })], [false, false]);
+  assert.deepEqual([gmail(root).on, waits(Date.now() + 25 * HOUR)], [false, null]);
   turnOn(root);
 });
 
@@ -148,13 +156,13 @@ test('my reply goes into their drafts under the email it answers, once, and agai
   assert.equal(loadKit(oakline.n, root).messages[0].gmail.link, 'https://mail.google.com/mail/#drafts/1');
 
   saveKit(oakline.n, ({ messages }) => ({ messages: messages.map((one) => ({ ...one, body: 'Hi Priya,\n\nFriday at 3 pm works.\n\nTara' })) }), root);
-  assert.equal(draftsWaiting(loadApplications(root), root).length, 1);
+  assert.ok(draftsWait(loadApplications(root), root));
   await saveDrafts(root, undefined, { press });
   assert.deepEqual([asked[1].tool, asked[1].inputs[0].draftId, asked[1].inputs[0].body], ['update_draft', 'draft-1', 'Hi Priya,\n\nFriday at 3 pm works.\n\nTara'], 'the same draft, with the new words');
 
   saveKit(oakline.n, ({ messages }) => ({ messages: messages.map((one) => ({ ...one, body: 'Hi Priya,\n\nMonday works.\n\nTara' })) }), root);
   assert.deepEqual(await saveDrafts(root, undefined, { press: async ({ inputs }) => inputs.map(() => null) }), { saved: 0 });
-  assert.deepEqual([loadKit(oakline.n, root).messages[0].gmail.id, draftsWaiting(loadApplications(root), root)], [null, []], 'a Gmail that takes no drafts is not asked again and again');
+  assert.deepEqual([loadKit(oakline.n, root).messages[0].gmail.id, draftsWait(loadApplications(root), root)], [null, null], 'a Gmail that takes no drafts is not asked again and again');
 });
 
 test('a letter about a job is told from an order', () => {
@@ -169,4 +177,89 @@ test('the searches hold no more than the names and addresses of these companies'
   const [query, ...rest] = searchesFor([{ company: 'Kite "Labs" {x}', n: '991' }, { company: '?', n: '992' }], '2026-12-01', root);
   assert.equal(rest.length, 0);
   assert.match(query, /^\{from:"Kite Labs x" subject:"Kite Labs x"( from:[a-z0-9]+)+\} -in:sent after:2026\/12\/01$/);
+});
+
+test('a receipt says that a prepared application went out, also when nobody told me', async () => {
+  clear();
+  longAgo();
+  const one = loadApplications(root).find(({ company }) => company === 'Quillstack');
+  saveKit(one.n, { cv: {}, letter: 'Hello' }, root);
+  assert.equal(loadApplications(root).find(({ n }) => n === one.n).stage, 'ready');
+  const site = `careers@${new URL(one.url).host}`;
+  const receipt = (id, from, title) => mail(id, [`${one.company} Careers`, from], `Thank you for applying to ${one.company}`, `We have received your application for ${title} and will review it soon.`, { hours: 26 });
+  await readGmail(root, undefined, { press: mailbox([receipt('other', site, 'Night Porter')]).press });
+  assert.equal(loadApplications(root).find(({ n }) => n === one.n).stage, 'ready', 'a receipt for another job proves nothing');
+  longAgo();
+  await readGmail(root, undefined, { press: mailbox([receipt('posed', 'careers@quillstack-jobs.example', one.title)]).press });
+  assert.equal(loadApplications(root).find(({ n }) => n === one.n).stage, 'ready', 'and neither does somebody who only has its name');
+  longAgo();
+  await readGmail(root, undefined, { press: mailbox([receipt('went', site, one.title)]).press });
+  const now = loadApplications(root).find(({ n }) => n === one.n);
+  assert.deepEqual([now.stage, now.applied, waiting('reply').length], ['applied', new Date(Date.now() - 26 * HOUR).toLocaleDateString('en-CA'), 0], 'on the day the company wrote');
+  assert.match(gmail(root).read[0].says, /has your application, so I saved that you applied\.$/);
+});
+
+test('an answer they sent in Gmail is noticed, and I ask for it no longer', async () => {
+  clear();
+  longAgo();
+  const [oakline] = loadApplications(root).filter(({ company }) => company === 'Oakline Health');
+  const [wrote, drafted] = [30, 20].map((hours) => new Date(Date.now() - hours * HOUR).toISOString());
+  const letter = mail('invite-2', ['Priya Nair', 'priya.nair@oaklinehealth.example'], 'One more question', 'Which day suits you?', { hours: 30, thread: 't-2' });
+  saveKit(oakline.n, () => ({ replies: [{ at: wrote, kept: wrote, kind: 'question', answer: true, from: 'Priya Nair <priya.nair@oaklinehealth.example>', text: 'x', mail: { id: letter.id, thread: letter.thread, link: 'x', subject: letter.subject, at: wrote } }], messages: [{ at: drafted, purpose: 'reply', channel: 'Email', subject: 'Re: One more question', body: 'Friday works.' }] }), root);
+  const now = async () => (await applicationsNow(root)).find(({ n }) => n === oakline.n);
+  const before = await now();
+  assert.equal(before.draft, drafted, 'my reply waits for them to send it');
+  assert.equal(withDrafts(loadKit(oakline.n, root), root).messages[0].in_gmail, 'coming');
+  const early = mail('early', ['Tara', 'tara@example.com'], 'Hello', 'An older email of mine.', { labels: ['SENT'], thread: 't-2', hours: 40 });
+  await readGmail(root, undefined, { press: mailbox([early, letter]).press });
+  assert.equal((await now()).draft, drafted, 'what they sent before the letter answers nothing');
+  longAgo();
+  const mine = mail('answer', ['Tara', 'tara@example.com'], 'Re: One more question', 'Friday works.', { labels: ['SENT'], thread: 't-2', hours: 1 });
+  assert.equal((await readGmail(root, undefined, { press: mailbox([letter, mine]).press })).read >= 1, true);
+  const after = await now();
+  assert.deepEqual([after.draft ?? null, after.sent.length - before.sent.length, gmail(root).read[0].says], [null, 1, 'You answered Oakline Health.']);
+  longAgo();
+  await readGmail(root, undefined, { press: mailbox([letter, mine]).press });
+  assert.equal((await now()).sent.length, after.sent.length, 'and it is written down once');
+});
+
+test('the page knows where a reply is', () => {
+  const [oakline] = loadApplications(root).filter(({ company }) => company === 'Oakline Health');
+  const seen = (message) => { saveKit(oakline.n, ({ messages: [first] }) => ({ messages: [{ ...first, gmail: undefined, ...message }] }), root); return withDrafts(loadKit(oakline.n, root), root).messages[0].in_gmail; };
+  assert.deepEqual([seen({}), seen({ body: 'I can on [day].' }), seen({ channel: 'LinkedIn' })], ['coming', 'open', undefined]);
+  turnOff(root);
+  assert.equal(seen({ channel: 'Email', body: 'Friday works.' }), undefined, 'and says nothing of Gmail once it is off');
+});
+
+test('Today asks for it once an application is out, and not again after a no', async () => {
+  turnOff(root);
+  const asks = async (applications) => openQuestions({ applications: applications ?? await applicationsNow(root), jobs: [] }, root).find(({ id }) => id === 'gmail');
+  assert.equal(await asks((await applicationsNow(root)).filter(({ stage }) => stage === 'looked')), undefined, 'nobody can have written yet');
+  assert.deepEqual((await asks()).choices.map(({ value, href }) => [value, href]), [['yes', '/settings#gmail'], ['no', undefined]]);
+  turnOn(root);
+  assert.equal(await asks(), undefined);
+  turnOff(root);
+  const today = () => questionsNow({ applications: ready, jobs: [] }, root).waiting.map(({ id }) => id);
+  const ready = (await applicationsNow(root)).filter(({ stage }) => stage === 'applied');
+  assert.ok(today().includes('gmail'));
+  await answerQuestion('gmail', { value: 'no' }, root);
+  assert.ok(!today().includes('gmail'));
+});
+
+test('an email that says I am out ends the application, and one with other words does not', async () => {
+  // They signed elsewhere, so this company hears that they are out.
+  await setStatus(root, '--report', loadApplications(root).find(({ company }) => company === 'Brindle').n, 'Hired');
+  turnOn(root);
+  const [salt] = loadApplications(root).filter(({ company }) => company === 'Saltmarsh');
+  const [wrote, drafted] = [30, 20].map((hours) => new Date(Date.now() - hours * HOUR).toISOString());
+  const letter = mail('salt', ['Imran', 'imran@saltmarsh.example'], 'Your application', 'Shall we talk?', { hours: 30, thread: 't-3' });
+  saveKit(salt.n, () => ({ out_since: new Date(drafted).toLocaleDateString('en-CA'), replies: [{ at: wrote, kept: wrote, kind: 'question', answer: true, from: 'Imran <imran@saltmarsh.example>', text: 'x', mail: { id: letter.id, thread: letter.thread, link: 'x', subject: letter.subject, at: wrote } }], messages: [{ at: drafted, purpose: 'withdraw', channel: 'Email', subject: 'Re: Your application', body: 'Dear Imran, thank you for your time. I have decided to take another position, so please withdraw my application.' }] }), root);
+  const sent = (body) => mailbox([letter, mail(`mine-${body.length}`, ['Tara', 'tara@example.com'], 'Re: Your application', body, { labels: ['SENT'], thread: 't-3', hours: 1 })]).press;
+  const now = async () => (await applicationsNow(root)).find(({ n }) => n === salt.n);
+  longAgo();
+  await readGmail(root, undefined, { press: sent('Tuesday suits me well, shall I call you?') });
+  assert.deepEqual([(await now()).status, (await now()).draft], [salt.status, drafted]);
+  longAgo();
+  await readGmail(root, undefined, { press: sent('Dear Imran, thank you so much. I decided to take another position elsewhere, so please withdraw my application. Tara') });
+  assert.deepEqual([(await now()).status, (await now()).sent.length], ['Discarded', 1]);
 });

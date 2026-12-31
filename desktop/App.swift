@@ -23,6 +23,7 @@ let places = [
 let parts = [
   Place(href: "general", title: "General", symbol: "gearshape"),
   Place(href: "morning", title: "Mornings", symbol: "sunrise"),
+  Place(href: "email", title: "Email", symbol: "envelope"),
   Place(href: "claude", title: "Claude", symbol: "text.bubble"),
   Place(href: "privacy", title: "Privacy", symbol: "hand.raised"),
   Place(href: "files", title: "Your Files", symbol: "folder"),

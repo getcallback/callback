@@ -13,6 +13,7 @@ export function resultOf({ kind, subject, result }) {
   if (kind === "alert") return ["/jobs/alerts", "See the jobs"];
   if (kind === "reply") return [`/applications/${Number(subject)}`, "See what they wrote"];
   if (kind === "mail") return ["/settings#emails", "See your folder"];
+  if (kind === "gmail") return ["/settings#gmail", "See your Gmail"];
   if (result?.job) return [`/jobs?job=${result.job}`, "See the job"];
   if (kind === "ask") return result?.friend ? ["/you#people", "Read your note"] : [company(String(result?.company)), "Read the message"];
   if (/^(research|pitch)$/.test(kind)) return [company(subject), "See what I found"];
@@ -41,8 +42,8 @@ export function firstsWords(making) {
     : { title: `I am getting your first ${firsts} ready.`, why: `${making.map(({ company }) => company).join(", ")}. ${each} here once its CV and letter are done.` };
 }
 
-/** What ended before it was done, and not because they stopped it. @template {Pick<Item, "kind" | "status"> & { stopped?: boolean }} T @param {T[]} work */
-export const brokeOff = (work) => worthSaying(work).filter(({ status, stopped }) => status === "failed" && !stopped);
+/** What ended before it was done, and not because they stopped it. A look in their Gmail comes again by itself, so it is said only when it cannot. @template {Pick<Item, "kind" | "status" | "final"> & { stopped?: boolean }} T @param {T[]} work */
+export const brokeOff = (work) => worthSaying(work).filter(({ kind, status, stopped, final }) => status === "failed" && !stopped && (kind !== "gmail" || final));
 
 /** The work that broke off for the job a step of Today is about. Two lines for one job read as two. @template {Pick<Item, "kind" | "label">} T @param {{ kind: string, company: string }} step @param {T[]} broke */
 export const stoppedFor = (step, broke) => (step.kind === "looked" ? broke.find(({ kind, label }) => kind === "prepare" && label === `${step.company}: application`) : undefined);
@@ -58,6 +59,7 @@ const READY = {
   alert: (_, { jobs, added }) => (jobs ? `I read your job alert. It names ${jobs === 1 ? "1 job" : `${jobs} jobs`}, and ${added || "none"} ${Number(added) > 1 ? "are" : "is"} new on your list.` : "I read the email you gave me, and found no jobs in it."),
   // What I read there by myself is news only when it needs them.
   mail: (_, { asks }) => (!asks ? "" : asks === 1 ? "An email you saved waits for you to say where it belongs." : `${asks} emails you saved wait for you to say where they belong.`),
+  gmail: (_, { asks }) => (!asks ? "" : asks === 1 ? "An email in your Gmail waits for you to say which application it is about." : `${asks} emails in your Gmail wait for you to say which application they are about.`),
   reply: (at) => `${at} said no. It is with the closed ones now.`,
   add: (_, result) => (result?.name ? `I read the job you added: ${result.name}.` : "I read the job you added."), evaluate: (at, { score, was }) => (!was ? `I studied the job at ${at}.` : `I weighed the job at ${at} again, and ${was === score ? `it stays at ${Number(score).toFixed(1)}` : `it went from ${Number(was).toFixed(1)} to ${Number(score).toFixed(1)}`}.`), research: (at) => `I read about ${at}.`, pitch: (at) => `The job you could propose to ${at} is written.`,
   cv: (at, { kept }) => (kept ? `I wrote your CV for ${at} again. The new one did not read better, so the one you had stays.` : `Your new CV for ${at} is ready.`), review: (at) => `I read your CV as the hiring manager at ${at} would.`, letter: (at) => `Your new letter and answers for ${at} are ready.`,

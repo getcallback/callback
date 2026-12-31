@@ -37,7 +37,7 @@ export function Emails({ mail, at, mornings }: { mail: MailFolder; at: string; m
   const [choosing, setChoosing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const save = async (body: { folder: string | null } | { earlier: true } | { done: string }, done: string) => {
+  const save = async (body: { folder: string | null } | { make: true } | { earlier: true } | { done: string }, done: string) => {
     setBusy(true);
     const { error } = await send<MailFolder>("/api/you/mail", body);
     setBusy(false);
@@ -57,17 +57,18 @@ export function Emails({ mail, at, mornings }: { mail: MailFolder; at: string; m
   };
   return (
     <div className="space-y-4">
-      {folder ? <p>I look in <span className="break-words font-medium">{folder}</span> when you open Callback{mornings && ", and every morning"}.</p>
-        : <p>Choose a folder, and I read the job alerts and the answers from companies that you save in it. Until you choose one, I look in none.</p>}
+      {folder ? <p>I look in <span className="break-words font-medium">{folder}</span> while Callback runs{mornings && ", and every morning"}.</p>
+        : <p>For Outlook, Apple Mail or any other program. I make a folder, you save job alerts and answers from companies in it, and I read them.</p>}
       <p className="text-sm text-quiet">I never change, move or delete a file. Only job alerts and emails about your applications go to Claude.</p>
       {folder && lost && <Note kind="problem" title="I cannot open this folder now.">If it is on another disk, connect that disk. If you moved it, choose it again. If it is where it was, this computer does not let me look in it: allow that in its privacy settings.</Note>}
       {folder && tomorrow > 0 && <p className="text-sm">{tomorrow === 1 ? "One more file waits" : `${tomorrow} more files wait`} for tomorrow. I read 25 in a day, so that a full folder does not use up your Claude plan.</p>}
       {folder && left > 0 && !lost && <Note inText title={left === 1 ? "One file was there already." : `${left} files were there already.`} action={<Button size="sm" variant="secondary" disabled={busy} onClick={() => save({ earlier: true }, "I am reading them.")}>{left === 1 ? "Read it too" : "Read them too"}</Button>}>I read only what you save there from now on.</Note>}
-      {(!folder || choosing) && (
+      {!folder && !choosing && <div className="flex flex-wrap gap-2"><Button variant="secondary" disabled={busy} onClick={() => save({ make: true }, "The folder is there, and I look in it now.")}>Make the folder</Button><Button variant="ghost" disabled={busy} onClick={() => setChoosing(true)}>Use one I have</Button></div>}
+      {choosing && (
         <form onSubmit={sends(() => save({ folder: typed }, "I look in this folder now."))} className="flex flex-wrap items-end gap-2">
-          <Field label="The folder" hint={mac ? "In Finder, pick the folder and press Option, Command and C to copy where it is." : windows ? "In File Explorer, hold Shift, right-click the folder and choose Copy as path." : undefined} className="min-w-0 max-w-field flex-1 basis-64"><Input autoFocus={choosing} required value={typed} placeholder={windows ? "C:\\Users\\you\\Documents\\Emails" : "~/Documents/Emails"} onChange={(event) => { setTyped(event.target.value); setProblem(null); }} /></Field>
+          <Field label="The folder" hint={mac ? "In Finder, pick the folder and press Option, Command and C to copy where it is." : windows ? "In File Explorer, hold Shift, right-click the folder and choose Copy as path." : undefined} className="min-w-0 max-w-field flex-1 basis-64"><Input autoFocus required value={typed} placeholder={windows ? "C:\\Users\\you\\Documents\\Emails" : "~/Documents/Emails"} onChange={(event) => { setTyped(event.target.value); setProblem(null); }} /></Field>
           <Button type="submit" variant="secondary" className="min-h-11" disabled={busy}>Look in this folder</Button>
-          {choosing && <Button variant="ghost" className="min-h-11" disabled={busy} onClick={() => { setChoosing(false); setProblem(null); }}>Cancel</Button>}
+          <Button variant="ghost" className="min-h-11" disabled={busy} onClick={() => { setChoosing(false); setProblem(null); }}>Cancel</Button>
         </form>
       )}
       {problem && <Note kind="problem" title={problem} />}

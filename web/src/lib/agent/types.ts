@@ -105,6 +105,8 @@ export type JobLink = { id: string; url: string; site: string; title: string; co
 /** `passed`: the ones they said no to. `none`: why there is no link, as `linksPage` in links.mjs has it. */
 export type JobLinks = { links: JobLink[]; passed: JobLink[]; none: "titles" | "off" | "yet" | null };
 
+/** Their Gmail, without a word of an email. `connect`: Claude's page where they connect it. `away`: the connection is gone. `more`: how many wait for my next look. `asks`: each waits for them to say which application it is about. */
+export type Gmail = { connect: string; on: boolean; away: boolean; looked: string | null; more: number; asks: { id: string; says: string; at: string; link: string | null; choices: { n: string; title: string }[] }[]; read: { id: string; n: string; says: string; at: string }[] };
 /** A job that an alert email names. `state`: what came of it, or null before I looked. `why`: why I left it or could not find it. `now`: the job on their list. `careers`: the page of an employer that I may not read. */
 export type AlertJob = {
   key: string; title: string; company: string | null; place: string | null; pay: string | null; link: string | null;
@@ -252,7 +254,7 @@ export type Signs = { level: "none" | "caution" | "warning"; rounds: number; sig
 /** `by`: only for `sooner`, the day they have to answer the offer they have, when somebody named one. */
 type NextMessage = { purpose: "reply" | "follow_up" | "thank_you" | "new_time" | "chase" | "withdraw" | "sooner"; on: string; why: string; by?: string };
 
-export type Message = { subject: string | null; body: string; doubts?: Doubt[]; purpose: string; /** It says that they stay in their job. */ stays?: boolean; channel: string; to: string | null; /** `to` is a name from the web, and they have never been in touch. */ found?: boolean; /** It says that the CV is attached. */ cv?: boolean; by?: string; at: string; /** How many messages had gone out when I wrote it. Missing on older ones. */ logged?: number; /** What they promised, and the place in the words where I left a gap for it. */ keeps?: { what: string; before: string; after: string }[]; /** What they asked for that this reply does not answer. */ left_out?: string[] };
+export type Message = { subject: string | null; body: string; doubts?: Doubt[]; purpose: string; /** It says that they stay in their job. */ stays?: boolean; channel: string; to: string | null; /** `to` is a name from the web, and they have never been in touch. */ found?: boolean; /** It says that the CV is attached. */ cv?: boolean; by?: string; at: string; /** How many messages had gone out when I wrote it. Missing on older ones. */ logged?: number; /** What they promised, and the place in the words where I left a gap for it. */ keeps?: { what: string; before: string; after: string }[]; /** What they asked for that this reply does not answer. */ left_out?: string[]; /** Only while Gmail is on: it is in their drafts, on its way there, or a press opens Gmail with it. */ in_gmail?: "there" | "coming" | "open"; gmail?: { link: string | null } };
 
 /** What a company wrote, as I read it. `kept` once the user saved what it sets. */
 export type Reply = {

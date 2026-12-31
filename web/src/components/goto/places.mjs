@@ -25,6 +25,7 @@ export const PLACES = [
   place("/activity", "Activity", "history log working done"),
   place("/settings#claude", "Claude", "account plan sign login limit", "Settings"),
   place("/settings#morning", "Mornings", "every morning schedule daily time alert", "Settings"),
+  place("/settings#email", "Email", "gmail outlook apple mail inbox answers replies connect folder", "Settings"),
   place("/settings#break", "Take a break", "pause holiday vacation stop", "Settings"),
   place("/settings#where", "Where I look", "companies job boards sources watch portals sites", "Settings"),
   place("/settings#general", "Light or dark", "theme appearance mode night general", "Settings"),

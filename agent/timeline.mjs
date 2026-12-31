@@ -129,7 +129,7 @@ export function standing(kit, entry, counts = () => true) {
 }
 
 /** Does this reply answer their message about a test? */
-const forTest = (kit, { purpose, at, answers }) => purpose === 'reply' && Boolean(kit.replies?.find((reply) => (answers ? reply.at === answers : reply.answer && !reply.scam && reply.at <= at))?.test);
+export const forTest = (kit, { purpose, at, answers }) => purpose === 'reply' && Boolean(kit.replies?.find((reply) => (answers ? reply.at === answers : reply.answer && !reply.scam && reply.at <= at))?.test);
 /** A test beside an offer is a thread of its own: what goes out in one settles nothing in the other. @param {boolean} test the thread of the test, or that of the offer */
 export const besideOffer = (kit, entry, test) => standing({ ...kit, replies: kit?.replies?.filter((reply) => Boolean(reply.test) === test), messages: kit?.messages?.filter((message) => forTest(kit, message) === test) }, entry, ({ notes }) => (notes === TEST_REPLY) === test);
 
