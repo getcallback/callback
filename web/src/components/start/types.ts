@@ -48,6 +48,8 @@ export type Meeting = {
   questions: Question[]; facts: { contact: { full_name: string; email: string; phone: string }; country: string; years: number | null; /** How many of them were a doctorate. Null without one. */ doctorate: number | null; current: string };
   /** The jobs on their CV. `missing` calls one without dates "dates-" and its place in this list. */ jobs: { company: string; role: string; dates: string }[];
   missing: string[]; /** The lines of their jobs that do not say what they did. */ unsaid: Asked | null; look: Look; first: First | null; nothing: boolean; /** The change to where they will work that brings most jobs, when none fits. `was` and `places`: their words before it and with it. */ wider: { say: string; was: string; places: string; jobs: number } | null;
+  /** Their last job has ended, and their CV does not say so yet. */
+  left: Asked | null;
 };
 /** `found`: there is a CV here from before. */
 export type View = Meeting | { moment: "settled" | "cv"; found: boolean; door: Door | null; /** Their LinkedIn page, by the name of its file. */ more: string | null };

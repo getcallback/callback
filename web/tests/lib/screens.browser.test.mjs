@@ -1168,6 +1168,28 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     }
   });
 
+  await t.test("the page of the first application asks for the last month of a job that ended, before its form can be opened", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const [file, profile, at] = [path.join(root, "data", "first-meeting.json"), path.join(root, "config", "profile.yml"), new Date().toISOString()];
+    const [before, settings] = [fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null, fs.readFileSync(profile, "utf8")];
+    const job = JSON.parse(fs.readFileSync(path.join(root, "data", "applications", "001.json"), "utf8")).job_id;
+    const intro = { text: "x", proof: "x", unsure: [], tracks: ["ai"], own: null, country: "India", city: "Pune", cities: ["Pune"], years: 5, jobs: [], pay: [], questions: [] };
+    fs.writeFileSync(file, JSON.stringify({ at, source: "x", words: 40, cv: { markdown: "# Ira Sample", check: [] }, intro, agreed: at, fixes: [], answers: {}, details: {}, working: {}, problems: {}, done: at, first: { id: job, ready: true } }));
+    fs.writeFileSync(profile, `${settings.replace(/^cover_letter:\n(?:[ #].*\n|\n)*/m, "")}\ncover_letter:\n  notice_period_days: 0\n  left_company: true\n`);
+    try {
+      await page.goto(new URL("/start", url).href, { waitUntil: "networkidle" });
+      const ask = page.getByRole("region", { name: "A question for you" });
+      await ask.getByText(/^Your CV says that you still work at .* What was your last month there\?$/).waitFor();
+      assert.deepEqual([await ask.getByRole("button", { name: /^\p{Lu}\p{L}+ \d{4}$/u }).count(), await ask.getByRole("button", { name: "I still work there" }).count()], [3, 1]);
+      const [asked, form] = [await ask.boundingBox(), await page.getByRole("button", { name: "Not for me", exact: true }).boundingBox()];
+      assert.ok(asked.y + asked.height <= form.y, "it stands above what they press next");
+    } finally {
+      fs.writeFileSync(profile, settings);
+      if (before === null) fs.rmSync(file); else fs.writeFileSync(file, before);
+      await page.close();
+    }
+  });
+
   await t.test("a line about what they have done waits for them, also when they opened another job while I read", async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     const entry = { section: "Projects", role: null, title: "Order queue", entry: "- Ran the queue behind our orders for two years", instead: null, facts: [{ fact: "You ran it for two years", quote: "for two years" }] };

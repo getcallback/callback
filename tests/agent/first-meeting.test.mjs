@@ -1140,6 +1140,16 @@ test('someone who has already left is asked for no notice, and no question takes
     const { notice_period_days: notice, start_from: from, left_company: left } = loadYaml(readFileSync(path.join(root, 'config/profile.yml'), 'utf8')).cover_letter;
     return { root, row, left, kept: [notice, from] };
   };
+  // "My job ended" on the page after it says the same as "I have already left". With a notice that they still serve, it does not.
+  for (const [start, gone, notice] of [[{ picked: ['0'] }, 'Mock Metals', 0], [{ skipped: true }, 'Mock Metals', 0], [{ picked: ['30'] }, undefined, 30]]) {
+    const over = await meeting(t);
+    await saveAnswer({ id: 'start', ...start }, over);
+    await saveAnswer({ id: 'next:leaving', picked: ['My job ended'] }, over);
+    for (const id of ['work', 'where', 'own1', 'pay', 'never']) await saveAnswer({ id, skipped: true }, over);
+    await settle({ start: () => {} }, over);
+    const { left_company, notice_period_days } = loadYaml(readFileSync(path.join(over, 'config/profile.yml'), 'utf8')).cover_letter;
+    assert.deepEqual([left_company, notice_period_days], [gone, notice], JSON.stringify(start));
+  }
   const { root, row, left, kept } = await settled({ picked: ['left'] });
   assert.deepEqual([left, (await settled({ picked: ['0'] })).left], ['Mock Metals', undefined], '"Now" does not say that they have left');
   assert.deepEqual([row, kept], ['Now', [0, undefined]]);

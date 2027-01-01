@@ -7,6 +7,7 @@ import { LOOK } from "@/components/job-list/look-line";
 import { askAgent, useLooking } from "@/components/job-list/use-work";
 import { SwitchAccount } from "@/components/settings/claude";
 import { ReportHere } from "@/components/settings/report";
+import { Questions } from "@/components/today/questions";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Facts } from "@/components/ui/facts";
 import { Note } from "@/components/ui/note";
@@ -48,11 +49,12 @@ function stepsOf(look: Look) {
 }
 
 /** The end of the first meeting: one real job, ready to apply to, or how far I am with it. Their CV still lies at the right, and the one for that job takes its place when it is written. */
-export function FirstJob({ view: { first, nothing, wider: now, look, cv, told, door }, act, failed }: { view: Meeting; act: Act; /** Why the job that should be here did not come. */ failed: string | null }) {
+export function FirstJob({ view: { first, nothing, wider: now, look, cv, told, door, left }, act, failed }: { view: Meeting; act: Act; /** Why the job that should be here did not come. */ failed: string | null }) {
   const paper = first?.cv;
   /** The change they pressed. With it made, the page would have another one or none. */
   const [taken, setTaken] = useState<Meeting["wider"]>(null);
   const wider = (taken ?? now) && <Wider wider={(taken ?? now)!} onTake={setTaken} />;
+  const ask = <Questions questions={left ? [left] : []} className="mt-8" />;
   /** The one they just said no to. */
   const [no, setNo] = useState<{ first: First; entry: Correction | null; /** Why it could not be taken back. */ wrong?: string } | null>(null);
   /** Say no, and the next best one comes, or take it back. Gives back an error sentence, or null. */
@@ -78,7 +80,7 @@ export function FirstJob({ view: { first, nothing, wider: now, look, cv, told, d
           {no && <div className="mb-10"><PutRight key={no.first.id} about={{ job: no.first.id }} kind="no" entry={no.entry} title={no.wrong ?? `${no.first.company} is in Not for me.`} why={no.first.whyNot} onLine={(entry) => setNo((now) => now && { ...now, entry })} onUndo={undo} /></div>}
           {failed && <Note kind="problem" title={failed} className="mb-10" action={<Button size="sm" onClick={() => void act({})}>Try again</Button>} />}
           {door?.kind === "job" && door.problem && <Unread door={door} />}
-          {first ? <Job key={first.id} first={first} look={look} wider={wider} asked={door?.kind === "job" && Boolean(door.name) && !first.next} act={act} onNo={() => pass(first, true)} /> : nothing ? <Nothing look={look} wider={wider} /> : <Working look={look} />}
+          {first ? <Job key={first.id} first={first} look={look} wider={wider} ask={ask} asked={door?.kind === "job" && Boolean(door.name) && !first.next} act={act} onNo={() => pass(first, true)} /> : nothing ? <Nothing look={look} wider={wider} /> : <Working look={look} ask={ask} />}
         </div>
         {paper ? <Desk key="new" under={unnamed(`Your CV for ${first.company}`)} className="moment @max-beside/page:mt-10"><Picture src={paper} label={`Your CV for ${first.title} at ${first.company}`} /></Desk>
           : cv && <Desk under={told ? "Your first CV" : "The CV I work from"} className="@max-beside/page:hidden"><Text>{asRead(cv.markdown)}</Text></Desk>}
@@ -104,7 +106,7 @@ function Stopped({ stopped: { message, limit, final }, again, children }: { stop
   return <Note kind={limit ? "plain" : "problem"} title={problem ?? message} className="mt-6" action={limit ? <SwitchAccount /> : !final && <Button size="sm" onClick={retry}>Try again</Button>}>{children}</Note>;
 }
 
-function Working({ look }: { look: Look }) {
+function Working({ look, ask }: { look: Look; /** When their last job ended, while their CV says that it goes on. */ ask: React.ReactNode }) {
   const { stopped } = look;
   return (
     <>
@@ -112,6 +114,7 @@ function Working({ look }: { look: Look }) {
       {stopped ? <Stopped stopped={stopped} again={["first", "first job", "Your first application"]}>{stopped.limit ? "What I found so far is saved. Leave the computer on, and it will be on Today." : kept("What I found so far", stopped)}</Stopped> : (
         <>
           <p className="mt-3 text-pretty text-quiet">This takes five to ten minutes, sometimes longer. You can close this page, but leave the computer on. It will be on Today.</p>
+          {ask}
           <Mornings />
           <Quick />
         </>
@@ -131,7 +134,7 @@ function Working({ look }: { look: Look }) {
 }
 
 /** `asked`: it is the job they came with. */
-function Job({ first, look, wider, asked, act, onNo }: { first: First; look: Look; /** The button that looks in more places, when I can count what it brings. */ wider: React.ReactNode; asked: boolean; act: Act; onNo: () => Promise<string | null> }) {
+function Job({ first, look, wider, ask, asked, act, onNo }: { first: First; look: Look; /** The button that looks in more places, when I can count what it brings. */ wider: React.ReactNode; ask: React.ReactNode; asked: boolean; act: Act; onNo: () => Promise<string | null> }) {
   const { read, good: looked } = look;
   const looking = useLooking();
   const { id, form, next, wanted, ready, close, unfinished, n, company, title, place, pay, permit, why, worry, url, study, cv, letter, weak, doing, stopped, others } = first;
@@ -193,6 +196,7 @@ function Job({ first, look, wider, asked, act, onNo }: { first: First; look: Loo
       <Facts className="mt-6 @sentence:grid-cols-names" facts={facts} />
       {halted && <Stopped stopped={halted} again={["prepare", id, `${company}: application`]}>{halted.limit ? "What I have so far is saved. Leave the computer on, and it will be on Today." : kept("What I have so far", halted)}</Stopped>}
       {problem && <Note kind="problem" title={problem} className="mt-6" />}
+      {ask}
       <div className="mt-6 flex flex-wrap gap-2">
         {asks && <Button aria-keyshortcuts={start} disabled={saving} onClick={() => press(getReady)}>Get my application ready</Button>}
         <Open href={done && weak ? `${here}#cv` : done && form ? `${here}/apply` : here} main={main && !asks}>{label}</Open>
