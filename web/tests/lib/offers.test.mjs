@@ -84,6 +84,7 @@ test("a yes after a call says what was said there, and never yes to the letter a
 
 test("a letter that is the paper to sign is signed, and no other one is asked for", () => {
   assert.deepEqual([isToSign("Please sign and return this letter by 6 January."), isToSign("We will send the contract soon.")], [true, false]);
+  assert.ok(["I attached an updated offer letter. Please sign by tomorrow.", "Bitte senden Sie ihn uns bis zum 1. Februar unterschrieben zurück."].every(isToSign));
   const entry = { keeps: false, answer_by: null, offer: { figures: figures({}) } };
   assert.match(sayYes(entry, "en", true), /I will sign the letter and send it back to you\.$/);
   assert.match(sayYes(entry), /Please send me what I have to sign\.$/);
@@ -92,12 +93,17 @@ test("a letter that is the paper to sign is signed, and no other one is asked fo
 test("what to say on the phone comes from the reply: the pay, what they ask, and that they want it in writing", () => {
   const reply = "Hi Rohan,\n\nThank you for the offer. I am looking for a fixed pay of ₹50 lakh. If that cannot move, which part can?\n\n1. Can the letter say that I work in Pune?\n2. Could you send me the updated letter?\n\nTara";
   assert.deepEqual(sayAloud(reply), ["I am looking for a fixed pay of ₹50 lakh.", "If that cannot move, which part can?", "Can the letter say that I work in Pune?", "Could you put that in a new letter for me?"]);
+  const more = "Hi Dana,\n\nThank you for the offer.\n\n1. Sign-on bonus: the offer says I repay all of it if I leave within 12 months. Could you change this so that it counts only if I resign?\n2. Annual bonus: can you confirm that I am part of the one for 2027?\n \nMarcus\n";
+  assert.deepEqual(sayAloud(more).slice(0, 2), ["The offer says I repay all of it if I leave within 12 months. Could you change this so that it counts only if I resign?", "Can you confirm that I am part of the one for 2027?"], "said aloud, each says what it is about");
+  assert.deepEqual(sayAloud("Liebe Frau Vollmer,\n\nvielen Dank für das Angebot.\n\nKönnen Sie mir bestätigen, dass der Vertrag alles aus Ihrer Nachricht vom 25. Januar enthält?\n\nLena"), ["Können Sie mir bestätigen, dass der Vertrag alles aus Ihrer Nachricht vom 25. Januar enthält?"], "the dot of a day ends no sentence");
   assert.match(sayAloud(reply, phone)[0], /^On our last call you said a fixed pay of ₹44 lakh a year/, "after a call that is what counts");
 });
 
 test("what my reply leaves out is never what it asks, and that the rest stays the same is no promise", () => {
   const reply = "Hi Rohan,\n\nCould my first day be 1 March?\n\nTara";
   assert.deepEqual([askedIn({ what: "The start is close" }, reply), askedIn({ what: "What do I pay for each share?" }, reply)], [true, false]);
+  assert.ok(askedIn({ what: "They want you before you can leave" }, "Liebe Frau Vollmer,\n\nkönnen wir den Beginn auf Anfang Mai verschieben?\n\nLena"), "also in the language of the company");
+  assert.ok(!askedIn({ what: "The start is close to the day you answer" }, "Liebe Frau Vollmer,\n\nich meine das neue Gehalt und den Beginn am 03.05.2027.\n\nLena"), "their own day said again asks for nothing");
   assert.deepEqual(["The rest of the offer stays the same", "Everything else is unchanged", "The rest is 2 days at home", "Two days at home"].map(restIsSame), [true, true, false, false]);
 });
 
@@ -161,8 +167,9 @@ test("a yes, a no and more time open with a greeting and end with their name, in
   const mail = (lang, names) => asMessage(sayNo(false, lang), names, lang).split("\n\n");
   assert.deepEqual(mail("en", { to: "Noor Haddad", me: "Tara Quill" }), ["Hi Noor,", sayNo(false), "Tara Quill"]);
   const opens = { de: "Guten Tag Noor Haddad,", fr: "Bonjour Noor Haddad,", es: "Buenos días, Noor Haddad:", pt: "Olá, Noor Haddad,", it: "Buongiorno Noor Haddad,", nl: "Beste Noor Haddad," };
-  for (const [lang, hello] of Object.entries(opens)) assert.deepEqual(mail(lang, { to: "Noor Haddad", me: "Tara Quill" }), [hello, sayNo(false, lang), "Tara Quill"]);
-  assert.deepEqual([mail("en", {}), mail("de", { to: null, me: "" })], [["Hello,", sayNo(false)], ["Guten Tag,", sayNo(false, "de")]], "a name I do not know is left out");
+  const small = (text) => text[0].toLowerCase() + text.slice(1);
+  for (const [lang, hello] of Object.entries(opens)) assert.deepEqual(mail(lang, { to: "Noor Haddad", me: "Tara Quill" }), [hello, /^(?:de|it)$/.test(lang) ? small(sayNo(false, lang)) : sayNo(false, lang), "Tara Quill"]);
+  assert.deepEqual([mail("en", {}), mail("de", { to: null, me: "" })], [["Hello,", sayNo(false)], ["Guten Tag,", small(sayNo(false, "de"))]], "a name I do not know is left out");
 });
 
 test("the words of an offer on leaving before the first day are those on notice, on ending it and on paying back, each once", () => {

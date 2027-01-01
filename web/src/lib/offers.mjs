@@ -173,15 +173,21 @@ export function sayYes({ keeps, answer_by: by, offer: { figures: { start_on: on,
   return `Thank you for the offer, and for the time you all gave me. I say yes to it as you wrote it${makes ? `, with ${longDay(on)} as my first day` : ""}. ${toSign ? "I will sign the letter and send it back to you." : "Please send me what I have to sign."}`;
 }
 /** The letter itself is what they sign. @param {string} offer */
-export const isToSign = (offer) => /\bsign(?:ed)?\b[^.\n]{0,40}\b(?:return|copy|letter|below|offer)\b|\b(?:return|copy|letter)\b[^.\n]{0,40}\bsigned\b/i.test(offer);
+export const isToSign = (offer) => /\bsign(?:ed)?\b[^.\n]{0,40}\b(?:return|copy|letter|below|offer)\b|\b(?:return|copy|letter)\b[^.\n]{0,40}\bsigned\b|\bplease (?:e-?)?sign\b(?! (?:in|up)\b)|\bunterschrieben\b[^.\n]{0,40}\bzurück|\bzurück\b[^.\n]{0,20}\bunterschrieben\b/i.test(offer);
 
+/** Where a sentence ends. The dot of a day, as in "am 25. Januar", ends none. */
+const SENTENCES = /(?<=[?!]|(?<!\b\d{1,2})\.)\s+(?=\p{Lu})/u;
 /** What a point is about, and how a reply would ask for it. */
 const ASKED_AS = /** @type {[RegExp, RegExp][]} */ ([
-  [/^They want you before|^The start is close|^The first day/, /\b(?:start(?:s|ing)?(?: date| day)?|first day|date of joining|joining date|join)\b/i], [/\b(?:visa|permit)\b/i, /\b(?:visa|permit|sponsor\w*)\b/i],
+  [/\b(?:visa|permit)\b/i, /\b(?:visa|permit|sponsor\w*)\b/i],
   [/^The parts do not add up/, /\badds? up\b/i], [/shares are there in all/, /\bshares?\b.*\bin (?:all|total)\b|\btotal (?:number of )?shares\b/i], [/pay for each share/, /\b(?:strike|exercise) price\b|\bpay for each\b/i], [/shares become mine|first part of the shares/, /\bvest/i], [/shares when I leave/, /\b(?:shares?|options)\b.*\bleave\b/i], [/last price/, /\blast price\b/i],
 ]);
+const THEIR_START = /^They want you before|^The start is close|^The first day/;
+const START = /\b(?:start(?:s|ing)?(?: date| day)?|first day|date of joining|joining date|join|beginn|eintritt\w*|startdatum|starttermin|beginnen|date de début|commencer|fecha de (?:inicio|incorporación)|empezar|incorporarme|data de início|começar|data di inizio|iniziare)\b/i;
+/** A reply that only repeats their day asks for no other one. */
+const ASKS = /\?\s*$|\b(?:would like|could|can|prefer|earliest|later|move|ask|möchte|könn\w*|frühestens|später)\b/i;
 /** Does the reply ask for this already? Then the page does not say that it leaves it out. @param {{ what: string }} point @param {string} reply */
-export const askedIn = ({ what }, reply) => ASKED_AS.some(([about, words]) => about.test(what) && words.test(reply)) || (/^Your own project, /.test(what) && reply.toLowerCase().includes(what.slice(18).toLowerCase()));
+export const askedIn = ({ what }, reply) => (THEIR_START.test(what) && reply.split(/\n+/).flatMap((line) => line.split(SENTENCES)).some((one) => START.test(one) && ASKS.test(one))) || ASKED_AS.some(([about, words]) => about.test(what) && words.test(reply)) || (/^Your own project, /.test(what) && reply.toLowerCase().includes(what.slice(18).toLowerCase()));
 
 const SETTLED = /** @type {Record<OnPhone["terms"][number]["id"], RegExp>} */ ({ pay: /\b(?:fixed|base|salary)\b/i, start: /\bstart|\bfirst day\b|\bjoining (?:date|day)\b|\bdate of joining\b/i, office: /\b(?:office|home|remote|hybrid)\b/i });
 const SAME_POINT = [/\b(?:joining|sign(?:ing)?-?on|signing) bonus\b/i, /\bprobation\b/i];
@@ -197,13 +203,16 @@ const SAID_MOST = 3;
 export function sayAloud(reply, phone) {
   const last = "Could you put that in a new letter for me?";
   if (phone?.terms.length) return [`On our last call you said ${inTheirYes(phone.terms).replace("as my first day", "as the first day")}.`, "Is that still right?", last];
-  const said = reply.split(/\n+/).slice(1).flatMap((line) => line.replace(/^\s*(?:\d+[.)]|[-•*])\s*/, "").split(/(?<=[.?!])\s+(?=\p{Lu})/u)).map((one) => one.trim());
+  const lines = reply.split(/\n+/).slice(1).map((line) => line.trim().replace(/^(?:\d+[.)]|[-•*])\s*/, "").replace(/^(?!(?:if|when|falls|wenn)\b)[^.:?!,]{2,40}:\s+/i, "")).filter(Boolean).map((line) => capital(line).split(SENTENCES));
+  const said = lines.flat();
   const pay = said.find((one) => /^(?:I|My)\b/.test(one) && namesPay(one));
   const asks = said.filter((one) => one.endsWith("?") && one !== pay && !/\b(?:send|share|update|updated|revised)\b.*\b(?:letter|copy|offer|version)\b/i.test(one));
   // A question that goes with the pay, such as "If that cannot move, which part can?", comes right after it.
   const with_pay = pay ? asks.filter((one) => said.indexOf(one) > said.indexOf(pay)).slice(0, 1).filter((one) => /\bpay|\bfixed|\bsalary|₹|\bmove\b/i.test(one)) : [];
   const words = [...(pay ? [pay] : []), ...with_pay, ...asks.filter((one) => !with_pay.includes(one))].slice(0, SAID_MOST);
-  return !words.length ? [] : languageOf(reply) === "en" ? [...words, last] : words;
+  // "Could you change this?" says nothing by itself, so what stands before it comes along.
+  const whole = words.map((one) => { const line = lines.find((all) => all.includes(one)) ?? []; const before = line.slice(0, line.indexOf(one)); return /^.{0,40}\b(?:this|(?<!\b(?:confirm|say|so|write) )that|it|them|these|those)\b/i.test(one) && !before.some((other) => words.includes(other)) ? [...before, one].join(" ") : one; });
+  return !words.length ? [] : languageOf(reply) === "en" ? [...whole, last] : whole;
 }
 
 /** The same day a week later, to ask for when nothing else says how long they need. @param {string} day */

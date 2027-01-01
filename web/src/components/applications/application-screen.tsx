@@ -56,7 +56,7 @@ import { isRunning, usePageWork } from "./use-page-work";
 const toCheck = (list: unknown[]) => (list.length ? `${list.length} to check` : undefined);
 
 /** What the user asks for, takes and refuses, for the offer. Only this page shows it. */
-export type PayNotes = { goal: string; happy: string; floor: string; /** What they earn now. */ now?: string };
+export type PayNotes = { goal: string; happy: string; floor: string; /** What they earn now, or earned in the job they have left. */ now?: string; left?: boolean };
 
 /** What they pressed can be far below this note, and then nothing would seem to happen. */
 const intoView = (note: HTMLElement | null) => note?.scrollIntoView({ block: "center" });

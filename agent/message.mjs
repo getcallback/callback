@@ -15,7 +15,7 @@ import { aboutPay, asksAddress, asksPresentPay } from '../web/src/lib/apply/sens
 import { PAY_NOW, toWhom } from '../web/src/lib/applications.mjs';
 import { leftOpen } from '../web/src/lib/calls.mjs';
 import { namesPay } from '../web/src/lib/money.mjs';
-import { asMessage, dayIn, daysIn, greeting, languageOf, saysIn } from '../web/src/lib/their-language.mjs';
+import { afterHello, asMessage, dayIn, daysIn, greeting, languageOf, saysIn } from '../web/src/lib/their-language.mjs';
 import { approvedCv, forbiddenPhrases, hidePrivatePay, keepsPay, neverSay, noticeWords, privatePay, profileSections, TEMPLATE, voice, whatTheyEarn, whyLooking } from './person.mjs';
 import { didThere, knownOf, theirWords } from './told.mjs';
 import { countriesOf, dayWords, invitations, onWeekend, workingDayBy } from './timeline.mjs';
@@ -123,7 +123,7 @@ function stayingNote(job, to, channel, post) {
   const says = saysIn(lang);
   const said = says ? (offered ? `${says.thanks} ${says.keepsNo}` : `${says.keepsOut(title)}${channel === 'Email' ? ` ${says.took}` : ''}`) : offered ? 'Thank you for the offer, and for the time you gave me. I have decided to stay where I work now, so I will not accept it.' : `I have decided to stay where I work now, so I am no longer applying for the ${title} job. Thank you for the time you gave me.`;
   const mail = channel === 'Email';
-  return { subject: !mail ? null : says ? says[offered ? 'offer' : 'mine'](title) : `${offered ? 'Your offer' : 'My application'} for ${title}`, body: mail ? asMessage(`${said}\n\n${says?.again ?? 'I hope we speak again one day.'}`, { to: to?.name, me: approvedCv()?.candidate?.name }, lang) : `${greeting(to?.name ?? null, lang)} ${said}`, doubts: [], purpose: 'withdraw', stays: true, channel, to: to?.name ?? null, ...(to?.how === 'found' && { found: true }), at: new Date().toISOString() };
+  return { subject: !mail ? null : says ? says[offered ? 'offer' : 'mine'](title) : `${offered ? 'Your offer' : 'My application'} for ${title}`, body: mail ? asMessage(`${said}\n\n${says?.again ?? 'I hope we speak again one day.'}`, { to: to?.name, me: approvedCv()?.candidate?.name }, lang) : `${greeting(to?.name ?? null, lang)} ${afterHello(said, lang)}`, doubts: [], purpose: 'withdraw', stays: true, channel, to: to?.name ?? null, ...(to?.how === 'found' && { found: true }), at: new Date().toISOString() };
 }
 
 /** The gap I left for each thing they promised, as the words before and after it. Nothing for a gap that fits two promises alike. */

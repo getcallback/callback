@@ -187,15 +187,16 @@ export function shortfall({ paid, whole, currency, variable = null, variable_ter
   return post && `${post.what} is ${post.by} under the least their post named, which was ${post.words}.`;
 }
 
-/** How the offer stands against what they want, what the post said and what they earn now, in one sentence for them alone: pay they keep to themselves is in it. Null when nothing can be held against it. */
-export function howItStands({ fixed, whole, currency }, { stated = null, now = null, compensation: { target_range: goal, currency: theirs } = readProfile().compensation ?? {} } = {}) {
+/** How the offer stands against what they want, what the post said and what they earn now, in one sentence for them alone: pay they keep to themselves is in it. `left`: they have no job now. Null when nothing can be held against it. */
+export function howItStands({ fixed, whole, currency }, { stated = null, now = null, left = false, compensation: { target_range: goal, currency: theirs } = readProfile().compensation ?? {} } = {}) {
   const post = readPay(stated);
-  const against = [[theirPay(goal, theirs), wantsAll(goal), 'your goal'], [post, false, `where their post starts${post?.covers === 'unclear' ? ', if that was fixed pay' : ''}`], [theirPay(now ?? '', theirs), false, 'you earn now']];
+  const earned = left ? 'you earned before' : 'you earn now';
+  const against = [[theirPay(goal, theirs), wantsAll(goal), 'your goal'], [post, false, `where their post starts${post?.covers === 'unclear' ? ', if that was fixed pay' : ''}`], [theirPay(now ?? '', theirs), false, earned]];
   return [[fixed, false, 'fixed'], [whole, true, 'in all']].flatMap(([has, all, name]) => {
     const parts = !has ? [] : against.flatMap(([pay, total, what]) => {
       if (!pay?.low || pay.per === 'month' || pay.currency !== currency || all !== (total || pay.covers === 'total')) return [];
       const by = has - pay.low;
-      const mine = what === 'you earn now';
+      const mine = what === earned;
       return by === 0 ? `${mine ? 'the same as' : 'right at'} ${mine ? 'what ' : ''}${what}` : `${sayMoney(Math.abs(by), currency)} ${mine ? (by > 0 ? 'more than' : 'less than') : by > 0 ? 'over' : 'under'} ${what}`;
     });
     return parts.length ? `${sayMoney(has, currency)} ${name} is ${new Intl.ListFormat('en').format(parts)}.` : [];

@@ -16,7 +16,7 @@ import { cn } from "@/lib/cn";
 import { addressFor, offerTurn, offerWait, toWhom, unnamed, YES_REPLY } from "@/lib/applications.mjs";
 import { MAX_CV_SOURCE_CHARS, TOO_LONG } from "@/lib/cv/upload.mjs";
 import { isNear, longDay } from "@/lib/interviews/words.mjs";
-import { asChanged, money, moneyName, partsOf } from "@/lib/money.mjs";
+import { asChanged, money, moneyName, partsOf, tidyPay } from "@/lib/money.mjs";
 import { mailLink } from "@/lib/mail-link.mjs";
 import { againstNow, askAboutShares, askedIn, askTime, dayOff, isToSign, leftOut, monthly, notSalary, notYet, officeOnce, phoneWords, restIsSame, sayAloud, sayNo, sayYes, settledOnPhone, sharesCount, weekAfter, onThePhone, paysNotice, unreadOffer } from "@/lib/offers.mjs";
 import { asMessage, languageOf, saysIn } from "@/lib/their-language.mjs";
@@ -118,7 +118,7 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
   /** The offer as it stands now: the letter, with what they said on the phone in it. The money of the letter itself stays with the letter. */
   const now = phone?.figures ?? letter;
   const inWords = (of: typeof letter) => [of.fixed && `${money(of.fixed, of.currency)} fixed`, of.total && `${money(of.total.amount, of.currency)} in all`].filter(Boolean).join(", ") || null;
-  const known = ([[phone?.fixed ? "This offer, in the letter" : "This offer", inWords(letter)], ["This offer, on the phone", phone?.fixed ? inWords(phone.figures) : null], ["The post says", kit?.evaluation?.pay.stated], ["You earn now", mine?.now], ["You told them", named], ["You ask for", mine?.goal], ["You would be happy with", mine?.happy], ["You will not take less than", mine?.floor]] as const).filter(([, figure]) => figure);
+  const known = ([[phone?.fixed ? "This offer, in the letter" : "This offer", inWords(letter)], ["This offer, on the phone", phone?.fixed ? inWords(phone.figures) : null], ["The post says", kit?.evaluation?.pay.stated], [mine?.left ? "You earned before" : "You earn now", mine?.now], ["You told them", named], ["You ask for", mine?.goal], ["You would be happy with", mine?.happy], ["You will not take less than", mine?.floor]] as const).flatMap(([name, figure]) => (figure ? [[name, tidyPay(figure, {})] as const] : []));
   const unread = work?.status === "failed" ? work.error : null; // the new version, whose words are still in the box
   const figures = letter;
   const { month, total, currency, sure, unsure, missing } = figures;
@@ -147,7 +147,7 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
     ...application.offer.points,
     ...(missing && total ? [{ what: `The parts do not add up to ${money(total.amount, currency)}`, why: missing > 0 ? `What they list comes to ${money(missing, currency)} less. ${abroad ? `The rest may be the shares, which they state in ${moneyName(abroad.currency)}. Ask how much of the total they are.` : "Ask what the rest is."}` : `What they list comes to ${money(-missing, currency)} more. Ask which figure is right.` }] : []),
     ...(leaving?.short_by ? [{ what: "They want you before you can leave", why: `${leaving.resigned ? "Your last day where you work now is" : "If you resign today, your last day is"} ${longDay(leaving.last_day)}. They want you on ${leaving.short_by === 1 ? "that same day" : `${longDay(start!)}, ${leaving.short_by - 1} ${leaving.short_by === 2 ? "day" : "days"} before it`}. ${pays ? `They ${pays === "phone" ? "told you" : "write"} that they pay for the rest of your notice. Ask ${company} for a later start too, in case your employer needs you for all of it.` : `Ask ${company} to move the start or pay for the buyout, and ask your employer if they allow one.`}` }] : []),
-    ...(leaving?.resign_by && !leaving.short_by && answer && leaving.resign_by < answer ? [{ what: "The start is close to the day you answer", why: `You have to give ${leaving.mine} days of notice, so a start on ${longDay(start!)} means that you resign by ${longDay(leaving.resign_by)}. Ask ${company} for a start that is at least ${leaving.mine} days after you sign.` }] : []),
+    ...(leaving?.resign_by && !leaving.short_by && answer && leaving.resign_by < answer ? [{ what: "The start is close to the day you answer", why: `You have to give ${leaving.mine} days of notice, so a start on ${longDay(start!)} means that you resign by ${longDay(leaving.resign_by)}. ${leaving.resign_by >= today() ? `Sign and resign by then, or ask ${company} for a later start.` : `Ask ${company} for a later start.`}` }] : []),
     ...(!keeps && start && dayOff(start) ? [{ what: `The first day is ${dayOff(start)}`, why: `Ask ${company} on which day they expect you, and whether your pay counts from ${longDay(start)}.` }] : []),
     ...askAboutShares(figures.stock_terms),
   ];
@@ -164,8 +164,8 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
   const until = day ?? time?.until ?? (answer ? weekAfter(answer) : "");
   /** They can ask for a later day while the one they have is still ahead, once. */
   const canWait = Boolean(timeNote || (answer && answer >= today() && !askedTime));
-  /** A day or two is all they have, so the note that asks for more time goes before everything else. Not when their new version settled everything: then the answer goes first. */
-  const soon = canWait && Boolean(answer && isNear(answer) && time) && !answered && !(changes && !settle.length);
+  /** A day or two is all they have, so the note that asks for more time goes before everything else. Not when their new version has all that I asked for: then the answer goes first. */
+  const soon = canWait && Boolean(answer && isNear(answer) && time) && !answered && !(changes && !inReply.length);
   const open = pressed === undefined ? (soon || timeNote ? "time" : null) : pressed;
   const against = keeps ? againstNow({ ...application, offer: application.offer }) : [];
   // Where they work already there is no first day.

@@ -95,8 +95,12 @@ export const saysIn = (lang) => (lang === "en" ? null : SAYS[lang]);
 
 /** "Noor", or null when it does not read like a first name: "Hi Ms," is worse than "Hello,". @param {string | null | undefined} name */
 export const firstName = (name) => String(name ?? "").split(/[\s,]+/)[0].match(/^(?!(?:M[RrSsXx]|M[Rr][Ss]|Miss|D[Rr]|Prof|Professor|Shri|Smt|Herr|Frau)$)\p{Lu}[\p{L}'’-]+$/u)?.[0] ?? null;
+/** German and Italian go on in small letters after the comma of the greeting. None of these texts begins with a noun. */
+const GOES_ON = /** @type {Lang[]} */ (["de", "it"]);
+/** @param {string} text @param {Lang} lang */
+export const afterHello = (text, lang) => (GOES_ON.includes(lang) ? text[0].toLowerCase() + text.slice(1) : text);
 /** A text that is always the same, as a message: with a greeting before it, and their own name under it when I know it. @param {string} text @param {{ to?: string | null, me?: string }} names @param {Lang} [lang] */
-export const asMessage = (text, { to = null, me = "" }, lang = "en") => [greeting(to, lang), text, me].filter(Boolean).join("\n\n");
+export const asMessage = (text, { to = null, me = "" }, lang = "en") => [greeting(to, lang), afterHello(text, lang), me].filter(Boolean).join("\n\n");
 /** @param {string | null} name @param {Lang} lang */
 export const greeting = (name, lang) => saysIn(lang)?.hello(name) ?? (firstName(name) ? `Hi ${firstName(name)},` : "Hello,");
 

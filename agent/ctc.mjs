@@ -272,7 +272,7 @@ export function offerChanges(before, now) {
   const dated = (date) => (date ? now.clauses.map(({ quote }) => quote).filter((quote) => flat(quote).includes(flat(longDay(date)))) : []);
   hold('The day they want your answer', both(({ answer_by: by }) => inDays(by)), day, dated(is.answer_by));
   hold('The day you start', both(({ start_on: on }) => inDays(on)), { ...day, more: null }, dated(is.start_on));
-  hold('Your notice to leave them', both(({ notice }) => notice?.days), { say: (n) => counted(n, 'day'), up: 'longer', down: 'shorter', more: null, asked: true }, [is.notice?.quote]);
+  hold('Your notice to leave them', both(({ notice }) => notice?.days), { say: (n) => counted(n, 'day'), up: 'longer', down: 'shorter', more: null, asked: !/\bat[- ]will\b/i.test(now.text ?? '') }, [is.notice?.quote]); // at will means that there is none
   hold('Probation', both(({ probation }) => probation?.months), { say: (n) => counted(n, 'month'), up: 'longer', down: 'shorter', more: false }, [is.probation?.quote]);
   const [old, text, said] = [flat(before.text), flat(now.text), told.filter(Boolean).map(flat)];
   const letter = flat(partsOf(before.text).at(-1)); // what stood only in an email about it is no part of the letter that is gone
