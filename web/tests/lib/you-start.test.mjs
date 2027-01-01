@@ -5,7 +5,7 @@ import { loadYaml } from "../../../engine/lib/yaml-document.mjs";
 import { buildPortals, normalizeAnswers } from "../../../engine/onboard-write.mjs";
 import { buildTitleFilter } from "../../../engine/title-keywords.mjs";
 import { homeCurrency, readPay, sayMoney } from "../../src/lib/money.mjs";
-import { alsoSays, answersFor, companiesIn, contactFrom, isEmail, isLinkedIn, localTitles, looser, notesFor, onePhone, placeName, readForm, spacedPhone, tidyLink, TRACKS } from "../../src/lib/you/start.mjs";
+import { alsoSays, answersFor, companiesIn, contactFrom, isEmail, isLinkedIn, localTitles, looser, notesFor, onePhone, placeName, readForm, spacedPhone, tidyLink, TRACKS, yearsAsked } from "../../src/lib/you/start.mjs";
 import { changeNote, readNotes } from "../../src/lib/you/notes.mjs";
 
 const form = { name: "Asha Example", email: "asha@example.com", country: "India", cities: ["Pune", "Pune"], remote: true, tracks: ["ai", "backend"], years: "4", goal: "40 LPA", floor: "30 LPA", rules: ["No regular night shifts"] };
@@ -228,4 +228,8 @@ test("a changed fact says which forms follow it, and never repeats a long answer
   assert.equal(alsoSays([{ company: "Quillstack", says: "60 days" }]), "Your application to Quillstack says 60 days now too.");
   assert.equal(alsoSays([{ company: "Quillstack", says: "I can start 60 days after I sign, to the end of a month." }]), "Your application to Quillstack says so now too.");
   assert.equal(alsoSays([{ company: "Quillstack", says: "60 days" }, { company: "Fernlight", says: "60" }, { company: "Saltmarsh", says: "" }]), "Your applications to Quillstack and Fernlight say so now too. Your application to Saltmarsh needs a new answer from you.");
+});
+
+test("a post that asks for 2 to 4 years is not shown as 2 or more", () => {
+  assert.deepEqual([{ min_years: 2, max_years: 4 }, { min_years: 2 }, { min_years: 0.5 }, { min_years: 5, max_years: 4 }].map(yearsAsked), ["2 to 4 years", "2+ years", "0 to 1 year", "5+ years"]);
 });

@@ -38,8 +38,8 @@ export const yearsOfExperience = (root) => experienceOf(readProfile(root)).years
 
 /** "2021-08" as a month counted from the year 0. A year alone begins in January. */
 const monthOf = (day) => { const [year, month = 1] = day.split('-').map(Number); return year * 12 + month - 1; };
-/** The years of experience their jobs come to. A month counts once, also with two jobs in it, a part-time one for its share, and nothing is rounded up. */
-export function yearsWorked(jobs, now = new Date()) {
+/** The months their jobs come to. A month counts once, also with two jobs in it, and a part-time one for its share. */
+export function monthsWorked(jobs, now = new Date()) {
   const running = now.getFullYear() * 12 + now.getMonth(); // this month is not over
   const worked = new Map();
   let undated = 0;
@@ -50,7 +50,11 @@ export function yearsWorked(jobs, now = new Date()) {
     const end = Math.min(running, !to ? running : to.length > 4 ? monthOf(to) + 1 : monthOf(to) + (from === to ? 4 : 0));
     for (let month = from ? monthOf(from) : end; month < end; month += 1) worked.set(month, Math.min(1, (worked.get(month) ?? 0) + part));
   }
-  const months = Math.round([...worked.values()].reduce((sum, part) => sum + part, undated) * 100) / 100;
+  return Math.round([...worked.values()].reduce((sum, part) => sum + part, undated) * 100) / 100;
+}
+/** The same in years, and nothing is rounded up. */
+export function yearsWorked(jobs, now) {
+  const months = monthsWorked(jobs, now);
   return months < 24 ? Math.round((months * 100) / 12) / 100 : Math.floor(months / 12); // under two years `yearsWords` says the months, so they have to come back whole
 }
 

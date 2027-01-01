@@ -63,6 +63,8 @@ test('an estimate under the least they would take is said, and any other is not'
   const { evaluation } = loadKit(report, root);
   const says = (pay) => { saveKit(report, { evaluation: { ...evaluation, pay: { stated: null, market: '', more: null, ...pay } } }, root); return /lower than you want/.test(loadJobs(root, { now }).find((one) => one.id === id).read.top_worry); };
   assert.deepEqual([{ found: '₹12 to 15 lakh a year in total, on Glassdoor' }, { found: '₹90 lakh to ₹1.2 crore a year, on Levels.fyi' }, { found: '₹12 lakh a year for a different role' }, { found: null }].map(says), [true, false, false, false]);
+  writeWhole(profile, fs.readFileSync(profile, 'utf8').replace(/^  minimum: .*$/m, '  minimum: ""').replace(/^  target_range: .*$/m, '  target_range: "₹28 to 30 lakh"'));
+  assert.deepEqual([{ found: '₹12 to 15 lakh a year in total, on Glassdoor' }, { found: '₹25 to 32 lakh a year, on Glassdoor' }].map(says), [true, false], 'who named no least pay has named what they want');
 });
 
 test('an estimate of the pay loses only the doubt behind it', () => {

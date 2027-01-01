@@ -202,6 +202,7 @@ export function LetterPart({ n, kit, letter, jobId, company, locked, sent, sourc
   return (
     <div className="max-w-reading">
       {locked ? <Locked lock={locked} /> : !sent && <Rewritten n={n} kit={kit} />}
+      {!sent && kit.letter_unasked && <p className="mb-4 text-sm">Their form has no place for a letter, so this one is only for you to keep or to send by email.</p>}
       {/* While nothing is written its place stays, so the sheet does not jump when they take everything out and start again. */}
       <div className={cn("mb-6 flex items-center gap-6", !text.trim() && "invisible")}><Copy text={text} what="the letter" /><a href={`/api/applications/${n}/file?letter`} target="_blank" rel="noreferrer" className="link-alone text-sm">Open as a PDF</a></div>
       {/* A sheet of paper is white in the dark too, and as long as what is on it. */}

@@ -4,7 +4,7 @@ import type { VisaNeed } from "@/lib/you/types";
 
 type JobRead = {
   summary: string; employer_type: string; open_to_them: "yes" | "no" | "unclear"; /** What the post says about a work permit. A job read before I looked for it has none. */ permit?: string | null; /** Whether that sentence helps them, refuses them or only asks. */ permit_says?: "helps" | "refuses" | "asks" | null; /** The full name in the post, when it is another one. */ legal_name?: string | null; workplace: "remote" | "hybrid" | "office" | "unstated";
-  office_days: number | null; city: string | null; min_years: number | null; pay: string | null; pay_below_floor: boolean; /** When it ends, for a job that ends within a year and somebody who has not said that this is fine: "after 26 weeks". */ ends?: string | null; closes_on: string | null;
+  office_days: number | null; city: string | null; min_years: number | null; /** The most it asks for, when it says "2 to 4 years". */ max_years?: number; pay: string | null; pay_below_floor: boolean; /** When it ends, for a job that ends within a year and somebody who has not said that this is fine: "after 26 weeks". */ ends?: string | null; closes_on: string | null;
   must_have: string[]; missing: string[]; ask_first: string[]; dealbreakers: { what: string; quote: string | null }[];
   /** Null when the post says nothing by which to judge the company. */
   fit: Record<"work" | "skills" | "level" | "place", number> & { company: number | null }; top_reason: string; top_worry: string;

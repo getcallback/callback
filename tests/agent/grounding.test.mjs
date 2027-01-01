@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { bannedPhrase, borrowedNumber, droppedCredit, employerLinks, endedOtherwise, foreignName, guessedPronoun, hidePay, inventedLink, inventedMotive, inventedNumber, inventedQuote, isTheirTrade, leakedPay, ledNobody, newNames, opensAsDuty, overclaims, plainPauses, problems, repeatedRun, sameCount, sentences, toCheck, unknownName } from '../../agent/grounding.mjs';
+import { bannedPhrase, historyParts, inOnePart, newWording, borrowedNumber, droppedCredit, employerLinks, endedOtherwise, foreignName, guessedPronoun, hidePay, inventedLink, inventedMotive, inventedNumber, inventedQuote, isTheirTrade, leakedPay, ledNobody, newNames, opensAsDuty, overclaims, plainPauses, problems, repeatedRun, sameCount, sentences, toCheck, unknownName } from '../../agent/grounding.mjs';
 import { unknownSource } from '../../agent/pitch.mjs';
 import { aboveGoal, belowMinimum, privatePay, underMinimum } from '../../agent/person.mjs';
 
@@ -329,4 +329,12 @@ test('a line I write never opens with a duty, a line they typed may, and the way
   const shared = droppedCredit(['Migrated the billing monolith to services'], ['- Involved in migration of the billing monolith to services']);
   assert.match(shared, /Do not open the line with that: Contributed to/);
   assert.equal(droppedCredit(['Contributed to the migration of the billing monolith to services'], ['- Involved in migration of the billing monolith to services']), null);
+});
+
+test('a slip in the spelling of their CV makes the right word no new claim, and another word still is one', () => {
+  const own = ['- Responsable for sending the stock report to the managment', '- Handling requests from diffrent teams in NodeJS'];
+  const fresh = (line) => newWording([line], own).filter((one) => !inOnePart(one, historyParts(own.join('\n'))));
+  for (const line of ['Sent the stock report to management', 'Handled requests from different teams in Node.js']) assert.deepEqual(fresh(line), [], line);
+  assert.deepEqual(fresh('Negotiated contracts with different suppliers'), ['Negotiated contracts with different suppliers']);
+  assert.equal(inOnePart('Sent the report to departments', ['- Sent the report to the management']), false);
 });

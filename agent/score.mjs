@@ -62,7 +62,7 @@ const FROM_POST = {
       missing.length > 0 && `I did not find ${missing.length === 1 ? 'this' : 'these'}: ${and.format(missing)}.`,
     ];
   },
-  level: ({ read: { min_years: asks } }, { years }) => [typeof asks !== 'number' ? 'It does not say how many years it asks for.' : asks > 0 ? `It asks for ${asks < 1 ? yearsAsked(asks) : asks === 1 ? '1 year' : `${asks} years`}${typeof years === 'number' ? `, and you have ${years}` : ''}.` : 'It asks for no years of experience.'],
+  level: ({ read, read: { min_years: asks, max_years: most } }, { years }) => [typeof asks !== 'number' ? 'It does not say how many years it asks for.' : asks > 0 ? `It asks for ${asks < 1 || most > asks ? yearsAsked(read) : asks === 1 ? '1 year' : `${asks} years`}${typeof years === 'number' ? `, and you have ${years}` : ''}.` : 'It asks for no years of experience.'],
   place: ({ place }) => [place && `${place}.`],
 };
 /** What there is to say on a part, without what the reasons above it say already. */

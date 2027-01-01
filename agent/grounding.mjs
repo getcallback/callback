@@ -182,7 +182,8 @@ export function bannedPhrase(text, phrases) {
   return bad.map(({ phrase, at }) => `"${phrase}" must never appear, and you wrote "${written.slice(Math.max(0, at - 30), at + 40)}".`).join(' ') + ' Remove each one and anything that depends on it.';
 }
 
-const words = (text) => flat(text).match(/[\p{L}\p{N}]+(?:[.'%][\p{L}\p{N}]+)*/gu) ?? [];
+/** "NodeJS" and "Node JS" are Node.js. */
+const words = (text) => flat(text).replace(/\bnode ?js\b/g, 'node.js').match(/[\p{L}\p{N}]+(?:[.'%][\p{L}\p{N}]+)*/gu) ?? [];
 const runsOf = (text, size) => { const all = words(fullWords(text)); return all.slice(size - 1).map((_, i) => all.slice(i, i + size).join(' ')); };
 
 /** Eight words in a row that already stand in one of the texts in `used`. An address is the same wherever it stands. */
@@ -501,22 +502,31 @@ export function toCheck(draft, own, given = null) {
 }
 
 /** "The cutover was done by me" says that they did it. */
-const SAME_VERB = { did: 'do', done: 'do', wrote: 'writ', written: 'writ', ran: 'run', took: 'tak', taken: 'tak', gave: 'giv', given: 'giv', drove: 'driv', driven: 'driv', grew: 'grow', grown: 'grow', began: 'begin', begun: 'begin', chose: 'choos', spoke: 'speak', oversaw: 'overse', undertook: 'undertak' };
+const SAME_VERB = { did: 'do', done: 'do', wrote: 'writ', written: 'writ', ran: 'run', took: 'tak', taken: 'tak', gave: 'giv', given: 'giv', drove: 'driv', driven: 'driv', grew: 'grow', grown: 'grow', began: 'begin', begun: 'begin', chose: 'choos', spoke: 'speak', oversaw: 'overse', undertook: 'undertak', sent: 'send', sold: 'sell', taught: 'teach', brought: 'bring' };
 const stem = (word) => SAME_VERB[word] ?? word.replace(/(?:ing|ed|es|s|e)$/, '');
 /** Whether every one of these words is in their history, in this form or another: "removed" is in "by removing a lock". */
 export const inHistory = (some, own) => { const known = new Set(words(own).map(stem)); return some.every((word) => known.has(stem(flat(word)))); };
+
+/** One letter more, less or other in a long word is a slip of theirs that I put right: "managment", "responsable". */
+const isSlip = (one, other) => {
+  if (Math.min(one.length, other.length) < 8 || Math.abs(one.length - other.length) > 1 || one[0] !== other[0] || /\d/.test(one + other)) return false;
+  let at = 0;
+  while (one[at] === other[at]) at += 1;
+  return one.slice(at + (one.length >= other.length)) === other.slice(at + (other.length >= one.length));
+};
+const hasWord = (known, word) => known.has(word) || (word.length > 6 && [...known].some((one) => isSlip(word, one)));
 
 /** The sentences that no single line of their history comes close to. A person has to look at these. @param {string[]} history its lines @param {number} least the fewest longer words a sentence needs to be judged */
 export function newWording(lines, history, least = 3) {
   const known = history.map(telling);
   return lines.flatMap((line) => sentences(unlinked(line).replaceAll('**', ''))).filter((sentence) => {
     const mine = [...telling(sentence)];
-    return mine.length >= least && !known.some((has) => mine.filter((word) => has.has(word)).length / mine.length >= 0.5);
+    return mine.length >= least && !known.some((has) => mine.filter((word) => hasWord(has, word)).length / mine.length >= 0.5);
   });
 }
 
 // Words that carry a sentence and claim nothing by themselves.
-export const CARRIES = new Set(`about across after again along also always among anything around back because been before being between both came change changed changes chose come contributed could decided does doing done during each else even ever every everything find first found from give goes going good have here inside instead into just kept know last later learned less like looking made make many means more most much need never next nothing once only onto other over part rather really reason result results right same should since some something start started still such take tell than that their them then there these they thing things think this those thought through throughout today together told took toward towards under until upon used using very want wanted well went were what when where which while will with within without work worked working would your`.split(' '));
+export const CARRIES = new Set(`about across after again along also always among anything around back because been before being between both came change changed changes chose come contributed could covered decided does doing done during each else even ever every everything find first found from give goes going good have here including inside instead into just kept know last later learned less like looking made make many means more most much need never next nothing once only onto other over part rather really reason result results right same should since some something start started still such take tell than that their them then there these they thing things think this those thought through throughout today together told took toward towards under until upon used using very want wanted well went were what when where which while will with within without work worked working would your`.split(' '));
 export const start = (word) => stem(word).slice(0, 5); // "compared", "comparing" and "comparison"
 /** Whether a sentence claims more than the words behind it: `least` or more of its telling words, and at least half of them, are not there. */
 export function saysMore(sentence, behind, least = 2) {
@@ -541,7 +551,7 @@ export function inOnePart(sentence, parts) {
   const all = (text) => words(unlinked(text).replaceAll('**', '').replace(/\b(?:two|2) times\b/gi, 'twice'));
   const holds = (text) => {
     const told = all(text).filter((word) => /\d/.test(word) || (word.length > 3 && !CARRIES.has(word) && !/^(?:cases?|times?|people|person|handles?)$/.test(word)));
-    return (part) => { const known = new Set(all(part)); const starts = new Set([...known].map(start)); return told.every((word) => (/\d/.test(word) ? known.has(word) : starts.has(start(word)) || isKnown(known, word))); };
+    return (part) => { const known = new Set(all(part)); const starts = new Set([...known].map(start)); return told.every((word) => (/\d/.test(word) ? known.has(word) : starts.has(start(word)) || isKnown(known, word) || hasWord(known, word))); };
   };
   const [first, ...more] = sentence.split(/;\s+/);
   const same = more.length ? parts.filter(holds(first)) : [];

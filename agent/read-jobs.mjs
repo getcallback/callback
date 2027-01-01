@@ -429,6 +429,8 @@ export async function readPost(job, text, { country = wherePerson().country, sys
   // The only years it asks for can be ones that nobody has, and then it asks for none.
   const tooMany = nobodyHas(clean);
   if (tooMany.some(({ years }) => years === read.min_years) && !yearsIn(tooMany.reduce((rest, { words }) => rest.replaceAll(words, ' '), inDigits(clean))).includes(read.min_years)) read.min_years = null;
+  const upTo = read.min_years && inDigits(clean).match(new RegExp(`(?<![\\d.])${String(read.min_years).replace('.', '\\.')}\\s*(?:-|–|—|to)\\s*(\\d{1,2})\\s*(?:years?|yrs?)\\b`, 'i'))?.[1];
+  if (Number(upTo) > read.min_years) read.max_years = Number(upTo);
   if (read.pay && paysByDay(`${job.title}\n${clean}`)) read.pays_by_day = true;
   read.pay_below_floor = underMinimum(read.pay, undefined, undefined, read.pays_by_day);
   if (read.legal_name && inventedQuote([read.legal_name], clean)) read.legal_name = null; // the name on the listing, or one it knew: not worth a second reading

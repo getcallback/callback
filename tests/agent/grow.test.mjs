@@ -484,6 +484,8 @@ test('doubt about oneself is left out without a word, and nothing is named twice
   const copy = '# CV --\n\n## Projects\n\n- **Hostel portal** -- A React portal for complaints\n';
   for (const line of ['i dont know much honestly', 'Honestly, I am just a fresher', "I don't have any experience", 'no internship yet', 'sorry if this is too little']) assert.deepEqual(leftOff(`I made a React portal for hostel complaints\n${line}`, copy), [], line);
   for (const line of ['I taught chess to school children', 'I never missed a release in Kubernetes', 'I only used Python for scraping']) assert.match(leftOff(line, copy).join(), /^My copy leaves this out/, line);
+  for (const line of ['Degree University / Board Year Marks', 'Course School / College Year Percentage', 'S.No. Examination Board Year of Passing CGPA']) assert.deepEqual(leftOff(line, copy), [], line);
+  assert.match(leftOff('Course on kite design at school', copy).join(), /^My copy leaves this out/);
   assert.deepEqual(leftOff('I taught chess to school children', copy, ['You taught chess to school children. I had no place for it.']), []);
 });
 

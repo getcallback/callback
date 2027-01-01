@@ -320,7 +320,7 @@ export function reasonsAgainst(job, years = null) {
 /** One post, as the page and the meeting keep it. A title that gives orders to an AI is no words for their notes. */
 function rowOf(job, theirYears = null) {
   const kind = /^(?:other|unclear)$/.test(job.read.employer_type) ? '' : job.read.employer_type.replaceAll('_', ' ').replace(/^ai /, 'AI ');
-  const years = job.read.min_years && yearsAsked(job.read.min_years);
+  const years = job.read.min_years && yearsAsked(job.read);
   return { id: job.id, ids: job.ids, url: job.url, urls: job.listings, own: job.own, company: job.company, title: job.title, about: [job.place, kind, years].filter(Boolean).join(', '), reasons: reasonsAgainst(job, theirYears), words: factsLine([`${job.title} at ${whoHires(job.company)}`, kind, job.place].filter(Boolean), ', ').replaceAll('"', "'") };
 }
 const canShow = (job) => job.read && job.trust.verdict === 'verified';

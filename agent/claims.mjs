@@ -9,7 +9,7 @@ import { changeCheck, givesChanges } from './figures.mjs';
 import { fullWords } from './full-words.mjs';
 import { yearsOn } from './grow.mjs';
 import { borrowedNumber, DAY, endedOtherwise, flat, foreignLines, historyLines, historyParts, inventedLink, inventedMotive, inventedNumber, knownNumbers, leakedPay, madeUpQuotes, MONTH, nameIn, newNames, numbers, overclaims, partsOf, plainNumber, plainPauses, problems, saysMore, saysTheyDid, sentences, sharedWords, speaksOfThem, standsIn, start, straight, thingsIn, toCheck, unlinked, withoutGaps } from './grounding.mjs';
-import { approvedCv, isBreak, yearsOfExperience } from './person.mjs';
+import { approvedCv, isBreak, monthsWorked, yearsOfExperience } from './person.mjs';
 import { betterSpoken } from './spoken.mjs';
 
 /** Each degree with the ways to write it that claim it, and the ways a history may have it. "180 ms" and "MS Office" are none. */
@@ -124,8 +124,14 @@ export function isLength(years, cv, text) {
   const others = new RegExp(`\\b${years}\\+? years?\\b[^.,;]{0,25}\\bexperience\\b`, 'i').test(inYears(text)) ? [] : [...jobs.map((_, i) => jobs.slice(i)), ...(cv?.education ?? []).map(({ year }) => [{ dates: year }])];
   return [...jobs.flatMap((job) => [[job], jobs.filter((other) => other.company === job.company)]), ...others].map(lasted).some((length) => length && years >= Math.floor(length) && years <= length + 1);
 }
+/** "2 years 3 months", from the dates of one job or of all of them. One month more or less is how somebody counts the month they began in. */
+function byMonths(claim, text, root) {
+  const [, years, months] = (/^\d+ months?$/.test(claim) && text.match(new RegExp(`\\b(\\d+) years?,? (?:and )?(${claim})\\b`))) || [];
+  const jobs = years ? approvedCv(root)?.experience ?? [] : [];
+  return [jobs, ...jobs.map((job) => [job])].some((some) => some.length > 0 && Math.abs(yearsOn({ experience: some }, monthsWorked) - years * 12 - Number.parseInt(months, 10)) <= 1);
+}
 /** "4 years", from somebody with more than that, or with a job or a degree of that length. */
-export const byDates = (claim, text, root) => /^\d+ years?$/.test(claim) && (Number.parseInt(claim, 10) <= yearsOfExperience(root) || isLength(Number.parseInt(claim, 10), approvedCv(root), text));
+export const byDates = (claim, text, root) => byMonths(claim, text, root) || /^\d+ years?$/.test(claim) && (Number.parseInt(claim, 10) <= yearsOfExperience(root) || isLength(Number.parseInt(claim, 10), approvedCv(root), text));
 const YEARS = String.raw`(?<![\d.])(\d+(?:\.\d+)?)(\+?)[ -](?:years?|yrs?)\b(?! (?:old|ago|later|before)\b)`;
 /** "A decade" is ten years, more or less. */
 const inYears = (text) => inDigits(text).replace(/(?<!\bhalf )\b(?:an?|1) decade\b/gi, '10+ years').replace(/\b(\d) decades\b/gi, '$10 years');

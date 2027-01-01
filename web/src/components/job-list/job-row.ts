@@ -158,7 +158,7 @@ export function compareRows(jobs: Pick<AgentJob, "read" | "estimate" | "place" |
     row("Score", ({ view, score }) => OVER[view] ?? score?.toFixed(1) ?? "Not read yet", ({ view, words, score }) => [OVER[view] || score === null ? null : DECIDED[view] ?? words]),
     row("Pay", ({ read }) => read?.pay, ({ read, estimate }) => [!read?.pay && estimate ? `My estimate: ${estimate}` : null]),
     row("Place", ({ place }) => place),
-    row("Experience", ({ read }) => (typeof read?.min_years === "number" ? (read.min_years ? yearsAsked(read.min_years) : "None asked for") : null)),
+    row("Experience", ({ read }) => (typeof read?.min_years === "number" ? (read.min_years ? yearsAsked({ ...read, min_years: read.min_years }) : "None asked for") : null)),
     row("Why it fits", ({ read }) => read?.top_reason),
     row("Why it may not fit", ({ read }) => read?.top_worry),
     row("You would work on", ({ read }) => read?.close_to && worksOn(read.close_to).replace(/^./, (first) => first.toUpperCase()), undefined, UNKNOWN), // the post does not say, or I have not studied it yet

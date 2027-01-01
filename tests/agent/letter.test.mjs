@@ -75,6 +75,9 @@ test('a letter shows the pages behind what it says about the company, each once'
   const letter = 'I read how your retrieval handles scanned contracts at Acme.';
   assert.deepEqual(leansOn({ letter, company: 'Acme', research }), [research.ai_work[0]]);
   assert.deepEqual(leansOn({ letter: 'Hello', company: 'Acme', research }), []);
+  const mine = 'At Tarn Pay I built how our retrieval handles scanned contracts. Your post asks for a model that handles retrieval of scanned contracts.';
+  assert.deepEqual(leansOn({ letter: mine, company: 'Acme', research }), [], 'what they did themselves, and what the post asks for, is from no page');
+  assert.deepEqual(leansOn({ letter, company: 'Acme', research: { interviews: research.ai_work } }), [], 'what others were asked there is not in the letter');
 });
 
 test('a claim about themselves that nothing backs is found, and one from the post is not', async (t) => {
@@ -130,6 +133,17 @@ test('their own pay wish, a before and an after, and "both" are not doubted, and
   assert.deepEqual(await doubts('Since 2019 I have worked with both: jQuery for shops, and React in a course.'), []);
   assert.deepEqual(await doubts('Since 2019 I have worked with both React and Kafka.'), ['kafka', 'Kafka']);
   assert.deepEqual(await doubts('In 2019 I made pages using React and Node.js.'), []);
+});
+
+test('the years and months of a job come from its dates, and nobody is asked about them', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'cb-months-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  writeFileSync(path.join(root, 'cv.md'), '# Tara Quill\n\n## Experience\n\n### Kitebird Labs\n\n- Made the weekly stock report\n');
+  mkdirSync(path.join(root, 'data'));
+  writeFileSync(path.join(root, 'data', 'cv-approved.json'), JSON.stringify({ candidate: { name: 'Tara Quill' }, experience: [{ company: 'Kitebird Labs', role: 'Data Analyst', dates: 'Sep 2021 - Dec 2023', bullets: [] }] }));
+  const doubts = (text) => claimsWithoutProof(text, { kit: {} }, root);
+  for (const said of ['2 years 3 months as a Data Analyst', 'I was there for 2 years and 4 months.']) assert.deepEqual(await doubts(said), [], said);
+  assert.deepEqual(await doubts('2 years 9 months as a Data Analyst'), ['9 months']);
 });
 
 test('years with one thing are doubted unless a line of theirs gives them', async (t) => {

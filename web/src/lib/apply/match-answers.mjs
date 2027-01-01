@@ -49,6 +49,12 @@ export function fitted(field, answer) {
   return local && local.length <= field.maxLength ? local : null;
 }
 
+/** "Experience (in Months)" and "Notice period (days)" want the number alone, also in a box that takes letters. What I wrote in words is then no answer. */
+function inTheirUnit(label, draft) {
+  const unit = label.match(/\((?:in )?(day|month|year)s?\)\W*$/i)?.[1];
+  return unit ? draft.match(new RegExp(`^(\\d+(?:\\.\\d+)?)(?:\\s*${unit}s?)?$`, "i"))?.[1] : draft;
+}
+
 const words = (value) => (typeof value === "string" ? value.trim() : "");
 const link = (value) => (words(value) && !/^https?:\/\//i.test(words(value)) ? `https://${words(value)}` : words(value));
 
@@ -360,7 +366,7 @@ export function matchFields({ fields: read, kit, profile, asks = null, history =
     if (isPersonal(asksFor)) return fromThem || offered("personal", once && !part ? once.suggestion : draft || said);
 
     if (saved?.needs_you || isGuess(saved) || (once && !stated && !draft)) return fromThem || offered("personal", draft || once?.suggestion);
-    const value = fitted(field, draft);
+    const value = fitted(field, inTheirUnit(label, draft));
     if (value) return { ...answered(value, saved?.answer ? "kit" : "letter"), doubts: saved?.answer ? saved.doubts : kit?.letter_doubts };
     if (fromThem) return fromThem;
     if (draft) return offered("fit", draft);

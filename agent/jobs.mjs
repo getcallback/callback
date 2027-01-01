@@ -249,7 +249,7 @@ function makeJobs(root, { years, now, key }) {
   const { compensation, location } = readProfile(root);
   const them = forContracts(root);
   const theirs = JSON.stringify(compensation);
-  if (lowest.theirs !== theirs) lowest = { theirs, tooLow: belowMinimum(compensation ?? {}) };
+  if (lowest.theirs !== theirs) lowest = { theirs, tooLow: belowMinimum({ ...compensation, minimum: compensation?.minimum || compensation?.target_range }) };
   const rowOf = (entry, { ids, keys }) => ids.map((id) => tracker.get(id)).find(Boolean) ?? sameOpening(keys.map((name) => tracker.get(name)).find(Boolean), entry);
   const listings = entries.map((entry) => {
     const last = postsNow.get(entry);
@@ -335,7 +335,7 @@ export function catchOf(study, read, years = null, low = false) {
   const most = mostAgainst(study) ?? read.top_worry;
   const poor = study.fit?.company && study.fit.company <= POOR_EMPLOYER && study.fit_why?.company;
   const shrinks = !SHRINKS.test(`${poor || ''} ${most ?? ''}`) && study.risks?.find((risk) => SHRINKS.test(risk));
-  const short = years !== null && read.min_years > years && !/\d\+? years/.test(most ?? '') && `They ask for ${read.min_years} years or more, and you have ${years}.`;
+  const short = years !== null && read.min_years > years && !/\d\+? years/.test(most ?? '') && `They ask for ${read.max_years > read.min_years ? `${read.min_years} to ${read.max_years} years` : `${read.min_years} years or more`}, and you have ${years}.`;
   const says = study.score >= WORTH_APPLYING ? [poor, shrinks, low && LOW_FOUND, short, most] : [most, poor, shrinks, low && LOW_FOUND, short];
   return [...new Set(says.filter(Boolean))].slice(0, 2).join(' ');
 }

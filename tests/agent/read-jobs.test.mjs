@@ -100,6 +100,8 @@ test('a reading may only quote the post and use numbers from the post or the not
   assert.equal((await readPost({ company: 'Lumen Labs', title: 'Engineer' }, post, { country: 'India', system: '', notes: '6 agents', ask: async () => read({ fit: fit(4), legal_name: 'Lumen Laboratories Corp.' }) })).read.legal_name, null);
   const byDay = async (title, words = post) => (await readPost({ company: 'Lumen Labs', title }, words, { country: 'India', system: '', notes: '6 agents', ask: async () => read({ fit: fit(4), pay: '$1,500' }) })).read.pays_by_day;
   assert.deepEqual([await byDay('Engineer (Contract)'), await byDay('Engineer')], [true, undefined], 'what the post says about the time stays beside its pay');
+  const most = async (min_years, words) => (await readPost({ company: 'Lumen Labs', title: 'Engineer' }, `${post}\n${words}`, { country: 'India', system: '', notes: '6 agents', ask: async () => read({ fit: fit(4), min_years }) })).read.max_years;
+  assert.deepEqual([await most(2, '2-4 years of SQL'), await most(2, '2 to 4 yrs'), await most(2, '2+ years'), await most(2, '12 - 14 years as a company'), await most(null, '2-4 years')], [4, 4, undefined, undefined, undefined]);
   const closing = async (closes_on) => (await readPost({ company: 'Lumen Labs', title: 'Engineer' }, post, { country: 'India', system: '', notes: '6 agents', ask: async () => read({ fit: fit(4), closes_on }) })).read.closes_on;
   assert.deepEqual([await closing('2027-02-31'), await closing('2027-02-28')], [null, '2027-02-28'], 'a day that no calendar has');
   assert.equal(checkRead(read({ no_real_opening: 'It\'s in "Pune"' }), post, '6 agents'), null);

@@ -333,8 +333,8 @@ export const NO_REASON_YET = "Not written yet. Never invent a reason for leaving
 export const inTheirWords = (/** @type {Said[]} */ all) => all.map(({ words, on, ask }) => `${ask ? `Asked "${ask}" ` : ""}${on ? `Said by them on ${on}: ` : ""}"${words}"`).join("\n\n");
 /** As they stand on the You page, which is also what a window sends back as what it began from. @param {number | null} years */
 export const yearsShown = (years) => (years === null ? "" : yearsWords({ years }).replace(" of experience", ""));
-/** What a post asks for at least. Some write six months as "0.6 years", so under one year I name no number of months. @param {number} years */
-export const yearsAsked = (years) => (years < 1 ? "0 to 1 year" : `${years}+ years`);
+/** What a post asks for. Some write six months as "0.6 years", so under one year I name no number of months. @param {{ min_years: number, max_years?: number }} read */
+export const yearsAsked = ({ min_years: years, max_years: most = 0 }) => (most > years ? `${years} to ${most} years` : years < 1 ? "0 to 1 year" : `${years}+ years`);
 const experience = (/** @type {Want} */ want) => (isNew(want) ? "New to the work" : yearsWords(want));
 
 /** The one question whose answer is names and nothing else, so the names are read from the words under it. */

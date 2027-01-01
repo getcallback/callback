@@ -72,6 +72,14 @@ test("personal, legal and pay questions stay with the user unless the profile st
   assert.equal(q["Years of experience"].value, "6");
 });
 
+test("a box for months or days gets the number, and words I prepared for it wait for them", () => {
+  const [experience, notice, team] = ["Relevant experience (in Months)", "Notice Period (days)", "Time in your team (years)"];
+  const answers = [[experience, "June 2019 to January 2026, which is over 6 years"], [notice, "Six weeks, and a bit less when they agree"], [team, "3 years"]].map(([question, answer]) => ({ question, answer, needs_you: false, options: [] }));
+  const q = match([field(experience), field(notice), field(team)], { kit: { ...kit, answers } });
+  assert.deepEqual([q[experience].value, q[experience].yours, q[experience].suggestion], ["", true, answers[0].answer]);
+  assert.deepEqual([q[notice].value, q[team].value], ["45", "3"]);
+});
+
 test("years with one thing wait for them, with what I prepared beside it", () => {
   const [years, java] = ["How many years of experience do you have with Kubernetes?", "Have you built systems in Java?"];
   const answers = [{ question: years, answer: "1", needs_you: false, options: [] }, { question: java, answer: "Yes", needs_you: false, options: ["Yes", "No"], doubts: [`${java} Yes`] }];
