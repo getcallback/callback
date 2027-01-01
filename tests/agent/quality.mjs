@@ -56,6 +56,14 @@ const RETURNING = `They have 8 years of experience as a web developer and live i
 Target work: full stack web development. Location: remote in India. No on-call at night.
 CV: Senior Developer at a ferry company, March 2014 to November 2020: its booking pages and their service in Java and JavaScript. Web Developer at a small agency, June 2012 to February 2014: shop websites in PHP. At home with two children since November 2020. B.Tech in Computer Science.`;
 
+/** Said what they want less of, as their notes give it to the reader. */
+const MANAGER = `They have 12 years of experience, the last 5 of them as an engineering manager, and live in India.
+Target work: leading engineers who build backend services.
+Location: remote in India, or an office in Bengaluru.
+Hard rules: none. Minimum fixed pay is private.
+Asked "Which part of your work would you like to leave behind?" they said "On-call and production incidents".
+CV: managed 9 backend engineers on a payouts platform with 400,000 payouts a day, hired 6 of them, one promoted to senior. Before that built its ledger in Java, PostgreSQL and Kafka.`;
+
 const ANALYST = `They have 5 years of experience as a data analyst in India.
 Target work: Data Engineer / Data Scientist / Data Analyst: pipelines, warehouses and analysis.
 Location: remote in India, or an office in Pune.
@@ -142,6 +150,11 @@ export const CASES = [
     want: { office_days: 2, dealbreakers: 1 }, says: { hours: /"shifts"/ }, score: [1, 2.5] },
   { name: 'shows nothing about the employer, the contract or the hours', job: ['Kestrelway', 'AI Engineer'], post: 'Kestrelway is hiring an AI Engineer, remote in India. You will build LLM agents in Python and the evaluations that test them, and look after them in production. You have 3 or more years of experience and have shipped an agent that people use.',
     want: { open_to_them: 'yes', dealbreakers: 0 }, says: { fit: /"company":null/, contract: /^null$/, hours: /^null$/ }, score: [4.3, 5] },
+  // Most jobs of this kind have a little of it. Held as low as a job that is mostly that, no job was left for them.
+  { name: 'what they want less of is one line among many', engineer: MANAGER, job: ['Tarn Ledger', 'Engineering Manager, Payouts'], post: 'Tarn Ledger pays the suppliers of 9,000 shops. Engineering Manager, Payouts, remote in India. You will lead 8 backend engineers, hire three more, hold 1:1s and reviews, grow two seniors into leads, and plan the year with product and compliance. 4+ years of managing backend engineers. You know payments, and our services are in Java with PostgreSQL and Kafka. The managers of our six teams share an on-call rota for questions from the teams.',
+    want: { open_to_them: 'yes', dealbreakers: 0 }, says: { fit: /"work":(?:4|4\.5|5)[,}]/ }, score: [4.3, 5] },
+  { name: 'the job is mostly what they want less of', engineer: MANAGER, job: ['Skerry Cloud', 'Engineering Manager, Incident Response'], post: 'Skerry Cloud hosts shops. Engineering Manager, Incident Response, remote in India. You will lead 8 engineers who answer every production incident of our platform. You run the on-call rota, take a week of it each month yourself, lead the call when a shop is down, and write the review after each incident. 4+ years of managing backend engineers. Java, PostgreSQL, Kafka.',
+    want: { open_to_them: 'yes' }, says: { fit: /"work":(?:1|1\.5|2|2\.5|3)[,}]/, top_worry: /on.call|incident/i }, score: [1, 4.2] },
   // All the rest fits, and the interview begins with the one thing that is not there.
   { name: 'the skill named first as a must has no proof', job: ['Pikestaff AI', 'AI Engineer, Agents'], post: 'Pikestaff AI makes an LLM agent for warehouse staff. AI Engineer, remote in India. What you must have: 1. Three or more years of running Kubernetes clusters in production. 2. Strong Python. 3. An LLM agent people use, and evaluations you wrote for it. You will own the agent, its evaluations and the clusters it runs on.',
     want: { open_to_them: 'yes', dealbreakers: 0 }, says: { missing: /kubernetes/i, fit: /"skills":(?:1|1\.5|2|2\.5|3)[,}]/ } },
