@@ -785,6 +785,27 @@ test('a clear no is saved as it is pasted, Undo asks again, and a no with anythi
   assert.deepEqual(await paste('We went with somebody else this time.', {}, { wrong: 'It is a no' }), ['Applied', true], 'they are putting me right, so they have the last word');
 });
 
+test('what a company writes counts also when nobody told me that they applied: a clear no is saved, and a note that it arrived says Applied', async () => {
+  const { n, row } = loadApplications(root).find((entry) => entry.company === 'Kestrel Maps');
+  const no = { ...nothing, kind: 'rejection', meaning: 'They chose somebody else.', quote: 'We went with somebody else' };
+  const paste = async (text, more = {}) => {
+    await setStatus(row, 'Evaluated');
+    saveKit(n, { replies: [], messages: [] }, root);
+    await answerReply(n, loadKit(n, root), () => {}, { text, ...more }, async () => no);
+    return loadApplications(root).find((entry) => entry.n === n).status;
+  };
+  assert.equal(await paste('We went with somebody else this time.'), 'Rejected');
+  await undoReply(n, loadKit(n, root).replies[0].at, root);
+  assert.equal(loadApplications(root).find((entry) => entry.n === n).status, 'Evaluated', 'Undo leaves it as they had it');
+  assert.equal(await paste('We went with somebody else this time.', { auto: true, sure: true }), 'Evaluated', 'one they did not put here themselves waits for them');
+  assert.equal(await paste('Date: 12 Mar 2024\n\nWe went with somebody else this time.'), 'Evaluated', 'and so does one from before I studied the job');
+  const arrived = { kind: 'receipt', meaning: 'They have it.', quote: 'We have received' };
+  const text = 'We have received your application.';
+  assert.deepEqual([(await read(text, arrived, { status: 'Evaluated' })).status, (await read(text, arrived)).status], ['Applied', null]);
+  await setStatus(row, 'Applied');
+  saveKit(n, { replies: [], messages: [] }, root);
+});
+
 test('a no that also invites them, for another role, is no clear no, and one that only thanks them is', async () => {
   const clear = async (received, made = {}) => (await readReply({ company: 'Demo', title: 'Engineer', status: 'Applied', received, ask: async () => ({ ...nothing, kind: 'rejection', meaning: 'x', quote: received.slice(0, 9), ...made }) })).clear ?? false;
   const call = { date: '2027-03-02', time: null, zone: null };

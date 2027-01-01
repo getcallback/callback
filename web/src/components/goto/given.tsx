@@ -2,14 +2,15 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft } from "lucide-react";
+import { askAgent } from "@/components/job-list/use-work";
 import { BACK } from "@/components/ui/back";
 import { Button } from "@/components/ui/button";
 import { Note } from "@/components/ui/note";
 import { draftKey, fillDraft } from "@/lib/use-draft";
 import type { Given } from "./open";
 
-/** A box of the app that is for it. `n`: the application it is about. `job`: one they have. */
-type Place = { to: "add" | "message" | "offer" | "call" | "work" | "application" | "job"; label: string; text: string; n?: string; job?: string };
+/** A box of the app that is for it. `n`: the application it is about, at `company`. `job`: one they have. */
+type Place = { to: "add" | "message" | "offer" | "call" | "work" | "application" | "job"; label: string; text: string; n?: string; company?: string; job?: string };
 type Answer = { says: string; places: Place[]; text: string };
 
 /** Where each box is, and the name under which it keeps what is written in it. `under`: notes are never thrown away for others, so new ones go under them. */
@@ -36,14 +37,17 @@ function lost(place: Place) {
 const kept = (name: string) => localStorage.getItem(draftKey(name))?.trim() ?? "";
 /** Notes of a call with somebody else wait to be saved, and one box cannot be about two. */
 const mixes = ({ to, n }: Place) => to === "call" && Boolean(n && kept("call") && kept("call-about") && kept("call-about") !== n);
+/** What a company wrote about an application of theirs. I read it at once, wherever that one stands. */
+const isRead = ({ to, n, company }: Place) => to === "message" && Boolean(n && company);
 const beginning = (words: string) => (words.length > 60 ? `${words.slice(0, 60).trim()}…` : words);
 
-/** What it is, in one sentence, and the one place for it, or two when I am not sure. The words go into the box there, and only the button of that box does something with them. */
+/** What it is, in one sentence, and the one place for it, or two when I am not sure. The words go into the box there. Only what a company wrote I read at once, and everything else waits for the button of that box. */
 export function GivenView({ given, onBack, onGo }: { given: Given; onBack: () => void; onGo: (href: string, words?: string) => void }) {
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const first = useRef<HTMLButtonElement>(null);
   const back = useRef<HTMLButtonElement>(null);
+  const [going, setGoing] = useState(false);
   useEffect(() => {
     const [form, stop] = [new FormData(), new AbortController()];
     if (given.file) form.set("file", given.file);
@@ -58,7 +62,10 @@ export function GivenView({ given, onBack, onGo }: { given: Given; onBack: () =>
   // Return goes there, and a screen reader hears the sentence with the button.
   useEffect(() => (first.current ?? back.current)?.focus(), [answer]);
 
-  const put = (place: Place) => {
+  const put = async (place: Place) => {
+    setGoing(true);
+    // When I cannot begin, it waits in the box there, and the button of that box says why.
+    const reading = isRead(place) && !(await askAgent("reply", place.n!, `${place.company}: read what they wrote`, { text: place.text, call: false }));
     given.placed?.();
     const { href, keeps, under } = BOXES[place.to](place);
     if (keeps) {
@@ -66,10 +73,11 @@ export function GivenView({ given, onBack, onGo }: { given: Given; onBack: () =>
       fillDraft(keeps, before.includes(place.text) && before ? before : [before, place.text].filter(Boolean).join("\n\n"));
     }
     if (place.to === "call" && place.n) fillDraft("call-about", place.n); // without a name they are about the same call as those that wait
-    onGo(href, keeps && place.text);
+    if (reading) onGo(`/applications/${place.n}#next`);
+    else onGo(href, keeps && place.text);
   };
   /** What waits in that box goes only once they have read here that it would. */
-  const instead = (place: Place) => (lost(place) || mixes(place) ? setAnswer({ ...answer!, places: [place] }) : put(place));
+  const instead = (place: Place) => (lost(place) || mixes(place) ? setAnswer({ ...answer!, places: [place] }) : void put(place));
   const words = answer?.text ?? given.text ?? "";
   const places = answer?.places ?? [];
   const known = places.some(({ to }) => /^(?:application|job)$/.test(to));
@@ -86,9 +94,9 @@ export function GivenView({ given, onBack, onGo }: { given: Given; onBack: () =>
         {waiting && <p className="mt-4 text-sm">You began something else in {places.length > 1 ? "one of these boxes" : "that box"}: &ldquo;{beginning(waiting)}&rdquo; This takes its place.</p>}
         {places.some(mixes) && <p className="mt-4 text-sm">Your notes of another call are not saved yet, and this goes under them. When it is about somebody else, <button type="button" onClick={() => onGo("/applications/call#notes", kept("call"))} className="link">save those first</button>.</p>}
         <div className="mt-6 flex flex-wrap gap-2">
-          {places.map((place, at) => <Button key={`${place.to} ${place.n}`} ref={at ? undefined : first} variant={at ? "secondary" : "primary"} aria-describedby="given" onClick={() => put(place)}>{place.label}</Button>)}
+          {places.map((place, at) => <Button key={`${place.to} ${place.n}`} ref={at ? undefined : first} variant={at ? "secondary" : "primary"} aria-describedby="given" disabled={going} onClick={() => void put(place)}>{place.label}</Button>)}
         </div>
-        {!known && <p className="mt-3 text-xs text-quiet">I put it in the box there. Nothing is saved or sent until you press the button of that box.</p>}
+        {!known && <p className="mt-3 text-xs text-quiet">{places.every(isRead) ? "I read it at once and show you what it means. Nothing is sent." : places.some(isRead) ? "What they wrote I read at once. Notes wait in their box until you save them. Nothing is sent." : "I put it in the box there. Nothing is saved or sent until you press the button of that box."}</p>}
         {!known && (
           <details className="mt-3">
             <summary className="text-sm font-medium">It is something else</summary>

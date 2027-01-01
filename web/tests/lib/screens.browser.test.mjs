@@ -1338,7 +1338,7 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await page.close();
   });
 
-  await t.test("Go to: two letters and Return lead there, Escape gives the keyboard back, and a paste waits in its box", async () => {
+  await t.test("Go to: two letters and Return lead there, Escape gives the keyboard back, and what a company wrote is read at once", async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     const mod = await page.evaluate(() => /mac/i.test(navigator.platform)) ? "Meta" : "Control";
     await page.goto(new URL("/applications/call", url).href, { waitUntil: "networkidle" });
@@ -1354,16 +1354,33 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     assert.equal(await box.getAttribute("aria-activedescendant"), await first.getAttribute("id"));
     await box.press("Enter");
     await page.waitForURL("**/applications/2");
+    const asked = [];
+    let starts = true;
+    await page.route("**/api/work", (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      asked.push(route.request().postDataJSON());
+      return starts ? route.fulfill({ json: {} }) : route.fulfill({ status: 409, json: { error: "Not now." } });
+    });
+    const paste = async (text, heading) => {
+      await page.evaluate((words) => {
+        const clipboardData = new DataTransfer();
+        clipboardData.setData("text/plain", words);
+        document.body.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+      }, text);
+      await page.getByRole("heading", { name: heading }).waitFor();
+      await page.keyboard.press("Enter");
+    };
     const words = "Hi,\n\nWe would like to invite you to an interview on Tuesday 5 January at 3 pm.\n\nBest regards,\nAnita\nOakline Health";
-    await page.evaluate((text) => {
-      const clipboardData = new DataTransfer();
-      clipboardData.setData("text/plain", text);
-      document.body.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
-    }, words);
-    await page.getByRole("heading", { name: "This is a message from Oakline Health about your interview." }).waitFor();
-    await page.keyboard.press("Enter");
-    await page.waitForFunction((text) => document.activeElement.value === text, words);
-    assert.ok(!page.url().includes("Anita"), "their words are in no address");
+    await paste(words, "This is a message from Oakline Health about your interview.");
+    await page.waitForURL("**/applications/2#next");
+    assert.deepEqual(asked.splice(0), [{ kind: "reply", subject: "2", label: "Oakline Health: read what they wrote", input: { text: words, call: false } }]);
+    // One they never told me that they sent has its place for what the company wrote too, and the words wait there when I cannot begin.
+    starts = false;
+    const no = "Hi,\n\nUnfortunately we decided to go with somebody else this time.\n\nBest regards,\nAnita\nQuillstack";
+    await paste(no, "This is a message from Quillstack. It reads like a no.");
+    await page.waitForFunction((text) => document.activeElement.value === text, no);
+    assert.match(page.url(), /\/applications\/1#wrote$/, "their words are in no address");
+    assert.equal(asked.length, 1);
     await page.evaluate(() => localStorage.clear());
     await page.close();
   });

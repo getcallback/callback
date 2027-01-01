@@ -240,7 +240,7 @@ export function ApplicationScreen({ application, kit, past, connected, people, s
   /** They want to meet, so a first note to somebody else there would only cross their own. */
   const invited = Boolean(kit?.replies?.some(({ interview, scam, unsure }) => interview && !scam && !unsure));
   // Only what this stage needs, under the same few names wherever it stands.
-  const lines: Part[] = before ? [...(client ? [] : [someone]), ...(count ? [wrote] : []), ...(ready ? [jobLine] : [])]
+  const lines: Part[] = before ? [...(client ? [] : [someone]), wrote, ...(ready ? [jobLine] : [])]
     : deciding || stage === "closed" ? [...(naming ? [{ id: "people", name: "People", about: unnamed(`${company} asked for references`), body: naming }] : []), wrote, all]
     : [
       ...(talks ? [{ id: "interview", name: "What they will ask", open: application.ahead || Boolean(talk.on && status === "Responded"), body: <div className="space-y-10">{plan && <InterviewPart n={n} kit={kit} practise={status !== "Interview"} />}<section id="pay" className="scroll-mt-6"><h3 className="mb-3 text-lg font-semibold">What pay to ask for</h3>{payPart}</section></div> }] : []),
