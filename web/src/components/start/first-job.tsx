@@ -148,15 +148,6 @@ function Job({ first, look, wider, ask, asked, act, onNo }: { first: First; look
   const here = n ? `/applications/${n}` : `/jobs?job=${id}`;
   const facts: [string, React.ReactNode][] = [["Place", place || "Not stated"], ["Pay", pay], ...(permit ? [["Work permit", permit] as [string, string]] : [])];
   const answering = writing && <p className="mt-4 text-pretty text-sm text-quiet">I kept what you were writing about your work. <Link href="/you/talk" className="link">Finish your answer</Link></p>;
-  if (!good && others.view === "best" && others.count > 0) {
-    return (
-      <>
-        <Title>I found {some(others.count, "good job", "good jobs")} for you</Title>
-        {looking && <p className="mt-3 text-pretty text-quiet">I am still looking. When I am through, I get the best one ready for you.</p>}
-        <Link href="/jobs?view=best" className={buttonVariants({ className: "mt-6" })}>{others.count === 1 ? "See the job" : "See the jobs"}</Link>
-      </>
-    );
-  }
   const label = done ? weak ? "See what is missing" : form ? "Open their form" : "Check it and apply" : n ? "Open the application" : "Open the job";
   const main = good && !doing && !halted;
   /** Nobody has asked me for this one yet. */
@@ -167,6 +158,15 @@ function Job({ first, look, wider, ask, asked, act, onNo }: { first: First; look
   const getReady = async () => { const wrong = await askAgent("prepare", id, `${company}: application`); if (!wrong) await act({}); return wrong; };
   const start = useCommand(asks && !saving && { id: "prepare", title: "Get my application ready", main: true, run: () => press(getReady) });
   const keys = useCommand(good && !saving && { id: "pass", title: "Not for me", key: "mod+backspace", run: () => press(onNo) });
+  if (!good && others.view === "best" && others.count > 0) {
+    return (
+      <>
+        <Title>I found {some(others.count, "good job", "good jobs")} for you</Title>
+        {looking && <p className="mt-3 text-pretty text-quiet">I am still looking. When I am through, I get the best one ready for you.</p>}
+        <Link href="/jobs?view=best" className={buttonVariants({ className: "mt-6" })}>{others.count === 1 ? "See the job" : "See the jobs"}</Link>
+      </>
+    );
+  }
   const elsewhere = others.count > 0 ? <Link href={others.view === "best" ? "/jobs?view=best" : "/jobs"} className={buttonVariants({ variant: good || wider ? "ghost" : "primary" })}>See {others.view === "best" ? some(others.count, "other good job", "other good jobs") : `${others.count} more that ${others.count === 1 ? "comes" : "come"} close`}</Link> : !good && !wider && <Link href="/you#want" className={buttonVariants()}>Change what I look for</Link>;
   if (!good) return (
     <>

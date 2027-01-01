@@ -21,7 +21,7 @@ import { newsOfVersion } from './newest.mjs';
 import { readProfile } from './person.mjs';
 import { NAUKRI_ACTIVE, naukriSince } from './profiles.mjs';
 import { questionsNow, RESTS_AFTER } from './questions.mjs';
-import { WORTH_APPLYING } from './score.mjs';
+import { CLOSE_DAYS, WORTH_APPLYING } from './score.mjs';
 import { leavesAnyway, settling, signedFor } from './settle.mjs';
 import { permitDay, permitPace } from './sponsor.mjs';
 import { daysFrom, dayWords, plus } from './timeline.mjs';
@@ -52,6 +52,7 @@ const WRITE = {
   withdraw: (a) => [/^hired$/i.test(a.status) ? `Tell ${a.company} that you will not start there.` : a.stage === 'offer' && a.waits?.on !== 'them' ? `${a.company} still waits for your answer.` : `Tell ${a.company} you are no longer applying.`, `Your note to ${a.company} is ready.`, a.staying ? 'You are staying where you are' : 'You took another job'],
   sooner: (a) => [`Ask ${a.company} to answer faster.`, `Your note to ${a.company} is ready.`, 'Asking them to answer faster'],
 };
+const LOOKING = 'I am still looking. ';
 const UNSAVED = 'What they wrote last is not saved yet. Read it first, because it can change the time.';
 /** Once they have signed, while they take a break, and while I get their first application ready, only what another person is waiting for still counts. */
 const STILL_COUNTS = /^(offer|wrote|test|reply|thank-you|new-time|interview|withdraw)$/;
@@ -250,9 +251,9 @@ export function today({ applications, jobs, looks = null, daily = true, now = Da
   const newest = jobs.map(({ foundAt }) => foundAt).filter(Boolean).sort().at(-1);
   if (!steps.length && !best.length && !written.length && !out.turn && !looks && !work.some((item) => /^(find|read)$/.test(item.kind) && underWay(item)) && Date.parse(newest) < now - OLD_AFTER_DAYS * 86_400_000) steps.push(step('find', 'Time to look for new jobs.', `The newest one on your list is from ${longDate(localToday(new Date(newest)))}. Many of them may have closed by now.`, 'Look for new jobs', '/jobs'));
   // Nothing good, nothing written and nothing sent: a day off would be a dead end. The closest jobs are under this on the page.
-  const looking = work.some((item) => /^(find|read)$/.test(item.kind) && underWay(item)) ? 'I am still looking. ' : looks ? `I look again at ${nextLook(looks, now)}. ` : '';
+  const looking = work.some((item) => /^(find|read)$/.test(item.kind) && underWay(item)) ? LOOKING : looks ? `I look again at ${nextLook(looks, now)}. ` : '';
   const kept = onePerCompany(jobs.filter((job) => job.view === 'later' && job.score >= WORTH_APPLYING)).length;
-  if (!steps.length && !best.length && !written.length && !out.turn) steps.push(kept ? step('quiet', 'No other job fits you well yet.', `${count(kept, 'good job waits', 'good jobs wait')} under Kept for later. ${looking}`.trim(), 'See what you kept', '/jobs?view=later') : step('quiet', 'Nothing fits you well yet.', `${looking}Add a place or a kind of work, and I have more jobs to look at.`, 'See what I look for', WANT));
+  if (!steps.length && !best.length && !written.length && !out.turn) steps.push(kept ? step('quiet', 'No other job fits you well yet.', `${count(kept, 'good job waits', 'good jobs wait')} under Kept for later. ${looking}`.trim(), 'See what you kept', '/jobs?view=later') : step('quiet', 'Nothing fits you well yet.', `${looking}${looking === LOOKING && now - Date.parse(first?.addedAt) < CLOSE_DAYS * 86_400_000 ? 'When a job fits, or comes close, I write your application for it. ' : ''}Add a place or a kind of work, and I have more jobs to look at.`, 'See what I look for', WANT));
   // Friends come last, and not at all while a company is talking to them, unless they are new here or the note is written.
   const talking = applications.some((a) => (/^(interview|offer)$/.test(a.stage) || a.test || a.wrote || a.owes) && !wentQuiet(a, day));
   if (friend && (friend.early || friend.is === 'ready' || !talking)) steps.push(aboutFriend(friend, steps.length ? '' : out.turn));

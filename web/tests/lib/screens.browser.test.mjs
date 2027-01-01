@@ -1190,6 +1190,30 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     }
   });
 
+  await t.test("the page that waits for the first application goes from no good job to a good one, and back, by itself", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const { rows } = await (await fetch(new URL("/api/jobs", url))).json();
+    const [file, at] = [path.join(root, "data", "first-meeting.json"), new Date().toISOString()];
+    const before = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
+    fs.writeFileSync(file, JSON.stringify({ at, source: "x", words: 40, cv: { markdown: "# Ira Sample", check: [] }, intro: { text: "x", proof: "x", unsure: [], tracks: ["ai"], own: null, country: "India", city: "Pune", cities: ["Pune"], years: 5, jobs: [], pay: [3_000_000, 4_000_000], questions: [] }, agreed: at, fixes: [], answers: {}, details: {}, working: {}, problems: {}, done: at, first: { id: rows.at(-1).id, ready: false } }));
+    let good = false;
+    await page.route("**/api/start", async (route) => { const json = await (await route.fetch()).json(); if (!good) json.first.others = { ...json.first.others, count: 0 }; await route.fulfill({ json }); });
+    await page.clock.install();
+    try {
+      await page.goto(new URL("/start", url).href, { waitUntil: "networkidle" });
+      const title = page.locator("h1");
+      await title.filter({ hasText: /^I found \d+ good jobs? for you$/ }).waitFor();
+      for (const [now, words] of [[false, /^Nothing fits you well yet$/], [true, /^I found \d+ good jobs? for you$/]]) {
+        good = now;
+        await page.clock.runFor(16_000);
+        await title.filter({ hasText: words }).waitFor();
+      }
+    } finally {
+      if (before === null) fs.rmSync(file); else fs.writeFileSync(file, before);
+      await page.close();
+    }
+  });
+
   await t.test("a line about what they have done waits for them, also when they opened another job while I read", async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     const entry = { section: "Projects", role: null, title: "Order queue", entry: "- Ran the queue behind our orders for two years", instead: null, facts: [{ fact: "You ran it for two years", quote: "for two years" }] };

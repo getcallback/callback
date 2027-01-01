@@ -255,6 +255,7 @@ test('a line that does not say what they did is asked about before the first CV,
   assert.deepEqual([under.answers.filter(({ kind }) => kind === 'unsaid').length, under.unanswered.filter(({ kind }) => kind === 'unsaid').length], [1, 2], 'asked once, and the rest waits under You');
   await takeBack(lines[0].id, root);
   assert.match(readFileSync(path.join(root, 'cv.md'), 'utf8'), /\n- REST APIs that the presses/);
+  assert.match(viewMeeting(root).cv.markdown, /\n- REST APIs that the presses/, 'the page of the first job shows their CV as it is now');
 });
 
 test('what the first job does not need is left for later', async (t) => {

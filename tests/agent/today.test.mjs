@@ -37,7 +37,10 @@ test('with nothing prepared it points at the best job, and with nothing at all i
   assert.deepEqual([long().title, long().href, long({ looks: '07:00' }).title], ['Time to look for new jobs.', '/jobs', 'Nothing fits you well yet.'], 'a list of months ago says nothing about today, unless I look by myself');
   assert.deepEqual([none().title, none().href], ['Nothing fits you well yet.', '/you#want'], 'never a day off for someone with nothing to send');
   assert.match(none({ looks: '07:00' }).why, /^I look again at 7 am (?:today|tomorrow)\./);
-  assert.match(none({ work: [{ kind: 'read', status: 'running' }] }).why, /^I am still looking\./);
+  const look = (addedAt) => none({ work: [{ kind: 'read', status: 'running' }, { kind: 'first', status: 'done', addedAt }] }).why;
+  assert.match(none({ work: [{ kind: 'read', status: 'running' }] }).why, /^I am still looking\. Add/);
+  assert.match(look(new Date().toISOString()), /^I am still looking\. When a job fits, or comes close, I write your application for it\. Add/, 'what the page of the first job promised');
+  assert.match(look('2026-01-01T01:00:00Z'), /^I am still looking\. Add/, 'the rule behind it holds for two weeks');
 });
 
 test('while I get their first application ready, and while I write one, Today says that and nothing untrue', () => {

@@ -590,7 +590,7 @@ export function viewMeeting(root = getCallbackRoot()) {
   return {
     moment, door: doorOf(m), first: m.first, file: m.file, count: m.words, copied: Boolean(m.cv), introduced: Boolean(m.intro),
     reading, problem: COPY.map((step) => problems[step]).find(Boolean) ?? null, behind: m.cv && isBehind(m) ? { working: working.copy ?? false, problem: problems.copy ?? null } : null,
-    cv: m.cv && { markdown: m.cv.markdown, street: withoutStreet(m, facts) }, intro: m.intro && { text: m.intro.text, proof: m.intro.proof, unsure: doubtsOf(m), again: Boolean(m.fixes?.some(({ earlier, right, lead }) => !earlier && !right && !lead)) }, questions,
+    cv: m.cv && { markdown: (m.done && readText(path.join(root, 'cv.md'))) || m.cv.markdown, street: withoutStreet(m, facts) }, intro: m.intro && { text: m.intro.text, proof: m.intro.proof, unsure: doubtsOf(m), again: Boolean(m.fixes?.some(({ earlier, right, lead }) => !earlier && !right && !lead)) }, questions,
     // They can still be asked something that is not on this list.
     planning, more: moreOf(m, problems.leads), aside: lostFable(m, root), pages: m.intro && { waiting: Number(Boolean(working.leads)) + (planning ? roomFor(m) : 0) + Number(asksPermit(m.intro) && (!m.answers.where || questions.some((q) => q.id === 'where' && q.pending)) && !questions.some((q) => q.page === PERMITS && !q.known)) },
     facts: { contact: facts.contact, country: facts.country, years: facts.years, doctorate: facts.doctorate, current: facts.current }, jobs, missing, unsaid: lines.length ? asOne(lines.map(shown)) : null,

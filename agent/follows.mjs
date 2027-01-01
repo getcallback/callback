@@ -21,7 +21,7 @@ import { yearsOfExperience } from './person.mjs';
 import { prepareBest, roomToPrepare } from './prepare-best.mjs';
 import { toReadAgain } from './read-jobs.mjs';
 import { mailWaits } from './saved-mail.mjs';
-import { WORTH_APPLYING } from './score.mjs';
+import { CLOSE_DAYS, WORTH_APPLYING } from './score.mjs';
 import { followSigning, signedFor } from './settle.mjs';
 import { toCompare } from './shortlist.mjs';
 import { plus } from './timeline.mjs';
@@ -35,8 +35,6 @@ const MINUTE_MS = 60_000;
 /** They can still be telling me more. */
 const QUIET_MS = 10 * MINUTE_MS;
 const LIVE = /^(queued|running|waiting)$/;
-/** A post from before that is often closed. */
-const CLOSE_DAYS = 14;
 const SEARCHES = /^(morning|look|find|read|first|again|shortlist)$/;
 /** They have nothing to send, nothing is out, and nothing is on its way to them. */
 const emptyHanded = ({ applications, root }) => !applications.some(({ stage }) => /^(ready|applied|interview|offer)$/.test(stage)) && !listWork(root).some(({ kind, status }) => LIVE.test(status) && (kind === 'prepare' || SEARCHES.test(kind))) && roomToPrepare(applications, root) > 0;
