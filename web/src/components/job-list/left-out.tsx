@@ -10,7 +10,7 @@ import { askAgent, useWorkItem } from "./use-work";
 /** They stop typing before I look again. */
 const TYPED_MS = 300;
 
-/** The jobs I left out by their title alone, each with the reason. There can be thousands, so nothing is asked for before this is open. `query`: what they search the page for, when it has a search (`searched`). `none`: no list has it, so it may be here. */
+/** The jobs I left out by their title or by the years they ask for, each with the reason. There can be thousands, so nothing is asked for before this is open. `query`: what they search the page for, when it has a search (`searched`). `none`: no list has it, so it may be here. */
 export function LeftOut({ query, searched, none, onPick }: { query: string; searched: boolean; none: boolean; onPick: (id: string) => void }) {
   const [open, setOpen] = useState(false);
   useEffect(() => { if (none) setOpen(true); }, [none]);
@@ -32,8 +32,8 @@ export function LeftOut({ query, searched, none, onPick }: { query: string; sear
   const more = left ? left.total - left.jobs.length : 0;
   return (
     <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)} className="mt-6 border-t border-line pt-2">
-      <summary className="text-sm font-semibold">Jobs I left out by their title</summary>
-      <p className="text-sm text-quiet">I did not read these. When you change what you want, I look again at the last 30 days.</p>
+      <summary className="text-sm font-semibold">Jobs I left out</summary>
+      <p className="text-sm text-quiet">I went by the title, or by the years they ask for. When you change what you want, I look again at the last 30 days.</p>
       {failed ? <p role="alert" className="mt-3 text-sm font-medium text-problem">That did not load. <button type="button" onClick={() => { setFailed(false); setAgain(again + 1); }} className="link finger:min-h-11">Try again</button></p>
         : !left ? <p className="mt-3 text-sm text-quiet">One moment.</p>
         : <>

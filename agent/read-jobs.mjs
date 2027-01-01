@@ -338,8 +338,9 @@ export function nearThem({ cities = [], place = '', cv = '' }) {
   return (job) => Boolean(near.length && job.place) && isThere(job.place);
 }
 
-/** The openings worth reading, best first, and of those the ones near them before any other. `cv`: their history, for the tools in it and where they live. `wanted`: the companies they named or described. `avoid`: what they ruled out, so that none of it takes a place. `before`: what happened with jobs they applied to. When Claude refuses the list for one odd title, the first ones on it. */
-export async function choose(all, { work, place, cities, cv = '', wanted = '', avoid = '', before = '', working = true, ...them }, { ask = askClaude, limit = A_LOOK } = {}) {
+/** The openings worth reading, best first, and of those the ones near them before any other. `cv`: their history, for the tools in it and where they live. `wanted`: the companies they named or described. `avoid`: what they ruled out, so that none of it takes a place. `before`: what happened with jobs they applied to. When Claude refuses the list for one odd title, the first ones on it. `spare`: so many more, behind the others, for the places of those that turn out to be none. */
+export async function choose(all, { work, place, cities, cv = '', wanted = '', avoid = '', before = '', working = true, ...them }, { ask = askClaude, limit = A_LOOK, spare = 0 } = {}) {
+  const most = limit + spare;
   const isNear = nearThem({ cities, place, cv });
   const nearFirst = (list) => [...list.filter(isNear), ...list.filter((job) => !isNear(job))];
   const jobs = nearFirst(all).slice(0, TITLES_IN_ALL);
@@ -347,12 +348,13 @@ export async function choose(all, { work, place, cities, cv = '', wanted = '', a
   const last = isNew(them) ? '' : jobsOf(cv)[0]?.role;
   const { best } = await ask({
     task: 'first_pick', system: readFileSync(path.join(HERE, 'prompts', 'first-pick.md'), 'utf8'),
-    schema: { type: 'object', additionalProperties: false, required: ['best'], properties: { best: { type: 'array', maxItems: limit, items: { type: 'integer' } } } },
+    schema: { type: 'object', additionalProperties: false, required: ['best'], properties: { best: { type: 'array', maxItems: most, items: { type: 'integer' } } } },
     // The list can have thousands of lines, so it comes first and the question last.
-    prompt: `<openings>\n${jobs.map((job, i) => `${i + 1}. ${job.title} | ${job.company || 'company not given'} | ${job.place || 'place not given'} | ${job.posted ? `${Math.max(0, Math.floor((Date.now() - Date.parse(job.posted)) / 864e5))} days ago` : 'no date'}`).join('\n')}\n</openings>\n\nThey want: ${work}${tools && `\nTools on their CV: ${tools}`}\nWhere: ${place}\nExperience: ${isNew(them) ? `a new graduate${working ? '' : ' without a job yet, so internships count too, after the jobs that stay'}` : yearsWords(them)}${last ? `\nTheir last title: ${last}` : ''}${wanted ? `\n\n<companies_they_want>\n${wanted}\n</companies_they_want>` : ''}${avoid ? `\n\n<they_said_no_to>\n${avoid}\n</they_said_no_to>` : ''}${before ? `\n\n<what_happened_before>\n${before}\n</what_happened_before>` : ''}\n\nReturn up to ${limit} numbers, best first.`,
+    prompt: `<openings>\n${jobs.map((job, i) => `${i + 1}. ${job.title} | ${job.company || 'company not given'} | ${job.place || 'place not given'} | ${job.posted ? `${Math.max(0, Math.floor((Date.now() - Date.parse(job.posted)) / 864e5))} days ago` : 'no date'}`).join('\n')}\n</openings>\n\nThey want: ${work}${tools && `\nTools on their CV: ${tools}`}\nWhere: ${place}\nExperience: ${isNew(them) ? `a new graduate${working ? '' : ' without a job yet, so internships count too, after the jobs that stay'}` : yearsWords(them)}${last ? `\nTheir last title: ${last}` : ''}${wanted ? `\n\n<companies_they_want>\n${wanted}\n</companies_they_want>` : ''}${avoid ? `\n\n<they_said_no_to>\n${avoid}\n</they_said_no_to>` : ''}${before ? `\n\n<what_happened_before>\n${before}\n</what_happened_before>` : ''}\n\nReturn up to ${most} numbers, best first.`,
     check: ({ best: made }) => (made.some((n) => n < 1 || n > jobs.length) ? `use only the numbers 1 to ${jobs.length}.` : new Set(made).size < made.length ? 'a number is there twice.' : null),
-  }).catch(ifRefused({ best: jobs.slice(0, limit).map((_, i) => i + 1) }));
-  return nearFirst(best.map((n) => jobs[n - 1]));
+  }).catch(ifRefused({ best: jobs.slice(0, most).map((_, i) => i + 1) }));
+  const chosen = best.map((n) => jobs[n - 1]);
+  return [...nearFirst(chosen.slice(0, limit)), ...chosen.slice(limit)];
 }
 
 /** The posts that something they said since I read them can change, found with one question. Without an answer it can be any of them. @param {{ id: string }[]} jobs @param {string[]} said */
@@ -370,7 +372,7 @@ export async function changedBy(jobs, said, root, { ask = askClaude } = {}) {
 /** What stands under these headings in their profile, without its tables and my questions. */
 const inTheirWords = (titles) => titles.flatMap((title) => { const said = theirWords(profileSections([title])).split('\n').filter((line) => /[\p{L}\d]/u.test(line) && !/^\s*[|#]/.test(line)).join(' '); return said ? `${title === 'Your Target Roles' ? 'In their own words' : title}: ${said}` : []; }).join('\n');
 
-/** What one look reads: jobs already in the tracker, for at most half of it while new ones wait, then the best titles. The rest is for the next look. */
+/** What one look reads: jobs already in the tracker, for at most half of it while new ones wait, then the best titles, and behind them `spare` more. The rest is for the next look. */
 export async function bestToRead({ tracked = [], waiting }, limit, options) {
   if (tracked.length + waiting.length <= limit) return [...tracked, ...waiting];
   const own = tracked.slice(0, Math.max(Math.floor(limit / 2), limit - waiting.length));
@@ -465,14 +467,34 @@ const isCut = (text) => text.length > POST_CAP || text.includes('[Job descriptio
 /** What the code finds in a post without Claude: the words that speak against it, the date it gives itself, and whether I read only its first part. */
 export const factsIn = (text, job) => ({ signs: postSigns(text, job), says_posted: saysPosted(text), cut: isCut(text) });
 
-/** What one run needs to read jobs: whose pages are whose, and the engine's search for an employer's own post. */
-export function jobReader(root, { ask, open = fetchPost, find, askSite, reach = isOnline } = {}) {
+/** With fewer years than this somebody is new to the work, and no employer answers them who asks for so many more. */
+export const FEW_YEARS = 3;
+const TOO_FAR = 3;
+const FOR_BEGINNERS = /\b(?:junior|jr|freshers?|graduates?|trainees?|interns?|internship|apprentice|entry[- ]level|campus)\b/i;
+const OPEN_TO_THEM = /\b(?:freshers?|entry[- ]level|(?:recent|new|fresh) graduates?|no (?:prior |previous |work )?experience)\b|\b(?:up to|(?:less|fewer|more) than|under|below|max(?:imum)?(?: of)?) \d+ (?:years?|yrs?)\b/i;
+/** "3+ years", "2-4 yrs" and "5 to 8 years". A company that is older than fifteen speaks of itself. */
+const YEARS_ASKED = /(?<![\d.,$₹€£-])(\d|1[0-5])(?:\.\d)?\s*(?:\+|plus)?\s*(?:(?:-|–|—|to)\s*\d{1,2}\s*\+?)?\s*(?:years?|yrs?)\b/gi;
+/**
+ * The years a post asks for, when they are far more than somebody new to the work has. Then no call to Claude is spent on it, and its place goes to the next one.
+ * Of 158 posts that were read for beginners 58 asked for three years or more, and the only good one of those had "Junior" in its title. Null when it is not plain.
+ * @param {{ years: number | null, doctorate: number | null }} them
+ */
+export function tooFarOff(text, title, { years, doctorate }) {
+  if (years === null || years >= FEW_YEARS || doctorate !== null || FOR_BEGINNERS.test(title) || OPEN_TO_THEM.test(text)) return null;
+  const asked = [...text.matchAll(YEARS_ASKED)].filter(({ index, 0: words }) => /\bexperienced?\b|\bexp\b/i.test(text.slice(Math.max(0, index - 50), index + words.length + 60))).map(([, n]) => Number(n));
+  const least = Math.min(...asked);
+  return asked.length && least - years >= TOO_FAR ? least : null;
+}
+
+/** What one run needs to read jobs: whose pages are whose, and the engine's search for an employer's own post. `mayLeave`: whether a job can be left out for its years. One they gave me, or asked me to read, never is. */
+export function jobReader(root, { ask, open = fetchPost, find, askSite, reach = isOnline, mayLeave = () => false } = {}) {
   find ??= employerFinder(root, { open });
   const reads = loadReads(root);
   const notes = profileNotes(root);
   const reposts = repostCounts(root);
   const known = loadKnown(root);
   const { country } = wherePerson(root);
+  const them = experienceOf(readProfile(root));
   const system = readerPrompt(country, placesAbroad(root));
   const save = (entry) => { reads.set(entry.id, entry); saveRead(entry, root); return entry; };
   const failing = []; // the readings that failed since the last good one
@@ -492,6 +514,8 @@ export function jobReader(root, { ask, open = fetchPost, find, askSite, reach = 
     step('Opening the post');
     let post = pasted ? { text: pasted } : await open(job.url, job.title);
     let entry = { ...job, at: job.at ?? now(), ...(!pasted && post.text && { opened: now() }), ...(post.url && { url: post.url, listed: job.listed ?? job.url }), posted: post.posted ?? job.posted, reposts: reposts.get(job.id) ?? 1 };
+    const asks = mayLeave(job) && !post.closed && post.text ? tooFarOff(post.text, job.title, them) : null;
+    if (asks) return save({ ...entry, state: 'dropped', why: `It asks for ${asks} years or more, and you have ${them.years < 1 ? 'less than one' : them.years}.` });
     let page = post.closed ? null : await whose(entry.url, job.company, post.text);
     if (job.company && job.title && (page ? !page.own : ownPage(job.url, job.company, known).jobBoard)) {
       step(`Looking for this job on ${ownersOf(job.company)} own site`);
@@ -653,7 +677,7 @@ export async function readEach(jobs, { spare = [], parallel, readJob, say = cons
     const instead = result.state === 'read' ? undefined : next.shift();
     done += 1;
     if (instead) all += 1;
-    say(`${done}/${all} ${result.state} ${result.score ?? ''} ${result.trust.verdict} | ${job.company} | ${job.title}`);
+    say(`${done}/${all} ${result.state} ${result.score ?? ''} ${result.trust?.verdict ?? ''} | ${job.company} | ${job.title}`);
     if (instead) await readOne(instead);
   };
   await inParallel(jobs, parallel, readOne);
@@ -661,8 +685,8 @@ export async function readEach(jobs, { spare = [], parallel, readJob, say = cons
 
 async function main() {
   const args = process.argv.slice(2);
-  const usage = 'Usage: node agent/read-jobs.mjs [--best N | --limit N [--spare N]] [--parallel N] [--picked]';
-  validateFlags(args, ['--best', '--limit', '--spare', '--parallel', '--picked', '--help'], usage, { valueFlags: ['--best', '--limit', '--spare', '--parallel'], requireOperand: true, rejectPositionals: true });
+  const usage = 'Usage: node agent/read-jobs.mjs [--best N | --limit N [--spare N]] [--parallel N] [--picked] [--by-years]';
+  validateFlags(args, ['--best', '--limit', '--spare', '--parallel', '--picked', '--by-years', '--help'], usage, { valueFlags: ['--best', '--limit', '--spare', '--parallel'], requireOperand: true, rejectPositionals: true });
   if (hasFlag(args, '--help')) {
     console.log(usage);
     return;
@@ -681,18 +705,19 @@ async function main() {
   const open = [...waiting.filter(toRead), ...(second?.jobs ?? [])];
   const orStop = (err) => { throw beyondThePost(err) ? err : new Error(KEEPS_FAILING, { cause: err }); };
   const limit = Number(flagValue(args, '--limit') ?? Infinity);
-  const jobs = best ? await bestToRead({ tracked, waiting: open }, Number(best)).catch(orStop) : [...tracked, ...open].slice(0, limit);
-  const spare = [...tracked, ...open].slice(limit, limit + Number(flagValue(args, '--spare') ?? 0));
+  const jobs = best ? await bestToRead({ tracked, waiting: open }, Number(best), { spare: Math.ceil(Number(best) / 2) }).catch(orStop) : [...tracked, ...open].slice(0, limit);
   console.log(`${jobs.length} of ${tracked.length + open.length} jobs to read`);
   const at = () => new Date().toISOString();
 
   // `--picked`: the titles were chosen a moment ago, so none of them is judged twice.
   const dropped = hasFlag(args, '--picked') ? new Map() : await sortTitles(jobs, notes).catch(orStop);
   for (const job of jobs) if (dropped.has(job.id)) saveRead({ ...job, at: at(), state: 'dropped', why: dropped.get(job.id) }, root);
-  const keep = jobs.filter((job) => !dropped.has(job.id));
+  const kept = jobs.filter((job) => !dropped.has(job.id));
+  const [keep, spare] = best ? [kept.slice(0, Number(best)), kept.slice(Number(best))] : [kept, [...tracked, ...open].slice(limit, limit + Number(flagValue(args, '--spare') ?? 0))];
   console.log(`${dropped.size} dropped by title, ${keep.length} to read in full`);
 
-  await readEach(keep, { spare, parallel: Number(flagValue(args, '--parallel') ?? 6), readJob: jobReader(root) });
+  const mayLeave = (job) => (Boolean(best) || hasFlag(args, '--by-years')) && !tracked.includes(job);
+  await readEach(keep, { spare, parallel: Number(flagValue(args, '--parallel') ?? 6), readJob: jobReader(root, { mayLeave }) });
   second?.done();
 }
 

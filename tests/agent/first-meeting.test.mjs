@@ -1349,6 +1349,7 @@ test('a first search that was stopped goes on from there, and keeps the pages it
         return { stdout: '\nErrors (1):\n  ✗ Open job index: HTTP 503\n' };
       }
       const [left, spare] = ['--limit', '--spare'].map((flag) => Number(args[args.indexOf(flag) + 1]));
+      assert.ok(args.includes('--by-years'), 'I know their years, so a post that asks for far more takes no place');
       did.push(`read ${left}${spare ? `, or of ${spare} more` : ''}`);
       const have = readFileSync(file('pipeline.md'), 'utf8').split('\n').filter((line) => line.startsWith('- [ ]')).map((line) => line.slice(6).split(' | ')[0]);
       const done = existsSync(file('job-reads.jsonl')) ? readFileSync(file('job-reads.jsonl'), 'utf8') : '';
