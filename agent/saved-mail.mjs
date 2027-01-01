@@ -140,7 +140,7 @@ export async function readSaved(root = getCallbackRoot(), step = () => {}) {
   let files;
   try { files = newIn(now).sort((a, b) => a.at - b.at); } catch {
     change(root, () => ({ lost: true }));
-    throw Object.assign(new Error('I cannot open the folder where you save emails. If it is on another disk, connect that disk. If you moved it, choose it again in Settings. If it is where it was, this computer does not let me look in it: allow that in its privacy settings.'), { final: true });
+    throw Object.assign(new Error('I cannot open the folder where you save emails. Connect its disk, or choose it again in Settings if you moved it. If it has not moved, let me read it in the privacy settings of this computer.'), { final: true });
   }
   /** They can say stop at any moment, and then nothing more goes to Claude. */
   const goesOn = () => load(root).folder === now.folder;

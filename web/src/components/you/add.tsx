@@ -78,13 +78,13 @@ export function Add({ start, quiet = false, onPlace, onChange, onAdded, onCancel
   const asks = found?.questions.length ?? 0;
   const some = asks === 1 ? "a question" : `${asks} questions`;
   const tale = found?.stories ? <p>It also gives you {found.stories === 1 ? "a story" : `${found.stories} stories`} for your interviews. {onChange ? "Read it at the top of this page." : <Link href="/you/work" className="link">Read it</Link>}</p> : null;
-  const more = asks > 0 && <p>I have {some} about it, because only you know the rest. <Link href="/you/talk" className="link">Answer {asks === 1 ? "it" : "them"}</Link></p>;
+  const more = asks > 0 && <p>I have {some} about it. <Link href="/you/talk" className="link">Answer {asks === 1 ? "it" : "them"}</Link></p>;
 
   if (found?.entries.length) {
     return (
       <div ref={result} tabIndex={-1} className="max-w-reading focus-visible:outline-none!">
         {problem && <Note kind="problem" title={problem} className="mb-4" />}
-        <Lines entries={found.entries} quiet={did !== null} onNone={() => { reading.delete(box); setFound({ ...found, entries: [], left: true }); }} onAdded={(now) => { reading.delete(box); setAdded(now); setFound({ ...found, entries: [] }); setText(""); setFile(null); onChange?.(); onAdded?.(); }}>{asks > 0 && <p className="mt-4 text-sm text-quiet">After this I have {some} for you about it.</p>}{tale && <div className="mt-4 text-sm text-quiet">{tale}</div>}</Lines>
+        <Lines entries={found.entries} quiet={did !== null} onNone={() => { reading.delete(box); setFound({ ...found, entries: [], left: true }); }} onAdded={(now) => { reading.delete(box); setAdded(now); setFound({ ...found, entries: [] }); setText(""); setFile(null); onChange?.(); onAdded?.(); }}>{asks > 0 && <p className="mt-4 text-sm text-quiet">Then I have {some} about it.</p>}{tale && <div className="mt-4 text-sm text-quiet">{tale}</div>}</Lines>
         {found.page && <FirstScreen page={found.page} />}
       </div>
     );
@@ -98,7 +98,7 @@ export function Add({ start, quiet = false, onPlace, onChange, onAdded, onCancel
         {found && !found.left && !added && !more && !tale && <Note className="mb-4" title="Your CV already covers this." />}
         {(more || tale) && <div className="mb-6 space-y-2">{tale}{more}</div>}
       </div>
-      <Field label={did ? "Tell me in one line what you did" : start ? "What did you build, and what did you find?" : "Tell me about it, or paste a link"} hint={did ? start?.unnamed ? "Name it, because I only write what you say." : undefined : start ? "Put what you counted where the brackets are, and take out what you did not measure. Change any word that is not true." : "New or old: a job, a project, a paper, a course, a story from work. I work out which it is."}>
+      <Field label={did ? "Tell me in one line what you did" : start ? "What did you build, and what did you find?" : "Tell me about it, or paste a link"} hint={did ? start?.unnamed ? "Name it. I only write what you say." : undefined : start ? "Fill in the brackets, or take them out. Change any word that is not true." : "A job, a project, a paper, a course or a story from work."}>
         <Textarea autoFocus={Boolean(start) && !reading.has(box)} value={text} onChange={(e) => setText(e.target.value)} rows={did ? 1 : 2} placeholder={did ? undefined : "I built a tool that…"} className="min-h-0 field-sizing-content" />
       </Field>
       {!did && <div className="mt-2 flex flex-wrap items-center gap-x-4 text-sm">
@@ -111,7 +111,7 @@ export function Add({ start, quiet = false, onPlace, onChange, onAdded, onCancel
       <div className={shown ? "mt-2 flex flex-wrap items-center gap-x-4 gap-y-2" : "sr-only"}>
         {shown && <Button type="submit" variant={start || quiet ? "secondary" : "primary"} disabled={busy || (!text.trim() && !file)}>{busy ? "Reading it" : did ? "Show me the line" : "Show me the lines"}</Button>}
         {onCancel && <Button variant="ghost" disabled={busy} onClick={onCancel}>Cancel</Button>}
-        <p role="status" className="text-sm text-quiet">{busy ? "Checking it against your CV. This takes less than a minute. Keep this page open." : ""}</p>
+        <p role="status" className="text-sm text-quiet">{busy ? "Checking it against your CV. Keep this page open." : ""}</p>
       </div>
       {found?.page && <FirstScreen page={found.page} />}
     </form>
@@ -120,7 +120,7 @@ export function Add({ start, quiet = false, onPlace, onChange, onAdded, onCancel
 
 /** The one project page to put right before an employer opens it. */
 export const FirstScreen = ({ page: { name, url, lacks, first } }: { page: NonNullable<Proposal["page"]> }) => (
-  <section className="mt-6 border-t border-line pt-6">
+  <section className="frame mt-6 py-4">
     <h3 className="font-semibold">Your CV names <a href={url} target="_blank" rel="noreferrer" className="link">{name}</a>, so an employer will open its page</h3>
     <p className="mt-1">{lacks}</p>
     <p className="mt-1">{first}</p>

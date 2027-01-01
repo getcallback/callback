@@ -342,7 +342,7 @@ function postsFor(m, jobs) {
 /** "I want this", "Not for me" with the reason, or neither any more. It stays with the meeting until they agree to all of it. */
 export async function sayPost({ id, want = null, why = '' }, root = getCallbackRoot()) {
   const job = loadMeeting(root).posts?.[id] ?? ranked(lookDir(root)).filter((one) => canShow(one) && one.ids.includes(id)).map((one) => rowOf(one))[0];
-  if (!job) throw new Error('I do not have that job any more. The next ones are on your list when we are done here.');
+  if (!job) throw new Error('I do not have that job any more.');
   await change((m) => ({ posts: { ...m.posts, [id]: want === null ? undefined : { ...job, want, why: want ? '' : why.replace(/\s+/g, ' ').trim().slice(0, LINE), on: localToday() } } }), root);
 }
 /** A no on the last page is kept as one on the list of jobs is, with its reason, so I read the next posts by it. */

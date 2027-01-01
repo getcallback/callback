@@ -22,14 +22,14 @@ export function Money({ figures: f }: { figures: OfferFigures }) {
   const { variable_terms: variable, stock_terms: stock } = f;
   return (
     <div>
-      <dl className="rows border-b border-line">
+      <dl className="rows">
         {f.fixed !== f.paid && <Row name="Fixed pay, as they count it" value={pay(f.fixed)} />}
         <Row name="Salary, a year" value={`${f.kept.some((line) => line.guess) ? "About " : ""}${pay(f.paid)}`} />
         {variable && f.variable === 0 && <Row name="Variable, a year" value="None">The offer says there is none.</Row>}
         {variable && f.variable !== 0 && <Row name="Variable, a year" value={pay(f.variable)}>{variable.promised ? "They guarantee it." : variable.depends_on ? `Not certain. It depends on ${variable.depends_on}.` : "Not certain, and the offer does not say what it depends on."}{variable.paid && ` Paid ${lower(variable.paid)}.`}{f.month?.more ? ` If they pay all of it, you keep about ${pay(f.month.more)} after tax.` : ""}</Row>}
         {f.once.map((one) => <Row key={one.name} name={`${one.name}, once`} value={money(one.amount, one.currency)}>{one.back}</Row>)}
         {f.kept.length > 0 && <Row name="Counted in, but not paid to you as salary" value={kept ? pay(kept) : undefined}>{f.kept.map((line) => `${line.name}${line.yearly ? ` ${line.guess ? "about " : ""}${pay(line.yearly)}` : ""}`).join(", ")}</Row>}
-        {stock && <Row name={f.stock ? "Shares, a year" : "Shares"} value={f.stock ? pay(f.stock) : sharesWorth(stock) ?? undefined}>{ended(stock.what)}{stock.first_months ? ` The first part is yours after ${months(stock.first_months)}` : ""}{stock.first_months && stock.years ? `, all of it after ${months(stock.years * 12)}.` : stock.years ? ` All of it is yours after ${months(stock.years * 12)}.` : stock.first_months ? "." : ""}{stock.leaving && ` ${stock.leaving}`}{stock.options && " The price in the offer comes off what a share brings you, so it is worth something only when a share is worth more than that."}{stock.last_price && " The last price is usually what investors paid for a kind of share with more rights, so yours can be worth less."}</Row>}
+        {stock && <Row name={f.stock ? "Shares, a year" : "Shares"} value={f.stock ? pay(f.stock) : sharesWorth(stock) ?? undefined}>{ended(stock.what)}{stock.first_months ? ` The first part is yours after ${months(stock.first_months)}` : ""}{stock.first_months && stock.years ? `, all of it after ${months(stock.years * 12)}.` : stock.years ? ` All of it is yours after ${months(stock.years * 12)}.` : stock.first_months ? "." : ""}{stock.leaving && ` ${stock.leaving}`}{stock.options && " Options are worth something only when a share is worth more than the price in the offer."}{stock.last_price && " The last price is usually what investors paid for a kind of share with more rights, so yours can be worth less."}</Row>}
         {f.sure && (f.sure !== f.paid || f.unsure > 0 || leftOut(f)) && <Row name="Certain in a full year" value={pay(f.sure)}>{[notSalary(f), f.unsure > 0 && `Another ${pay(f.unsure)} comes only if they pay all of the variable part.`, leftOut(f)].filter(Boolean).join(" ")}</Row>}
       </dl>
       {f.month && (

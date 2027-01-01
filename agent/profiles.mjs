@@ -140,7 +140,7 @@ function cvChanges(was, now) {
 }
 
 const SEEN = {
-  linkedin: { says: 'Anyone at your company can open your profile and read this. LinkedIn can also tell your network about a job you change. To stop that, go to Settings & Privacy, Visibility, Share profile updates, and turn it off before you paste.', source: 'https://www.linkedin.com/help/linkedin/answer/a529062' },
+  linkedin: { says: 'Anyone at your company can read this. LinkedIn can also tell your network about a job you change: before you paste, turn off Share profile updates under Settings & Privacy, Visibility.', source: 'https://www.linkedin.com/help/linkedin/answer/a529062' },
   naukri: { says: 'Recruiters at your company search Naukri too. Before you paste, add your company under Settings, Blocked Companies. Naukri does not promise it catches everyone.', source: 'https://www.naukri.com/faq/job-seeker-settings' },
   instahyre: { says: 'Before you paste, hide yourself from your company in Profile, Status and Privacy Settings.', source: 'https://help.instahyre.com/en/article/your-profile-5pj32v/' },
   wellfound: { says: 'Tick “I currently work here” on your present job, and Wellfound hides your job profile from that company.', source: 'https://help.wellfound.com/article/761-how-can-i-prevent-a-current-employer-from-seeing-that-i-am-looking-for-a-new-job' },
@@ -168,8 +168,8 @@ export function profileSites(root = getCallbackRoot()) {
   const jobs = (site, part, most) => texts.jobs.map((entry) => field(`${site}.${entry.job}`, entry.job, entry[part], most));
   const sites = [
     { id: 'linkedin', name: 'LinkedIn', open: 'https://www.linkedin.com/in/me/', fields: [field('linkedin.headline', 'Headline', texts.headline, LIMITS.headline), field('linkedin.about', 'About', texts.about, LIMITS.about), ...jobs('linkedin', 'full', LIMITS.job), skills('linkedin', 'LinkedIn takes 100, one at a time. Recruiters filter on them, so start from the left.')] },
-    { id: 'naukri', name: 'Naukri', open: NAUKRI_ACTIVE.open, active: NAUKRI_ACTIVE, fields: [field('naukri.headline', 'Resume headline', texts.naukri_headline, LIMITS.naukri_headline), field('naukri.summary', 'Profile summary', texts.naukri_summary, LIMITS.naukri_summary), ...jobs('naukri', 'full', {}), skills('naukri', 'I could not find how many Naukri takes, so what your jobs ask for most comes first.')] },
-    { id: 'instahyre', name: 'Instahyre', open: 'https://www.instahyre.com/', fields: [skills('instahyre', 'Instahyre takes 10 and has no headline or summary. The rest comes from the CV you upload.')] },
+    { id: 'naukri', name: 'Naukri', open: NAUKRI_ACTIVE.open, active: NAUKRI_ACTIVE, fields: [field('naukri.headline', 'Resume headline', texts.naukri_headline, LIMITS.naukri_headline), field('naukri.summary', 'Profile summary', texts.naukri_summary, LIMITS.naukri_summary), ...jobs('naukri', 'full', {}), skills('naukri', 'What your jobs ask for most comes first.')] },
+    { id: 'instahyre', name: 'Instahyre', open: 'https://www.instahyre.com/', fields: [skills('instahyre', 'Instahyre takes 10. The rest comes from the CV you upload.')] },
     { id: 'wellfound', name: 'Wellfound', open: 'https://wellfound.com/', fields: [...jobs('wellfound', 'short', LIMITS.short), skills('wellfound', null)] },
     { id: 'github', name: 'GitHub', open: 'https://github.com/settings/profile', fields: [field('github.bio', 'Bio', texts.bio, LIMITS.bio), field('github.readme', 'Page on top of your profile', texts.readme, {}, 'Put it in README.md, in a public repository named after your username.')] },
   ].filter(({ id }) => inIndia(root) || !IN_INDIA.includes(id));

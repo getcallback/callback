@@ -207,7 +207,7 @@ export function ReplyCard({ n, company, keeps, reply, passed, clash, times, stat
           {reply.scam || reply.unsure ? <NotTheirs n={n} company={company} reply={reply} variant="ghost" saving={saving} onDone={onDone} onProblem={setProblem} />
             : <Button variant="ghost" disabled={saving} onClick={() => setFixing(true)}>Tell me what is wrong</Button>}
         </div>
-        <p className="mt-3 text-sm text-quiet">{times?.length ? "The time you pick goes into your reply. " : times ? "" : reply.answer ? (reply.kind === "offer" && (reply.call || onlyPromises(reply.text)) ? "Next comes a short note to them that asks for it in writing. " : reply.call ? "Next comes a short note to them that confirms it. " : calendar ? "Next comes your reply to them. " : "") : moves ? `This then says “${moves}”. ` : ""}{reply.call ? "From your notes:" : "They wrote"} &ldquo;{start ? start.quote : reply.quote}&rdquo;</p>
+        <p className="mt-3 text-sm text-quiet">{!times && !reply.answer && moves ? `This then says “${moves}”. ` : ""}{reply.call ? "From your notes:" : "They wrote"} &ldquo;{start ? start.quote : reply.quote}&rdquo;</p>
       </div>
     </Band>
   );

@@ -68,7 +68,7 @@ export function Introduction({ view, act, busy, error, nth, onRight, onAnother }
     if (tapped === NOT || given.said.trim()) box.current?.focus();
     else void next(last);
   };
-  const button = words ? more ? "Next" : "Save this" : doubts.length ? "Skip this question" : kept ? "Continue" : "That is right";
+  const button = words ? more ? "Next" : "Save this" : doubts.length ? "Skip" : kept ? "Continue" : "That is right";
   const quiet = doubts.length > 0 && !words;
   const keys = useCommand(!busy && !view.reading && !quiet && !editing && { id: "open", title: button, main: true, run: () => void next() });
   return (
@@ -81,13 +81,13 @@ export function Introduction({ view, act, busy, error, nth, onRight, onAnother }
         <p className="text-pretty">{intro.proof}</p>
         {doubts.length > 0 && <div key={now} className="mt-6 animate-settle"><h2 className="text-sm font-semibold">{intro.again ? "What I would still ask you" : "What I would ask you"}{doubts.length > 1 && <span className="font-normal text-quiet"> {now + 1} of {doubts.length}</span>}</h2><p className="text-pretty">{doubts[now]}</p></div>}
       </div>
-      {view.reading ? <p data-said className="mt-6 text-sm text-quiet">I am reading your answer. It takes up to a minute.</p>
+      {view.reading ? <p data-said className="mt-6 text-sm text-quiet">I am reading your answer.</p>
         // One button: with nothing written all of it is right, and with words there is something to put right.
         : <div className="mt-4">
           {taps.length > 0 && <div key={now} className="mb-3 flex flex-wrap gap-2">{taps.map((one, i) => <Choice key={one} autoFocus={at > 0 && i === 0} on={given.tap === one} aria-disabled={busy} onClick={() => tap(one)}>{one.slice(0, -1)}</Choice>)}</div>}
           <Line key={`box-${now}`} ref={box} autoFocus={at > 0 && !taps.length} aria-label={doubts.length ? `Your answer, or what I should change. ${doubts[now]}` : "What I should change"} placeholder={given.tap === NOT ? "What is right?" : doubts.length ? "Your answer, or what I should change" : "If something is wrong, say it here"} value={given.said} readOnly={busy} onChange={(event) => write({ ...given, said: event.target.value })} onSend={() => { if (words) void next(); }} />
         </div>}
-      {wrong && <InView className="mt-4"><Note kind={limit ? "plain" : "problem"} title={wrong} action={view.problem && !view.problem.final && !error ? <Button size="sm" variant="secondary" onClick={() => act({ do: "retry" })}>{limit ? "Try now" : "Try again"}</Button> : undefined}>{kept && !error && !clash && "What you wrote is saved, and you can go on meanwhile."}</Note></InView>}
+      {wrong && <InView className="mt-4"><Note kind={limit ? "plain" : "problem"} title={wrong} action={view.problem && !view.problem.final && !error ? <Button size="sm" variant="secondary" onClick={() => act({ do: "retry" })}>{limit ? "Try now" : "Try again"}</Button> : undefined}>{kept && !error && !clash && "What you wrote is saved. You can go on."}</Note></InView>}
       <CvAsRead view={view} act={act} busy={busy} clash={clash} onClash={setClash} onOpen={setEditing} onAnother={onAnother} />
       {!editing && <Foot><Button variant={quiet ? "secondary" : "primary"} disabled={busy || view.reading} aria-keyshortcuts={keys} onClick={() => void next()}>{button}</Button></Foot>}
     </>
@@ -107,10 +107,10 @@ export function CvAsRead({ view, act, busy, clash, onClash, onOpen, onAnother }:
     onClash(saved === undefined);
   };
   return (
-    <details ref={fold} className="mt-6 border-y border-line">
+    <details ref={fold} className="mt-6 fold">
       <summary className="rounded-lg py-3 text-sm font-medium hover:text-link">The CV I will work from</summary>
-      <div className="pb-6 pt-1">
-        <p className="text-sm text-quiet">Every number and link in it is from you, and every CV and letter I write starts from it. A one-page CV leaves some of it out. {street}</p>
+      <div className="pt-1">
+        <p className="text-sm text-quiet">Every CV and letter I write starts from this. {street}</p>
         {text === null ? <div tabIndex={0} role="region" aria-label="Your CV as I read it" className="mt-4 h-[60dvh] overflow-y-auto rounded-xl border border-line px-5 py-4 text-sm"><Prose>{asRead(markdown)}</Prose></div>
           : <Textarea mic={false} autoFocus aria-label="Your CV" value={text} onChange={(event) => write(event.target.value)} className="mt-4 h-[60dvh] px-5 py-4 text-sm" />}
         {clash && text !== null && <Changed now={markdown} onMine={() => void save(markdown)} onOther={close} />}

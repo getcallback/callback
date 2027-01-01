@@ -10,8 +10,8 @@ const entry = (over = {}) => ({ n: "1", job_id: "a1b2c3d4e5f6", company: "Lumen 
 const kit = { cv: {}, letter: "Hello", answers: [{}, {}, {}] };
 
 test("above a reply stands what it leaves out, and what they can do", () => {
-  assert.equal(leftUnsaid(["what you earn now"]), "They also asked for what you earn now, and this reply does not say it. You keep your pay private. Add it yourself if you want them to know, or they may ask again.");
-  assert.doesNotMatch(leftUnsaid(["the names of two references"]), /private/);
+  assert.equal(leftUnsaid(["what you earn now"]), "They also asked for what you earn now, and this reply does not say it. Add it if you want them to know.");
+  assert.match(leftUnsaid(["the names of two references", "your notice"]), /^They also asked for the names of two references and your notice, /);
 });
 
 test("each person at a talk has their own role, and the times are not asked for a second time", () => {
@@ -30,12 +30,12 @@ test("a time is written one way, from a clock or from a moment", () => {
 test("the top of an application says one thing, and only calls for the form when nothing speaks against it", () => {
   const says = (over, more = {}) => { const { title, act } = beforeApplying({ application: entry(over), kit, ready: true, ...more }); return [title, act]; };
   assert.deepEqual(says(), ["Your application to Lumen Labs is ready.", "form"]);
-  assert.equal(beforeApplying({ application: entry({ unanswered: 1 }), kit, ready: true }).why, "Read the CV and the letter now. You see all 2 answers again before anything goes into their form.");
+  assert.equal(beforeApplying({ application: entry({ unanswered: 1 }), kit, ready: true }).why, "Read the CV and the letter, then open their form.");
   assert.deepEqual(says({ weak: true }), ["Your application to Lumen Labs needs a little more from you.", "better"], "it is not ready while I think that they would say no");
-  assert.equal(beforeApplying({ application: entry({}), kit: { ...kit, letter: "", letter_unasked: true, answers: [{}] }, ready: true }).why, "Their form has no place for a letter. Read the CV now, then open their form.");
+  assert.equal(beforeApplying({ application: entry({}), kit: { ...kit, letter: "", letter_unasked: true, answers: [{}] }, ready: true }).why, "Their form has no place for a letter. Read the CV, then open their form.");
   const unproven = { ...kit, cv: { new_wording: ["Ran the move to Kafka"] }, answers: [{ doubts: ["Rust"] }, {}] };
-  assert.match(beforeApplying({ application: entry({}), kit: unproven, ready: true }).why, /2 things in it are not clear from Your work\. I marked each below\. Check them/);
-  assert.match(beforeApplying({ application: entry({}), kit: { ...kit, letter_doubts: ["Rust"] }, ready: true }).why, /One thing in it is not clear from Your work\. I marked it below\. Check it, then open/);
+  assert.match(beforeApplying({ application: entry({}), kit: unproven, ready: true }).why, /2 things in it are not clear from Your work\. Check them below/);
+  assert.match(beforeApplying({ application: entry({}), kit: { ...kit, letter_doubts: ["Rust"] }, ready: true }).why, /One thing in it is not clear from Your work\. Check it below, then open/);
   const twice = ["40%", "4", "I cut the time by 40%, for 3.5 million people.", { claim: "Led the 12 engineers", line: "Worked with 12 engineers" }, "12", "3"];
   assert.deepEqual(doubtsOnce(twice), ["4", ...twice.slice(2, 4), "3"], "a figure in a sentence that is there already is not said again, and 3 is not 3.5");
   assert.match(beforeApplying({ application: entry({}), kit: { ...kit, letter_doubts: twice.slice(0, 1).concat(twice[2]) }, ready: true }).why, /One thing in it is not clear/);

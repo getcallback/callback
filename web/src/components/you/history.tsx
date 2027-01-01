@@ -38,7 +38,7 @@ export function History({ parts, shut, waits }: { parts: { name: string; items: 
       <div ref={said} role="status" className="scroll-mt-6">{saved && (
         <Note kind="good" className="mb-4 max-w-reading" title={saved.gone ? "Deleted." : "Saved."}>
           {saved.cvs > 0 && !saved.still.length && <p>I am {saved.gone ? "taking it off" : "putting it on"} {saved.cvs === 1 ? "your CV" : `your ${saved.cvs} unsent CVs`} now.</p>}
-          {saved.still.length > 0 ? <p>The CV you start from still says “{wordsOf(saved.still[0])}”{saved.still.length > 1 ? " and more of it" : ""}. <Link href="/you/cv" className="link">Change it there too</Link></p> : saved.gone ? "I do not use it any more." : "I use the new words from now on."}
+          {saved.still.length > 0 ? <p>The CV you start from still says “{wordsOf(saved.still[0])}”{saved.still.length > 1 ? " and more of it" : ""}. <Link href="/you/cv" className="link">Change it there too</Link></p> : null}
         </Note>
       )}</div>
       {saved && saved.old.length > 0 && <StillOld key={JSON.stringify(saved.old)} old={saved.old} className="mb-4 max-w-reading" />}
@@ -80,8 +80,8 @@ function Thing({ part, item, beside: { nth, others, twin }, shut, onSaved }: { p
     return (
       <li className="group flex items-baseline justify-between gap-6">
         <div className="min-w-0">
-          <p className="line-clamp-2 font-medium wrap-anywhere">{item.title}</p>
-          {item.sub && <p className="line-clamp-2 text-sm text-quiet wrap-anywhere">{item.sub.replaceAll(" · ", ", ")}</p>}
+          <p className="font-medium wrap-anywhere">{item.title}</p>
+          {item.sub && <p className="text-sm text-quiet wrap-anywhere">{item.sub.replaceAll(" · ", ", ")}</p>}
         </div>
         {!shut && <Change ref={edit} aria-label={`Edit: ${item.title}`} onClick={() => setOpen(true)}>Edit</Change>}
       </li>

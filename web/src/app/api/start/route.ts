@@ -45,7 +45,7 @@ export async function POST(req: Request) {
         await m.setMore({ profile: { file: read.from, text: read.given } }, root);
         return show();
       }
-      if (read.given.length < SHORTEST) return no("That is too little to work from. Tell me what you studied or where you worked, one thing you made or did there, and what you used.");
+      if (read.given.length < SHORTEST) return no("That is too little to work from. Add what you made or did, and what you used.");
       const tooMuch = await giveMore(read.form.get("github"), read.form.get("ai"));
       if (tooMuch) return no(tooMuch);
       await m.begin({ text: read.given, file: read.from === "what they typed" ? null : read.from }, root);
@@ -125,7 +125,7 @@ export async function POST(req: Request) {
         const { facts } = m.viewMeeting(root) as Meeting;
         const [[name, typed]] = Object.entries({ ...named, country, years, current }).filter(([, value]) => value !== undefined).concat([["", ""]]);
         const other = name && movedOn(body.from, ({ ...facts.contact, country: facts.country, years: facts.years, current: facts.current } as Record<string, unknown>)[name], typed);
-        if (other) return NextResponse.json({ ...other, error: `This was changed somewhere else too. It says “${other.now}” there, and I kept that. To have yours instead, save it once more.` }, { status: 409 });
+        if (other) return NextResponse.json({ ...other, error: `This was changed somewhere else too: “${other.now}”. I kept that. Save once more to use yours.` }, { status: 409 });
         await m.change((now) => ({ details: {
           ...now!.details, contact: { ...now!.details.contact, ...named },
           ...(typeof country === "string" && { country: known }), ...(typeof years === "number" && { years }), ...(typeof current === "string" && { current: text(current, 100) }),

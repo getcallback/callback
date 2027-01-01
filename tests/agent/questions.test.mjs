@@ -437,7 +437,7 @@ test('every kind of question can be answered and taken back, and changes the rea
     assert.equal(await asked(), undefined, 'they can start at once, and may still work there');
     say('I was laid off last month');
     const { id, what } = await show('left:');
-    assert.equal(what, `Your CV says that you still work at ${company}. What was your last month there?`);
+    assert.equal(what, `What was your last month at ${company}?`);
     const onPage = async (more = {}) => applicationQuestion({ ...(await now()).applications.find((a) => a.n === written), ...more }, root)?.id ?? null;
     assert.deepEqual([await onPage(), await onPage({ stage: 'sent' })], [id, null], 'the page of an application asks it too, for as long as the CV has not gone out');
     assert.equal(leftQuestion(root).id, id, 'and the page that waits for the first application');
@@ -552,7 +552,7 @@ test('every kind of question can be answered and taken back, and changes the rea
     const limits = (list) => openQuestions({ applications: [], jobs: list }, root).filter((other) => other.kind === 'limit');
     assert.deepEqual([limits(hidden({ let_go: true })), limits([...hidden(), one, one, one].map((job) => ({ ...job, tracked: null })))], [[], []], 'not for jobs they passed on themselves, nor when enough fits');
     const [limit] = limits(hidden());
-    assert.match(limit.why, /^It hides three I would have shown you, such as .+ at Co a and 2 more\.$/);
+    assert.match(limit.why, /^It hides three good jobs, such as .+ at Co a and 2 more\.$/);
     questionsNow({ applications: [], jobs: hidden() }, root, '2098-01-01');
     await answerQuestion(limit.id, { value: 'yes' }, root);
     assert.equal(file('modes', '_profile.md'), before);
@@ -674,7 +674,7 @@ test('every kind of question can be answered and taken back, and changes the rea
     assert.deepEqual([off, stage, letters, papers.some(({ when }) => when === 'old'), papers.some(({ when }) => when === 'new'), leavesAnyway({ ...lost, status: 'Hired' }, root)], [true, 'notice', [], true, false, null], 'the page of the job keeps what is for leaving, and nothing for a start there');
     assert.match(asked().why, /^You resigned on .+ for the job at Brindle, and that one is off\. By your notice your last day is /);
     saveKit(lost.n, { settle: { start_on: inDays(-50), resigned_on: inDays(-90) } }, root);
-    assert.deepEqual([asked().what, asked().why.replace(/ on .+, and/, ', and').replace(/was .+/, 'was then.')], ['Your CV says that you still work at Kitebird Labs. When was your last day there?', 'You resigned, and by your notice it was then.'], 'nobody is still leaving once that day has gone');
+    assert.deepEqual([asked().what, asked().why.replace(/was .+/, 'was then.')], ['When was your last day at Kitebird Labs?', 'Your CV says that you still work there. By your notice it was then.'], 'nobody is still leaving once that day has gone');
     saveKit(lost.n, { settle: { start_on: inDays(40), resigned_on: inDays(-3) } }, root);
     const id = await answer({ value: '', words: inDays(9) });
     const { notice_period_days: days, start_from: from } = readProfile(root).cover_letter;
@@ -866,9 +866,9 @@ test('a line is only asked about when it names a thing and nothing in it says wh
   ]) assert.equal(asked(line), null, line);
 });
 
-test('every question says why, what I do without an answer, and ends in a button or a box', async () => {
+test('every question says what I do without an answer, and ends in a button or a box', async () => {
   for (const q of await open()) {
-    assert.ok(q.what && q.why && q.otherwise && (q.choices.length || q.words), q.id);
+    assert.ok(q.what && typeof q.why === 'string' && q.otherwise && (q.choices.length || q.words), q.id);
     assert.doesNotMatch(`${q.what} ${q.why} ${q.otherwise}`, /undefined|null|—|!/, q.id);
   }
 });
@@ -919,7 +919,7 @@ test('after five quiet days I ask once whether to look wider, with what I counte
   const weak = { id: 'w', ids: ['w'], company: 'Weak Co', title: 'Backend Engineer', view: 'weak', score: 3.2, foundAt: ago(1), read: null };
   const ask = (jobs = [weak]) => openQuestions({ applications: [], jobs }, folder).find((q) => q.kind === 'wider');
   const q = ask();
-  assert.match(q.why, /no new job with 4\.0 or more for five days\. In the last two weeks I skipped 3 posts in your places for “Software Engineer”.* I also know 40 more companies/);
+  assert.match(q.why, /no new job with 4\.0 or more for five days\. In the last two weeks I skipped 3 posts in your places for “Software Engineer”\. 40 more companies hire where you would work\./);
   assert.equal(ask([weak, { ...weak, id: 'b', view: 'best', score: 4.3, foundAt: ago(2) }]), undefined, 'a good job two days ago is no quiet spell');
   put('data/morning.json', JSON.stringify({ at: ago(4), looked_at: ago(4) }));
   assert.equal(ask(), undefined, 'nothing found means nothing when I have not looked');
@@ -953,7 +953,7 @@ test('someone who set up with version 1.8 is asked once about all the newer name
   const titles = () => loadYaml(portals()).title_filter.positive;
 
   const q = ask();
-  assert.equal(q.what, 'I know more names for your kind of work now, such as “Software Architect” and “Python”. Shall I look for those too?');
+  assert.equal(q.what, 'Shall I look for more titles, such as “Software Architect” and “Python”?');
   const waitForIt = () => { for (let days = 0; !onToday(-days); days += 1) assert.ok(days < 60); };
   waitForIt();
   await answerQuestion('names', { value: 'yes' }, folder);
@@ -1003,7 +1003,7 @@ test('after twenty applications without a call I propose one change, from their 
   track([...some(14, 'Applied', 40), ...some(4, 'Rejected', 20), ...some(2, 'Interview', 20)]);
   assert.equal(ask(), undefined, 'two of twenty talked to them');
   track([...some(30, 'Interview', 90), ...some(16, 'Applied', 40), ...some(4, 'Rejected', 20)]);
-  assert.match(ask().why, /^None of your last 20 applications led to a call or a test so far\. That happens to many people\. I know of no note from you to a person for any of them\./, 'what went well before says nothing about now');
+  assert.match(ask().why, /^None of your last 20 applications led to a call or a test so far\. I know of no note from you to a person for any of them\./, 'what went well before says nothing about now');
   assert.equal(ask({ 1: { interview_on: day(-1) } }), undefined, 'not the day before an interview');
   assert.equal(ask({ 1: { interview_on: day(0) } }), undefined, 'and not on its day');
   assert.equal(ask({ 1: { status: 'Offer', stage: 'offer' } }), undefined, 'not beside an open offer');

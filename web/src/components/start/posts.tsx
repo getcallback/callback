@@ -48,8 +48,8 @@ export function Posts({ posts, bare, stuck, error, say }: { posts: Post[]; bare:
   return (
     <section aria-label="Would you take any of these?" className={bare ? "mt-3" : "mt-10"}>
       {!bare && <h2 className="text-lg font-semibold">Would you take any of these?</h2>}
-      <p className={cn("text-pretty text-quiet", !bare && "mt-1 text-sm")}>I found them while we talked. Your yes or no decides which jobs I bring you next. Nothing is sent.</p>
-      <ul role="list" className="mt-2 divide-y divide-line [&_:is(a,button,textarea)]:scroll-mb-40">
+      <p className={cn("text-pretty text-quiet", !bare && "mt-1 text-sm")}>Your answer decides which jobs I bring you next. Nothing is sent.</p>
+      <ul role="list" className="lines [&_:is(a,button,textarea)]:scroll-mb-40">
         {shown.map((first) => posts.find(({ id }) => id === first.id) ?? { ...first, want: null, why: "" }).map((post) => <One key={post.id} post={post} error={(stuck === `post-${post.id}` && error) || undefined} say={(want, why = "") => say(post.id, want, why)} />)}
       </ul>
     </section>

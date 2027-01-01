@@ -465,7 +465,7 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
   await t.test("a practice that is deleted is said to be gone", async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await page.goto(new URL("/interviews?past=2020-01-01-000000", url).href, { waitUntil: "networkidle" });
-    assert.match(await page.locator("main").innerText(), /This one is not in your list any more\. It has been deleted\./);
+    assert.match(await page.locator("main").innerText(), /This one was deleted\./);
     await page.close();
   });
 
@@ -503,7 +503,7 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
       done = startPractice({ round: "projects", n: String(kit.n) }, root).id;
       await change(done, () => ({ ended: at, wants_next: false, turns: [{ ...freshTurn({ question: "Why?", tests: "Nothing", follow_up: false }), answer: "Because.", feedback: { score: 3 } }] }), root);
       const after = await open();
-      assert.match(after, /Do the one short exercise from it, then rest\./);
+      assert.match(after, /Do only the one short exercise from your practice today\./);
       assert.doesNotMatch(after, /Next: /);
     } finally {
       fs.writeFileSync(file, was);
@@ -740,7 +740,7 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     for (const fact of ["Ends after 26 weeks", "Weekends"]) await job.getByText(fact, { exact: true }).waitFor();
     await job.getByText("Why 4.4", { exact: true }).click();
     const said = await job.locator("details[open]").innerText();
-    assert.match(said, /The company\s+Not known yet\. .*Check what it makes[\s\S]*It ends after 26 weeks, which takes 0\.5 off\./);
+    assert.match(said, /The company\s+Not known yet\. \S[\s\S]*It ends after 26 weeks, which takes 0\.5 off\./);
     assert.doesNotMatch(said, /\d\.\d\d|%/);
     await page.close();
   });
@@ -905,7 +905,7 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
       const [taps, at] = [page.getByRole("group", { name: "Why not?" }).filter({ visible: true }), () => page.locator("article h2").evaluate((heading) => heading.getBoundingClientRect().y + scrollY)];
       const before = await at();
       await taps.getByRole("button").first().click();
-      await page.getByText("Saved. I keep that in mind.").filter({ visible: true }).waitFor();
+      await page.getByText("Saved.", { exact: true }).filter({ visible: true }).waitFor();
       assert.equal(await taps.getByRole("button").first().getAttribute("aria-pressed"), "true");
       assert.equal(await at(), before, "a tap leaves the next job where it is");
       const saved = page.waitForResponse((answer) => answer.request().postData() === '{"passed":false}'); // the no itself can still be on its way
@@ -1157,7 +1157,7 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
       await page.getByRole("button", { name: "Next", exact: true }).click();
       await page.getByText("Pick at least one, or skip it.").waitFor();
       await page.getByRole("button", { name: "Skip", exact: true }).click();
-      await page.getByRole("heading", { name: "Last: is all of this right?" }).waitFor();
+      await page.getByRole("heading", { name: "Is all of this right?" }).waitFor();
       assert.deepEqual([await page.getByLabel("Phone (optional)").isVisible(), await page.getByLabel("Name", { exact: true }).isVisible(), await page.getByText("Left open", { exact: true }).first().isVisible()], [true, false, false]);
       await page.getByText("questions you left open").click();
       await page.locator('[data-row="next:level"]').click();
@@ -1180,7 +1180,7 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     try {
       await page.goto(new URL("/start", url).href, { waitUntil: "networkidle" });
       const ask = page.getByRole("region", { name: "A question for you" });
-      await ask.getByText(/^Your CV says that you still work at .* What was your last month there\?$/).waitFor();
+      await ask.getByText(/^What was your last month at .*\?$/).waitFor();
       assert.deepEqual([await ask.getByRole("button", { name: /^\p{Lu}\p{L}+ \d{4}$/u }).count(), await ask.getByRole("button", { name: "I still work there" }).count()], [3, 1]);
       const [asked, form] = [await ask.boundingBox(), await page.getByRole("button", { name: "Not for me", exact: true }).boundingBox()];
       assert.ok(asked.y + asked.height <= form.y, "it stands above what they press next");
@@ -1939,7 +1939,7 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await page.goto(new URL("/settings#email", url).href, { waitUntil: "networkidle" });
     const [theirs] = await Promise.all([context.waitForEvent("page"), page.getByRole("link", { name: "Connect Gmail" }).click()]);
     assert.match(theirs.url(), /^https:\/\/claude\.ai\/customize\/connectors/);
-    await page.getByText("I notice it by myself, and then I begin.").waitFor();
+    await page.getByText("I begin as soon as it is connected.").waitFor();
     assert.equal(fs.existsSync(path.join(root, "data", "gmail.json")), false, "and nothing is on before they said yes there");
     fs.writeFileSync(connected, "");
     await page.getByRole("button", { name: "Stop looking there" }).waitFor({ timeout: 20_000 });

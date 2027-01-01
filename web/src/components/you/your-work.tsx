@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { StoryWords } from "@/components/interviews/story-words";
-import { SwitchAccount } from "@/components/settings/claude";
+import { BackToClaude } from "@/components/settings/claude";
 import { Button } from "@/components/ui/button";
 import { Note } from "@/components/ui/note";
 import { Section } from "@/components/ui/page";
@@ -68,19 +68,19 @@ export function YourWork({ initial, hasGithub, folders, open }: { initial: Found
       {found ? (
         <Section id="found" title={view.reading ? "I am looking through your work" : lines.length ? `I found ${many(view.entries.length, "line")} for your CV` : view.problem ? "I have not finished looking" : view.stories.length ? `I found ${many(view.stories.length, "story", "stories")} for your interviews` : "What I could not read"}>
           <div>
-            {view.reading && <p data-said data-wait className="at-work text-quiet">{view.step ?? "I start in a moment"}. This takes a minute or two. What I find waits here, and Today says so.</p>}
-            {view.problem && <Note kind={view.problem.limit ? "plain" : "problem"} title={view.problem.message} action={view.problem.limit ? <SwitchAccount /> : <Button size="sm" variant="secondary" onClick={() => act({ do: "again" })}>Try again</Button>}>{view.problem.limit && `I continue by myself ${whenBack(view.problem.message)}. `}What I have read stays read.</Note>}
+            {view.reading && <p data-said data-wait className="at-work text-quiet">{view.step ?? "I start in a moment"}. What I find waits here, and Today says so.</p>}
+            {view.problem && <Note kind={view.problem.limit ? "plain" : "problem"} title={view.problem.message} action={view.problem.limit ? <BackToClaude /> : <Button size="sm" variant="secondary" onClick={() => act({ do: "again" })}>Try again</Button>}>{view.problem.limit && `I continue by myself ${whenBack(view.problem.message)}. `}What I have read stays read.</Note>}
             {!view.reading && lines.length > 0 && (
               <>
-                {view.entries.length > lines.length && <p className="mb-3 text-quiet">The strongest {lines.length} come first. The others follow when you have settled these.</p>}
+                {view.entries.length > lines.length && <p className="mb-3 text-quiet">The strongest {lines.length} come first.</p>}
                 <Lines key={lines.map(({ entry }) => entry).join()} entries={lines} found onNone={() => act({ do: "drop", entries: lines.map(({ entry }) => entry) })} onAdded={(now) => { setAdded(now); setSaid(null); void look(); toTop(); }} />
               </>
             )}
             {!view.reading && view.stories.length > 0 && (
               <div className={lines.length ? "mt-10" : undefined}>
                 {lines.length > 0 && <h3 className="font-semibold">{view.stories.length === 1 ? "A story" : "Stories"} for your interviews</h3>}
-                <p className="text-sm text-quiet">Keep the ones that are true. You can change every word later, and fill in what is yours to add.</p>
-                <ul role="list" className="rows mt-1">
+                <p className="text-sm text-quiet">Keep the ones that are true. You can change them later.</p>
+                <ul role="list" className="rows">
                   {view.stories.map((story) => (
                     <li key={story.title}>
                       <details>
@@ -130,7 +130,7 @@ function Update({ cvs, act, onSaid }: { cvs: Found["cvs"]; act: <T>(body: { do: 
   };
   return (
     <Note inText className="mb-10" title={`What you added would help ${one ? "a CV" : `${cvs.length} CVs`} you have not sent yet`} action={<span className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" disabled={busy} onClick={() => update(cvs.map(({ n }) => n))}>Write {one ? "it" : "them"} again</Button><Button size="sm" variant="ghost" disabled={busy} onClick={() => update([])}>Leave {one ? "it" : "them"}</Button></span>}>
-      {one ? "It is the one" : "They are the ones"} for {names(cvs.map(({ company }) => company))}. I start from {one ? "the page" : "each page"} as it is now. A CV you have sent never changes.
+      For {names(cvs.map(({ company }) => company))}. I start from {one ? "the page" : "each page"} as it is now. A CV you have sent never changes.
     </Note>
   );
 }

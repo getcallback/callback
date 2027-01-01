@@ -64,31 +64,31 @@ export default async function YouPage() {
             rules: <Avoid key={avoided.join()} names={avoided} />,
             strengths: (
               <div className="group grid items-baseline gap-x-6 gap-y-1 @sentence:grid-cols-names">
-                <dt className="text-sm text-quiet">All you have done</dt>
+                <dt className="text-sm text-quiet">Your history</dt>
                 <dd className="flex min-w-0 items-baseline justify-between gap-6">
-                  <p>{unread ? "I cannot read the file it is in." : has.some(Boolean) ? named([has[0] && many(has[0], "job"), has[1] && many(has[1], "project")]) : work.length ? "Your history is there." : "Nothing yet."}{found && <span className="block text-sm text-quiet">I found more. It waits for you there.</span>}</p>
-                  <Link href="/you/work" aria-label="Open: all you have done" className={cn(QUIET, "inline-flex items-center")}>Open</Link>
+                  <p>{unread ? "I cannot read the file it is in." : has.some(Boolean) ? named([has[0] && many(has[0], "job"), has[1] && many(has[1], "project")]) : work.length ? "It is there." : "Nothing yet."}{found && <span className="block text-sm text-quiet">I found more.</span>}</p>
+                  <Link href="/you/work" aria-label="Open: your history" className={cn(QUIET, "inline-flex items-center")}>Open</Link>
                 </dd>
               </div>
             ),
           }} />
         </div>
         {/* From two panes on it stays beside what they read, and is the first thing after it on a phone. */}
-        <section aria-labelledby="your-cv" className="min-w-0 border-t border-line pt-10 @two/page:sticky @two/page:top-10 @two/page:col-start-2 @two/page:row-span-2 @two/page:row-start-1 @two/page:w-[256px] @two/page:self-start @two/page:border-t-0 @two/page:pt-0">
+        <section aria-labelledby="your-cv" className="min-w-0 @two/page:sticky @two/page:top-10 @two/page:col-start-2 @two/page:row-span-2 @two/page:row-start-1 @two/page:w-[256px] @two/page:self-start">
           <h2 id="your-cv" className="mb-3 text-lg font-semibold">Your CV</h2>
           {approved ? (
             <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
               <Link href="/you/cv" aria-label="Open your CV" className="press block aspect-[210/297] w-[160px] shrink-0 overflow-hidden rounded-paper bg-white shadow-paper hover:ring-2 hover:ring-accent/40 @two/page:w-[256px]"><CvPicture /></Link>
               <div className="min-w-0 text-sm">
                 <Link href="/you/cv" className="link flex min-h-11 items-center">Edit your CV</Link>
-                <Link href="/you/talk" className="link flex min-h-11 items-center">{ourTalk.lines?.length ? "New lines wait for your yes" : /open/.test(states) && /answered/.test(states) ? "Continue our talk about your work" : "Make it stronger in a short talk"}</Link>
-                <Link href="/you/profiles" className="link flex min-h-11 items-center">{profiles?.behind ? "Your CV has changed. Update your profiles" : profiles?.again ? `Paste ${profiles.again === 1 ? "one text" : `${profiles.again} texts`} again on your profiles` : "Use it on LinkedIn"}</Link>
+                <Link href="/you/talk" className="link flex min-h-11 items-center">{ourTalk.lines?.length ? "Review new lines" : /open/.test(states) && /answered/.test(states) ? "Continue our talk" : "Make it stronger"}</Link>
+                <Link href="/you/profiles" className="link flex min-h-11 items-center">{profiles?.behind ? "Update your profiles" : profiles?.again ? `Paste ${profiles.again === 1 ? "one text" : `${profiles.again} texts`} again on your profiles` : "Use it on LinkedIn"}</Link>
               </div>
             </div>
           ) : <MakeCv />}
         </section>
         <div className="min-w-0 max-w-reading">
-          <Fold id="details" title={<h2>How employers reach you</h2>} side={!notes.email ? "No email address yet" : !notes.phone ? "No phone number yet" : notes.email}><Notes notes={notes} details /></Fold>
+          <Fold id="details" title={<h2>Contact details</h2>} side={!notes.email ? "No email address yet" : !notes.phone ? "No phone number yet" : notes.email}><Notes notes={notes} details /></Fold>
           <Fold id="people" title={<h2>Your people</h2>} side={network || people ? many(people, "person", "people") : "Nobody added yet"}>
             <PeopleWhoKnowYou circle={circle} />
             <h3 className="mt-10 font-semibold">Your LinkedIn connections</h3>
@@ -100,7 +100,7 @@ export default async function YouPage() {
               {corrections.length > 0 && (
                 <div className={toldMe ? "mt-6" : undefined}>
                   <h3 className="text-sm font-semibold">What you said was wrong</h3>
-                  <p className="text-sm text-quiet">Remove one and I forget it, with everything I changed because of it.</p>
+                  <p className="text-sm text-quiet">Remove one and I undo what it changed.</p>
                   <Learned corrections={corrections} />
                 </div>
               )}
@@ -109,7 +109,7 @@ export default async function YouPage() {
           )}
           {outcomes && <Fold id="working" title={<h2>What is working</h2>} side={`${outcomes.stops.sent} sent`}><Working outcomes={outcomes} /></Fold>}
           {gaps.gaps.length > 0 && <Fold id="learn" title={<h2>What to learn next</h2>} side={many(gaps.gaps.length, "skill")}><Learn at={at} gaps={gaps} plan={plan} /></Fold>}
-          <Fold id="search" title={<h2>The exact words I search with</h2>}><Want key={JSON.stringify(search)} search={search} /></Fold>
+          <Fold id="search" title={<h2>Search words</h2>}><Want key={JSON.stringify(search)} search={search} /></Fold>
         </div>
       </div>
     </Page>

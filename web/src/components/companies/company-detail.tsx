@@ -14,7 +14,7 @@ import { PersonLink } from "@/components/ui/person-link";
 import { Press } from "@/components/ui/press";
 import { Source } from "@/components/ui/source";
 import { PutRight, SomethingWrong, takeBack, tell, type Wrong } from "@/components/corrections/wrong";
-import { SwitchAccount } from "@/components/settings/claude";
+import { BackToClaude } from "@/components/settings/claude";
 import { KnownPeople } from "@/components/you/known-people";
 import { send } from "@/components/you/post";
 import { VisaPart } from "@/components/you/visa";
@@ -119,12 +119,12 @@ export function CompanyDetail({ row, country, onAvoid, onStudied }: { row: Compa
     >
       {refused && <Note kind="problem" title={refused} />}
       {failed && <Note kind="problem" title="I could not finish the research.">{research.error}</Note>}
-      {research?.status === "waiting" && <Note title={research.error!} action={<SwitchAccount />}>This starts by itself {whenBack(research.error)}.</Note>}
+      {research?.status === "waiting" && <Note title={research.error!} action={<BackToClaude />}>This starts by itself {whenBack(research.error)}.</Note>}
       {problem && <Note kind="problem" title={problem} action={<Button size="sm" variant="secondary" onClick={() => setTries((n) => n + 1)}>Try again</Button>} />}
       {row.client && <ClientNote client={row.client} />}
       {row.avoid && <Note title="You asked me to avoid this company." action={<Button size="sm" variant="secondary" disabled={saving} onClick={() => setAvoid(false)}>Stop avoiding it</Button>}>{[row.avoid.reason && ended(row.avoid.reason), row.avoid.since && `On your list since ${midSentence(dateWords(row.avoid.since))}.`, "I skip it when I look for jobs."].filter(Boolean).join(" ")}</Note>}
       {!detail && !problem && <div className="late space-y-4" aria-label="Loading the company"><Skeleton className="h-6 w-4/5" /><Skeleton className="h-6 w-3/5" /><Skeleton className="h-40 w-full" /></div>}
-      {detail && !detail.research && !research && <p className="text-sm text-quiet">I look for funding news, reviews, pay and interview reports. It takes about a minute.</p>}
+      {detail && !detail.research && !research && <p className="text-sm text-quiet">I look for funding news, reviews, pay and interview reports.</p>}
       {detail && <Reading onChange={reload} detail={detail} country={country} avoided={Boolean(row.avoid)} failed={failed} onAgain={busy || failed || research?.status === "waiting" ? undefined : lookUp} />}
       {detail && (right ? <PutRight key={right.id} about={{ company: row.name }} kind={right.kind as Wrong} entry={right} title="Saved." onLine={(entry) => { setRight(entry); reload(); }} onUndo={unsay} /> : (
         <div className="-ml-4 flex flex-wrap gap-x-1">
@@ -172,7 +172,7 @@ function Signals({ signals, client }: { signals: Signal[]; client: boolean | "ma
   return (
     <section>
       <h3 className="text-lg font-semibold">Why it might be hiring</h3>
-      <p className="mt-1 text-sm text-quiet">This is only a sign. Nobody there has confirmed a job.</p>
+      <p className="mt-1 text-sm text-quiet">Nobody there has confirmed a job.</p>
       <ul role="list" className="rows">
         {signals.map((signal) => (
           <li key={signal.signal}>
@@ -196,7 +196,7 @@ function Jobs({ jobs, fake, passed, company, watched: loaded, closed, unchecked,
       <h3 className="text-lg font-semibold">Open jobs there</h3>
       {jobs.length === 0 && <p className="mt-3 text-quiet">{fake ? "None that I trust." : passed ? <>Only what is on your <Link href="/jobs?view=passed" className="link">Not for me</Link> list.</> : "I have not found one."}</p>}
       {jobs.length > 0 && (
-        <ul role="list" className="mt-1">
+        <ul role="list" className="lines">
           {(all ? jobs : jobs.slice(0, JOBS_AT_FIRST)).map((job) => (
             <li key={job.id}>
               <Link href={`/jobs?job=${job.id}`} className="row -mx-3 grid grid-cols-ends gap-x-6 text-sm">
@@ -240,7 +240,7 @@ function Watch({ company, watched: loaded, unchecked }: { company: string; watch
   if (problem) return <Note kind="problem" title={problem} className="w-full" action={<Button size="sm" variant="secondary" onClick={() => ask(false)}>Try again</Button>} />;
   const theirs = unchecked && <a href={unchecked.careers} target="_blank" rel="noreferrer" className="link">See their jobs page</a>;
   if (unchecked?.shut) return <p className="text-sm text-quiet">I cannot check their jobs. {unchecked.reason} {theirs}</p>;
-  if (board === null) return <p data-said className="text-sm text-quiet">I could not find a job board of theirs that I can read. {theirs || "When a job on their careers page fits you, copy its link and give it to me."}</p>;
+  if (board === null) return <p data-said className="text-sm text-quiet">I could not find a job board of theirs that I can read. {theirs || "Give me the link of a job there that fits you."}</p>;
   if (board) {
     return (
       <Note title={`I found a job board with ${board.jobs} open ${board.jobs === 1 ? "job" : "jobs"}. Is it theirs?`} className="w-full" action={<Button size="sm" variant="secondary" disabled={busy} onClick={() => ask(true)}>{busy ? "Adding it" : "Yes, watch it"}</Button>}>
@@ -278,18 +278,17 @@ function Found({ research, onAgain }: { research: Research; onAgain?: () => void
   return (
     <section>
       <h3 className="text-lg font-semibold">What I found on the web</h3>
-      <p className="mt-1 text-sm text-quiet">Read {onDay(research.at)}. Each line links to the page it came from.</p>
-      {onAgain && <Press type="button" onClick={onAgain} className="link min-h-11 text-sm">Research it again</Press>}
-      <div className="mt-3 space-y-6">
+      <p className="mt-1 flex flex-wrap items-center gap-x-4 text-sm text-quiet">Read {onDay(research.at)}.{onAgain && <Press type="button" onClick={onAgain} className="link min-h-8 finger:min-h-11">Research it again</Press>}</p>
+      <dl className="rows text-sm">
         {FOUND.filter(([part]) => research[part]?.length).map(([part, title]) => (
-          <div key={part}>
-            <h4 className="text-sm font-semibold">{title}</h4>
-            <ul role="list" className="rows text-sm">
+          <div key={part} className="grid gap-x-4 gap-y-1 @sentence:grid-cols-names">
+            <dt className="font-semibold">{title}</dt>
+            <dd><ul role="list" className="space-y-2">
               {research[part]!.map(({ fact, source, figures }: Fact) => <li key={fact}>{fact}{figures?.some(({ whose }) => whose === "not clear") && " The page does not say whose figure this is."} <Source href={source} /></li>)}
-            </ul>
+            </ul></dd>
           </div>
         ))}
-      </div>
+      </dl>
     </section>
   );
 }

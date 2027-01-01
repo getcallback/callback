@@ -19,7 +19,6 @@ import { moveWords, useRewrite } from "@/lib/use-rewrite";
 import { useCommand } from "@/lib/use-command";
 import { DeleteButton } from "./delete-button";
 import { Pane } from "./pane";
-import { STOP } from "./round-pane";
 import { send } from "./use-session";
 
 const PARTS = [
@@ -53,9 +52,9 @@ export function StoryPane({ story, round, problem, onStart, onMoved }: { story: 
     >
       {/* The button that brought it can be far below. */}
       {(problem ?? stuck) && <div ref={showHere}><Note kind="problem" title={(problem ?? stuck)!} /></div>}
-      <p>About {round.questions} questions on this one story, in about {round.minutes} minutes. {STOP}</p>
+      <p>About {round.questions} questions on this story, in about {round.minutes} minutes.</p>
       {renaming && <Rename title={story.title} onClose={() => setRenaming(false)} onMoved={onMoved} />}
-      {missing.length > 0 && <Note title={`${missing.map(([, name]) => name).join(" and ")} ${missing.length === 1 ? "is" : "are"} missing.`}>Interviewers ask for exactly this. Two honest sentences are enough.</Note>}
+      {missing.length > 0 && <Note title={`${missing.map(([, name]) => name).join(" and ")} ${missing.length === 1 ? "is" : "are"} missing.`}>Interviewers ask for this.</Note>}
       {story.unconfirmed.length > 0 && <Note title={claims.title}>{claims.says} <Link href="/you/work" className="link">{claims.add}</Link>.</Note>}
       {PARTS.map(([part, name, ask]) => <StoryPart key={part} story={story} part={part} name={name} ask={ask} />)}
       <div className="-mx-4"><DeleteButton url="/api/interviews/stories" body={{ title: story.title }} onDeleted={() => onMoved(null)} onProblem={setStuck} /></div>

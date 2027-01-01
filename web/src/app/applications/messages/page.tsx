@@ -16,10 +16,10 @@ export const metadata: Metadata = { title: "Follow-ups" };
 export default async function MessagesPage() {
   await connection();
   const messages = await Promise.all((await readMessages()).map(async (entry) => ({ ...entry, people: (await readEmployer(entry.application.company)).people })));
-  if (!messages.length) return <Page title="Follow-ups"><Empty title="No follow-ups today." action={<Link href="/" className={buttonVariants({ variant: "secondary" })}>Back to Today</Link>}>When one is due, you will see it on Today.</Empty></Page>;
+  if (!messages.length) return <Page narrow title="Follow-ups"><Empty title="No follow-ups today." action={<Link href="/" className={buttonVariants({ variant: "secondary" })}>Back to Today</Link>}>When one is due, you will see it on Today.</Empty></Page>;
   return (
-    <Page back={{ href: "/", label: "Today" }} title="Follow-ups" intro="None of these is urgent. Send the ones you still want to send. After two weeks I stop showing the others.">
-      <div className="divide-y divide-line border-y border-line">
+    <Page narrow back={{ href: "/", label: "Today" }} title="Follow-ups" intro="After two weeks I stop showing the ones you have not sent.">
+      <div className="lines">
         {messages.map(({ application, kit, message, people }, at) => (
           <Part key={application.n} name={<Link href={`/applications/${application.n}`} className="press -mx-2 -my-1 inline-block rounded-lg px-2 py-1 hover:bg-fill finger:min-h-11 finger:content-center">{unnamed(application.company)}<span className="block font-normal text-quiet">{application.title}</span></Link>}>
             <div className="max-w-reading">

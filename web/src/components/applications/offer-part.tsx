@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "@/lib/use-router";
 import { askAgent, useWorkItem } from "@/components/job-list/use-work";
 import { startPractice } from "@/components/interviews/start";
-import { SwitchAccount } from "@/components/settings/claude";
+import { BackToClaude } from "@/components/settings/claude";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
@@ -95,13 +95,13 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
     setStarting(false);
   };
   if (isRunning(work)) return <Busy title={`I am reading the offer from ${company}.`} seconds={60} />;
-  if (work?.status === "waiting" && !offer) return <Band title={`The offer from ${company} waits for Claude.`} why={`${work.error ?? "Your Claude plan is used up."} I read it by myself ${whenBack(work.error)}.`}><SwitchAccount /></Band>;
+  if (work?.status === "waiting" && !offer) return <Band title={`The offer from ${company} waits for Claude.`} why={`${work.error ?? "Your Claude plan is used up."} I read it by myself ${whenBack(work.error)}.`}><BackToClaude /></Band>;
   if (!offer || !application.offer || again) {
     return (
       <form onSubmit={sends(read)} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); void take(e.dataTransfer.files[0]); }}>
-        <Band title={offer ? "Their new version." : application.spoken ? "When it comes in writing, paste it here." : `${company} ${keeps ? "wants to keep you" : "made you an offer"}.`} why={application.spoken ? "I tell you what it pays each month, what is missing and by when they want an answer." : `${offer || keeps ? "" : "Congratulations. "}Before you answer, paste the letter or drop the file. I tell you what it pays each month, what is missing and by when they want an answer.`}>
-          {!offer && !application.spoken && <p>Did they only tell you? Thank them, agree to nothing yet, and <Link href={`/applications/call?n=${n}`} className="link">tell me what they said</Link>. I write the note that asks for it in writing.</p>}
-          <Field label="The offer" hint={`${offer && partsOf(text).length > 1 ? "Their message names only what changes, so the offer before it stands under it. " : ""}It is saved on this computer. Only Claude gets the text, to read it.`}><Textarea mic={false} value={text} readOnly={opening} onChange={(e) => { setText(e.target.value); setProblem(null); }} className={cn("field-sizing-content max-h-64 min-h-24", over && "border-accent")} /></Field>
+        <Band title={offer ? "Their new version." : application.spoken ? "When it comes in writing, paste it here." : `${company} ${keeps ? "wants to keep you" : "made you an offer"}.`} why={application.spoken ? "I tell you what it pays each month and what is missing." : "Before you answer, paste the letter or drop the file. I tell you what it pays each month and what is missing."}>
+          {!offer && !application.spoken && <p>Did they only tell you? Agree to nothing yet, and <Link href={`/applications/call?n=${n}`} className="link">tell me what they said</Link>.</p>}
+          <Field label="The offer" hint={`${offer && partsOf(text).length > 1 ? "Their message names only what changes, so the offer before it stands under it. " : ""}Saved on this computer. Only Claude gets the text, to read it.`}><Textarea mic={false} value={text} readOnly={opening} onChange={(e) => { setText(e.target.value); setProblem(null); }} className={cn("field-sizing-content max-h-64 min-h-24", over && "border-accent")} /></Field>
           <details open={noted !== ""}><summary className="text-sm font-medium">Did they promise you anything else?</summary><Field label="What they promised" hint="On a call or by email: pay, bonus, office days, start date." className="mt-2"><Textarea value={promised} onChange={(e) => setPromised(e.target.value)} className="field-sizing-content min-h-24" /></Field></details>
           {(problem ?? (work?.status === "failed" ? work.error : null)) && <Note kind="problem" title={problem ?? work?.error ?? ""} />}
           <div className="flex flex-wrap items-center gap-2">
@@ -186,7 +186,7 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
         <section><h3 className="mb-1 font-semibold">Where the money is</h3><Money figures={figures} /></section>
         {known.length > 0 && <section><h3 className="font-semibold">To compare it with</h3><dl className="rows">{known.map(([name, figure]) => <div key={name} className="flex justify-between gap-6 text-sm"><dt>{name}</dt><dd className="text-right font-medium">{figure}</dd></div>)}</dl></section>}
         {tied(ties) && <section><h3 className="font-semibold">Dates and ties</h3><Ties figures={ties} at={application.answer_at} company={company} /></section>}
-        <section><h3 className="font-semibold">Clause by clause</h3><p className="mt-3">{offer.summary}</p><ul role="list" className="mt-3 divide-y divide-line">{offer.clauses.map((clause) => <li key={clause.quote}><details><summary className="py-3"><span className="font-semibold">{clause.about}.</span> {clause.says}</summary><blockquote className="pb-3 pl-5 text-sm text-quiet">&ldquo;{clause.quote}&rdquo;</blockquote></details></li>)}</ul></section>
+        <section><h3 className="font-semibold">Clause by clause</h3><p className="mt-3">{offer.summary}</p><ul role="list" className="lines">{offer.clauses.map((clause) => <li key={clause.quote}><details><summary className="py-3"><span className="font-semibold">{clause.about}.</span> {clause.says}</summary><blockquote className="pb-3 pl-5 text-sm text-quiet">&ldquo;{clause.quote}&rdquo;</blockquote></details></li>)}</ul></section>
         <Questions title="What you could ask them" list={offer.questions_for_them} />
         <Questions title="What to ask a lawyer" list={offer.lawyer_questions} />
         <Button variant="secondary" onClick={() => newVersion(pasted ?? offer.text)}>They sent a new version</Button>
@@ -196,7 +196,7 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
       <div className="space-y-6">
         {aloud.length > 0 && <div className="space-y-2 text-lg">{aloud.map((line) => <p key={line} className="text-pretty">&ldquo;{line}&rdquo;</p>)}</div>}
         {backing.length > 0 && <div><h3 className="font-semibold">What backs you, if they ask why</h3><ul className="mt-1 list-disc space-y-1 pl-5">{backing.map((proof) => <li key={proof}>{proof}</li>)}</ul></div>}
-        <p className="text-quiet">Practise it first. I play the recruiter. They know this offer and what is still open, and I never tell them the lowest you would take. Afterwards I show you what to say better.</p>
+        <p className="text-quiet">I play the recruiter. They do not know the lowest you would take.</p>
         {unstarted && <Note kind="problem" title={unstarted} />}
         <Button variant="secondary" disabled={starting} onClick={rehearse}>{starting ? "Starting" : "Practise the call"}</Button>
       </div>
@@ -225,12 +225,12 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
         {open === "yes" && !agreed && !yes && <p className="text-pretty font-medium">Ask for the new letter first. A yes now is a yes to the letter as it is, without what they said on the phone.</p>}
         {open === "yes" && !agreed && yes && (
           <Ready {...message} text={mail(yes)} what="how to say yes" main={main && !askForLetter} onSent={() => log(YES_REPLY)} after={signed}>
-            {phone && <p className="text-pretty font-medium text-careful">This says yes to what they said on the phone. {phone.also.length > 0 && <>It leaves out: {phone.also.join(" ")} </>}Their letter does not have it yet, so it is safer to ask for the new letter first.</p>}
-            {!phone && settle.length > 0 && <p className="text-pretty font-medium text-careful">This says yes to the offer as they wrote it. Settle the points below first, or it says yes without them.</p>}
+            {phone && <p className="text-pretty font-medium text-careful">This says yes to what they said on the phone. {phone.also.length > 0 && <>It leaves out: {phone.also.join(" ")} </>}Their letter does not have it yet, so ask for the new letter first.</p>}
+            {!phone && settle.length > 0 && <p className="text-pretty font-medium text-careful">This says yes without the points below. Settle them first.</p>}
             <p className="text-pretty text-quiet">{keeps ? "If you said yes in a talk, wait until you have it in writing before you turn anything else down." : "Until both of you have signed, keep any job you have and turn nothing else down."}</p>
           </Ready>
         )}
-        {open === "no" && <Ready {...message} text={mail(sayNo(keeps, theirs))} what="how to say no" main={main} onSent={decline}><p className="text-quiet">When you say that you sent it, I close this application.</p></Ready>}
+        {open === "no" && <Ready {...message} text={mail(sayNo(keeps, theirs))} what="how to say no" main={main} onSent={decline}><p className="text-quiet">“I sent it” closes this application.</p></Ready>}
         {open === "time" && (timeNote ? <Send key={timeNote.at} application={application} replies={kit.replies} message={timeNote} people={people} main={main} />
           : canWait && (
             <Ready {...message} text={mail(askTime(until, keeps, theirs))} what="how to ask for more time" main={main} onSent={() => log(MORE_TIME)}>
@@ -266,7 +266,7 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
             : answered || phone ? <div className="mt-3"><Write n={n} company={company} purpose="reply" people={people} received={phone?.text ?? kit.replies?.find((reply) => reply.kept && reply.answer && !reply.test)?.text} main={main && !open} /></div>
             : <>
               {/* Hart, Bear and Ren 2024, doi 10.1016/j.obhdp.2024.104319: 1.73 of 26.9 offers, as the managers remembered it. */}
-              {!keeps && Boolean(offer.settle?.length) && <p className="mt-1 text-sm text-quiet">Asking once rarely costs an offer. Managers in <a href="https://phys.org/news/2024-07-job.html" target="_blank" rel="noreferrer" className="link">one study</a> remembered making about 27 offers each, and taking back fewer than two after somebody asked for more.</p>}
+              {!keeps && Boolean(offer.settle?.length) && <p className="mt-1 text-sm text-quiet">Asking once rarely costs an offer. Managers in <a href="https://phys.org/news/2024-07-job.html" target="_blank" rel="noreferrer" className="link">one study</a> remembered taking back fewer than two of about 27 offers after somebody asked for more.</p>}
               <div className="mt-3"><Ready {...message} text={reply} what="your reply" main={main && !open} onSent={() => log("Your reply to the offer")} doubts={<Doubts claims={(offer.lever ?? offer).doubts} />} /></div>
               {reason && <GiveReason n={n} company={company} reason={reason} given={Boolean(offer.lever)} work={reasoning} />}
             </>}
@@ -276,11 +276,11 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
         <section id="settle" className="scroll-mt-6">
           <h2 className="text-lg font-semibold">Settle this before you sign</h2>
           {asking && besides.length > 0
-            ? <>{inReply.length > 0 && <Points items={inReply} />}<p className="mt-4 font-medium">My reply leaves these out. Add a line about each to your email, or ask on the phone.</p><Points items={besides} /></>
+            ? <>{inReply.length > 0 && <Points items={inReply} />}<p className="mt-4 font-medium">These are not in my reply. Add them, or ask on the phone.</p><Points items={besides} /></>
             : <Points items={settle} />}
         </section>
       )}
-      <p className="text-sm text-quiet">I read this offer with Claude, and we can be wrong. Ask a lawyer about the legal parts before you sign.</p>
+      <p className="text-sm text-quiet">Claude can be wrong. Ask a lawyer about the legal parts before you sign.</p>
       {/* The parts of the page go on right under these, with a line of their own. */}
       <div className="-mb-10 *:last:border-b-0!">{lines.map((part) => <LookUp key={part.id} part={part} />)}</div>
     </div>
@@ -299,7 +299,7 @@ function Ready({ to, subject, text, what, main, saving, onSent, doubts, after, c
       {children && <div className="mb-4 space-y-3 text-sm">{children}</div>}
       <p className="whitespace-pre-line break-words">{text}</p>
       {doubts}
-      <p className="mt-4 text-sm text-quiet [overflow-wrap:anywhere]">{to ? `It goes to ${to}.` : "I do not have their address, so you put it in yourself."} {THEN}</p>
+      <p className="mt-4 text-sm text-quiet [overflow-wrap:anywhere]">{to ? `It goes to ${to}.` : "I do not have their address."} {THEN}</p>
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <a href={mail} aria-keyshortcuts={keys} className={buttonVariants({ variant: main ? "primary" : "secondary" })}>Open in my email</a>
         <Button variant="secondary" disabled={saving} onClick={async () => setProblem((await onSent()) || null)}>I sent it</Button>

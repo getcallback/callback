@@ -25,7 +25,7 @@ ask() {
   terminal || { no=$names; return; }
   printf '\n%s\n\n%s\nPress Return for all of it. To leave something out, type its number first. To stop here, type n: ' "$1" "$things" > /dev/tty
   read -r answer < /dev/tty || answer=n
-  case $answer in [Yy]*) answer='' ;; *[A-Za-z]*) stop "I stopped, and nothing was installed. If you change your mind, run the same line again." ;; esac
+  case $answer in [Yy]*) answer='' ;; *[A-Za-z]*) stop "I stopped, and nothing was installed." ;; esac
   at=0 CALLBACK_SAID=''
   for name in $names; do at=$((at + 1))
     case " $answer " in *[!0-9]$at[!0-9]*) no="$no $name" CALLBACK_SAID="$CALLBACK_SAID $name:no" ;; *) CALLBACK_SAID="$CALLBACK_SAID $name:yes" ;; esac
@@ -131,7 +131,7 @@ irm https://raw.githubusercontent.com/$REPO/main/install.ps1 | iex" ;;
   if [ "$OS" = darwin ] || command -v xz > /dev/null; then PACK=xz; else PACK=gz; fi
   if [ -t 2 ]; then LOUD=-fL#; else LOUD=-fsSL; fi
 
-  [ "$(id -u)" != 0 ] || [ -z "${SUDO_USER:-}" ] || stop "Callback goes into your own folder, so it does not need sudo. Run the same line without it."
+  [ "$(id -u)" != 0 ] || [ -z "${SUDO_USER:-}" ] || stop "Run the same line without sudo. Callback goes into your own folder."
 
   here='' DIR=$HOME/callback
   # Pasted, this script has no file, and $0 is only the name of the shell. In Callback's folder, that is then the one to update.
@@ -147,22 +147,22 @@ irm https://raw.githubusercontent.com/$REPO/main/install.ps1 | iex" ;;
 
   # Playwright has no browser for an older macOS, so there would be no PDF of any CV.
   if [ "$OS" = darwin ] && ! is_callback "$DIR" && mac=$(sw_vers -productVersion 2> /dev/null) && [ "${mac%%.*}" -lt 14 ]; then
-    stop "This Mac has macOS $mac, and Callback needs 14 or newer: the browser that makes your PDFs does not run here. I installed nothing. In System Settings, General, Software Update you can see whether this Mac can get a newer one."
+    stop "This Mac has macOS $mac, and Callback needs 14 or newer. I installed nothing. System Settings, General, Software Update shows whether this Mac can get it."
   fi
 
   # What is here already is not on the list. The last three are for setup.mjs, which looks closer, and asks by itself for what I do not know here.
   words="Callback needs these, and I cannot find them here. May I add them?"
-  if [ "$OS" = darwin ] && ! apple_git; then needs git "Apple's command line tools, up to 1 GB, from Apple. Git is in them. They take the longest."; fi
+  if [ "$OS" = darwin ] && ! apple_git; then needs git "Apple's command line tools with git, up to 1 GB, from Apple."; fi
   node=$(command -v node || true)
   if [ -z "$node" ] || ! new_enough "$node" || ! command -v npm > /dev/null; then
     node=$DIR/.callback/node/bin/node
     new_enough "$node" || needs node "Node.js, about $([ $PACK = xz ] && echo 30 || echo 60) MB, from nodejs.org. It stays inside $SHOWN."
   fi
   if [ "$OS" = darwin ] && ! is_callback "$DIR"; then
-    words="Callback goes into $SHOWN. It downloads about $([ -d '/Applications/Google Chrome.app' ] && echo 300 || echo 500) MB and takes a few minutes, and what is on this list comes on top. May I add it too?"
+    words="Callback goes into $SHOWN. It downloads about $([ -d '/Applications/Google Chrome.app' ] && echo 300 || echo 500) MB, and what is on this list comes on top. May I add it too?"
     (PATH=$PATH:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin; command -v claude) > /dev/null || needs claude "Claude Code, about 340 MB, from Anthropic. I think with it. It may replace a copy that npm installed."
     [ -e "$HOME/Applications/Callback.app" ] || needs app "Callback beside your other apps, in a window of its own."
-    [ -e "$HOME/Library/LaunchAgents/app.callback.web.plist" ] || needs start "Callback starts when you log in. Without this, you start it by hand."
+    [ -e "$HOME/Library/LaunchAgents/app.callback.web.plist" ] || needs start "Callback starts when you log in."
   fi
   ask "$words"
 

@@ -7,6 +7,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Field, Filter, Input, Search } from "@/components/ui/field";
 import { Empty } from "@/components/ui/note";
 import { ListHead, ListLine, ListLines, PickList, PickRow } from "@/components/ui/pick-list";
+import { cn } from "@/lib/cn";
 import { midSentence, onDay } from "@/lib/interviews/words.mjs";
 import { readAhead } from "@/lib/ahead";
 import { searchFor } from "@/lib/search.mjs";
@@ -82,7 +83,7 @@ export function CompaniesScreen({ rows: loaded, country, open }: { rows: Company
       parts={[{ id: listId ?? "first", name: listId || searches ? undefined : suits ? `Look at ${first.length === 1 ? "this one" : "these"} first` : "None suits you well yet. These I know.", rows: shown }]}
       head={(
         <ListHead title={label} about={list?.about} back={list && { href: hrefTo(), label: "Companies" }}>
-          {!none && <div className="mt-3 flex flex-wrap gap-2">
+          {!none && <div className={cn("mt-3 flex flex-wrap gap-2", !list && "in-data-[window=mac]:mt-0")}>
             <Search aria-label="Search these companies" placeholder="Search" value={query} onChange={(e) => filter({ q: e.target.value })} className="min-w-0 grow basis-40" />
             <Filter wide on={Boolean(place)} aria-label="Where they hire" value={place ?? "any"} onChange={(e) => filter({ place: e.target.value === "any" ? null : e.target.value })}>
               <option value="any">Anywhere</option>

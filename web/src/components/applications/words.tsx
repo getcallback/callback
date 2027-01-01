@@ -3,7 +3,7 @@
 import { startTransition, useEffect, useEffectEvent, useRef, useState } from "react";
 import { useRouter } from "@/lib/use-router";
 import { askAgent, useWorkItem } from "@/components/job-list/use-work";
-import { SwitchAccount } from "@/components/settings/claude";
+import { BackToClaude } from "@/components/settings/claude";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Changed } from "@/components/ui/changed";
@@ -115,7 +115,7 @@ export function useSaved(name: string, initial: string, save: (text: string, fro
 /** Why their words are not saved yet, and what happens next. */
 export function NotSaved({ of: { state, mine, other } }: { of: ReturnType<typeof useSaved> }) {
   if (state === "saved" || state === "typing") return null;
-  if (state === "waiting") return <p role="alert" className="mt-2 text-sm font-medium text-careful">Not saved yet, because Callback is not running. I keep your words here and save them when it runs again.</p>;
+  if (state === "waiting") return <p role="alert" className="mt-2 text-sm font-medium text-careful">Not saved yet: Callback is not running. I save it when it runs again.</p>;
   if ("now" in state) return <Changed now={state.now} onMine={() => mine(state.now)} onOther={() => other(state.now)} />;
   return <p role="alert" className="mt-2 text-sm font-medium text-problem">{state.error}</p>;
 }
@@ -176,7 +176,7 @@ const grow = "field-sizing-content";
 
 /** Why nothing can be typed here, and for how long. `behind`: another piece of work for this job is done first. */
 type Lock = "now" | "behind" | null;
-const Locked = ({ lock }: { lock: Lock }) => <p data-said className="mb-4 text-sm font-medium">{lock === "behind" ? "I rewrite the letter and the answers when your CV is done. You can change them in about two minutes." : "I am rewriting the letter and the answers. You can change them in about half a minute."}</p>;
+const Locked = ({ lock }: { lock: Lock }) => <p data-said className="mb-4 text-sm font-medium">{lock === "behind" ? "I rewrite the letter and the answers when your CV is done. You can change them after that." : "I am rewriting the letter and the answers. You can change them in a moment."}</p>;
 
 export function LetterPart({ n, kit, letter, jobId, company, locked, sent, sources }: { n: string; kit: Kit; letter: string; jobId: string | null; company: string; locked: Lock; /** The employer has it, so it stays as it went. */ sent: boolean; sources: Fact[] }) {
   const saved = useSaved(`letter-${n}`, letter, (words, from) => patch(n, { letter: words, from }));
@@ -202,7 +202,7 @@ export function LetterPart({ n, kit, letter, jobId, company, locked, sent, sourc
   return (
     <div className="max-w-reading">
       {locked ? <Locked lock={locked} /> : !sent && <Rewritten n={n} kit={kit} />}
-      {!sent && kit.letter_unasked && <p className="mb-4 text-sm">Their form has no place for a letter, so this one is only for you to keep or to send by email.</p>}
+      {!sent && kit.letter_unasked && <p className="mb-4 text-sm">Their form has no place for a letter. This one is for you to keep or to email.</p>}
       {/* While nothing is written its place stays, so the sheet does not jump when they take everything out and start again. */}
       <div className={cn("mb-6 flex items-center gap-6", !text.trim() && "invisible")}><Copy text={text} what="the letter" /><a href={`/api/applications/${n}/file?letter`} target="_blank" rel="noreferrer" className="link-alone text-sm">Open as a PDF</a></div>
       {/* A sheet of paper is white in the dark too, and as long as what is on it. */}
@@ -219,10 +219,10 @@ export function LetterPart({ n, kit, letter, jobId, company, locked, sent, sourc
       )}
       {jobId && (
         <form className="mt-6 flex flex-wrap items-end gap-3" onSubmit={sends(() => ask(wish))}>
-          <Field label="Ask for a change" hint={locked ? "You can leave this page." : "I rewrite the letter and the answers, also the ones you typed. What only you can answer stays. You can undo it today."} className="min-w-0 flex-1 basis-64"><Input value={wish} readOnly={locked !== null} onChange={(e) => setWish(e.target.value)} placeholder="Shorter, and start with my newest project" /></Field>
+          <Field label="Ask for a change" hint={locked ? "You can leave this page." : "I rewrite the letter and the answers, also the ones you typed. You can undo it today."} className="min-w-0 flex-1 basis-64"><Input value={wish} readOnly={locked !== null} onChange={(e) => setWish(e.target.value)} placeholder="Shorter, and start with my newest project" /></Field>
           <Button type="submit" variant="secondary" className="min-h-11" disabled={!wish.trim() || locked !== null}>{locked ? "Rewriting" : "Rewrite"}</Button>
           {wrong ? <p role="alert" className="w-full text-sm font-medium text-problem">{wrong}</p>
-            : rewrite?.status === "waiting" && <Note title={rewrite.error ?? "Your Claude plan is used up."} className="w-full" action={<SwitchAccount />}>I write the new version {whenBack(rewrite.error)}.</Note>}
+            : rewrite?.status === "waiting" && <Note title={rewrite.error ?? "Your Claude plan is used up."} className="w-full" action={<BackToClaude />}>I write the new version {whenBack(rewrite.error)}.</Note>}
         </form>
       )}
     </div>
@@ -236,7 +236,7 @@ function Answer({ n, item, locked, sent }: { n: string; item: NonNullable<Kit["a
   const [blank] = useState(!item.answer);
   const fixed = locked !== null || (sent && !blank);
   return (
-    <li className="py-6 first:pt-0 last:pb-0">
+    <li className="py-4">
       <Field label={spoken(item.question)} hint={hintUnder(item, text, sent)}>
         {item.options.length ? (
           <Select value={text} disabled={fixed} onChange={(e) => change(e.target.value)} onBlur={flush}><option value="">Choose one</option>{item.options.map((option) => <option key={option}>{option}</option>)}</Select>
@@ -257,7 +257,7 @@ export function AnswersPart({ n, answers, intro, locked, sent }: { n: string; an
     <div className="max-w-reading">
       {intro && <p className="mb-4 text-sm text-quiet">{intro}</p>}
       {locked && <Locked lock={locked} />}
-      <ul role="list" className="divide-y divide-line">{[...yours, ...mine].map((item) => <Answer key={item.question} n={n} item={item} locked={locked} sent={sent} />)}</ul>
+      <ul role="list" className="lines">{[...yours, ...mine].map((item) => <Answer key={item.question} n={n} item={item} locked={locked} sent={sent} />)}</ul>
     </div>
   );
 }

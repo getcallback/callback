@@ -32,7 +32,7 @@ export function Plan({ view, act, busy, error, nth, onNext, onJob, onBack }: { v
   const [going, setGoing] = useState(false);
   const mine = useRef<HTMLDetailsElement>(null);
   /** What I could not find comes first, where nobody can miss it. It stays there while they fill it in, and is only wrong once they go on without it. */
-  const [incomplete] = useState(missing.length ? (view.told ? "A few details you have not given me" : "A few details I could not find on your CV") : "");
+  const [incomplete] = useState(missing.length ? (view.told ? "Still missing" : "Missing from your CV") : "");
   /** The phone number alone is one box, and not all of their details. */
   const [noPhone] = useState(!missing.length && !facts.contact.phone);
   /** The jobs without dates. A field stays when it is filled in, for a second thought. */
@@ -100,14 +100,14 @@ export function Plan({ view, act, busy, error, nth, onNext, onJob, onBack }: { v
   const keys = useCommand(open === null && !writing && !going && !pending && !behind && { id: "open", title: button, main: true, run: () => go() });
   const phone = (hint?: string) => field("phone", "Phone (optional)", facts.contact.phone, (value) => ({ contact: { phone: value } }), { type: "tel", autoComplete: "tel", hint });
   const who = (
-    <details ref={mine} open={Boolean(incomplete) || undefined} className={cn("border-line [&_:is(summary,input)]:scroll-mb-40", incomplete ? "mt-6 border-b" : "border-y")}>
+    <details ref={mine} open={Boolean(incomplete) || undefined} className={cn("fold [&_:is(summary,input)]:scroll-mb-40", incomplete && "mt-6")}>
       <summary className="py-3 text-sm font-medium hover:text-link">{incomplete || `Your name, ${[facts.contact.phone && !noPhone ? "email, phone" : "email", (facts.years || facts.doctorate) && yearsWords({ years: facts.years ?? 0, doctorate: facts.doctorate })].filter(Boolean).join(" and ")}, as employers will see them`}</summary>
-      <div className="grid gap-x-4 gap-y-4 pb-6 pt-1 @sentence:grid-cols-2">
+      <div className="grid gap-x-4 gap-y-4 pt-1 @sentence:grid-cols-2">
         {field("name", "Name", facts.contact.full_name, (value) => ({ contact: { full_name: value } }), { autoComplete: "name" })}
         {field("email", "Email", facts.contact.email, (value) => ({ contact: { email: value } }), { type: "email", autoComplete: "email" })}
         {!noPhone && phone()}
         {field("country", "Country you live in", facts.country, (value) => ({ country: value }), { autoComplete: "country-name" })}
-        {field("years", "Years of experience", facts.years === null ? "" : String(facts.years), (value) => ({ years: value === "" ? null : Number(value) }), { inputMode: "decimal", hint: `Paid work in software, data or research${facts.doctorate ? ", with the years of your doctorate" : ""}. Other jobs stay on your CV` })}
+        {field("years", "Years of experience", facts.years === null ? "" : String(facts.years), (value) => ({ years: value === "" ? null : Number(value) }), { inputMode: "decimal", hint: `Paid work in software, data or research${facts.doctorate ? ", with the years of your doctorate" : ""}` })}
         {undated.map((i) => jobs[i] && <div key={i} className="contents">{field(`dates-${i}`, `When were you at ${jobs[i].company}?`, jobs[i].dates, (dates) => ({ do: "dates", company: jobs[i].company, role: jobs[i].role, was: jobs[i].dates, dates }), { hint: `As ${jobs[i].role}. The years are enough, such as “2020 - 2022”` })}</div>)}
         {/* Only to put right what I heard. Nobody is asked for it here. */}
         {facts.current && field("current", "What you earn now, or earned last", facts.current, (value) => ({ current: value }), { hint: "Private. I never write it in an application" })}
@@ -144,25 +144,25 @@ export function Plan({ view, act, busy, error, nth, onNext, onJob, onBack }: { v
     <>
       {/* Not off while something saves: leaving a field saves it, and this press is what leaves it. */}
       <Place nth={waits ? "" : nth} busy={going} onBack={onBack} />
-      <Title key={String(waits)}>{waits ? "One moment, I am reading your answer" : alone ? "Last: would you take any of these?" : "Last: is all of this right?"}</Title>
-      {behind && (behind.working ? <Note title="I am correcting your CV. It takes up to a minute." className="mt-6" />
-        : <Note kind={behind.problem?.limit ? "plain" : "problem"} title="I have not put what you corrected into your CV yet." className="mt-6" action={!behind.problem?.final && <Button size="sm" variant="secondary" disabled={busy} onClick={() => act({ do: "retry" })}>{behind.problem?.limit ? "Try now" : "Try again"}</Button>}>
-          {behind.problem?.message}{!behind.problem?.limit && " You can change your CV yourself below, or continue without it."}
+      <Title key={String(waits)}>{waits ? "I am reading your answer" : alone ? "Would you take any of these?" : "Is all of this right?"}</Title>
+      {behind && (behind.working ? <Note title="I am correcting your CV." className="mt-6" />
+        : <Note kind={behind.problem?.limit ? "plain" : "problem"} title="Your correction is not in your CV yet." className="mt-6" action={!behind.problem?.final && <Button size="sm" variant="secondary" disabled={busy} onClick={() => act({ do: "retry" })}>{behind.problem?.limit ? "Try now" : "Try again"}</Button>}>
+          {behind.problem?.message}{!behind.problem?.limit && " Change your CV below, or continue without it."}
         </Note>)}
       {door?.kind === "job" && door.problem && <Note kind="problem" title="I could not read the job you want." className="mt-6" action={<Button size="sm" variant="secondary" disabled={going} onClick={onJob}>Give me its text</Button>}>{door.problem}</Note>}
-      {door?.kind === "job" && door.name && <p className="mt-3 text-pretty text-quiet">I have read the job you want: {door.name}. I write for that one first.</p>}
+      {door?.kind === "job" && door.name && <p className="mt-3 text-pretty text-quiet">I write for {door.name} first.</p>}
       {view.more?.problem && <p className="mt-3 text-pretty text-quiet">{view.more.problem}</p>}
       {byHand && <CvAsRead view={view} act={act} busy={busy} clash={clash} onClash={setClash} onOpen={setEditing} />}
       {incomplete && who}
       {noPhone && <div className="mt-6 max-w-field">{phone(view.told ? "You gave me none." : "Your CV gives none.")}</div>}
       {/* Not while a correction goes in: it would write over what they press here. */}
-      {view.unsaid && !behind && <section className="mt-6 rounded-2xl bg-soft px-5 py-4 [&_:is(button,textarea)]:scroll-mb-40"><Lines question={view.unsaid} heading="h2" keep={keepLine} onWriting={onWriting} /></section>}
+      {view.unsaid && !behind && <section className="mt-6 frame py-4 [&_:is(button,textarea)]:scroll-mb-40"><Lines question={view.unsaid} heading="h2" keep={keepLine} onWriting={onWriting} /></section>}
       {front && posts}
       {/* The button stays at the bottom, so what has the focus stops above it. */}
-      <ul role="list" ref={list} className={cn("divide-y divide-line [&_:is(button,input,textarea)]:scroll-mb-40", !incomplete && "mt-6")}>
+      <ul role="list" ref={list} className={cn("lines [&_:is(button,input,textarea)]:scroll-mb-40", !incomplete && "mt-6")}>
         {seen.map(line)}
-        {folded.length > 0 && <li><details><summary className="py-3 text-sm font-medium hover:text-link">What you told me: {folded.slice(0, 3).map((q) => q.words).join(". ")}</summary><ul role="list" className="divide-y divide-line">{folded.map(line)}</ul></details></li>}
-        {leftOpen.length > 0 && <li><details><summary className="py-3 text-sm font-medium hover:text-link">{some(leftOpen.length, "question", "questions")} you left open</summary><ul role="list" className="divide-y divide-line">{leftOpen.map(line)}</ul></details></li>}
+        {folded.length > 0 && <li><details><summary className="py-3 text-sm font-medium hover:text-link">What you told me: {folded.slice(0, 3).map((q) => q.words).join(". ")}</summary><ul role="list" className="lines">{folded.map(line)}</ul></details></li>}
+        {leftOpen.length > 0 && <li><details><summary className="py-3 text-sm font-medium hover:text-link">{some(leftOpen.length, "question", "questions")} you left open</summary><ul role="list" className="lines">{leftOpen.map(line)}</ul></details></li>}
       </ul>
       {!incomplete && who}
       {!front && posts}
@@ -172,7 +172,7 @@ export function Plan({ view, act, busy, error, nth, onNext, onJob, onBack }: { v
         {/* An open answer has its own button. Going on over it would lose what they are writing there. */}
         {open !== null || editing || writing ? null : behind && !behind.working && !pending && !going ? <Button variant="secondary" disabled={busy} onClick={() => go(true)}>Continue without my correction</Button>
           : <Button disabled={going || pending || Boolean(behind)} aria-keyshortcuts={keys} onClick={() => go()}>{going ? "Starting" : pending ? "Saving your answer" : button}</Button>}
-        {(more || looking) && <p className="w-full text-pretty text-sm text-quiet">{more ? (waiting === 1 ? "I have one more question for you." : `I have ${some(waiting, "question", "questions")} more for you.`) : looking}</p>}
+        {(more || looking) && <p className="w-full text-pretty text-sm text-quiet">{more ? (waiting === 1 ? "One more question." : `${waiting} more questions.`) : looking}</p>}
       </Foot>
     </>
   );

@@ -5,7 +5,7 @@ import { unnamed } from "@/lib/applications.mjs";
 export const DatesPart = ({ company, dates: { sent, papers, jobs, left_out: leftOut } }: { company: string; dates: JobDates }) => (
   <div className="max-w-reading space-y-4">
     <p className="text-pretty text-quiet">{papers} {unnamed(sent ? `These are the dates on the CV that ${company} has from you.` : "These are the dates on your CV.")}</p>
-    <ul role="list" className="rows border-y border-line">
+    <ul role="list" className="rows">
       {jobs.map(({ company: at, role, dates, ask }, i) => (
         <li key={i}>
           <div className="flex flex-wrap justify-between gap-x-6"><span className="min-w-0 break-words font-medium">{at}</span><span className="font-medium">{dates || "No dates"}</span></div>

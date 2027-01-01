@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Callback, a talent agent for engineers</title>
-<meta name="description" content="A free app for your own computer. It looks for jobs every morning, tells you which one comes first and which look fake, and gets the good ones ready: CV, letter, answers. You press Submit.">
+<meta name="description" content="It finds the jobs worth your time and gets each application ready. You press Submit. Free and open source, on your own computer.">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f3f3f3" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#161616" media="(prefers-color-scheme: dark)">
@@ -13,7 +13,7 @@
 <meta property="og:site_name" content="Callback">
 <meta property="og:url" content="https://getcallback.xyz/">
 <meta property="og:title" content="Callback, a talent agent for engineers">
-<meta property="og:description" content="It looks for jobs every morning, tells you which one comes first and which look fake, and gets the good ones ready. You press Submit. Free, on your own computer.">
+<meta property="og:description" content="It finds the jobs worth your time and gets each application ready. You press Submit.">
 <meta property="og:image" content="https://getcallback.xyz/img/share.png">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
@@ -32,7 +32,7 @@
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
   "name": "Callback",
-  "description": "A talent agent for software and AI engineers. It looks for jobs every morning, tells you which one comes first and which look fake, and gets the good ones ready. You press Submit.",
+  "description": "A talent agent for software and AI engineers. It finds the jobs worth your time and gets each application ready. You press Submit.",
   "url": "https://getcallback.xyz/",
   "image": "https://getcallback.xyz/img/share.png",
   "sameAs": "https://github.com/getcallback/callback",
@@ -51,7 +51,7 @@
   <a class="brand" href="/"><img src="icon.svg" width="32" height="32" alt="">Callback</a>
   <nav aria-label="Elsewhere">
     <a href="https://github.com/getcallback/callback/releases">What is new</a>
-    <a href="https://github.com/getcallback/callback#readme">Source code on&nbsp;GitHub</a>
+    <a href="https://github.com/getcallback/callback#readme">GitHub</a>
   </nav>
 </header>
 
@@ -59,9 +59,8 @@
   <section class="wrap hero">
     <h1>A talent agent for&nbsp;engineers</h1>
     <div class="pitch">
-      <p class="lead">I look for software and AI jobs every morning, and say which one comes first and when not to apply. For the few worth an evening, your CV, letter and answers are ready. You press Submit.</p>
-      <!-- The price is also in README.md, docs/INSTALL.md and web/src/components/settings/claude.tsx. Change all of them together. -->
-      <p class="price"><b>A free app, open source, and <a href="#catch">still new</a>.</b> I think with Claude, the AI made by Anthropic, so you need a paid Claude plan: from <a href="https://claude.com/pricing">20 dollars a month</a> before tax.</p>
+      <p class="lead">I find the jobs worth your time and get each application ready for you to send.</p>
+      <p class="price">Free and open source. Needs a <a href="https://claude.com/pricing">paid Claude plan</a>.</p>
     </div>
     <div class="way">
       <div class="on-computer">
@@ -81,9 +80,9 @@
           <code>irm https://<wbr>raw.githubusercontent.com/<wbr>getcallback/callback/main/<span>install.ps1 | iex</span></code>
           <button type="button" data-copy="PowerShell">Copy</button>
         </div>
-        <p class="small for mac">To open Terminal, press Command and Space and type Terminal. Paste this line and press Return. You can <a href="https://github.com/getcallback/callback/blob/main/install.sh">read the script</a> first.</p>
-        <p class="small for linux">On Linux, open a terminal, paste this line and press Enter. You can <a href="https://github.com/getcallback/callback/blob/main/install.sh">read the script</a> first.</p>
-        <p class="small for windows">Open PowerShell from the Start menu, paste this line and press Enter. You do not have to be an administrator. You can <a href="https://github.com/getcallback/callback/blob/main/install.ps1">read the script</a> first.</p>
+        <p class="small for mac">Paste it into Terminal and press Return. <a href="https://github.com/getcallback/callback/blob/main/install.sh">Read the script</a></p>
+        <p class="small for linux">Paste it into a terminal and press Enter. <a href="https://github.com/getcallback/callback/blob/main/install.sh">Read the script</a></p>
+        <p class="small for windows">Paste it into PowerShell and press Enter. You do not have to be an administrator. <a href="https://github.com/getcallback/callback/blob/main/install.ps1">Read the script</a></p>
       </div>
       <div class="on-phone">
         <a class="button" data-link href="mailto:?subject=Callback&amp;body=https%3A%2F%2Fgetcallback.xyz%2F">Send this page to my computer</a>
@@ -102,7 +101,7 @@
   <section class="live" id="live" aria-labelledby="live-name">
   <h2 class="sr" id="live-name">A whole search, to try</h2>
 <div class="live-show" id="live-show">
-<div class="live-say"><p aria-live="polite" aria-atomic="true"><span data-m="It is 8:30 on a Monday. I have put the new jobs in order.">It is 8:30 on a Monday. I have put the new jobs in order.</span> <span class="live-try" data-m="try">Go on, press something.</span></p></div>
+<div class="live-say"><p aria-live="polite" aria-atomic="true"><span data-m="It is 8:30 on a Monday. I have put the new jobs in order.">It is 8:30 on a Monday. I have put the new jobs in order.</span> <span class="live-try" data-m="try">Press anything.</span></p></div>
 <div class="live-stage">
   
   <div class="live-win" data-m="win" role="group" aria-label="Callback, with a made-up search" tabindex="-1">
@@ -126,7 +125,7 @@
   <div class="live-ghosts" data-k="ghosts" data-hold aria-hidden="true"></div>
 </div>
 <nav class="live-stops" aria-label="The search, step by step"><ol data-list><li><button type="button" data-do="stop 1" aria-current="step"><i></i><span>Morning</span></button></li><li><button type="button" data-do="stop 2"><i></i><span>Jobs</span></button></li><li><button type="button" data-do="stop 3"><i></i><span>CV</span></button></li><li><button type="button" data-do="stop 4"><i></i><span>Form</span></button></li><li><button type="button" data-do="stop 5"><i></i><span>Reply</span></button></li><li><button type="button" data-do="stop 6"><i></i><span>Practice</span></button></li><li><button type="button" data-do="stop 7"><i></i><span>Call</span></button></li><li><button type="button" data-do="stop 8"><i></i><span>Offers</span></button></li></ol><button type="button" class="live-b live-quiet" data-do="again" data-m="b-again">Start again</button></nav>
-<p class="live-made">Tara Quill and every company here are made up, and nothing you press is sent.</p>
+<p class="live-made">Tara Quill and every company here are made up. Nothing is sent.</p>
 </div>
 <!-- The second moment, for a page without a script. -->
 <section class="live-plain" id="live-jobs">
@@ -165,14 +164,14 @@
   <ul class="promises">
     <li><a href="#send">You press Submit.</a> I never do.</li>
     <li><a href="#true">Nothing is made up.</a> Code checks every draft, and shows you what it cannot judge.</li>
-    <li><a href="#cv">Your files stay on your computer.</a> What Claude has to read goes to Anthropic, through your own plan.</li>
+    <li><a href="#cv">Your files stay on your computer.</a> What Claude reads goes to Anthropic, through your own plan.</li>
   </ul>
   </div>
 
   <section class="wrap day" id="day">
     <h2><span>Do I have to keep checking?</span> No. I tell you when it matters.</h2>
     <div class="words">
-      <p>Say yes once. Then I look every morning, and tell you what matters: at most three times a day, and before an interview. Your Gmail needs its own yes. If your computer was off at seven, I begin when it is back.</p>
+      <p>Say yes once, and I look every morning, as soon as your computer is on. You get at most three alerts a day, and one before each interview.</p>
       <p>Here is Tara’s Wednesday. <span class="try">Move through it.</span></p>
     </div>
     <div class="hours">
@@ -182,34 +181,34 @@
     <ol class="moments" aria-label="What I do on that day, and what Tara sees">
       <li>
         <div><h3><time>7 am</time> I look for new jobs</h3><p>I read the ones that suit her best, and write the CV, letter and answers for the best few.</p></div>
-        <div><p class="none">No alert.</p><p>Tara sleeps. Before 8 I say nothing.</p></div>
+        <div><p class="none">No alert.</p><p>Before 8 I say nothing.</p></div>
       </li>
       <li>
-        <div><h3><time>8 am</time> I say what I found</h3><p>One sentence. The reason for each job, and what speaks against it, wait in Callback.</p></div>
-        <div><p class="alert"><b>Callback</b> 2 applications are ready for you to send, starting with Saltmarsh.</p><p>She reads both when it suits her.</p></div>
+        <div><h3><time>8 am</time> I say what I found</h3><p>What speaks for each job, and what against it, is in Callback.</p></div>
+        <div><p class="alert"><b>Callback</b> 2 applications are ready for you to send, starting with Saltmarsh.</p></div>
       </li>
       <li class="now">
-        <div><h3><time>12:10 pm</time> Redthread Legal has written</h3><p>Their email came at 11:40. I look in her Gmail every two hours, say what they want and write the answer.</p></div>
-        <div><p class="alert"><b>Callback</b> Redthread Legal wants to talk to you.</p><p>She picks one of their times. The answer goes into her Gmail drafts, and she presses Send.</p></div>
+        <div><h3><time>12:10 pm</time> Redthread Legal has written</h3><p>She said yes to Gmail too, so I look there every two hours, say what they want and write the answer.</p></div>
+        <div><p class="alert"><b>Callback</b> Redthread Legal wants to talk to you.</p><p>She picks a time. The answer goes into her Gmail drafts, and she presses Send.</p></div>
       </li>
       <li>
-        <div><h3><time>3 pm</time> Her call is in an hour</h3><p>What helps is on one page: where things stand, what to say about pay, and her notice period.</p></div>
-        <div><p class="alert"><b>Callback</b> Your call with Oakline Health begins at 4 pm.</p><p>She opens that page. When the call is over, I ask how it went.</p></div>
+        <div><h3><time>3 pm</time> Her call is in an hour</h3><p>One page has where things stand, what to say about pay, and her notice period.</p></div>
+        <div><p class="alert"><b>Callback</b> Your call with Oakline Health begins at 4 pm.</p><p>When the call is over, I ask how it went.</p></div>
       </li>
       <li>
-        <div><h3><time>5:30 pm</time> Saltmarsh has her application</h3><p>Their page thanks her, so I save that she applied, and the day to write again. Then I get the next best job ready.</p></div>
+        <div><h3><time>5:30 pm</time> Saltmarsh has her application</h3><p>I save the day, and when to follow up. Then I get the next best job ready.</p></div>
         <div><p class="none">No alert.</p><p>She checked the form and pressed Submit herself.</p></div>
       </li>
       <li>
-        <div><h3><time>9 pm</time> I am quiet until 8</h3><p>What I begin by myself waits when less than 30% of her Claude plan is left. The rest is hers.</p></div>
-        <div><p class="none">No alert, unless a talk is less than an hour away.</p><p>Her evening is her own.</p></div>
+        <div><h3><time>9 pm</time> I am quiet until 8</h3><p>What I begin by myself waits when less than 30% of her Claude plan is left.</p></div>
+        <div><p class="none">No alert, unless a talk is less than an hour away.</p></div>
       </li>
     </ol>
   </section>
 
   <section class="wrap wishes" id="wish">
     <h2><span>How do you know what I want?</span> You tell me once.</h2>
-    <p class="words">Where you live, whether remote is fine, and the least you would take. I sort new jobs by their titles and read the best against that, up to 40 at a time. Each one I then leave out keeps its reason, and the rest wait.</p>
+    <p class="words">Where you live, whether remote is fine, and the least you would take. Each job I leave out keeps its reason.</p>
       <form class="wish" autocomplete="off">
         <fieldset>
           <legend>You live in</legend>
@@ -251,15 +250,15 @@
         <li data-place="new york" data-pay="240" class="gone"><b>Staff Engineer, Search</b> <span class="pay">$240,000</span> <span class="where">Pell Harbor, New York</span> <span class="why">In New York, and you live in Bengaluru</span></li>
         <li data-place="remote" data-only="new york" data-pay="165" class="gone"><b>Backend Engineer</b> <span class="pay">$165,000</span> <span class="where">Cedar and Loop, Remote, US</span> <span class="why">Remote, but only inside the United States</span></li>
       </ul>
-      <button type="button" class="quiet more-posts" aria-expanded="false" hidden>Show the others, each with its reason</button>
+      <button type="button" class="quiet more-posts" aria-expanded="false" hidden>Show the others</button>
     </div>
   </section>
 
   <section class="wrap order" id="order">
     <h2><span>Which one should I apply for first?</span> This one, and here is why.</h2>
     <div class="words">
-      <p>Once a day Claude lays the best jobs side by side, with all that you told me. Each gets its place, with the reason and the catch.</p>
-      <p>Here a small rule sorts four for Tara. <span class="try">Say what matters most.</span></p>
+      <p>Once a day Claude puts the best jobs in order, each with its reason and its catch.</p>
+      <p>Here a simple rule sorts four. <span class="try">Say what matters most.</span></p>
       <fieldset class="most">
         <legend class="sr">What matters most</legend>
         <div class="choice">
@@ -285,7 +284,7 @@
   <section class="never" id="send">
     <div class="wrap">
       <h2><span>Will you send applications for me?</span> <strong id="never">Never.</strong></h2>
-      <p>I open the employer’s own page, fill in what I know, and stop. Where I may not, as on Workday, you copy my answers. I send no messages and make no accounts for you.</p>
+      <p>I fill in the employer’s form and stop. I send no messages and make no accounts for you.</p>
       <button type="button" id="submit">Submit application</button>
       <p class="answer" role="status" id="answer">This is where I stop. The button is yours.</p>
       <button type="button" class="quiet" id="please">Press it for me</button>
@@ -296,8 +295,8 @@
   <section class="wrap ask" id="true">
     <h2><span>Will you make things up?</span> No. Code checks every draft.</h2>
     <div class="words">
-      <p>A number, a tool or a team that is not in your own history goes back. What code cannot judge, it shows you beside the text. Employers, titles and dates are copied, never written. <a href="https://github.com/getcallback/callback/blob/main/agent/grounding.mjs">The code that checks</a></p>
-      <p id="line-says">Here is one line of a draft. <span class="try">Write something else in it.</span></p>
+      <p>A number, a tool or a team that is not in your own history goes back. What code cannot judge, it shows you. <a href="https://github.com/getcallback/callback/blob/main/agent/grounding.mjs">The code that checks</a></p>
+      <p id="line-says">Here is one line of a draft. <span class="try">Change it.</span></p>
     </div>
     <div class="proof">
       <label class="sr" for="line">A line of a CV</label>
@@ -306,7 +305,7 @@
         <button type="button" class="quiet" data-line="Cut wrong answers by 90% with a hybrid search index and a reranker">Say 90%</button>
         <button type="button" class="quiet" data-line="Streamed 2.4 million claims through Kafka">Add Kafka</button>
         <button type="button" class="quiet" data-line="Led a team of 6 backend engineers">Lead a team</button>
-        <button type="button" class="quiet" data-line="Cut wrong answers from 14% to 3% with a hybrid search index and a reranker">Tell the truth</button>
+        <button type="button" class="quiet" data-line="Cut wrong answers from 14% to 3% with a hybrid search index and a reranker">Say 14% to 3%</button>
       </div>
       <div class="room">
         <div class="verdict" id="verdict" role="status">
@@ -321,7 +320,7 @@
   <section class="wrap page" id="page">
     <div class="words">
       <h2><span>One CV for every job?</span> No. Each job gets its own page.</h2>
-      <p>What this job needs moves up, and what it does not need goes. The words can change, the facts do not. It stays one page, or two if you choose that after ten years of work.</p>
+      <p>What the job needs moves up, and the rest goes. The words can change, the facts do not.</p>
       <div class="job">
         <label><input type="radio" name="page" value="search" autocomplete="off" checked><b>AI Engineer, Search</b> <span>Quillstack</span></label>
         <ol class="asks" aria-label="What Quillstack asks for, and where the page shows it">
@@ -386,90 +385,85 @@
 
   <section class="wrap goes" id="cv">
     <h2><span>Where does my CV go?</span> To two places.</h2>
-    <p class="words">There is no Callback server, no account, and nothing that counts what you do. Your CV, jobs, contacts and pay are kept in one folder on your own computer, with a copy beside it each week.</p>
+    <p class="words">There is no Callback server, no account and no analytics. Your files are in one folder on your computer, with a weekly copy beside it.</p>
     <dl class="map">
       <div class="home"><dt>Your computer</dt><dd>Your history, CVs, letters, jobs, contacts, pay and interviews</dd>
         <dd class="files"><ul aria-label="A few of the files in the folder"><li>cv.md</li><li>data/applications.md</li><li>output/014-quillstack-cv-tara-quill-2027-01-04.pdf</li><li>interview-prep/story-bank.md</li></ul></dd></div>
-      <div><dt>Anthropic, through your own Claude plan</dt><dd>What Claude has to read: your CV and notes, what you tell me about yourself and your pay, job posts, the emails and offers you give me, what companies where you applied wrote to your Gmail if you connect it, and what you say when you practise. Whether they may train on it is your choice, in <a href="https://claude.ai/settings/data-privacy-controls">Claude’s privacy settings</a>.</dd></div>
-      <div><dt>The employer, when you apply</dt><dd>Your answers, your CV and your letter, in their own form. Their page can see them as soon as they are filled in, before you press Submit.</dd></div>
+      <div><dt>Anthropic, through your own Claude plan</dt><dd>What Claude has to read: your CV and notes, what you tell me, your pay too, job posts, the emails and offers you give me, emails from companies where you applied if you connect your Gmail, and what you say when you practise. Whether they may train on it is your choice, in <a href="https://claude.ai/settings/data-privacy-controls">Claude’s privacy settings</a>.</dd></div>
+      <div><dt>The employer, when you apply</dt><dd>Your answers, CV and letter. Their page can see them as soon as they are filled in, before you press Submit.</dd></div>
     </dl>
     <details class="out">
       <summary>Everything that goes out, and to whom</summary>
         <dl>
           <dt>Anthropic, through your own Claude Code</dt>
-          <dd>Your CV, your notes, what you tell Callback about yourself, your LinkedIn page and what another AI knows about you if you give them, your interviews and the jobs you turn down, what you want to be paid, the least you would take and what you earn now if you say so, job posts, the text of the form you fill in or have ready to fill in, the emails and offers you paste in or save in the folder you chose for them, what companies where you applied wrote to your Gmail if you connect it, what you say and the code you write when you practise an interview, the letters and messages it writes and what you change in them, how your applications went, your public work on GitHub, the text of the documents and links you give it, the notes, file names, package names and change messages of the repositories you tick or link to (never the code files), a finished test you ask it to check, with its code, and the person you want to write to, with the messages between you. Claude Code sends requests to Anthropic only. Whether Anthropic may train on it is your choice, at claude.ai/settings/data-privacy-controls.</dd>
+          <dd>Your CV, your notes and what you tell Callback about yourself and your pay: what you want, the least you would take and what you earn now. Your LinkedIn page and what another AI knows about you, if you give them. Job posts, the forms you fill in or have ready, and the letters and messages it writes, with your changes. Your interviews, your practice answers and code, how your applications went and the jobs you turn down. The emails, offers, documents and links you give it or save in the folder you chose, and what companies where you applied wrote to your Gmail, if you connect it. The person you want to write to, with the messages between you. Your public work on GitHub, and the notes, file names, package names and change messages of the repositories you tick or link to, never the code files. A finished test you ask it to check, with its code. Claude Code sends requests to Anthropic only. Whether Anthropic may train on it is your choice, at claude.ai/settings/data-privacy-controls. It keeps what it gets for 30 days, or for five years if you allow that.</dd>
           <dt>Google, through Claude’s own connection to Gmail, only if you connect it</dt>
-          <dd>Searches of your mailbox for the companies where you applied or have an application ready, and the replies to them, as drafts. The emails these searches find come to your computer through Anthropic, and only those about your applications are given to Claude to read. Callback can send, move and delete nothing there.</dd>
+          <dd>Searches of your mailbox for the companies where you applied or have an application ready, and the replies to them, as drafts. The emails found reach your computer through Anthropic, and only those about your applications go to Claude. Callback can send, move and delete nothing there.</dd>
           <dt>Claude’s web search</dt>
-          <dd>The company and its website, the job title, level and place, what the job is about, the link to the post, the country you live in, and skills that jobs ask for and your CV does not show. When it looks for who to write to, also the person that the post names, and who has just taken over a team there. Never your CV or your notes.</dd>
+          <dd>The company and its website, the title, level, place and subject of the job, the link to the post, the country you live in, and skills that jobs ask for and your CV does not show. To find who to write to, also the person the post names and who has just taken over a team there. Never your CV or your notes.</dd>
           <dt>The employer’s own page, while its form is filled in with you</dt>
-          <dd>Your answers, your CV and your letter. The page, and anything it loads, can see them before you press Submit, and a page can send them by itself.</dd>
+          <dd>Your answers, your CV and your letter. The page, and anything it loads, can see and send them before you press Submit.</dd>
           <dt>Job boards such as Greenhouse, Lever and Ashby, companies’ own sites, links you give it, and pages Claude’s web search finds</dt>
-          <dd>Requests for their pages, in Callback’s own name. Himalayas and 4 Day Week also get the country you live in, because they list jobs by country.</dd>
+          <dd>Requests for their pages, in Callback’s own name. Himalayas and 4 Day Week also get the country you live in.</dd>
           <dt>storage.stapply.ai, GitHub and gov.uk</dt>
-          <dd>Requests for public lists: open jobs, about 90 of the 110 MB of each search, companies that hire, and employers that can sponsor a visa.</dd>
+          <dd>Requests for public lists: open jobs, companies that hire, and employers that can sponsor a visa.</dd>
           <dt>GitHub</dt>
-          <dd>Your username, if you give it, to read your public work. If GitHub’s own program is signed in on your computer, your account, only to read what you ask Callback to look at.</dd>
+          <dd>Your username, if you give it, to read your public work. If GitHub’s own program is signed in on your computer, your account, only to read what you ask for.</dd>
           <dt>GitHub, once a day</dt>
-          <dd>The question which version of Callback is the newest, with nothing about you in it.</dd>
+          <dd>Which version is the newest, with nothing about you in it.</dd>
           <dt>Google, Apple or Microsoft, whichever makes your browser</dt>
           <dd>Your voice, only after you press Speak or a microphone, and only when your computer cannot turn it into words itself. In Callback’s own window it never leaves your Mac, when that window was made on macOS 26 or later with Apple’s newest command line tools. The first time, your browser or your Mac may ask them for the parts it needs for your language.</dd>
           <dt>GitHub, npm, Playwright, nodejs.org and claude.ai</dt>
           <dd>Requests for the parts, only while installing or updating. From claude.ai it is Claude’s own installer, only when Claude Code is not there yet and you say yes.</dd>
         </dl>
-        <p class="small">Everything else stays on your computer. Callback never reads sites whose rules keep software out, such as LinkedIn, Naukri and Glassdoor. Claude’s web search can still quote them, so every fact about a company shows where it came from.</p>
-        <p class="small">Callback has no password, so someone else who can log in to the same computer could open it while it runs.</p>
+        <p class="small">Everything else stays on your computer. Callback never reads sites whose rules keep software out, such as LinkedIn, Naukri and Glassdoor. Claude’s web search can still quote them.</p>
+        <p class="small">Callback has no password, so anyone who can log in to this computer can open it while it runs.</p>
     </details>
   </section>
 
   <div class="wrap short">
     <section id="catch">
       <h2><span>What is the catch?</span> You need a Claude plan, and I am new.</h2>
-      <p>Nobody has reported a result yet. My newest part, reading and drafting in Gmail, has only been tried with a made-up mailbox. In four trials on 31 December 2026, the first real job was ready 9 to 14 minutes after the CV, with its own CV, letter and answers.</p>
-      <p>You sign in yourself, to Claude Code as Anthropic made it. Anthropic’s rules say that an app may not send requests through the plans of its users for them, and that Anthropic can act without telling you first. Whether I fit those rules is for Anthropic to say, and it does not endorse me. If you want to be sure, you can pay for each use instead. <a href="https://github.com/getcallback/callback/blob/main/docs/INSTALL.md#what-you-need">The rules, and how that works</a></p>
-      <p>I stay until you have signed and started. Then <a href="https://support.claude.com/en/articles/8325617-cancel-your-pro-max-or-ultra-subscription">cancel the plan</a>. What I wrote stays on your computer.</p>
+      <p>Nobody has reported a result yet. On Windows and Linux I pass the same tests, and nobody has used me there by hand. Gmail has only been tried with a made-up mailbox.</p>
+      <p>You sign in to Claude Code yourself. Anthropic tells developers to use an API key, and an app may not offer sign-in with a Claude plan or send requests through the plans of its users. My button starts Claude Code’s own sign-in. Whether that fits is for Anthropic to say. It does not endorse me, and can act without telling you first. To be sure, pay for each use instead. <a href="https://github.com/getcallback/callback/blob/main/docs/INSTALL.md#what-you-need">The rules, and how that works</a></p>
+      <p>You can <a href="https://support.claude.com/en/articles/8325617-cancel-your-pro-max-or-ultra-subscription">cancel the plan</a> at any time. What I wrote stays on your computer.</p>
     </section>
 
     <section>
       <h2><span>Why not simply ask Claude?</span> It writes well. It does not keep track.</h2>
-      <p>By itself, Claude does not keep track of which posts are open, which look fake, or what you told an employer last week. I do, on your computer.</p>
-      <p>And I do not take Claude’s word for it. Claude rates how a job fits, puts the best in order and says what looks odd in a post. Plain code does the sum, sets the limits, checks every draft against your history, and keeps me off the Submit button.</p>
-      <p>You could build me yourself. Most of me is not prompts: it is more than 60 readers for job boards, the checks of every draft, and the forms of employers. See <a href="https://github.com/getcallback/callback/blob/main/docs/ARCHITECTURE.md">how I am built</a> and <a href="https://github.com/getcallback/callback/blob/main/CONTRIBUTING.md">how to change me</a>.</p>
+      <p>I do: which posts are open, which look fake, and what you told an employer last week. Plain code checks every draft against your history, and keeps me off the Submit button.</p>
+      <p>I have more than 50 readers for job boards. See <a href="https://github.com/getcallback/callback/blob/main/docs/ARCHITECTURE.md">how I am built</a> and <a href="https://github.com/getcallback/callback/blob/main/CONTRIBUTING.md">how to change me</a>.</p>
     </section>
 
     <section>
-      <h2><span>Who made you?</span> One person, for friends who were laid off.</h2>
-        <blockquote>
-          <p>One of the reasons is that many of my close friends were hit by layoffs. I could not help them directly, so I made this, to help them in whatever way I can.</p>
-          <p>If you are looking for work too, it is for you as well. I hope it makes the search a little lighter, and that you get your callback soon.</p>
+      <h2><span>Who made you?</span> One person, for friends.</h2>
         <p><a href="https://github.com/rajdeepmondaldotcom">Rajdeep Mondal</a></p>
-        </blockquote>
     </section>
 
     <section class="more" aria-label="More questions">
     <details>
       <summary><h3>Which Claude plan do I need?</h3></summary>
-      <p>A paid one. The free plan does not include Claude Code, which I think with. One application took about 8 calls to Claude and 4 minutes, measured with three made-up jobs. A whole morning, with 35 new posts read and three applications made ready, took 65 calls and 19 minutes. Nobody has measured how many applications a 20 dollar plan is enough for. Settings shows how much of yours is left. When that is less than 30%, what I begin by myself waits, and what you ask for does not. You can cancel at any time, at least a day before the next payment. It then runs to the end of the time you paid for.</p>
+      <p>A paid one, from $20 a month. Another AI, or a model on your own computer, does not work. The free plan does not include Claude Code, which I think with. One application took about 8 calls to Claude, and nobody has measured how many of them Claude Pro is enough for. What I begin by myself waits when less than 30% of the plan is left. To cancel, do it at least a day before the next payment.</p>
     </details>
     <details>
       <summary><h3>Do you work outside India?</h3></summary>
-      <p>Yes. I find and check jobs, and write for them, in any country. I know the most about India: I know more employers there, and it is the only country where I work out what an offer leaves in your bank each month. I know the rules for leaving a job in India, the UK, Germany and the United States, and which employers in the UK and the United States can sponsor a visa.</p>
+      <p>Yes, in any country. I know the most employers in India, and only there do I work out what an offer leaves in your bank each month. I know the rules for leaving a job in India, the UK, Germany and the United States, and which employers in the UK and the United States can sponsor a visa.</p>
     </details>
     <details>
       <summary><h3>Which sites do you read?</h3></summary>
-      <p>Companies’ own hiring pages and public job lists. Sites whose rules keep software out, such as LinkedIn, I leave alone. When one of them emails you new jobs, give me the whole email, and I look for each job at the employer.</p>
+      <p>Companies’ own hiring pages and public job lists. Not sites whose rules keep software out, such as LinkedIn. When one of those emails you new jobs, give me the whole email, and I look for each job at the employer.</p>
     </details>
     <details>
       <summary><h3>Whose forms can you fill in?</h3></summary>
-      <p>Most that open on an employer’s own page without a password, such as those made with Greenhouse, Lever or Ashby. Not Workday, iCIMS and UKG, which want an account first. Not sites whose rules keep software out, such as SmartRecruiters, BambooHR, Amazon, Apple and Meta. And not a page that asks for proof that you are a person. There you open the form yourself, and copy each of my answers with one press.</p>
+      <p>Most that need no account, such as those made with Greenhouse, Lever or Ashby. Not Workday, iCIMS and UKG, which want an account first. Not SmartRecruiters, BambooHR, Amazon, Apple and Meta, whose rules keep software out. Not a page that asks for proof that you are a person. There you copy my answers into the form.</p>
     </details>
     <details>
       <summary><h3>What if something does not work?</h3></summary>
-      <p>If the line stops, it says why. Paste it again, and it goes on from there. For anything else, <a href="https://github.com/getcallback/callback/issues">open an issue</a> and say what you did and what you saw. “Report a problem” in Settings copies what helps, with nothing private in it. Leave out your CV, names and pay.</p>
+      <p>If the install stops, paste the line again, and it goes on from there. For anything else, <a href="https://github.com/getcallback/callback/issues">open an issue</a>. “Report a problem” in Settings copies what helps, with nothing private in it. Issues are public, so leave out your CV, names and pay.</p>
     </details>
     <details>
       <summary><h3>What can I give you?</h3></summary>
-      <p>Almost anything: a link, a post, what a company wrote, an offer, your notes of a call. As text, a PDF, a Word file or an email, not as a picture or a sound. Fixed rules on your computer work out what it is and where it belongs.</p>
+      <p>A link, a post, what a company wrote, an offer, or your notes of a call. As text, a PDF, a Word file or an email, not as a picture or a sound.</p>
     </details>
     </section>
   </div>
@@ -477,9 +471,9 @@
   <section class="wrap start" id="start">
     <h2><span>How do I start?</span> With one line.</h2>
       <ol class="steps">
-        <li>The line downloads me and puts me in one folder. It lists what else is missing and asks before it adds it, except for a copy of the Chromium browser that draws your PDFs. It loads about 300 MB, or 500 MB without Google Chrome, and I take less than 2 GB on your disk. A Mac needs macOS 14 or newer, and may have to install Apple’s command line tools first.</li>
-        <li>I open in my own window and take you to Claude’s page. You sign in there. I never see your password, and I show you which account it is before your CV goes to it.</li>
-        <li>You give me your CV, or tell me about your work. Projects from your studies are enough. With your LinkedIn page as a PDF, your GitHub, or what another AI knows about you, I ask less. If you have an interview already, I start with that. For a made-up person it took 12 to 14 presses from the CV to a filled-in form.</li>
+        <li>Paste the line. It downloads about 300 MB, or 500 MB without Google Chrome, and asks before it adds what else is missing, except the Chromium browser that draws your PDFs. I need 2 GB of disk. A Mac needs macOS 14 or newer.</li>
+        <li>Sign in on Claude’s own page. I never see your password.</li>
+        <li>Give me your CV, or tell me about your work.</li>
       </ol>
       <div class="again">
         <div class="on-computer">
@@ -499,28 +493,27 @@
             <code>irm https://<wbr>raw.githubusercontent.com/<wbr>getcallback/callback/main/<span>install.ps1 | iex</span></code>
             <button type="button" data-copy="PowerShell">Copy</button>
           </div>
-          <p class="small for mac">To open Terminal, press Command and Space and type Terminal. Paste this line and press Return. You can <a href="https://github.com/getcallback/callback/blob/main/install.sh">read the script</a> first.</p>
-          <p class="small for linux">On Linux, open a terminal, paste this line and press Enter. You can <a href="https://github.com/getcallback/callback/blob/main/install.sh">read the script</a> first.</p>
-          <p class="small for windows">Open PowerShell from the Start menu, paste this line and press Enter. You do not have to be an administrator. You can <a href="https://github.com/getcallback/callback/blob/main/install.ps1">read the script</a> first.</p>
+          <p class="small for mac">Paste it into Terminal and press Return. <a href="https://github.com/getcallback/callback/blob/main/install.sh">Read the script</a></p>
+          <p class="small for linux">Paste it into a terminal and press Enter. <a href="https://github.com/getcallback/callback/blob/main/install.sh">Read the script</a></p>
+          <p class="small for windows">Paste it into PowerShell and press Enter. You do not have to be an administrator. <a href="https://github.com/getcallback/callback/blob/main/install.ps1">Read the script</a></p>
         </div>
         <div class="on-phone">
           <a class="button" data-link href="mailto:?subject=Callback&amp;body=https%3A%2F%2Fgetcallback.xyz%2F">Send this page to my computer</a>
-          <p class="small">Open getcallback.xyz on a Mac, Windows or Linux computer, and the line is ready to copy.</p>
+          <p class="small">Or open getcallback.xyz on a Mac, Windows or Linux computer.</p>
         </div>
       </div>
       <div class="also friend">
-        <h3>Is a friend of yours looking?</h3>
-        <p class="small">This is what they get, with the address of this page:</p>
-        <blockquote id="message">This is an app that looks for jobs for you every morning, says which one to apply for first and which look fake, and gets the CV, letter and answers ready for the good ones. You press Submit yourself. It is free, and needs a paid Claude plan.</blockquote>
-        <button type="button" class="quiet" data-friend>Copy it for a friend</button>
+        <h3>Tell a friend</h3>
+        <blockquote id="message">This is an app that finds the jobs worth your time and gets each application ready. You press Submit. It is free, and needs a paid Claude plan.</blockquote>
+        <button type="button" class="quiet" data-friend>Copy it with the link</button>
       </div>
       <details class="also on-computer">
-        <summary><h3>You have me already?</h3></summary>
+        <summary><h3>Update or remove me</h3></summary>
         <dl class="care">
-          <dt>Update or repair me<span class="for mac">. For an update, Settings has a button too</span></dt>
+          <dt>Update or repair<span class="for mac">. Settings can update too</span></dt>
           <dd class="for mac linux"><code>sh ~/callback/install.sh <span>--update</span></code></dd>
           <dd class="for windows"><code>powershell -ExecutionPolicy Bypass -File $HOME\callback\install.ps1 <span>--update</span></code></dd>
-          <dt>Remove me. Your files stay, unless you say no to that</dt>
+          <dt>Remove. Your files stay, unless you say otherwise</dt>
           <dd class="for mac linux"><code>sh ~/callback/install.sh <span>--uninstall</span></code></dd>
           <dd class="for windows"><code>powershell -ExecutionPolicy Bypass -File $HOME\callback\install.ps1 <span>--uninstall</span></code></dd>
         </dl>
@@ -529,9 +522,9 @@
 </main>
 
 <footer class="wrap">
-  <p>Callback is open source, under the <a href="https://github.com/getcallback/callback/blob/main/LICENSE">MIT licence</a>. Anthropic, who make Claude, do not endorse it.</p>
-  <p>Version 1.11.3, from 1 January 2027. <a href="https://github.com/getcallback/callback/releases">What is new</a></p>
-  <p>Tara Quill and every company in the examples are made up. This page itself sends and keeps nothing about you. Its host may keep a log of visits, as every host can.</p>
+  <p>Open source, under the <a href="https://github.com/getcallback/callback/blob/main/LICENSE">MIT licence</a>. Anthropic, which makes Claude, does not endorse Callback.</p>
+  <p>Version 1.11.4, from 2 January 2027. <a href="https://github.com/getcallback/callback/releases">What is new</a></p>
+  <p>Tara Quill and every company in the examples are made up. This page sends and keeps nothing about you. Its host may keep a log of visits.</p>
 </footer>
 <p class="sr" role="status" id="said"></p>
 </body>

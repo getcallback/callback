@@ -13,7 +13,7 @@ export function Facts({ facts, className }: { facts: [string, React.ReactNode][]
 export function Verdict({ good, catch: worry, level: Heading = "h3" }: { good?: [string, React.ReactNode]; catch?: [string, React.ReactNode]; level?: "h2" | "h3" }) {
   return (
     <section className="@container">
-      <div className={cn("grid grid-cols-1 gap-x-10 gap-y-4 rounded-2xl bg-soft px-5 py-4", good && worry && "@sentence:grid-cols-2")}>
+      <div className={cn("grid grid-cols-1 gap-x-10 gap-y-4 frame py-4", good && worry && "@sentence:grid-cols-2")}>
         {[good, worry].map((point) => point && (
           <div key={point[0]}>
             <Heading className={cn("text-sm font-semibold", point === worry && "text-careful")}>{point[0]}</Heading>

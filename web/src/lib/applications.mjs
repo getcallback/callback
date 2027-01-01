@@ -25,7 +25,7 @@ export const YES_REPLY = "Your yes to the offer";
 /** What they earn now, among the things a reply leaves out. */
 export const PAY_NOW = "what you earn now";
 /** Above a reply that does not answer all they asked: what it leaves out, and what the person can do. @param {string[]} left */
-export const leftUnsaid = (left) => `They also asked for ${new Intl.ListFormat("en").format(left)}, and this reply does not say it. ${left.includes(PAY_NOW) ? "You keep your pay private. " : ""}Add it yourself if you want them to know, or they may ask again.`;
+export const leftUnsaid = (left) => `They also asked for ${new Intl.ListFormat("en").format(left)}, and this reply does not say it. Add it if you want them to know.`;
 
 /** The address in "Noor Haddad <noor@kite.example>", or null. One that nobody reads is no address to write to. @param {string | null | undefined} from */
 export const addressIn = (from) => from?.match(/(?<![^\s<>,;:"'()@])[^\s<>,;:"'()@]+@[^\s<>,;:"'()@]+\.[a-z]{2,}/i)?.[0].toLowerCase().replace(/^.*(?:no-?reply|do-?not-?reply|mailer-daemon|notifications?)[^@]*@.*$/, "") || null;
@@ -246,13 +246,12 @@ export function doubtsOnce(claims) {
   return claims.filter((doubt) => typeof doubt !== "string" || !claims.some((other) => wordsOf(other).length > wordsOf(doubt).length && wordsOf(other).includes(wordsOf(doubt))));
 }
 
-/** The CV, the letter and the answers I wrote, and what to do with them. @param {Kit | null} kit @param {number} unanswered */
-function written(kit, unanswered) {
-  const answers = (kit?.answers?.length ?? 0) - unanswered;
+/** The CV, the letter and the answers I wrote, and what to do with them. @param {Kit | null} kit */
+function written(kit) {
   const check = [kit?.cv?.new_wording, kit?.letter_doubts, ...(kit?.answers ?? []).map((answer) => answer.doubts)].flatMap((claims) => doubtsOnce(claims ?? [])).length;
-  if (check) return `${check === 1 ? "One thing in it is" : `${check} things in it are`} not clear from Your work. I marked ${check === 1 ? "it" : "each"} below. Check ${check === 1 ? "it" : "them"}, then open their form.`;
-  if (kit?.letter === "") return `${kit.letter_unasked ? "Their form has no place for a letter. " : ""}Read the CV now, then open their form.`;
-  return answers > 0 ? `Read the CV and the letter now. ${answers === 1 ? "You see the answer" : `You see all ${answers} answers`} again before anything goes into their form.` : "Read the CV and the letter once, then open their form.";
+  if (check) return `${check === 1 ? "One thing in it is" : `${check} things in it are`} not clear from Your work. Check ${check === 1 ? "it" : "them"} below, then open their form.`;
+  if (kit?.letter === "") return `${kit.letter_unasked ? "Their form has no place for a letter. " : ""}Read the CV, then open their form.`;
+  return "Read the CV and the letter, then open their form.";
 }
 
 /**
@@ -262,23 +261,23 @@ function written(kit, unanswered) {
  * @returns {{ title: string, why: string, act: "form" | "first" | "post" | "back" | "prepare" | "again" | "stuck" | "cv" | "add" | "choose" | "skip" | "doubt" | "better" | "none", ask?: string }} `ask`: `why` is a question for the employer
  */
 export function beforeApplying({ application, kit, ready, step = null, weighing = false, asks = false, away = null, failed = null, final = false }) {
-  const { company, score, late, late_why: lateWhy, after, found, doubt, check, maybe, question, asked, unanswered } = application;
+  const { company, score, late, late_why: lateWhy, after, found, doubt, check, maybe, question, asked } = application;
   const untrue = kit?.cv?.untrue ?? [];
-  if (application.signed_with && step === null) return { title: `${chosen({ company: application.signed_with, keeps: application.staying })}.`, why: `So there is nothing to do here.${kit?.cv || kit?.letter ? " What I wrote stays, if you ever want it." : ""}`, act: "none" };
+  if (application.signed_with && step === null) return { title: `${chosen({ company: application.signed_with, keeps: application.staying })}.`, why: `Nothing to do here.${kit?.cv || kit?.letter ? " What I wrote stays." : ""}`, act: "none" };
   if (!ready) {
     if (step !== null) return { title: untrue.length ? `I am writing your CV for ${company} again.` : `I am getting ${company} ready.`, why: `${step ? `${step}.` : "I start in a moment."} You can leave this page.`, act: "none" };
     if (away) return { title: `${company} waits for Claude.`, why: `${away} I start on this by myself ${whenBack(away)}.`, act: "none" };
     if (failed) return { title: `I could not get ${company} ready.`, why: failed, act: final ? "stuck" : "again" };
     if (untrue.length) return { title: `${company} needs a new CV.`, why: `You told me this is not true: ${untrue.map(({ line }) => `“${line.replace(/\.$/, "")}”`).join(", ")}. I can write the CV without it, or you can take it out yourself.`, act: "cv" };
   }
-  if (weighing) return { title: `I am weighing ${company} again.`, why: "What you told me can change its score. This takes about two minutes.", act: "none" };
+  if (weighing) return { title: `I am weighing ${company} again.`, why: "What you told me can change its score.", act: "none" };
   if (late) return { title: `${company} may have closed.`, why: `${lateWhy} Open the post before you ${ready ? "send anything" : "spend time on it"}.`, act: "post" };
   if (!ready) {
     if (found) return { title: "Check this before you spend time on it.", why: found, act: "choose" };
-    if (doubt || (score !== null && score < WORTH_APPLYING)) return { title: asks ? "As it stands, I would skip this one." : "I would skip this one.", why: `${score !== null && score < WORTH_APPLYING ? `It scores ${score.toFixed(1)}. Under ${WORTH_APPLYING.toFixed(1)} I would pick one that fits better.` : "“The job” below says why."} You decide.`, act: "choose" };
+    if (doubt || (score !== null && score < WORTH_APPLYING)) return { title: asks ? "As it stands, I would skip this one." : "I would skip this one.", why: `${score !== null && score < WORTH_APPLYING ? `It scores ${score.toFixed(1)}. Under ${WORTH_APPLYING.toFixed(1)} I would pick one that fits better.` : "“The job” below says why."}`, act: "choose" };
     if (check && question && !kit?.cv && !kit?.letter) return { title: `${company} fits you, with one thing to ask first.`, why: question, act: "prepare", ask: question };
     if (maybe && application.job_id && !kit?.cv && !kit?.letter) return { title: `${company} is worth a try.`, why: maybe, act: "prepare" };
-    if (!application.job_id) return { title: "I cannot read this post again.", why: "I have no link to it. Add the job once more with the text of its post, and I can write your CV for it.", act: "add" };
+    if (!application.job_id) return { title: "I cannot read this post again.", why: "I have no link to it. Add the job again with the text of its post.", act: "add" };
     const next = kit?.cv ? "Your CV is written. The letter and the answers come next." : kit?.letter ? "Your letter and answers are written. The CV comes next." : "I write the CV, the letter and the answers. You check all of it before you send anything.";
     return { title: score === null ? `Do you want to apply to ${company}?` : `${company} is worth applying to.`, why: next, act: "prepare" };
   }
@@ -292,8 +291,8 @@ export function beforeApplying({ application, kit, ready, step = null, weighing 
   if (doubt) return question ? { title: "I would ask this before you send it.", why: question, act: "none", ask: question } : { title: "I would not send this one yet.", why: kit?.evaluation?.verdict ?? "“The job” below says why.", act: "none" };
   if (asked?.back) return { title: `${asked.name ?? "The one you wrote to there"} answered.`, why: "Send your reply before you apply. Some companies only count a referral that comes first.", act: "back" };
   if (asked?.wait) return { title: `Give ${asked.name ?? "them"} until ${asked.until}, then apply.`, why: `You wrote to ${asked.name ?? "someone there"} ${asked.when}. Some companies only count a referral that comes first.`, act: "none" };
-  if (application.weak) return { title: `Your application to ${company} needs a little more from you.`, why: "As it is now, I think they would say no. See what is missing, tell me what you can, and I write it again. Or send it as it is.", act: "better" };
-  return { title: `Your application to ${company} is ready.`, why: written(kit, unanswered), act: "form" };
+  if (application.weak) return { title: `Your application to ${company} needs a little more from you.`, why: "As it is now, I think they would say no. See what is missing, or send it as it is.", act: "better" };
+  return { title: `Your application to ${company} is ready.`, why: written(kit), act: "form" };
 }
 
 /** The days in which I still offer a first note to somebody there, as the agent counts them (`GIVE_THEM` in agent/network.mjs). @param {string} applied @param {string} today */

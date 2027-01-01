@@ -84,7 +84,7 @@ function findJob(id) {
   const job = jobs.find((entry) => entry.ids.includes(id));
   if (!job) throw final('This job is no longer on the list.');
   const post = [id, ...job.ids].map((entry) => loadPost(entry)).find(Boolean);
-  if (!post) throw final("I could not read this post, so there is nothing to work from. Open it, and paste its text under “Add a job”.");
+  if (!post) throw final("I could not read this post. Open it, and paste its text under “Add a job”.");
   // Each listing may have an application of its own. The work belongs to the one it was asked for.
   const own = job.tracked && loadApplications(getCallbackRoot(), { jobs }).find((row) => row.job_id === id);
   if (!own || own.n === job.tracked.report) return { job, post };

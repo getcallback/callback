@@ -41,7 +41,7 @@ test('after a month without a word an application moves to "No answer", is said 
   assert.deepEqual([(await one('1')).status, await group('silent'), await group('closed')], ['Discarded', ['1'], []]);
   assert.match(readFileSync(path.join(root, 'data', 'status-log.tsv'), 'utf8'), /^1\t.*\tApplied\tDiscarded\t/m, 'the engine wrote it, with its log');
   const visit = async (days = 0) => todayNow({ applications: await now(), jobs: [] }, root, { visit: true, now: Date.now() + days * DAY });
-  assert.deepEqual((await visit()).aside, { numbers: ['1'], title: 'I moved Silent Co to “No answer”.', why: 'A month went by without a word. Many companies never answer, so it says little about you. If they write, paste it here and it comes back.' });
+  assert.deepEqual((await visit()).aside, { numbers: ['1'], title: 'I moved Silent Co to “No answer”.', why: 'A month went by without a word. If they write, paste it here and it comes back.' });
   assert.equal((await visit()).aside.numbers.length, 1, 'it stays for the day');
   assert.equal((await visit(1)).aside, null, 'and is not said again');
 

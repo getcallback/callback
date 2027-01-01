@@ -17,8 +17,8 @@ export function LinksScreen({ links, passed, none }: JobLinks) {
     <div className="max-w-reading">
       {none ? <Nothing why={none} /> : <ul role="list" className="rows">{links.map((job) => <OneLink key={job.id} job={job} />)}</ul>}
       {passed.length > 0 && (
-        <details className="mt-6 border-t border-line pt-2">
-          <summary className="text-sm font-semibold">Show the ones you said no to</summary>
+        <details className="fold mt-6">
+          <summary className="py-3 font-semibold">Show the ones you said no to</summary>
           <ul role="list" className="rows">{passed.map((job) => <OneLink key={job.id} job={job} no />)}</ul>
         </details>
       )}
@@ -28,9 +28,9 @@ export function LinksScreen({ links, passed, none }: JobLinks) {
 
 /** Why there is no link. */
 function Nothing({ why }: { why: NonNullable<JobLinks["none"]> }) {
-  if (why === "off") return <Empty title="None, because the index is off." action={<Link href="/settings#where" className={buttonVariants({ variant: "secondary" })}>Open Settings</Link>}>Some sites keep software out. I know their jobs only from the Open job index, and you switched it off. It is among your job boards in Settings.</Empty>;
-  if (why === "titles") return <Empty title="None yet." action={<Link href="/you#want" className={buttonVariants({ variant: "secondary" })}>Say what you look for</Link>}>Some sites keep software out, so I know only the title and the place of their jobs. I do not know yet which titles you look for.</Empty>;
-  return <Empty title="None right now.">Some sites keep software out. When I find a job there that fits you by its title and place, its link is here.</Empty>;
+  if (why === "off") return <Empty title="None, because the index is off." action={<Link href="/settings#where" className={buttonVariants({ variant: "secondary" })}>Open Settings</Link>}>I know these jobs only from the Open job index, and you switched it off. It is among your job boards in Settings.</Empty>;
+  if (why === "titles") return <Empty title="None yet." action={<Link href="/you#want" className={buttonVariants({ variant: "secondary" })}>Say what you look for</Link>}>I do not know yet which titles you look for.</Empty>;
+  return <Empty title="None right now.">When a job there fits you, its link is here.</Empty>;
 }
 
 /** `no`: they said no to it before they came to this page. */
@@ -57,7 +57,7 @@ function OneLink({ job: { id, url, site, title, company, place, posted, seen }, 
           <a href={url} target="_blank" rel="noreferrer" aria-label={`Open on ${site}: ${name}`} className="link-alone gap-1">Open on {site} <ArrowUpRight aria-hidden className="size-4 max-strip:hidden" /></a>
           <a href="#add-job=post" onClick={() => { toPaste.link = url; }} aria-label={`Paste the post: ${name}`} className="link-alone">Paste the post</a>
         </>}
-        {passed && !no && <p data-said>Not for you, so it is off this list.</p>}
+        {passed && !no && <p data-said>Off this list.</p>}
         <Button size="sm" variant={passed ? "secondary" : "ghost"} className={cn(!passed && "-mx-3 max-strip:text-xs")} aria-label={`${says}: ${name}`} onClick={pass}>{says}</Button>
       </div>
     </li>

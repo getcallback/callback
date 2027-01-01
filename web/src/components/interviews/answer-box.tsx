@@ -49,7 +49,7 @@ export function AnswerBox({ label, describedBy, placeholder, value, onChange, di
       {children && <div className="mt-3 flex flex-wrap items-center gap-2">{children}<Speak dictation={dictation} more={Boolean(value.trim())} /></div>}
       {problem && <p role="alert" className="mt-3 text-sm font-medium text-problem">{problem}</p>}
       <p role="status" className={listening ? "mt-3 text-sm font-medium" : undefined}>
-        {listening && (way === "getting" ? <>One moment. {where}</> : <>Listening. Take your time, pauses are fine. <span className="tabular-nums" aria-hidden>{clock(seconds)}</span></>)}
+        {listening && (way === "getting" ? <>One moment. {where}</> : <>Listening. <span className="tabular-nums" aria-hidden>{clock(seconds)}</span></>)}
       </p>
       {note && supported && where && !listening && !problem && <p className="mt-3 text-xs text-quiet">{where}</p>}
     </div>

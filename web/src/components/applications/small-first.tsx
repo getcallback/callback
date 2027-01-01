@@ -29,18 +29,18 @@ export function SmallFirst({ heading: Heading = "h3", name, first, did, save }: 
   });
   if (!first && !did) return null;
   return (
-    <section className="rounded-2xl bg-soft px-5 py-4 text-sm">
+    <section className="frame py-4 text-sm">
       <Heading className="font-semibold">Something small first</Heading>
       <p className="mt-1 text-pretty">{did?.what ?? first?.what} {!did && first && <Source href={first.where} />}</p>
       {did ? (
         <>
           <p className="mt-2 text-pretty break-words">You did it {onDay(new Date(did.at).toLocaleDateString("en-CA"))}: “{did.words}” {did.link && <Source href={did.link} />}</p>
-          <p className="mt-1 text-quiet">What I write to them from now on can say so, in your words.</p>
+          <p className="mt-1 text-quiet">My messages to them can now say so.</p>
           <Button size="sm" variant="ghost" className="-ml-3 mt-2" aria-label="Undo that you did it" onClick={() => keep(null)}>Undo</Button>
         </>
       ) : (
         <>
-          <p className="mt-1 text-quiet">About an evening, and yours to do or to leave. It may show them more than a letter can.</p>
+          <p className="mt-1 text-quiet">About an evening.</p>
           {open ? (
             <form className="mt-3 space-y-3" onSubmit={sends(() => keep({ words, link }))}>
               <Field label="What came out"><Input autoFocus required maxLength={600} value={words} onChange={(e) => setWords(e.target.value)} /></Field>

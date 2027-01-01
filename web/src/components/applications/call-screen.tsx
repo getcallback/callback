@@ -45,16 +45,16 @@ const Aloud = ({ say, mark }: { say: string; mark?: string | null }) => {
 
 /** The two things every recruiter asks, large enough to read from where the phone is held. */
 const First = ({ when, children, more }: { when: string; children: React.ReactNode; more?: React.ReactNode }) => (
-  <div className="min-w-0 rounded-2xl bg-soft px-4 py-3">
+  <div className="frame min-w-0 py-4">
     <dt className="text-sm text-quiet">{when}</dt>
-    <dd className="mt-1 text-pretty text-lg @sentence/page:@max-field:text-base">{children}{more && <span className="mt-1 block text-sm text-quiet">{more}</span>}</dd>
+    <dd className="mt-1 text-wrap text-lg @sentence/page:@max-field:text-base">{children}{more && <span className="mt-1 block text-sm text-quiet">{more}</span>}</dd>
   </div>
 );
 /** What else they may ask. */
 const Say = ({ when, children, more }: { when: string; children: React.ReactNode; more?: React.ReactNode }) => (
-  <div className="grid gap-x-4 py-2 @field:grid-cols-names">
+  <div className="grid gap-x-4 @field:grid-cols-names">
     <dt className="text-sm text-quiet">{when}</dt>
-    <dd className="text-pretty text-sm @field:text-base">{children}{more && <span className="block text-xs text-quiet">{more}</span>}</dd>
+    <dd className="text-wrap text-sm @field:text-base">{children}{more && <span className="block text-xs text-quiet">{more}</span>}</dd>
   </div>
 );
 
@@ -63,10 +63,10 @@ function Real({ signs, open, className }: { signs: string[]; open: boolean; clas
   const words = <>
     <p>A real recruiter never asks you for:</p>
     <ul className="mt-2 list-disc space-y-1 pl-5 marker:text-quiet">{signs.map((sign) => <li key={sign}>{sign}</li>)}</ul>
-    <p className="mt-3">When one of these comes up, say that you will call back, and hang up. Pay nothing and send nothing. A real one can write to you from an address at the company.</p>
+    <p className="mt-3 text-wrap">If one of these comes up, hang up. Pay nothing and send nothing. A real one can write to you from an address at the company.</p>
   </>;
   return open
-    ? <section aria-label="Is it a real recruiter?" className={cn("rounded-2xl bg-soft px-4 py-3 text-sm", className)}><h2 className="mb-1 text-base font-semibold">Is it a real recruiter?</h2>{words}</section>
+    ? <section aria-label="Is it a real recruiter?" className={cn("frame py-4 text-sm", className)}><h2 className="mb-1 text-base font-semibold">Is it a real recruiter?</h2>{words}</section>
     : <details className={className}><summary className="text-sm font-medium">Is it a real recruiter?</summary><div className="pl-5 pt-1 text-sm">{words}</div></details>;
 }
 
@@ -112,7 +112,7 @@ export function CallScreen({ applications, about, pay, notice, why, away, asks, 
     else event.currentTarget.blur();
   };
   return (
-    <div className="page-edge page-top pb-12"><div className="max-w-page">
+    <div className="page-edge page-top pb-12"><div className="mx-auto max-w-page">
       {/* What they read stands at the left, and what they type at the right. */}
       <div className="grid gap-x-8 gap-y-4 @sentence/page:grid-cols-ends @beside/page:grid-cols-aside @beside/page:gap-x-12 @beside/page:grid-rows-[auto_auto_1fr] @beside/page:gap-y-5">
         {/* The toolbar of the window on a Mac has both, so there they take no place, and the company begins at the top. */}
@@ -128,20 +128,20 @@ export function CallScreen({ applications, about, pay, notice, why, away, asks, 
               {listed.length > SHOWN && <p className="self-center text-sm text-quiet">And {listed.length - SHOWN} more. Type {said ? "another letter" : "two letters"}.</p>}
             </div>
           )}
-          {chosen ? <Stands entry={chosen} name={who} /> : said.length > 1 ? <p className="text-lg"><span className="font-semibold">I do not know {said} yet.</span> You have not applied there with me. What you can say is the same.</p> : null}
+          {chosen ? <Stands entry={chosen} name={who} /> : said.length > 1 ? <p className="text-lg font-semibold">I do not know {said} yet.</p> : null}
         </section>
         <div className="@container min-w-0 space-y-4">
           <Tabs label="What to show" value={part} options={PARTS} onChange={setPart} className="@beside/page:hidden @sentence/page:[&>:last-child]:hidden" />
           <section aria-labelledby="say" className={shows("say")}>
             <h2 id="say" className="sr-only">What you can say</h2>
             <dl className="grid gap-3 @sentence:grid-cols-2 @beside/page:grid-cols-2">
-              {offer && offer.say.length > 0 ? <First when="What to say first">{offer.say.map((line) => <span key={line} className="mt-1 block first:mt-0">&ldquo;{line}&rdquo;</span>)}</First> : <First when="The pay you want" more={own.told && "This is the figure you gave them already."}><Aloud say={own.say} mark={own.figure} /></First>}
+              {offer && offer.say.length > 0 ? <First when="What to say first">{offer.say.map((line) => <span key={line} className="mt-1 block first:mt-0">&ldquo;{line}&rdquo;</span>)}</First> : <First when="The pay you want" more={own.told && "You told them this already."}><Aloud say={own.say} mark={own.figure} /></First>}
               {!offer?.done && <First when="When you can start">{notice ? <Aloud say={notice} mark={notice.match(/\d[\d.,]*\s[\p{L}]+/u)?.[0]} /> : <>You have not told me. <Link href="/you#want" className="link">Tell me now</Link></>}</First>}
             </dl>
-            {!offer?.done && <dl className="mt-3 divide-y divide-line">
+            {!offer?.done && <dl className="rows">
               <Say when="What you earn now" more={own.earns && <>On their form you wrote: {own.earns}</>}>&ldquo;{own.now}&rdquo;</Say>
-              {!offer && <Say when="Why you are looking" more={why.own && <>You told me: &ldquo;{why.own}&rdquo; Say it kindly, and in one sentence.</>}>&ldquo;{why.say}&rdquo;</Say>}
-              {!offer && away && <Say when={`About ${away.dates}`} more={<>{away.own && <>Your CV says: {away.own}. </>}You do not have to say more than that.</>}>&ldquo;{away.say}&rdquo;</Say>}
+              {!offer && <Say when="Why you are looking" more={why.own && <>You told me: &ldquo;{why.own}&rdquo;</>}>&ldquo;{why.say}&rdquo;</Say>}
+              {!offer && away && <Say when={`About ${away.dates}`} more={away.own && <>Your CV says: {away.own}.</>}>&ldquo;{away.say}&rdquo;</Say>}
               <Say when="When you can talk again" more={taken.length > 0 && <>Already taken: {taken.slice(0, SHOWN).map(({ n, company, when }, at) => <span key={n}>{at > 0 && ", "}{when} ({company})</span>)}{taken.length > SHOWN ? <>, and {taken.length - SHOWN} more. <Link href="/interviews" className="link">See all</Link></> : "."}</>}>&ldquo;Can you send me the day, the hour and who will be there by email?&rdquo;</Say>
             </dl>}
           </section>
@@ -149,7 +149,7 @@ export function CallScreen({ applications, about, pay, notice, why, away, asks, 
             {chosen && <Job entry={chosen} className="mb-4 @sentence/page:hidden" />}
             {offer && offer.open.length > 0 && <div className="mb-4"><h2 className="font-semibold">Still open</h2><ul className="mt-1 list-disc space-y-1 pl-5 marker:text-quiet">{offer.open.map((what) => <li key={what}>{what}</li>)}</ul></div>}
             <h2 id="ask" className="font-semibold">{questions.length > 0 ? "Good questions to ask" : "Nothing to ask"}</h2>
-            <ol role="list" className="mt-1 divide-y divide-line text-pretty">{questions.map((ask) => <li key={ask} className="py-1">{ask}</li>)}</ol>
+            <ol role="list" className="rows text-pretty">{questions.map((ask) => <li key={ask}>{ask}</li>)}</ol>
           </section>
           <div className={cn("@sentence/page:hidden", part !== (chosen ? "ask" : "say") && "hidden")}><Real signs={fake} open={!chosen} /></div>
         </div>
@@ -205,7 +205,7 @@ function Notes({ box: notes, autoFocus, onLed, chosen, said, applications, pick 
   const change = (changes: typeof them) => { setThem({ ...them, ...changes }); setProblem(null); };
   const keep = async () => {
     if (text.trim().length > MAX_CV_SOURCE_CHARS) return setProblem(TOO_LONG);
-    if (!about && !(company.trim() && title.trim())) return setProblem("Tell me the company and the job, so that I can start a page for it.");
+    if (!about && !(company.trim() && title.trim())) return setProblem("Add the company and the job.");
     const made = about ? { n: about.n } : await startPage({ company, title });
     const wrong = "error" in made ? made.error : await askAgent("reply", made.n, `${about?.company ?? company.trim()}: read what they said`, { text, call: true });
     if (wrong || "error" in made) return setProblem(wrong);
@@ -218,7 +218,7 @@ function Notes({ box: notes, autoFocus, onLed, chosen, said, applications, pick 
     <section aria-labelledby="notes" className="@container">
       <h2 id="notes" className="sr-only">What they say</h2>
       <form onSubmit={sends(keep)} className="space-y-3">
-        <Field label={about ? unnamed(`Your notes about ${about.company}, ${about.title}`) : "Your notes"} hint="Half sentences are fine. They are kept while you type.">
+        <Field label={about ? unnamed(`Your notes about ${about.company}, ${about.title}`) : "Your notes"} hint="Kept while you type.">
           <Textarea ref={notes} autoFocus={autoFocus} value={text} onChange={(event) => { setText(event.target.value); setProblem(null); }} className="field-sizing-content max-h-[50dvh] min-h-40" placeholder={about?.offer ? "They can pay 47 fixed, start on 8 February, answer by Friday 8 January" : "Next round Friday 4 pm with the team lead, 3 rounds, budget 40 fixed"} />
         </Field>
         {!about && (other || text.trim()) && (
@@ -230,7 +230,7 @@ function Notes({ box: notes, autoFocus, onLed, chosen, said, applications, pick 
         {known && <p className="text-pretty">You have a page for {known.company} already: {known.title}. <Press type="button" onClick={() => { notes.current?.focus(); pick(known); }} className="link">It was about that job</Press></p>}
         {problem && <Note kind="problem" title={problem} />}
         <Button type="submit" disabled={!text.trim()}>Save what they said</Button>
-        <p className="text-xs text-quiet">Then I put the next step in its place with its day, keep what they said about pay and rounds, and write a short message for you to send.</p>
+        <p className="text-xs text-quiet">I keep the days, the pay and the rounds, and write a short message for you to send.</p>
         {chosen && <p><Press type="button" onClick={() => setOther(!other)} className="link-alone text-sm">{other ? unnamed(`It was about ${chosen.title}`) : "It was about another job"}</Press></p>}
       </form>
     </section>

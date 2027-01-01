@@ -64,13 +64,12 @@ export function SomethingWrong({ company = false, view, onSay }: { company?: boo
   };
   // The button starts a little to the left, so that its words line up with the text. This starts where the text does.
   return (
-    <section ref={box} aria-label="What is wrong?" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setState("closed"); } }} className="ml-4 w-[calc(100%-1rem)] rounded-2xl bg-soft px-5 py-4">
+    <section ref={box} aria-label="What is wrong?" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setState("closed"); } }} className="ml-4 w-[calc(100%-1rem)] frame py-4">
       <h3 className="font-semibold">What is wrong?</h3>
       <div className="mt-3 flex flex-wrap gap-2">
         {kinds.map((kind) => <Button key={kind} variant="secondary" disabled={state === "saving"} onClick={() => say(kind)}>{(company ? COMPANY[kind as keyof typeof COMPANY] : JOB[kind]).says}</Button>)}
         <Button variant="ghost" onClick={() => setState("closed")}>Cancel</Button>
       </div>
-      <p className="mt-3 text-sm text-quiet">I change it at once, and you can undo it.</p>
       {problem && <p role="alert" className="mt-3 text-sm font-medium text-problem">{problem}</p>}
     </section>
   );
@@ -100,7 +99,7 @@ export function WhyNot({ job, reasons, entry, row = false, onLine }: { job: stri
   };
   return (
     <div onKeyDown={(e) => { if (open && e.key === "Escape") { e.stopPropagation(); setOpen(false); } }}>
-      <p role="status" className="text-sm text-quiet">{said ? "Saved. I keep that in mind." : "Why not?"}</p>
+      <p role="status" className="text-sm text-quiet">{said ? "Saved." : "Why not?"}</p>
       <div role="group" aria-label="Why not?" className={cn("mt-2 flex flex-wrap gap-2", row && "max-strip:-mx-5 max-strip:-mb-1 max-strip:flex-nowrap max-strip:overflow-x-auto max-strip:px-5 max-strip:py-1 max-strip:[scrollbar-width:none]")}>
         {[...reasons, ...(said && !reasons.includes(said) ? [said] : [])].map((words) => <Button key={words} size="sm" variant="secondary" aria-pressed={words === said} className="aria-pressed:bg-wash aria-pressed:text-link" onClick={() => say(words === said ? null : words)}><span className="truncate">{words}</span></Button>)}
         <Button ref={opener} size="sm" variant="ghost" aria-expanded={open} onClick={() => setOpen(!open)}>{reasons.length ? "Something else" : "Tell me"}</Button>

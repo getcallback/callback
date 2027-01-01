@@ -25,13 +25,13 @@ export function Mornings() {
     setProblem(error);
     if (data) { setSchedule(data); setSaid("yes"); }
   };
-  if (said) return <Said>{`I look every day at ${clock(schedule.time)}, if this computer is on. You can turn it off in Settings.`}</Said>;
+  if (said) return <Said>{`I look every day at ${clock(schedule.time)}, if this computer is on.`}</Said>;
   return (
-    <section aria-labelledby="mornings" className="mt-6 rounded-2xl bg-soft px-5 py-4">
+    <section aria-labelledby="mornings" className="mt-6 frame py-4">
       <h2 id="mornings" className="text-pretty font-medium">Shall I tell you when it is ready, and look for new jobs every morning?</h2>
       <p className="mb-3 mt-1 text-pretty text-sm text-quiet">I interrupt you at most three times a day, and before an interview.</p>
       <div className="flex flex-wrap gap-2">
-        <Button variant="secondary" disabled={saving} onClick={yes}>{saving ? "One moment" : "Yes, do that"}</Button>
+        <Button variant="secondary" disabled={saving} onClick={yes}>{saving ? "One moment" : "Yes"}</Button>
         <Button variant="ghost" disabled={saving} onClick={() => { declined = true; setSaid("no"); }}>Only when I ask</Button>
       </div>
       {problem && <p role="alert" className="mt-2 text-sm font-medium text-problem">{problem}</p>}
@@ -39,4 +39,4 @@ export function Mornings() {
   );
 }
 
-const Said = ({ children }: { children: string }) => <div className="mt-6 rounded-2xl bg-soft px-5 py-4"><p ref={focusHere} tabIndex={-1} className="text-pretty text-sm text-quiet outline-none">{children}</p></div>;
+const Said = ({ children }: { children: string }) => <div className="mt-6 frame py-4"><p ref={focusHere} tabIndex={-1} className="text-pretty text-sm text-quiet outline-none">{children}</p></div>;

@@ -294,8 +294,8 @@ const complaints = (output) => output.split('\n').map((line) => line.trim()).fil
 
 /** What no other wording of the page can fix, because only they hold it, in words they can act on. */
 const ONLY_THEY = [
-  [/No email address found/, () => 'Your CV has no email address, and employers write to you there. Add it on the You page, then try again.'],
-  [/No font on this computer has these letters: (.+)/, ([, letters]) => `This computer has no font for these letters on your CV: ${letters.slice(0, 60)}. They would print as empty boxes, so I made no PDF. Write those words in Latin letters, then try again.`],
+  [/No email address found/, () => 'Your CV has no email address. Add it on the You page, then try again.'],
+  [/No font on this computer has these letters: (.+)/, ([, letters]) => `This computer has no font for these letters on your CV: ${letters.slice(0, 60)}. Write those words in Latin letters, then try again.`],
   [/Very little selectable text/, () => 'There is too little on your CV to make a page of it. Add what you worked on, on the You page, then try again.'],
   [/Missing standard section heading\(s\): ([^.]+)\. ATS/, ([, names]) => `Your CV has nothing under ${names.toLowerCase().replaceAll(', ', ' or ')}, and employers' systems look for both. Add them on the You page, then try again.`],
   [/experience\[(\d+)\] is missing dates/, ([, at], { experience }) => `I cannot finish your CV before I know when you were at ${experience[at].company}. Tell me on Today, then try again.`],
@@ -348,8 +348,8 @@ export function withoutLines(written, words, approved) {
 const lostJobs = (payload, approved) => (approved.experience.some((job) => !isBreak(job) && job.bullets.length) && payload.experience.every(isBreak) ? 'the page has none of their jobs. Under experience, give the jobs in their history their lines.' : null);
 /** What they read when the summary of their history, or the exams of their school, are not on the page. */
 const notOn = ({ payload, data }, own, exams) => [
-  ...(!payload.summary && ownSummary(own) && !data.left_out.some(({ what }) => /summary/i.test(what)) ? [{ what: 'Your summary', why: 'The top of the page already says what you do. Ask for it back, and it goes there.' }] : []),
-  ...(exams.some(({ title }) => [...(payload.education ?? []).map((one) => one.title), ...data.left_out.map(({ what }) => what)].some((said) => said.includes(title))) || !exams.length ? [] : [{ what: `Your school exams: ${exams.map(({ title }) => title).join(', ')}`, why: 'Your degree and your years of work say more. Ask for them back, and they go there.' }]),
+  ...(!payload.summary && ownSummary(own) && !data.left_out.some(({ what }) => /summary/i.test(what)) ? [{ what: 'Your summary', why: 'The top of the page already says what you do.' }] : []),
+  ...(exams.some(({ title }) => [...(payload.education ?? []).map((one) => one.title), ...data.left_out.map(({ what }) => what)].some((said) => said.includes(title))) || !exams.length ? [] : [{ what: `Your school exams: ${exams.map(({ title }) => title).join(', ')}`, why: 'Your degree and your years of work say more.' }]),
 ];
 
 /** Why no page came of it, and the one thing they can do. `words`: what the last draft was refused for. */
@@ -592,7 +592,7 @@ async function canDraw() {
     await (await launchChromium({ headless: true, projectRoot: getCallbackRoot() })).close();
   } catch (err) {
     console.error(err);
-    throw theirs('I cannot make a PDF on this computer, because the browser that draws the pages does not start. The Settings page says how to put it back. Then try again.');
+    throw theirs('I cannot make a PDF on this computer: the browser that draws the pages does not start. The Settings page says how to put it back.');
   }
 }
 
@@ -679,7 +679,7 @@ export async function buildCv(payload, { json, html, pdf }, most = pagesOf(), vo
 }
 
 /** What was left out of a page, with the links that its line of contact details has no room for now. `link` says that asking for it does not bring it back. */
-export const withLinks = (leftOut = [], links = []) => [...links.map((what) => ({ what, why: 'Your contact details stand on one line, and it had no room for this link. With a shorter one there, or a shorter email, it comes back.', link: true })), ...leftOut.filter(({ link }) => !link)];
+export const withLinks = (leftOut = [], links = []) => [...links.map((what) => ({ what, why: 'The line with your contact details had no room for it. With a shorter link or email there, it comes back.', link: true })), ...leftOut.filter(({ link }) => !link)];
 
 export const theirFiles = (root = getCallbackRoot()) => ['cv.md', 'article-digest.md'].map((file) => path.join(root, file)).filter(existsSync);
 

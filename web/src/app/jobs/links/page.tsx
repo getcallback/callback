@@ -17,7 +17,7 @@ export default async function LinksPage() {
   const { linksPage } = await agent<{ linksPage(root: string): JobLinks }>("links");
   const { links, passed, none } = linksPage(callbackRoot());
   return (
-    <Page back={{ href: "/jobs", label: "Jobs" }} title="On sites I may not read" intro={links.length > 0 && "These sites keep software out, so I never open them. I know these jobs from an open job index, and their titles and places fit you. Open the ones you like. When you paste a post here, I read it like any other job."}>
+    <Page narrow back={{ href: "/jobs", label: "Jobs" }} title="On sites I may not read" intro={links.length > 0 && "These sites keep software out. Open a job you like and paste its post here, and I read it."}>
       <LinksScreen links={typeset(links)} passed={typeset(passed)} none={none} />
     </Page>
   );

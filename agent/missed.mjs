@@ -109,15 +109,15 @@ export async function fixMissed(job, kind, root = getCallbackRoot()) {
   const now = () => readText(path.join(root, 'portals.yml'));
   const before = now();
   await fix.apply();
-  if (now() === before) throw new Error('I could not make that change, so your search is as it was. You can change it in Settings.');
+  if (now() === before) throw new Error('That did not change your search. Change it in Settings.');
   last = { id: randomUUID(), before, after: now() };
   return { id: last.id, done: fix.done, next: await whyMissed(job, root) };
 }
 
 /** Take the change with this `id` back, as long as nothing else has changed the search since. */
 export const undoFix = (id, root = getCallbackRoot()) => changeList(root, (now) => {
-  if (!last) throw new Error('I was started again since, so I cannot take this back by myself. You can change your search in Settings.');
-  if (id !== last.id) throw new Error('You changed something else in your search after this, so I left both as they are. You can change your search in Settings.');
+  if (!last) throw new Error('I can no longer take this back. Change your search in Settings.');
+  if (id !== last.id) throw new Error('You changed something else after this, so I left both. Change your search in Settings.');
   if (now !== last.after) throw new Error('Your search has changed since, so I left it as it is now.');
   return last.before;
 }, { resize: true });

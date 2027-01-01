@@ -138,8 +138,8 @@ test('the list of what leaves the computer is the same in docs, on the website a
   for (const file of ['README.md', 'CONTRIBUTING.md']) assert.ok(read(file).includes('](docs/WHAT_LEAVES_YOUR_COMPUTER.md)'), `${file} leads to the list`);
 });
 
-test('the docs and Settings say the same about the days they are away: messages that are due are still written', () => {
-  for (const file of ['docs/WHAT_IT_DOES.md', 'web/src/components/settings/morning.tsx']) assert.match(read(file), /for more than three days, (?:it gets|I get) no more of them ready until you are back\./, file);
+test('the docs say what stops on the days they are away: messages that are due are still written', () => {
+  assert.match(read('docs/WHAT_IT_DOES.md'), /for more than three days, it gets no more of them ready until you are back\./);
 });
 
 test('nothing that Claude reads too is said to stay with them alone', () => {
@@ -151,7 +151,7 @@ test('nothing that Claude reads too is said to stay with them alone', () => {
 test('Settings names what is left after Callback is removed, as setup does', () => {
   assert.match(read('setup.mjs'), /A copy of your files is still in[^]+Claude Code stays/);
   const leave = read('web/src/components/settings/settings-screen.tsx').split('title="Leave Callback"')[1];
-  assert.ok(!leave.includes('delete everything') && /The copies of your files stay, and so does Claude Code\./.test(leave));
+  assert.ok(!leave.includes('delete everything') && /Your copies and Claude Code stay\./.test(leave));
 });
 
 test('the page names the forms I fill in and the ones I may not, as the code decides it', async () => {

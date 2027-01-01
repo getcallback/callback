@@ -11,7 +11,7 @@ const ask = (status, over = {}) => nextMessage({ status, today: '2027-01-08', ..
 test('after applying there are two follow-ups, then it is left alone', () => {
   assert.equal(ask('Applied', { entry: { nextFollowupDate: '2027-01-09', followups: [] } }).purpose, 'follow_up');
   assert.match(ask('Applied', { entry: { nextFollowupDate: '2027-01-15', followups: [{ date: '2027-01-08' }] } }).why, /last one/);
-  assert.match(ask('Applied', { entry: { nextFollowupDate: null, followups: [{ date: '2027-01-01' }, { date: '2027-01-08' }] } }).stop, /twice.+silent for a month.+comes back if they write/, 'the end says what happens to it by itself');
+  assert.match(ask('Applied', { entry: { nextFollowupDate: null, followups: [{ date: '2027-01-01' }, { date: '2027-01-08' }] } }).stop, /twice.+Stop there\. After a month I put it under “No answer”/, 'the end says what happens to it by itself');
 });
 
 test('a post says plainly that it wants no notes, in English or in German, and a line for agencies or about the phone does not count', () => {

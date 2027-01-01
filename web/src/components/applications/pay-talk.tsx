@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { askAgent, useWorkItem } from "@/components/job-list/use-work";
-import { SwitchAccount } from "@/components/settings/claude";
+import { BackToClaude } from "@/components/settings/claude";
 import { Button } from "@/components/ui/button";
 import { Note } from "@/components/ui/note";
 import type { PayFigure, PayTalk } from "@/lib/agent/types";
@@ -35,7 +35,7 @@ export function PayPart({ n, company, talk, named }: { n: string; company: strin
   const wrong = <>
     {problem && <Note kind="problem" title={problem} />}
     {work?.status === "failed" && !busy && <Note kind="problem" title="I could not look up the pay.">{work.error}</Note>}
-    {work?.status === "waiting" && <Note title={work.error!} action={<SwitchAccount />}>I will look {whenBack(work.error)}.</Note>}
+    {work?.status === "waiting" && <Note title={work.error!} action={<BackToClaude />}>I will look {whenBack(work.error)}.</Note>}
   </>;
   const said = named?.trim().replace(/[.,;]+$/, "");
   // What they say on a call is the figure alone, whatever the language they gave it in. Words with no figure that I can read have none to repeat.
@@ -44,8 +44,8 @@ export function PayPart({ n, company, talk, named }: { n: string; company: strin
   const wants = figure && `I am looking for ${figure}.`;
   const sentence = said ? wants && `${wants} Does that fit your budget for this role?` : talk.sentence;
   const nowLine = said ? talk.now_line && wants && `I would rather talk about what this role is worth. ${wants}` : talk.now_line;
-  const told = said && <Note title={unnamed(`You told ${company} ${figure ?? said}.`)}>I use that figure in every letter and practice for them, and never a lower one.</Note>;
-  if (!talk.on) return <div className="max-w-reading space-y-4">{told}{!busy && <p>{unnamed(`I can look up what ${company} pays for this job in that place,`)} and tell you one number to say on the first call. It takes about a minute.</p>}{wrong}{again}</div>;
+  const told = said && <Note title={unnamed(`You told ${company} ${figure ?? said}.`)}>I use that figure for them, and never a lower one.</Note>;
+  if (!talk.on) return <div className="max-w-reading space-y-4">{told}{!busy && <p>{unnamed(`I can look up what ${company} pays for this job,`)} and give you one number for the first call.</p>}{wrong}{again}</div>;
   const { say, currency, fixed, total, figures, links, must_tell: law, warn, too_far: tooFar, post } = talk;
   const others = links.filter(({ site }) => !figures.some((figure) => figure.site === site));
   return (
@@ -69,15 +69,15 @@ export function PayPart({ n, company, talk, named }: { n: string; company: strin
           {total && <div><dt className="text-xs text-quiet">{figures.some(({ covers }) => covers === "total") ? "Everything together, a year" : "A year, and they do not say what it covers"}</dt><dd className="font-medium tabular-nums">{sayMoney(total.low, currency!, total.high)}</dd></div>}
         </dl>
       )}
-      {nowLine && <div><h3 className="font-semibold">If they ask what you earn now</h3><p className="mt-1">&ldquo;{nowLine}&rdquo;</p><Copy text={nowLine} what="what to say about what you earn now" /><p className="mt-3">If you earn well for this kind of work, saying it can raise the offer, and can also cost you the talk. That is yours to decide, and I never write it.</p></div>}
+      {nowLine && <div><h3 className="font-semibold">If they ask what you earn now</h3><p className="mt-1">&ldquo;{nowLine}&rdquo;</p><Copy text={nowLine} what="what to say about what you earn now" /><p className="mt-3">If you earn well for this kind of work, saying so can raise the offer or cost you the talk. I never write it.</p></div>}
       {law && <p>{law.says} That is the {law.law}, so you can ask them for the range. <Site href={law.url}>Read the rule</Site></p>}
       {figures.length > 0 && (
-        <details className="border-y border-line" open={talk.sure !== "post"}>
+        <details className="fold" open={talk.sure !== "post"}>
           <summary className="py-3 font-semibold">Where this comes from</summary>
-          <ul role="list" className="rows pb-3 text-sm">{figures.map((figure) => <Found key={figure.url + figure.what} figure={figure} />)}</ul>
+          <ul role="list" className="rows text-sm">{figures.map((figure) => <Found key={figure.url + figure.what} figure={figure} />)}</ul>
         </details>
       )}
-      {others.length > 0 && <p className="text-sm text-quiet">These have numbers too, but do not show them to me, so I left them out: {others.map(({ site, url }, i) => <span key={url}>{i > 0 && ", "}<Site href={url}>{site}</Site></span>)}.</p>}
+      {others.length > 0 && <p className="text-sm text-quiet">These have numbers I cannot see: {others.map(({ site, url }, i) => <span key={url}>{i > 0 && ", "}<Site href={url}>{site}</Site></span>)}.</p>}
       <div className="flex flex-wrap items-center gap-4">{again}<p className="text-sm text-quiet">I looked {onDay(talk.on)}, for {talk.place}.</p></div>
     </div>
   );

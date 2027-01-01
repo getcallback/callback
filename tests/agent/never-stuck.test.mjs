@@ -290,7 +290,7 @@ test('a job that Today put first and that my study then lowered is said, with th
   const { next } = todayNow({ applications: [], jobs: all().filter(({ company }) => company === 'Mosslight') }, root, { visit: true });
   assert.equal(next.title, 'Mosslight looks right for you.');
   const [shown, asks] = await study('Mosslight');
-  assert.match(shown.why ?? 'nothing said', /^Your CV shows no Rust\. I gave this 4\.0 when I had read only the post, and I give it [23]\.\d after I studied it\.$/);
+  assert.match(shown.why ?? 'nothing said', /^Your CV shows no Rust\. I gave this 4\.0 from the post alone, and [23]\.\d after I studied it\.$/);
   assert.deepEqual([shown.stopped, asks], [true, true]);
   const [other, later] = await study('Hollis Voice');
   assert.deepEqual([other.stopped, other.why, later], [true, undefined, false], 'one they have not seen on Today is no news');

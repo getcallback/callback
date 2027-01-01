@@ -6,7 +6,7 @@ import { useRouter } from "@/lib/use-router";
 import { Copy, Doubts } from "@/components/applications/words";
 import { DeleteButton } from "@/components/interviews/delete-button";
 import { askAgent, useNewer, useWork } from "@/components/job-list/use-work";
-import { SwitchAccount } from "@/components/settings/claude";
+import { BackToClaude } from "@/components/settings/claude";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
@@ -39,12 +39,12 @@ export function PeopleWhoKnowYou({ circle: { at, first, people } }: { circle: Ci
   return (
     <section aria-labelledby="seen-your-work" className="max-w-reading">
       <h3 id="seen-your-work" className="font-semibold">People who have seen your work</h3>
-      <p className="mt-1">Name a few people you have worked or studied with. People you knew only a little count too, and often hear of other jobs. I write one short note at a time, and you send it yourself. You need no job in mind.</p>
-      {!people.length && <p className="mt-2 text-sm text-quiet">Ashby, whose software many companies hire with, counted 38 million applications from 2021 to 2024. Of the people somebody referred, 40% got an interview. Of those who applied by themselves, 3%. Part of that may be that people refer those who fit. <a href={COUNTED} target="_blank" rel="noreferrer" className="link">See how they counted</a></p>}
-      {people.length > 0 && <ul role="list" className="rows mt-3">{people.map((person) => <Row key={person.name} person={person} work={notes.find((item) => item.subject === person.name)} wait={waits && waits !== person.name ? waits : null} />)}</ul>}
+      <p className="mt-1">Name people you have worked or studied with, even if you knew them only a little. I write each a short note, and you send it.</p>
+      {!people.length && <p className="mt-2 text-sm text-quiet">In 38 million applications from 2021 to 2024, 40% of the people somebody referred got an interview, and 3% of those who applied by themselves. <a href={COUNTED} target="_blank" rel="noreferrer" className="link">See how Ashby counted</a></p>}
+      {people.length > 0 && <ul role="list" className="rows">{people.map((person) => <Row key={person.name} person={person} work={notes.find((item) => item.subject === person.name)} wait={waits && waits !== person.name ? waits : null} />)}</ul>}
       {waits && people.some(({ name, draft }) => !draft && name !== waits) && <p className="mt-3 text-sm text-quiet">When your note to {firstOf(waits)} is out, you can write to the next one.</p>}
       {adding || !people.length ? <About key={people.length} focus={adding} onClose={people.length ? close : undefined} onSaved={() => setAdding(true)} /> : <Button ref={add} variant="secondary" className="mt-4" onClick={() => setAdding(true)}>Add someone</Button>}
-      <p className="mt-4 text-sm text-quiet">This list and what they answer stay on this computer. Claude reads them to write for you, and I never write to anyone myself.</p>
+      <p className="mt-4 text-sm text-quiet">This list and their answers stay on this computer. Claude reads them to write for you, and I never write to anyone.</p>
     </section>
   );
 }
@@ -73,7 +73,7 @@ function About({ person, again = false, focus = false, onClose, onSaved, childre
         <Field label="Their name"><Input autoFocus={focus} required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" /></Field>
         <Field label="Where they work now, if you know"><Input maxLength={100} value={company} onChange={(e) => setCompany(e.target.value)} autoComplete="off" /></Field>
       </div>
-      <Field label="How do you know each other?" hint={person?.through ? "Leave it empty if you have never met." : "The note starts from this, so say what you did together."}><Input required={!person?.through} maxLength={300} value={how} onChange={(e) => setHow(e.target.value)} placeholder="We built the search page together" /></Field>
+      <Field label="How do you know each other?" hint={person?.through ? "Leave it empty if you have never met." : "Say what you did together."}><Input required={!person?.through} maxLength={300} value={how} onChange={(e) => setHow(e.target.value)} placeholder="We built the search page together" /></Field>
       {problem && <Note kind="problem" title={problem} />}
       <div className="flex flex-wrap items-center gap-2"><Button type="submit" variant="secondary">{!person ? "Add them" : again ? "Save and write it again" : "Save"}</Button>{cancel && <Button variant="ghost" onClick={cancel}>{person ? "Cancel" : "Close"}</Button>}{children}</div>
     </form>
@@ -132,7 +132,7 @@ function Row({ person, work, wait }: { person: Friend; work?: Work; wait: string
         </About>
       )}
       {open === "said" && !busy && <WhatTheySaid name={name} said={said} onChange={setSaid} onSend={() => write({ said })} onClose={close} />}
-      {failed && !busy && <Note className="mt-3" kind="problem" title={failed} action={work?.status === "waiting" && <SwitchAccount />} />}
+      {failed && !busy && <Note className="mt-3" kind="problem" title={failed} action={work?.status === "waiting" && <BackToClaude />} />}
       {draft && !busy && open !== "about" && <LedTo draft={draft} />}
       {draft && !busy && !open && (draft.sent ? (
         <>

@@ -9,7 +9,6 @@ import { daysFrom, plus } from './timeline.mjs';
 
 /** The days before a weak spot comes back: after it went badly, then after each time in a row it went well. After the last of them it is over. */
 const WAITS = [3, 7, 14];
-export const RULE = `What went badly comes back after ${WAITS[0]} days, later each time it goes well, and not at all after ${WAITS.length} good times.`;
 /** A round they practised this many days ago or less is no exercise for today. */
 const FRESH_FOR = 7;
 /** The jobs they applied to last are the likeliest to call. */

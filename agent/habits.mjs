@@ -201,7 +201,7 @@ export function waysOf(text) {
   const all = body.join('\n');
   const said = sentences(all.replace(/[。！？]/g, '$&\n'));
   const long = said.map(wordsIn).filter(Boolean);
-  if (long.length < 3 || wordsIn(all) < ENOUGH) throw new Error(`That is too little to learn from. Paste at least ${ENOUGH} words that you wrote yourself, in a few sentences.`);
+  if (long.length < 3 || wordsIn(all) < ENOUGH) throw new Error(`Paste at least ${ENOUGH} words of your own, in a few sentences.`);
   const openers = OPENERS.map((word) => [word, said.filter((sentence) => startsWith(sentence, [word])).length]).filter(([, times]) => times);
   const liked = LIKED.map((word) => [word, count(all, word)]).filter(([, times]) => times > 1).sort((a, b) => b[1] - a[1]).slice(0, 5);
   const each = Math.round(long.length / body.length);

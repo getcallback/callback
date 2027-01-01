@@ -72,7 +72,7 @@ function Row({ question, asked, title, detail }: { question: Question; asked?: s
 /** What I learned from what they do, what they told me, and what I stopped asking. Nothing I go by is kept from them. */
 export const ToldMe = ({ learned, answers, unanswered }: Told) => (
   <div className="space-y-6">
-    <p className="text-sm text-quiet">I ask each of these once, and go by your answer until you change it.</p>
+    <p className="text-sm text-quiet">I go by your answers until you change them.</p>
     {learned.length > 0 && (
       <div>
         <h3 className="text-sm font-semibold">Learned from what you do</h3>
@@ -87,7 +87,7 @@ export const ToldMe = ({ learned, answers, unanswered }: Told) => (
     )}
     {unanswered.length > 0 && (
       <div>
-        <h3 className="text-sm font-semibold">Not answered, so I continued without it</h3>
+        <h3 className="text-sm font-semibold">Not answered</h3>
         <ul role="list" className="rows">{unanswered.map((q) => <Row key={q.id} question={q} title={q.kind === "unsaid" ? q.quote! : q.what} detail={q.otherwise} />)}</ul>
       </div>
     )}

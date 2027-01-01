@@ -70,7 +70,7 @@ const FROM_POST = {
 /** What there is to say on a part, without what the reasons above it say already. */
 const saysOf = (part, job, about) => {
   const { fit, fit_why: studied, top_reason, top_worry } = job.read;
-  if (part === 'company' && fit.company === null) return `${studied?.company ?? 'The post does not show what it is like.'} Check what it makes, who pays for it, and what people who work there say.`;
+  if (part === 'company' && fit.company === null) return studied?.company ?? 'The post does not show what it is like.';
   const lines = studied?.[part] ? [studied[part]] : FROM_POST[part]?.(job, about) ?? [];
   return lines.filter((line) => line && ![job.why_here, top_reason, top_worry].some((above) => saidIn(line, above))).join(' ') || null;
 };
@@ -136,7 +136,7 @@ export function scoreChange(last, study, { studied = false } = {}) {
     : lower && study.ends && !last.ends ? endsWords(study)
     : lower ? moved(-1)?.says ?? null : rose(moved(1), study);
   const [then, now] = [last.score.toFixed(1), study.score.toFixed(1)];
-  return { why, words: studied ? `I gave this ${then} the last time I studied it, and I give it ${now} now.` : `I gave this ${then} when I had read only the post, and I give it ${now} after I studied it.` };
+  return { why, words: studied ? `I gave this ${then} the last time I studied it, and ${now} now.` : `I gave this ${then} from the post alone, and ${now} after I studied it.` };
 }
 
 export function fitWords(score) {

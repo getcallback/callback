@@ -11,7 +11,7 @@ export default function GlobalError() {
         <main className="mx-auto max-w-reading px-5 py-24">
           <title>Callback did not load</title>
           <h1 className="text-2xl font-semibold">Callback did not load</h1>
-          <p className="mt-1 text-quiet">Your files are safe. Load this page again. If it stays like this, restart your computer and open Callback once more.</p>
+          <p className="mt-1 text-quiet">Your files are safe. Load this page again. If that does not help, restart your computer.</p>
           <ReportHere />
         </main>
       </body>

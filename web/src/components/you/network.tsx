@@ -38,21 +38,21 @@ export function PeopleWhoCanHelp({ network }: { network: Network | null }) {
   if (!network) {
     return (
       <div className="max-w-reading" onDragOver={(event) => { event.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(event) => { event.preventDefault(); setOver(false); void give(event.dataTransfer.files[0]); }}>
-        <p>I tell you when somebody you know works where there is a job for you. On LinkedIn, <a href={EXPORT} target="_blank" rel="noreferrer" className="link">ask for a copy of your connections</a>: select Connections, then Request archive. They email you a file. Drop it here.</p>
+        <p>See who you know where there is a job for you. <a href={EXPORT} target="_blank" rel="noreferrer" className="link">Ask LinkedIn for your connections</a>: select Connections, then Request archive. They email you a file.</p>
         <div className={cn("mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 press rounded-2xl border border-dashed px-5 py-4", over ? "border-accent bg-wash" : "border-edge/60 hover:bg-soft")}>
-          <p>{busy ? "Reading it" : "Drop the file here, just as it came."}</p>
+          <p>{busy ? "Reading it" : "Drop the file here."}</p>
           {input}
           <Button variant="secondary" disabled={busy} onClick={() => picker.current?.click()}>Choose a file</Button>
         </div>
         {problem && <Note kind="problem" title={problem} className="mt-4" />}
-        <p className="mt-3 text-sm text-quiet">I keep names, companies, job titles and profile links on this computer, and leave the email addresses out. For a message to one of them, Claude reads that name, title and company. You send it yourself.</p>
+        <p className="mt-3 text-sm text-quiet">I keep names, companies, job titles and profile links on this computer, and no email addresses. To write to one of them, Claude reads that name, title and company. You send it.</p>
       </div>
     );
   }
   const { companies, total, at, more } = network;
   return (
     <div className="max-w-reading">
-      <p>{companies.length ? `You know someone at ${companies.length} ${companies.length === 1 ? "company that has" : "companies that have"} a job for you.` : "None of your connections work at a company that has a job for you right now. I check again whenever I find new jobs."}</p>
+      <p>{companies.length ? `You know someone at ${companies.length} ${companies.length === 1 ? "company that has" : "companies that have"} a job for you.` : "None of your connections work where there is a job for you right now."}</p>
       {companies.length > 0 && (
         <ul role="list" className="-mx-3 mt-1">
           {(all ? companies : companies.slice(0, SHOWN)).map(({ name, people }) => (

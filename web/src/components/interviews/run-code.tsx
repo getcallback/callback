@@ -14,7 +14,7 @@ import { send } from "./use-session";
 const Mono = ({ children }: { children: React.ReactNode }) => <code className="break-words">{children}</code>;
 
 function Outcome({ test }: { test: Ran }) {
-  if (test.skipped) return <>I did not run this one, because the ones before it took too much time or memory.</>;
+  if (test.skipped) return <>Not run: the ones before it took too much time or memory.</>;
   if (test.ok) return <>Gives <Mono>{test.got}</Mono>, as it should.</>;
   const should = test.should !== undefined && <>{test.mixed && " These are the same values, in another order."} It should give <Mono>{test.should}</Mono>.</>;
   if (test.stopped) return <><span className="font-semibold text-problem">Still running after {test.stopped} seconds</span>, so I stopped it.{should}</>;
@@ -58,7 +58,7 @@ export function RunCode({ id, code, runs }: { id: string; code: Code; runs: stri
   });
   const off = running || !code.text.trim();
   const keys = useCommand(code.language === runs && !off && { id: "run", title: "Run the examples", key: "shift+mod+enter", run: () => run() });
-  if (code.language !== runs) return <p className="mt-3 text-sm text-quiet">I can run this problem in {runs}. In {code.language} I follow your code by hand.</p>;
+  if (code.language !== runs) return <p className="mt-3 text-sm text-quiet">I run this only in {runs}. In {code.language} I follow it by hand.</p>;
   async function run() {
     setRunning(true);
     say("Running");

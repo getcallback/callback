@@ -94,15 +94,18 @@ async function film() {
   let [count, at] = [0, { x: width / 2, y: height * 0.6 }];
   const frame = async () => writeFileSync(path.join(frames, `${String(count++).padStart(4, '0')}.png`), await page.screenshot());
   const hold = async (seconds) => { for (let i = 0; i < seconds * 10; i++) { await frame(); await page.waitForTimeout(60); } };
+  const glide = async (to) => {
+    for (let i = 1; i <= 6; i++) { await page.mouse.move(at.x + ((to.x - at.x) * i) / 6, at.y + ((to.y - at.y) * i) / 6); await frame(); }
+    at = to;
+  };
   const press = async (name) => {
     const target = page.getByRole('link', { name }).first();
     const box = await target.boundingBox();
     const to = { x: box.x + Math.min(box.width / 2, 160), y: box.y + box.height / 2 };
-    for (let i = 1; i <= 6; i++) { await page.mouse.move(at.x + ((to.x - at.x) * i) / 6, at.y + ((to.y - at.y) * i) / 6); await frame(); }
-    at = to;
+    await glide(to);
     await target.click();
   };
-  const down = async (pixels) => { for (let i = 0; i < pixels / 30; i++) { await page.mouse.wheel(0, 30); await frame(); } };
+  const down = async (pixels) => { await glide({ x: width * 0.72, y: height * 0.6 }); for (let i = 0; i < pixels / 30; i++) { await page.mouse.wheel(0, 30); await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))); await frame(); } }; // a picture taken while the page still moves has a strip at its top
   const chapter = async (url, run) => {
     const end = count + CHAPTER * 10;
     await open(page, url);

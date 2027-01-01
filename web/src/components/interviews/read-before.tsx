@@ -27,7 +27,7 @@ export function ReadBefore({ plan, target: { questions, gaps }, pay, asks }: { p
         </Under>}
         {(plan || more > 0) && <Under title="They will likely ask">
           {plan ? <ul role="list" className="rows">{plan.likely.map((q) => <Asked key={q.question} ask={q.question}>&ldquo;<WithGaps text={q.open_with} />&rdquo;</Asked>)}</ul> : <Likely questions={questions} gaps={gaps} why />}
-          {plan && more > 0 && <FoldRow title={`${more} more they may ask, and what answers ${more === 1 ? "it" : "them"}`}><Likely questions={questions} gaps={gaps} why /></FoldRow>}
+          {plan && more > 0 && <FoldRow title={`${more} more they may ask`}><Likely questions={questions} gaps={gaps} why /></FoldRow>}
         </Under>}
         <Under title="Ask them"><ul role="list" className="rows">{(plan?.ask_them ?? asks).map((q) => <li key={q}><p className="letters">{q}</p></li>)}</ul></Under>
         {pay && <Under title="Pay, if it comes up">
@@ -36,7 +36,6 @@ export function ReadBefore({ plan, target: { questions, gaps }, pay, asks }: { p
             <Asked ask="When they ask what you earn now">&ldquo;{pay.now}&rdquo;</Asked>
           </ul>
         </Under>}
-        <p className="text-sm text-quiet">A fast heartbeat before you start is your body getting ready. You do not have to calm down first.</p>
       </div>
     </section>
   );

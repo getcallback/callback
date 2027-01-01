@@ -13,8 +13,8 @@ import { readUser } from "@/lib/you/server";
 
 /** What they told me about themselves, and other words for it. Pay that no employer sees has no value here either: somebody may look over their shoulder. */
 const FACTS = [
-  ["goal", "Pay to ask for", "want", "salary ctc expected compensation money"], ["floor", "Lowest you would take", "want", "minimum salary ctc least"], ["notice", "When you can start", "want", "notice period joining date"],
-  ["roles", "Job titles", "want", "roles wanted"], ["places", "Where you will work", "want", "location remote city office"], ["rules", "Your limits", "want", "rules dealbreakers"], ["years", "Your experience", "want", "years"], ["strengths", "What you do best", "want", "strengths"],
+  ["goal", "Pay to ask for", "want", "salary ctc expected compensation money"], ["floor", "Lowest pay", "want", "minimum salary ctc least"], ["notice", "When you can start", "want", "notice period joining date"],
+  ["roles", "Job titles", "want", "roles wanted"], ["places", "Where you will work", "want", "location remote city office"], ["rules", "Limits", "want", "rules dealbreakers"], ["years", "Experience", "want", "years"], ["strengths", "What you do best", "want", "strengths"],
   ["name", "Name", "details", ""], ["email", "Email", "details", "address mail"], ["phone", "Phone", "details", "number mobile"], ["location", "You live in", "details", "home city address"], ["linkedin", "LinkedIn", "details", "profile"], ["github", "GitHub", "details", "profile"], ["portfolio", "Website", "details", "portfolio site"],
 ] as const;
 const PRIVATE = ["floor"];

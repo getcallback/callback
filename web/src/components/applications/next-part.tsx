@@ -130,7 +130,7 @@ function Coming({ application, kit, draft, people, practice, planned, main }: { 
   const tell = <Link href={`/interviews?open=real&job=${n}`} className={buttonVariants({ variant: now ? "secondary" : "ghost" })}>Tell me how it went</Link>;
   const practise = <Link href={href} aria-keyshortcuts={keys} className={buttonVariants({ variant: green ? "primary" : "secondary" })}>{words}</Link>;
   return (
-    <Band title={day ? `You meet ${company} ${onDay(day)}${call?.at ? ` at ${atWords(call.at, call.there)}` : ""}.` : `You have an interview with ${company}.`} why={application.signed_with ? application.checking ? `${application.signed_with} still checks your background, so going keeps this one open.` : `${chosen({ company: application.signed_with, keeps: application.staying })}. If you do not go, tell them soon, so the time is free for someone else.` : day ? undefined : "Give me the day and I will remind you, and tell you when to thank them."}>
+    <Band title={day ? `You meet ${company} ${onDay(day)}${call?.at ? ` at ${atWords(call.at, call.there)}` : ""}.` : `You have an interview with ${company}.`} why={application.signed_with ? application.checking ? `${application.signed_with} still checks your background, so going keeps this one open.` : `${chosen({ company: application.signed_with, keeps: application.staying })}. If you do not go, tell them soon.` : day ? undefined : "Give me the day, and I remind you."}>
       {/* The reply that waits above says it already. */}
       {clash && !(application.owes && application.drafted) && <Overlap clash={clash} />}
       {invited && <Write n={n} company={company} purpose="reply" people={people} received={invited} main={false} />}
@@ -163,7 +163,7 @@ function Refused({ n, company, saving, onClose }: { n: string; company: string; 
     if (!wrong) router.refresh();
   };
   return (
-    <Band title={`You will not do the test from ${company}.`} why="The application stays open. They may still be waiting for the test, so tell them in a line or two. If you no longer want this job, close it.">
+    <Band title={`You will not do the test from ${company}.`} why="The application stays open. They may still wait for the test, so tell them.">
       {problem && <Note kind="problem" title={problem} />}
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="secondary" disabled={saving} onClick={onClose}>Close this application</Button>
@@ -207,7 +207,7 @@ export function NextPart({ application, kit, people, practice, planned, saving, 
   const went = !coming && day && day <= today() ? day : application.met?.on;
   const named = status === "Interview" && !coming && <NextDay n={n} />;
   // Before the note to them, because what they promised goes into it. And after it, because the day they promised to write by is only asked there.
-  const goOver = went && status !== "Offer" && now?.purpose !== "withdraw" && kit?.review?.on !== went && (kit?.interview?.told === went ? <p className="text-sm"><Link href="/interviews?view=past" className="link">You told me how it went.</Link> I go through it first{now?.purpose === "thank_you" && ", and then I write this note with what is worth saying"}.</p> : <p className="text-sm"><Link href={`/interviews?open=real&job=${n}`} className="link">Tell me how it went</Link> while you still remember it.{now?.purpose === "thank_you" && " What you promised them then goes into this note."}</p>);
+  const goOver = went && status !== "Offer" && now?.purpose !== "withdraw" && kit?.review?.on !== went && (kit?.interview?.told === went ? <p className="text-sm"><Link href="/interviews?view=past" className="link">You told me how it went.</Link> I go through it first{now?.purpose === "thank_you" && ", and then I write this note with what is worth saying"}.</p> : <p className="text-sm"><Link href={`/interviews?open=real&job=${n}`} className="link">Tell me how it went</Link>{now?.purpose === "thank_you" && ", and what you promised them goes into this note"}.</p>);
   const absent = !coming && application.may_be_no_show && <div className="-ml-4"><NoShow n={n} /></div>;
   const note = now && (
     <Band title={status === "Hired" ? `Tell ${company} that you will not start there.` : WRITE[now.purpose](company)} why={now.why}>
@@ -241,7 +241,7 @@ export function NextPart({ application, kit, people, practice, planned, saving, 
       {thanks && !application.test!.soon && note}
       {kit && test ? <TestPart application={application} kit={kit} test={test} main={!first && !later && !(thanks && !application.test!.soon)} beside={(!first && ask && <>{ask}{comes}</>) || (!later && comes) || (thanks && application.test!.soon && note)} />
         : coming ? comes
-        : pasteAt(application, kit, today()) === "top" ? <Band title={application.test ? `${company} sent you a test.` : `${company} wrote back.`} why={application.test ? "Paste what they sent. I find the deadline and plan it with you." : "Paste it here. I tell you what it means and write your reply."}><PasteReply n={n} company={company} main />{application.test && <NoTest n={n} />}</Band>
+        : pasteAt(application, kit, today()) === "top" ? <Band title={application.test ? `${company} sent you a test.` : `${company} wrote back.`} why={application.test ? "Paste what they sent. I find the deadline and plan it with you." : "Paste it, and I write your reply."}><PasteReply n={n} company={company} main />{application.test && <NoTest n={n} />}</Band>
         : answer ? null
         : note ? note
         : refused ? <Refused n={n} company={company} saving={saving} onClose={onClose} />

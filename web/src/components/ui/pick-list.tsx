@@ -265,7 +265,7 @@ export function PickList<Row extends { id: string; name?: string; company?: stri
     rowIn(list.current!, stop)?.focus();
   };
 
-  if (alone) return <div className="page-edge page-top pb-24"><div className="max-w-page">{head}{empty}{foot}</div></div>;
+  if (alone) return <div className="page-edge page-top pb-24"><div className="mx-auto max-w-page">{head}{empty}{foot}</div></div>;
   return (
     <div className={TWO_PANES}>
       <div className={cn("@container flex min-h-0 flex-col @two/page:border-r @two/page:border-line", open ? "@max-two/page:hidden" : turns && "@max-two/page:comes-back")}>

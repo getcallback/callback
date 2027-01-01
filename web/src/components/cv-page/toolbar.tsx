@@ -153,7 +153,7 @@ export function Toolbar({ now, canUndo, canRedo, canBullet, hasSummary, canUp, c
             {PARTS.filter(([part]) => (part !== "bullet" || canBullet) && (part !== "summary" || !hasSummary)).map(([part, name]) => (
               <li key={part}><button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => { close(); onAdd(part); }} className={item}>{name}</button></li>
             ))}
-            <li className="mt-1 border-t border-line pt-1"><Link href="/you/work" className={cn(item, "block")}>Job, school or certificate<span className="block text-xs text-quiet">I ask what is true of it first</span></Link></li>
+            <li className="mt-1 border-t border-line pt-1"><Link href="/you/work" className={item}>Job, school or certificate</Link></li>
             <li><Link href="/you#details" className={item}>Phone, email or a website</Link></li>
             {off.length > 0 && <li className="mt-1 border-t border-line px-3 pb-1 pt-3 text-xs text-quiet">In Your work and not on this page</li>}
             {off.map((one) => (

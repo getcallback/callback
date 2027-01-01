@@ -99,13 +99,13 @@ test('one press makes that change alone, and then says what else stands in the w
 test('undo takes back its own change and no other', async (t) => {
   const { root, portals } = folder(t);
   const [one, two] = [await fixMissed({ ...JOB, title: 'Payments Specialist' }, 'title', root), await fixMissed({ ...JOB, listed_in: 'Leeds', city: 'Leeds' }, 'place', root)];
-  await assert.rejects(undoFix(one.id, root), /You changed something else in your search after this/);
+  await assert.rejects(undoFix(one.id, root), /You changed something else after this/);
   assert.deepEqual(portals().location_filter.allow, ['Pune', 'Bengaluru', 'Leeds']);
   await undoFix(two.id, root);
   assert.deepEqual([portals().location_filter.allow, portals().title_filter.positive.at(-1)], [['Pune', 'Bengaluru'], 'Payments Specialist']);
   await assert.rejects(undoFix(two.id, root), /has changed since, so I left it/, 'and nothing they changed meanwhile is lost');
   const again = await import('../../agent/missed.mjs?again'); // as after a restart
-  await assert.rejects(again.undoFix(two.id, root), /I was started again since/);
+  await assert.rejects(again.undoFix(two.id, root), /I can no longer take this back/);
 });
 
 test('a title that other trades use too brings the words to skip, and both go together', async (t) => {
@@ -134,5 +134,5 @@ test('a change that I could not make is not said to be made', async (t) => {
   assert.match((await fixMissed(old, 'age', root)).done, /60 days back/);
   assert.equal(portals().max_posting_age_days, 60);
   kept('? max_posting_age_days\n: 45');
-  await assert.rejects(fixMissed(old, 'age', root), /I could not make that change/);
+  await assert.rejects(fixMissed(old, 'age', root), /That did not change your search/);
 });

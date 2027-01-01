@@ -130,7 +130,7 @@ test('the website in a browser', { skip }, async (t) => {
     assert.equal(await list.locator('li:not(.gone)', { hasText: 'Remote' }).count(), 0);
     await page.keyboard.press('Tab');
     await page.keyboard.press('End');
-    assert.equal(await count.textContent(), 'None of them is worth a closer look. Ask for a little less, and I look again.');
+    assert.equal(await count.textContent(), 'None of them is worth a closer look.');
     await page.keyboard.press('Home');
     assert.match(await count.textContent(), /^3 of 24/);
     assert.equal(await page.getByRole('slider', { name: 'The least you would take' }).getAttribute('aria-valuetext'), '£30,000');
@@ -185,7 +185,7 @@ test('the website in a browser', { skip }, async (t) => {
     assert.equal(await page.evaluate(() => document.activeElement.id), 'line', 'the keyboard is not lost on a button that is gone');
     await field.fill('Read <b>7,000</b> pages');
     assert.equal(await page.locator('.behind mark').textContent(), '7,000', 'what somebody writes is shown as they wrote it');
-    await page.getByRole('button', { name: 'Tell the truth' }).click();
+    await page.getByRole('button', { name: 'Say 14% to 3%' }).click();
     assert.deepEqual([await verdict.locator('b').textContent(), await yes.isVisible(), await height()], ['It stays.', false, before[1]]);
     await page.getByRole('button', { name: 'Say 90%' }).click();
     assert.deepEqual([await verdict.innerText(), await height()], before);

@@ -5,7 +5,7 @@ import { PutRight, reasonNow, takeBack } from "@/components/corrections/wrong";
 import { useAhead } from "@/components/apply/use-apply";
 import { LOOK } from "@/components/job-list/look-line";
 import { askAgent, useLooking } from "@/components/job-list/use-work";
-import { SwitchAccount } from "@/components/settings/claude";
+import { BackToClaude } from "@/components/settings/claude";
 import { ReportHere } from "@/components/settings/report";
 import { Questions } from "@/components/today/questions";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -35,8 +35,8 @@ function stepsOf(look: Look) {
   const { stage, found, chosen, read, good, preparing, stopped } = look;
   const past = (name: string) => ORDER.indexOf(stage ?? "search") > ORDER.indexOf(name);
   const worth = good && `${some(good, "looks", "look")} worth your time`;
-  const steps: { words: React.ReactNode; done: boolean }[] = [{ words: past("search") ? `Found ${some(found, "job", "jobs")} by title and place` : "Going through employers’ own job boards", done: past("search") }];
-  if (past("search")) steps.push({ words: past("read") ? `Read ${some(read, "post", "posts")}${good || past("again") ? "" : ": none fits you well yet"}` : stage === "choose" ? "Choosing the best of them to read" : `Reading the best ${chosen}`, done: past("read") });
+  const steps: { words: React.ReactNode; done: boolean }[] = [{ words: past("search") ? `Found ${some(found, "job", "jobs")} that may fit` : "Going through employers’ own job boards", done: past("search") }];
+  if (past("search")) steps.push({ words: past("read") ? `Read ${some(read, "post", "posts")}${good || past("again") ? "" : ": none fits you well yet"}` : stage === "choose" ? "Choosing which to read" : `Reading the best ${chosen}`, done: past("read") });
   if (past("read")) steps.push({ words: past("again") ? `Checked the good ones against your limits and pay${good ? `: ${good === 1 ? "1 holds" : `${good} hold`} up` : ""}` : "Checking the good ones against your limits and pay", done: past("again") });
   if (past("again")) {
     const names = preparing.map(({ company }) => unnamed(` ${company}`).trim());
@@ -103,7 +103,7 @@ function Stopped({ stopped: { message, limit, final }, again, children }: { stop
     history.replaceState(history.state, "", location.pathname + location.search);
     if (!limit && !final) void retry();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  return <Note kind={limit ? "plain" : "problem"} title={problem ?? message} className="mt-6" action={limit ? <SwitchAccount /> : !final && <Button size="sm" onClick={retry}>Try again</Button>}>{children}</Note>;
+  return <Note kind={limit ? "plain" : "problem"} title={problem ?? message} className="mt-6" action={limit ? <BackToClaude /> : !final && <Button size="sm" onClick={retry}>Try again</Button>}>{children}</Note>;
 }
 
 function Working({ look, ask }: { look: Look; /** When their last job ended, while their CV says that it goes on. */ ask: React.ReactNode }) {
@@ -111,9 +111,9 @@ function Working({ look, ask }: { look: Look; /** When their last job ended, whi
   return (
     <>
       <Title>{!stopped ? "I am getting your first application ready" : !stopped.limit ? "I had to stop" : stopped.message.includes("internet") ? "I am waiting for your connection" : "I am waiting for Claude"}</Title>
-      {stopped ? <Stopped stopped={stopped} again={["first", "first job", "Your first application"]}>{stopped.limit ? "What I found so far is saved. Leave the computer on, and it will be on Today." : kept("What I found so far", stopped)}</Stopped> : (
+      {stopped ? <Stopped stopped={stopped} again={["first", "first job", "Your first application"]}>{stopped.limit ? "Leave the computer on, and it will be on Today." : kept("What I found so far", stopped)}</Stopped> : (
         <>
-          <p className="mt-3 text-pretty text-quiet">This takes five to ten minutes, sometimes longer. You can close this page, but leave the computer on. It will be on Today.</p>
+          <p className="mt-3 text-pretty text-quiet">This takes five to ten minutes, sometimes longer. Leave the computer on, and it will be on Today.</p>
           {ask}
           <Mornings />
           <Quick />
@@ -135,7 +135,7 @@ function Working({ look, ask }: { look: Look; /** When their last job ended, whi
 
 /** `asked`: it is the job they came with. */
 function Job({ first, look, wider, ask, asked, act, onNo }: { first: First; look: Look; /** The button that looks in more places, when I can count what it brings. */ wider: React.ReactNode; ask: React.ReactNode; asked: boolean; act: Act; onNo: () => Promise<string | null> }) {
-  const { read, good: looked } = look;
+  const { read } = look;
   const looking = useLooking();
   const { id, form, next, wanted, ready, close, unfinished, n, company, title, place, pay, permit, why, worry, url, study, cv, letter, weak, doing, stopped, others } = first;
   const good = ready || unfinished;
@@ -162,7 +162,7 @@ function Job({ first, look, wider, ask, asked, act, onNo }: { first: First; look
     return (
       <>
         <Title>I found {some(others.count, "good job", "good jobs")} for you</Title>
-        {looking && <p className="mt-3 text-pretty text-quiet">I am still looking. When I am through, I get the best one ready for you.</p>}
+        {looking && <p className="mt-3 text-pretty text-quiet">I am still looking. Then I get the best one ready.</p>}
         <Link href="/jobs?view=best" className={buttonVariants({ className: "mt-6" })}>{others.count === 1 ? "See the job" : "See the jobs"}</Link>
       </>
     );
@@ -171,7 +171,7 @@ function Job({ first, look, wider, ask, asked, act, onNo }: { first: First; look
   if (!good) return (
     <>
       <Title>{next ? "No other good job yet" : "Nothing fits you well yet"}</Title>
-      <p className="mt-3 text-pretty text-quiet">{next ? `I read ${some(read, "post", "posts")}, and none of the others fits you well enough.` : read === 1 ? "I read 1 post, and it does not fit you well enough." : looked ? `I studied the best of the ${read} posts I read, and none fits you well enough.` : `I read ${read} posts and I would not send you to any of them.`} <NotRead look={look} />{looking && (next ? "I am looking further now, and what I find shows up in Jobs. " : FURTHER)}{read !== 1 && "This one came closest."}</p>
+      <p className="mt-3 text-pretty text-quiet">{read === 1 ? "I read 1 post." : `I read ${some(read, "post", "posts")}, and this one came closest.`} <NotRead look={look} />{looking && (next ? "I am still looking." : FURTHER)}</p>
       <div className="mt-6 flex items-start gap-4">
         <Tile name={company} className="size-11 rounded-xl text-lg" />
         <div className="min-w-0"><h2 className="text-pretty text-lg font-semibold"><Link href={here} className="link">{title}</Link></h2><p className="text-quiet">{company}</p></div>
@@ -184,7 +184,7 @@ function Job({ first, look, wider, ask, asked, act, onNo }: { first: First; look
   );
   return (
     <div className="moment">
-      <p className="text-pretty text-quiet">{done && !doing && !halted && (weak ? "Your first application is written, and it needs a little more from you. " : "Your first application is ready. ")}{asked ? "This is the job you asked for." : close ? `I read ${some(read, "post", "posts")}. None is a clear yes, and this one comes closest. I go on looking.` : `I read ${some(read, "post", "posts")}, and ${next ? "this one comes next" : wanted ? "you said that you want this one" : "I would start with this one"}.`}</p>
+      <p className="text-pretty text-quiet">{done && !doing && !halted && (weak ? "Your first application needs a little more from you. " : "Your first application is ready. ")}{asked ? "This is the job you asked for." : close ? `I read ${some(read, "post", "posts")}. None is a clear yes, and this one comes closest.` : `I read ${some(read, "post", "posts")}, and ${next ? "this one comes next" : wanted ? "you said that you want this one" : "I would start with this one"}.`}</p>
       <div className="mt-6 flex items-start gap-4">
         <Tile name={company} className="mt-1 size-11 rounded-xl text-lg @reading:size-14 @reading:rounded-2xl @reading:text-2xl" />
         <div className="min-w-0">
@@ -195,7 +195,7 @@ function Job({ first, look, wider, ask, asked, act, onNo }: { first: First; look
       {why && <section className="mt-6"><h2 className="text-sm font-semibold">Why it fits</h2><p className="mt-1 text-pretty text-xl font-medium @max-reading:text-lg">{why}</p></section>}
       {worry && <section className="mt-4"><h2 className="text-sm font-semibold text-careful">Why it may not fit</h2><p className="mt-1 text-pretty">{worry}</p></section>}
       <Facts className="mt-6 @sentence:grid-cols-names" facts={facts} />
-      {halted && <Stopped stopped={halted} again={["prepare", id, `${company}: application`]}>{halted.limit ? "What I have so far is saved. Leave the computer on, and it will be on Today." : kept("What I have so far", halted)}</Stopped>}
+      {halted && <Stopped stopped={halted} again={["prepare", id, `${company}: application`]}>{halted.limit ? "Leave the computer on, and it will be on Today." : kept("What I have so far", halted)}</Stopped>}
       {problem && <Note kind="problem" title={problem} className="mt-6" />}
       {ask}
       <div className="mt-6 flex flex-wrap gap-2">
@@ -224,13 +224,13 @@ function Papers({ first: { n, company, cv, letter, letter_unasked: unasked, answ
   const parts = [
     { done: Boolean(cv), words: cv ? <>{unnamed(`Your CV, written for ${company}.`)} {read("/cv")}</> : doing ? "Writing your CV for this job" : "Your CV for this job, not written yet" },
     { done: unasked === "none" ? null : letter, words: unasked === "none" ? "No letter, because their form has no place for one" : unasked ? <>A letter you can send by email, because their form has no place for one. {read("#letter")}</> : letter ? <>A letter. {read("#letter")}</> : doing ? "Writing a letter" : "A letter, not written yet" },
-    { done: letter && yours > 0 ? null : letter, words: answers ? <>{[answers > yours && `${some(answers - yours, "answer", "answers")} for the form`, yours > 0 && `${some(yours, "question", "questions")} only you can answer. I ask ${yours === 1 ? "it" : "them"} when you open the form`].filter(Boolean).join(", and ")}. {read("#answers", `${yours ? "Answer" : "Read"} ${(yours || answers) === 1 ? "it" : "them"}${yours ? " now" : ""}`)}</> : letter ? "No questions on the form that need an answer from me" : doing ? "Writing the answers for the form" : "The answers for the form, not written yet" },
+    { done: letter && yours > 0 ? null : letter, words: answers ? <>{[answers > yours && `${some(answers - yours, "answer", "answers")} for the form`, yours > 0 && `${some(yours, "question", "questions")} only you can answer`].filter(Boolean).join(", and ")}. {read("#answers", `${yours ? "Answer" : "Read"} ${(yours || answers) === 1 ? "it" : "them"}${yours ? " now" : ""}`)}</> : letter ? "No questions to answer on the form" : doing ? "Writing the answers for the form" : "The answers for the form, not written yet" },
   ];
   return (
     <section aria-labelledby="papers">
       <h2 id="papers" className="mt-10 text-lg font-semibold">{cv && letter ? "Everything you need to apply" : doing ? "What I am writing for it" : "What it still needs"}</h2>
       <Steps steps={parts} stopped={!doing} className="mt-3" />
-      {doing && <p className="mt-4 text-pretty text-sm text-quiet">{cv && letter ? "I am checking your CV once more, so it can still change." : "The rest comes in a few minutes, here and on Today."}</p>}
+      {doing && <p className="mt-4 text-pretty text-sm text-quiet">{cv && letter ? "I am checking your CV once more, so it can still change." : "The rest comes here and on Today."}</p>}
     </section>
   );
 }
@@ -253,7 +253,7 @@ function Wider({ wider, onTake }: { wider: NonNullable<Meeting["wider"]>; onTake
 }
 
 /** What happens by itself when the first search had nothing: the rule `first` in agent/follows.mjs. */
-const FURTHER = "I am looking further now. When a job fits, or comes close, I write your first application for it, and it will be on Today. ";
+const FURTHER = "I am still looking. When a job fits, or comes close, I write your application for it. ";
 
 /** The posts I could not open are no posts I said no to, and they can open those themselves. */
 const NotRead = ({ look: { unread } }: { look: Look }) => unread > 0 && <>I could not read <Link href="/jobs?view=unread" className="link">{some(unread, "post", "posts")}</Link> that looked right by title. </>;
@@ -262,8 +262,8 @@ function Nothing({ look, wider }: { look: Look; wider: React.ReactNode }) {
   const looking = useLooking();
   return (
     <>
-      <Title>I found nothing that fits yet</Title>
-      <p className="mt-3 text-pretty text-quiet">{look.found ? `I went through ${some(look.found, "job", "jobs")} and none fits what you told me.` : "None of the first job boards has a job for this."} {look.missed && "The biggest job board did not answer, so there may be more. I ask it again with every search. "}<NotRead look={look} />{looking && FURTHER}{wider ? <>You can also <Link href="/you#want" className="link">change what I look for</Link>.</> : "Add a place or a kind of work, and I find more."}</p>
+      <Title>Nothing fits you yet</Title>
+      <p className="mt-3 text-pretty text-quiet">{look.found ? `I went through ${some(look.found, "job", "jobs")}.` : "The first job boards have no job for this."} {look.missed && "The biggest job board did not answer. I ask it again with every search. "}<NotRead look={look} />{looking && FURTHER}{wider ? <Link href="/you#want" className="link">Change what I look for</Link> : "Add a place or a kind of work, and I find more."}</p>
       <div className="mt-6 flex flex-wrap items-center gap-2">{wider || <Link href="/you#want" className={buttonVariants()}>Change what I look for</Link>}</div>
     </>
   );

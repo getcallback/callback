@@ -34,7 +34,7 @@ const BY_HAND = "Added by hand after applying.";
 /** `study`: the long text from before a study had parts. */
 export function JobPart({ application, kit, people, post, study, pay }: { application: Application; kit: Kit | null; people: Person[]; post: string | null; study: string | null; pay: React.ReactNode }) {
   const evaluation = kit?.evaluation;
-  const saved = post && <details className="border-y border-line"><summary className="py-3 font-semibold">The post, as I saved it</summary><p className="whitespace-pre-line break-words pb-6 text-sm">{post.replace(/\*\*/g, "")}</p></details>;
+  const saved = post && <details className="fold"><summary className="py-3 font-semibold">The post, as I saved it</summary><p className="whitespace-pre-line break-words text-sm">{post.replace(/\*\*/g, "")}</p></details>;
   if (!evaluation && (kit?.job_id || study?.includes(BY_HAND))) {
     return <div className="max-w-reading space-y-6"><p>You applied to this one yourself, so I have only read the post. Before an interview, open <Link href={`/interviews?application=${application.n}`} className="link">Interviews</Link> and I will study them for you.</p>{saved}</div>;
   }
@@ -43,7 +43,7 @@ export function JobPart({ application, kit, people, post, study, pay }: { applic
       <div className="max-w-reading space-y-6">
         <p>{study ? "This study is from an earlier version of Callback." : "I have not studied this job."}{application.job_id && /^(ready|looked)$/.test(application.stage) && <> Press &ldquo;Get my application ready&rdquo; and I {study ? "study it again" : "do"}.</>}</p>
         <div>
-          {study && <details className="border-t border-line last:border-b"><summary className="py-3 font-semibold">The full study</summary><div className="pb-6 pt-1"><Prose>{study}</Prose></div></details>}
+          {study && <details className="fold"><summary className="py-3 font-semibold">The full study</summary><div className="pt-1"><Prose>{study}</Prose></div></details>}
           {saved}
         </div>
       </div>
@@ -82,9 +82,9 @@ export function JobPart({ application, kit, people, post, study, pay }: { applic
         {pay && <div className="mt-4">{pay}</div>}
       </div>
       <div>
-        <details className="border-t border-line">
+        <details className="fold">
           <summary className="py-3 font-semibold">The rest of what I found</summary>
-          <div className="space-y-10 pb-6 pt-1">
+          <div className="space-y-10 pt-1">
             {evaluation.gaps.length > 0 && (
               <div>
                 <h3 className="font-semibold">What they may ask you about</h3>
@@ -101,7 +101,7 @@ export function JobPart({ application, kit, people, post, study, pay }: { applic
             </div>
           </div>
         </details>
-        {pages.length > 0 && <details className="border-t border-line"><summary className="py-3 font-semibold">Where I found what I say about them</summary><ul role="list" className="pb-4 text-sm">{pages.map((href) => <li key={href}><a href={href} target="_blank" rel="noreferrer" className="link block truncate py-1 @max-reading:py-3">{href.replace(/^https?:\/\/(www\.)?/, "")}</a></li>)}</ul></details>}
+        {pages.length > 0 && <details className="fold"><summary className="py-3 font-semibold">Where I found what I say about them</summary><ul role="list" className="text-sm">{pages.map((href) => <li key={href}><a href={href} target="_blank" rel="noreferrer" className="link block wrap-anywhere py-1 @max-reading:py-3">{href.replace(/^https?:\/\/(www\.)?|\/?([?#].*)?$/g, "")}</a></li>)}</ul></details>}
         {saved}
       </div>
       {/[\p{L}\p{N}]/u.test(application.company) && <p className="flex flex-wrap gap-x-6 gap-y-2 text-sm font-semibold text-link">

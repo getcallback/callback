@@ -34,7 +34,7 @@ export function Written({ message, children }: { message: Message; children?: Re
 }
 
 /** What is left to do in Callback after they sent it somewhere else. */
-export const THEN = "When you have sent it, press “I sent it” here.";
+export const THEN = "Once it is sent, press “I sent it”.";
 
 /** The message that still waits to be sent. */
 export const unsent = (kit: Kit | null, { draft }: Application) => kit?.messages?.find((message) => message.at === draft) ?? null;
@@ -77,9 +77,9 @@ export function Send({ application, replies, message, people, main = true, name 
       <Doubts claims={message.doubts?.filter((doubt) => text.includes(typeof doubt === "string" ? doubt : doubt.claim))} />
       <NotSaved of={saved} />
       {problem && <Note className="mt-4" kind="problem" title={problem} />}
-      <p id={where} className="mt-4 text-sm text-quiet [overflow-wrap:anywhere]">{draft ? "It is in your Gmail drafts, under their email. Read it there and press Send." : !mail ? `Copy it and send it${message.to ? ` to ${message.to}` : ""} on ${message.channel}.` : email ? <>It goes to {email}{!message.to && email === last && ", who wrote to you last"}.</> : `I do not have ${message.to ? `the address of ${message.to}` : "their address"}, so you put it in yourself.${other ? ` ${unnamed(`${company} wrote to you from ${other}.`)}` : ""}`} {coming ? "I am putting it into your Gmail drafts." : draft ? "I see by myself when you sent it." : THEN}</p>
+      <p id={where} className="mt-4 text-sm text-quiet [overflow-wrap:anywhere]">{draft ? "It is in your Gmail drafts, under their email." : !mail ? `Copy it and send it${message.to ? ` to ${message.to}` : ""} on ${message.channel}.` : email ? <>It goes to {email}{!message.to && email === last && ", who wrote to you last"}.</> : `I do not have ${message.to ? `the address of ${message.to}` : "their address"}.${other ? ` ${unnamed(`${company} wrote to you from ${other}.`)}` : ""}`} {coming ? "I am putting it into your Gmail drafts." : draft ? "I notice when you send it." : THEN}</p>
       {message.cv && <p className="mt-4 text-sm font-medium">Attach your CV before you send it. <a href={`/api/applications/${n}/file?download`} className="link">Download it</a></p>}
-      {message.found && <p className="mt-4 text-sm text-quiet">I found {message.to} on the web, and the two of you have never been in touch. If you know somebody better, change the name before you send it.</p>}
+      {message.found && <p className="mt-4 text-sm text-quiet">I found {message.to} on the web. If you know somebody better, change the name.</p>}
       <div className="mt-4 flex flex-wrap items-center gap-2">
         {mail && <a href={mail} {...(gmail && { target: "_blank", rel: "noreferrer" })} aria-describedby={where} aria-keyshortcuts={keys} className={buttonVariants({ variant: main ? "primary" : "secondary" })}>{openIt}</a>}
         {!mail && <Copy text={text} what="the message" className={buttonVariants({ variant: main ? "primary" : "secondary" })} />}

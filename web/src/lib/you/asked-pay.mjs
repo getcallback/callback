@@ -63,8 +63,8 @@ export function aboutGoal(goal, guesses, country) {
   if (!pay || !guesses.length || pay.currency !== moneyOf(country)) return "";
   const [least, most] = [Math.min(...guesses), Math.max(...guesses)];
   const said = pay.low < least ? `I guessed ${payGuess(least, country)} or more, so you may be asking for too little.`
-    : pay.low > most * FAR_ABOVE ? `I guessed ${payGuess(least, country)} to ${payGuess(most, country)}, so many jobs may pay less than you ask for.` : "";
-  return said && `For your years and place ${said} Your number stays.`;
+    : pay.low > most * FAR_ABOVE ? `I guessed ${payGuess(least, country)} to ${payGuess(most, country)}, so many jobs may pay less.` : "";
+  return said && `For your years and place ${said}`;
 }
 
 export const LOWEST_WHY = "I skip jobs that pay less. I never tell an employer.";

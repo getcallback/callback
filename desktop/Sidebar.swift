@@ -3,6 +3,10 @@ import Cocoa
 /// What I am doing, or what is ready: a line for it, and where it leads. The page says it (web/src/components/window/window.tsx).
 struct Said: Equatable { let href: String?; let title: String?; let line: String }
 
+/// The sidebar at its large size, because the page beside it is read at 15: the height of a row, its words, and the room of a sign before them.
+private enum Large { static let row: CGFloat = 34, words: CGFloat = 15, sign: CGFloat = 22, gap: CGFloat = 8 }
+private func large(_ name: String) -> NSImage { let one = symbol(name); return one.withSymbolConfiguration(.init(pointSize: 16, weight: .regular)) ?? one }
+
 /// Arrows only move in it, and Return or the right arrow opens. Otherwise one walk through it would leave six steps in Back.
 private final class Table: NSTableView {
   var enter: () -> Void = {}
@@ -36,6 +40,7 @@ final class Sidebar: NSViewController, NSTableViewDataSource, NSTableViewDelegat
     table.addTableColumn(NSTableColumn(identifier: .init("place")))
     table.headerView = nil
     table.style = .sourceList
+    table.rowHeight = Large.row
     table.dataSource = self
     table.delegate = self
     table.target = self
@@ -51,7 +56,7 @@ final class Sidebar: NSViewController, NSTableViewDataSource, NSTableViewDelegat
     foot.orientation = .vertical
     foot.alignment = .leading
     foot.spacing = 10
-    foot.edgeInsets = NSEdgeInsets(top: 8, left: 16, bottom: 14, right: 12)
+    foot.edgeInsets = NSEdgeInsets(top: 8, left: 18, bottom: 16, right: 12)
     let whole = NSStackView(views: [scroll, foot])
     whole.orientation = .vertical
     whole.alignment = .leading
@@ -70,7 +75,7 @@ final class Sidebar: NSViewController, NSTableViewDataSource, NSTableViewDelegat
     let lines = next.enumerated().map { at, said -> NSView in
       if said.href == nil { // that Callback has stopped: it leads nowhere, and has to be read
         let words = NSTextField(wrappingLabelWithString: said.line)
-        words.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium)
+        words.font = .systemFont(ofSize: 12, weight: .medium)
         words.isSelectable = false
         return words
       }
@@ -79,10 +84,10 @@ final class Sidebar: NSViewController, NSTableViewDataSource, NSTableViewDelegat
       title.cell?.truncatesLastVisibleLine = true
       title.toolTip = [said.title, said.line].compactMap { $0 }.joined(separator: ". ")
       title.setAccessibilityLabel(title.toolTip)
-      title.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: said.title == nil ? .regular : .medium)
+      title.font = .systemFont(ofSize: said.title == nil ? 12 : 13, weight: said.title == nil ? .regular : .medium)
       title.contentTintColor = said.title == nil ? .secondaryLabelColor : .labelColor
       let line = NSTextField(labelWithString: said.title == nil ? "" : said.line)
-      line.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+      line.font = .systemFont(ofSize: 12)
       line.textColor = .secondaryLabelColor
       line.lineBreakMode = .byTruncatingTail
       line.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -91,20 +96,21 @@ final class Sidebar: NSViewController, NSTableViewDataSource, NSTableViewDelegat
       let both = NSStackView(views: [title, line])
       both.orientation = .vertical
       both.alignment = .leading
-      both.spacing = 1
+      both.spacing = 2
       title.widthAnchor.constraint(equalTo: both.widthAnchor).isActive = true
       return both
     }
     let settings = button("Settings", -1)
-    // As wide as the signs above it, so that the words stand under each other.
-    let sign = symbol("gearshape")
-    settings.image = NSImage(size: NSSize(width: 24, height: sign.size.height), flipped: false) { room in sign.draw(at: NSPoint(x: (20 - sign.size.width) / 2, y: 0), from: .zero, operation: .sourceOver, fraction: 1); return true }
+    settings.font = .systemFont(ofSize: Large.words)
+    // As wide as the signs above it, so that the words stand under each other. The button itself leaves 2 between the two.
+    let gear = large("gearshape")
+    settings.image = NSImage(size: NSSize(width: Large.sign + Large.gap - 2, height: gear.size.height), flipped: false) { _ in gear.draw(at: NSPoint(x: (Large.sign - gear.size.width) / 2, y: 0), from: .zero, operation: .sourceOver, fraction: 1); return true }
     settings.image?.isTemplate = true
     settings.imagePosition = .imageLeading
     settings.imageHugsTitle = true
     settings.contentTintColor = .labelColor
     foot.setViews(lines + [settings], in: .top)
-    for line in lines { line.widthAnchor.constraint(equalTo: foot.widthAnchor, constant: -28).isActive = true }
+    for line in lines { line.widthAnchor.constraint(equalTo: foot.widthAnchor, constant: -30).isActive = true }
   }
   private func button(_ title: String, _ tag: Int, _ kind: NSButton.Type = NSButton.self) -> NSButton {
     let made = kind.init(title: title, target: self, action: #selector(said))
@@ -136,18 +142,19 @@ final class Sidebar: NSViewController, NSTableViewDataSource, NSTableViewDelegat
   func tableView(_ table: NSTableView, typeSelectStringFor column: NSTableColumn?, row: Int) -> String? { places[row].title }
   func tableView(_ table: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
     let (place, cell) = (places[row], NSTableCellView())
-    let (icon, name) = (NSImageView(image: symbol(place.symbol)), NSTextField(labelWithString: place.title))
+    let (icon, name) = (NSImageView(image: large(place.symbol)), NSTextField(labelWithString: place.title))
+    name.font = .systemFont(ofSize: Large.words)
     let waits = app.waits.counts[place.href] ?? 0
     let count = NSTextField(labelWithString: waits > 0 ? String(waits) : "")
     count.textColor = .secondaryLabelColor
-    count.font = .monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
+    count.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
     count.setAccessibilityLabel(app.waits.words(place.href) ?? "")
     if accent() == nil { icon.contentTintColor = evergreen }
     (cell.imageView, cell.textField) = (icon, name)
     for part in [icon, name, count] { part.translatesAutoresizingMaskIntoConstraints = false; cell.addSubview(part) }
     NSLayoutConstraint.activate([
-      icon.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 2), icon.widthAnchor.constraint(equalToConstant: 20), icon.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-      name.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 6), name.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+      icon.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 2), icon.widthAnchor.constraint(equalToConstant: Large.sign), icon.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+      name.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: Large.gap), name.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
       count.leadingAnchor.constraint(greaterThanOrEqualTo: name.trailingAnchor, constant: 6), count.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -4), count.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
     ])
     return cell

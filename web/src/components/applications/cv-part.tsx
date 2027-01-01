@@ -27,7 +27,7 @@ export function EditsLeft({ n }: { n: string }) {
     const timer = setInterval(look, SAVED_BY_MS / 4);
     return () => clearInterval(timer);
   }, [n]);
-  return waits && <Note title="Your CV does not have your last edits yet." action={<Link href={`/applications/${n}/cv`} className={buttonVariants({ variant: "secondary", size: "sm" })}>Finish them</Link>}>The PDF is the version from before them.</Note>;
+  return waits && <Note title="Your CV does not have your last edits yet." action={<Link href={`/applications/${n}/cv`} className={buttonVariants({ variant: "secondary", size: "sm" })}>Finish them</Link>} />;
 }
 
 /** `open`: it has not gone out, so what I ask and what they tell me can still change it. After that, it is only there to read. */
@@ -39,7 +39,7 @@ export function CvPart({ n, kit, cv, jobId, company, open }: { n: string; kit: K
     <div className="space-y-6">
       {open && !!cv.new_wording?.length && (
         <div className="text-sm">
-          <h3 className="font-semibold">New wording, please check</h3>
+          <h3 className="font-semibold">New wording to check</h3>
           <p className="mt-1 text-quiet">Your work does not say this clearly.</p>
           <ul role="list" className="rows">{doubtsOnce(cv.new_wording).map((line) => <li key={line}>{line}</li>)}</ul>
         </div>
@@ -53,8 +53,8 @@ export function CvPart({ n, kit, cv, jobId, company, open }: { n: string; kit: K
         <PagePicture src={`${file}?picture&at=${encodeURIComponent(kit.at)}`} label={open ? "Your CV for this job. Open it to edit." : "The CV you sent. Open it to read it."} />
       </Link>
       {open && (
-        <div className="max-w-sentence space-y-4 text-sm">
-          <p>I checked it against Your work, and hiring software can read it. I cannot judge every claim, so read it once before you send it.</p>
+        <div className="space-y-4 text-sm">
+          <p>I checked it against Your work. Read it once before you send it.</p>
           {cv.permit_line && <p>{permitAdded(cv.permit_line, kit.evaluation?.where)}</p>}
           {cv.permit_note && <p>{cv.permit_note}</p>}
           {cv.left_out.length > 0 && (
@@ -70,7 +70,7 @@ export function CvPart({ n, kit, cv, jobId, company, open }: { n: string; kit: K
     {open && unproven.length > 0 && (
       <div className="mt-10">
         <h3 className="font-semibold">What they ask for and your CV does not show</h3>
-        {jobId && <p className="mt-3">If you have done one of these, tell me, and I write your CV again with it.</p>}
+        {jobId && <p className="mt-3">If you have done one of these, tell me.</p>}
         <ul role="list" className="rows">{unproven.map((ask) => <li key={ask.need} className="flex flex-wrap items-center justify-between gap-x-6"><span className="min-w-0 @max-reading:w-full @reading:flex-1">{ask.need}</span>{jobId && <TellMe n={n} about={ask.need} as="need" told={cv.told} />}</li>)}</ul>
       </div>
     )}

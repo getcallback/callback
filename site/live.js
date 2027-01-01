@@ -96,7 +96,7 @@ export const LINES = {
   F3: { long: "Moved training to a pipeline, so a new model ships <b>every week instead of every quarter</b>", short: "Shipped a new model <b>every week, not every quarter</b>" },
 };
 
-const REAL = "Here I am quick. In real life an application takes about 4 minutes.";
+const REAL = "In the app this takes about 4 minutes.";
 /** Where the CV stands while I write it: how long each step stays, and what I say to it. */
 const PREP = [
   [1000, () => REAL],
@@ -110,7 +110,7 @@ const PREP = [
   [1100, (job) => `“${cap(job.word)}” is nowhere in your files, so I leave it out.`],
   [1500, (job) => `“${cap(job.word)}” is nowhere in your files, so I leave it out.`],
   [1500, () => "Now I check every number against your files."],
-  [0, () => "One page, and every line is yours. Press a line to say it another way."],
+  [0, () => "One page. Press a line to say it another way."],
 ];
 const READY = PREP.length - 1;
 
@@ -341,7 +341,7 @@ function practice(S) {
   <h3 class="live-question" tabindex="-1" data-m="question">Tell me about a time it broke.</h3>
   ${S.told ? `<blockquote class="live-quote" data-m="said">${esc(S.said)}</blockquote>
   <p class="live-verdict" data-m="know">${know}</p>
-  <section data-k="fix"><h4 data-m="fix-h">Fix this first</h4><p data-m="fix">${fix}</p>${S.own ? '<p class="live-small-p" data-m="rules">Here a few simple rules read your words, and they stay on this page. In the app, Claude reads them.</p>' : ""}</section>
+  <section data-k="fix"><h4 data-m="fix-h">Fix this first</h4><p data-m="fix">${fix}</p>${S.own ? '<p class="live-small-p" data-m="rules">Simple rules read this, on this page only. In the app, Claude does.</p>' : ""}</section>
   <div class="live-acts">${button("Answer it again", "retry")}</div>`
     : `<label class="live-label" for="live-said" data-m="said-l">Answer as you would in the interview.</label><textarea id="live-said" rows="4" data-m="said" data-type="said">${esc(S.said)}</textarea>
   <p class="live-label" data-m="or">Or take one of these</p><ul class="live-ways" data-g="ways" data-list>${Object.entries(SAID).map(([id, words]) => `<li data-m="way-${id}"><button type="button" data-do="say ${id}" aria-pressed="${S.said === words}">${words}</button></li>`).join("")}</ul>
@@ -358,7 +358,7 @@ const ASK = ["What is the budget for this role, the fixed part and all of it?", 
 const call = () => `<div class="live-view live-call" data-k="call" data-g="call">${head("Brindle", "Brindle", "AI Product Engineer. Bengaluru, 2 days in the office. You applied on Monday 4 January.")}
   <dl class="live-say-list">${SAY.map(([about, words], i) => `<div data-m="say-${i}"><dt>${about}</dt><dd>“${words}”</dd></div>`).join("")}</dl>
   <section class="live-asks" data-m="asks"><h4>Good questions to ask</h4><ol>${ASK.map((ask) => `<li>${ask}</li>`).join("")}</ol></section>
-  <label class="live-label" for="live-notes" data-m="notes-l">What they say. Half sentences are fine.</label><textarea id="live-notes" rows="2" data-m="notes"></textarea>
+  <label class="live-label" for="live-notes" data-m="notes-l">What they say</label><textarea id="live-notes" rows="2" data-m="notes"></textarea>
   <div class="live-acts">${go("Save what they said", "keep")}</div></div>`;
 
 function offers(S) {
@@ -403,15 +403,15 @@ const titles = {
 
 /** What I say above the window. @type {Record<string, (S: State) => string>} */
 const says = {
-  today: (S) => (S.ring ? "Thursday, and your phone rings." : S.m === 7 ? "I keep their words. Then it is quiet." : S.mail === 4 ? "It is in your calendar. Now we can practise." : S.m > 2 ? "Today shows the one thing that waits for you." : "It is 8:30 on a Monday. I have put the new jobs in order."),
-  jobs: (S) => (REST[S.job]?.fake ? "I read a post to its end, so that you do not pay for one like this." : "Press any job. I say why it fits, and what may be wrong with it."),
+  today: (S) => (S.ring ? "Thursday, and your phone rings." : S.m === 7 ? "I saved what they said." : S.mail === 4 ? "It is in your calendar. Now we can practise." : S.m > 2 ? "Today shows the one thing that waits for you." : "It is 8:30 on a Monday. I have put the new jobs in order."),
+  jobs: (S) => (REST[S.job]?.fake ? "This one asks for money." : "Press a job to see why it fits, and why it may not."),
   cv: (S) => PREP[S.prep][1](JOBS[S.mine]),
   form: (S) => (S.form === 0 ? "Their form is open. One question in it is left to you." : S.form < FULL ? "Only what you told me goes in." : S.form === FULL ? "This is where I stop. The button is yours." : "You sent it. Now they have to answer."),
   reply: (S) => ["", "Friday, four days later. An email from them.", "I look for the day, the people and what they want from you.", "They want to meet you. Your answer is written.", "It is in your calendar."][S.mail] || "Now they have to answer.",
-  practice: (S) => (S.told ? "One thing to change is enough today." : "Better here than in front of them. Say it badly first."),
-  call: () => "Read it out as it stands. The least you would take is not on this page, so it cannot slip out.",
-  offers: (S) => (S.signed ? "The search rests. Yours can start today." : S.yes ? "You write it, you sign it. I keep the letter beside it." : ["Two letters, and Brindle has the bigger number.", "₹12 lakh of it comes only if they decide so.", "And this is what reaches your bank.", "Compare them line by line. The choice is yours."][S.offer]),
-  companies: () => "Every company I found a job at.", apps: () => "Each application has one place, from the first line to the offer.", none: () => "Your first interview comes with the first yes.", you: () => "All I know about you is what you told me.",
+  practice: (S) => (S.told ? "Your answer, and what to change first." : "A question they are likely to ask."),
+  call: () => "Read it out. The least you would take is not on this page.",
+  offers: (S) => (S.signed ? "The search is over." : S.yes ? "You write it, you sign it. I keep the letter beside it." : ["Two letters, and Brindle has the bigger number.", "₹12 lakh of it comes only if they decide so.", "And this is what reaches your bank.", "Line by line. The choice is yours."][S.offer]),
+  companies: () => "Every company I found a job at.", apps: () => "Each application, from the first line to the offer.", none: () => "I practise each interview with you.", you: () => "All I know about you is what you told me.",
 };
 /** Time passes only up here, never in the app. */
 const later = (S) => (S.signed && S.view !== "offers" ? go("Get Callback", "leave", "#start") : S.view === "form" && S.form === SENT ? go("Four days later", "stop 5") : S.view === "practice" && S.told ? go("Thirteen days later", "stop 7") : S.m === 7 && !S.ring && S.view === "today" ? go("A week later", "stop 8") : "");
@@ -438,7 +438,7 @@ const STOPS = ["Morning", "Jobs", "CV", "Form", "Reply", "Practice", "Call", "Of
 /** Everything inside `#live-show`. @param {State} S */
 export function show(S) {
   const [title, sub] = titles[S.view](S), say = says[S.view](S), done = S.signed && S.view === "offers" ? " inert" : ""; // the end covers the whole app
-  return `<div class="live-say"><p aria-live="polite" aria-atomic="true"><span data-m="${esc(say)}">${say}</span>${S.m === 1 && S.view === "today" ? ' <span class="live-try" data-m="try">Go on, press something.</span>' : ""}</p>${later(S)}</div>
+  return `<div class="live-say"><p aria-live="polite" aria-atomic="true"><span data-m="${esc(say)}">${say}</span>${S.m === 1 && S.view === "today" ? ' <span class="live-try" data-m="try">Press anything.</span>' : ""}</p>${later(S)}</div>
 <div class="live-stage${S.view === "form" ? " live-half" : ""}">
   ${their(S)}
   <div class="live-win${S.away || S.shut ? " live-gone" : ""}" data-m="win" role="group" aria-label="Callback, with a made-up search" tabindex="-1">
@@ -457,7 +457,7 @@ export function show(S) {
   <div class="live-ghosts" data-k="ghosts" data-hold aria-hidden="true"></div>
 </div>
 <nav class="live-stops" aria-label="The search, step by step"><ol data-list>${STOPS.map((name, i) => `<li><button type="button" data-do="stop ${i + 1}"${S.m === i + 1 ? ' aria-current="step"' : ""}><i></i><span>${name}</span></button></li>`).join("")}</ol>${button("Start again", "again", "live-quiet")}</nav>
-<p class="live-made">Tara Quill and every company here are made up, and nothing you press is sent.</p>`;
+<p class="live-made">Tara Quill and every company here are made up. Nothing is sent.</p>`;
 }
 
 /** What happens by itself after a while. Anything the visitor does stops it. @param {State} S @returns {[number, Partial<State>] | null} */

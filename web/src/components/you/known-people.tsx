@@ -6,7 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { useRouter } from "@/lib/use-router";
 import { Copy, Doubts } from "@/components/applications/words";
 import { askAgent, useWork, useWorkItem } from "@/components/job-list/use-work";
-import { SwitchAccount } from "@/components/settings/claude";
+import { BackToClaude } from "@/components/settings/claude";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
@@ -55,7 +55,7 @@ export function KnownPeople({ company, n = null, known, open = false, children }
 export function WhatTheySaid({ name, said, onChange, onSend, onClose }: { name: string; said: string; onChange: (said: string) => void; onSend: () => unknown; onClose: () => void }) {
   return (
     <form onSubmit={sends(onSend)} onKeyDown={(event) => { if (event.key === "Escape") onClose(); }} className="mt-4 space-y-3">
-      <Field label={`What did ${name.split(" ")[0]} say?`} hint="Paste it, or say it in a line. I write your next message from it.">
+      <Field label={`What did ${name.split(" ")[0]} say?`} hint="Paste it, or say it in a line.">
         <Textarea autoFocus required value={said} onChange={(e) => onChange(e.target.value)} />
       </Field>
       <div className="flex flex-wrap gap-2"><Button type="submit" variant="secondary">Write it for me</Button><Button variant="ghost" onClick={onClose}>Cancel</Button></div>
@@ -64,7 +64,7 @@ export function WhatTheySaid({ name, said, onChange, onSend, onClose }: { name: 
 }
 
 /** Said over a message that is not what they may expect. */
-const ABOUT: Partial<Record<Ask["step"], string>> = { hello: "You have not talked for years, so this one says hello and tells them why you write. I ask for help after they answer.", thanks: "Send your CV with this one." };
+const ABOUT: Partial<Record<Ask["step"], string>> = { hello: "You have not talked for years, so I ask for help only after they answer.", thanks: "Send your CV with this one." };
 
 function Row({ person, company, n, onSent }: { person: Known; company: string; n: string | null; onSent: () => void }) {
   const { name, title, link, since, old, can, draft } = person;
@@ -142,7 +142,7 @@ function Row({ person, company, n, onSent }: { person: Known; company: string; n
         </form>
       )}
       {open === "said" && !busy && <WhatTheySaid name={name} said={said} onChange={setSaid} onSend={() => ask({ said })} onClose={close} />}
-      {failed && !busy && <Note className="mt-3" kind="problem" title={failed} action={work?.status === "waiting" && <SwitchAccount />} />}
+      {failed && !busy && <Note className="mt-3" kind="problem" title={failed} action={work?.status === "waiting" && <BackToClaude />} />}
       {draft && !busy && !open && (draft.sent ? (
         <>
           <details className="mt-1 text-sm"><summary className="text-quiet">{draft.reminder ? "You reminded them" : "You wrote to them"} {onDay(draft.sent)}</summary>{words}</details>

@@ -50,8 +50,8 @@ export function AppShell({ inWindow, children }: { inWindow: boolean; children: 
         <Menu drawn={!inWindow} />
         <main id="main-content" tabIndex={-1} className="sheet min-w-0 flex-1 focus:outline-none">
           {wrong ? (
-            <Page title="I cannot read one of your files" intro={`Nothing is lost. There is a mistake in ${wrong.file}. Open that file in a text editor, correct the place below, save it, and load this page again.`}>
-              <pre tabIndex={0} aria-label="Where the mistake is" className="code max-w-reading overflow-x-auto rounded-2xl bg-soft px-5 py-4">{wrong.mistake}</pre>
+            <Page narrow news title="I cannot read one of your files" intro={`Nothing is lost. There is a mistake in ${wrong.file}. Open that file in a text editor, correct the place below, save it, and load this page again.`}>
+              <pre tabIndex={0} aria-label="Where the mistake is" className="code max-w-reading overflow-x-auto frame py-4">{wrong.mistake}</pre>
               {wrong.older && <p className="mt-4">Older versions are beside it. Their names start with {path.basename(wrong.file)}.bak.</p>}
             </Page>
           ) : <>

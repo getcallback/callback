@@ -7,7 +7,7 @@ import { ArrowUpRight } from "lucide-react";
 import { onDay } from "@/components/applications/band";
 import { Doubts } from "@/components/applications/words";
 import { askAgent, useNewer, useWorkItem } from "@/components/job-list/use-work";
-import { SwitchAccount } from "@/components/settings/claude";
+import { BackToClaude } from "@/components/settings/claude";
 import { Button } from "@/components/ui/button";
 import { Note } from "@/components/ui/note";
 import { AsWide } from "@/components/ui/press";
@@ -31,10 +31,10 @@ export function ProfilesScreen({ at, profiles, hasCv }: { at: string; profiles: 
   const wrong = <>
     {problem && <Note kind="problem" title={problem} />}
     {status === "failed" && <Note kind="problem" title="I could not write your profiles.">{work!.error}</Note>}
-    {status === "waiting" && <Note title={work!.error!} action={<SwitchAccount />}>I will write them {whenBack(work!.error)}.</Note>}
+    {status === "waiting" && <Note title={work!.error!} action={<BackToClaude />}>I will write them {whenBack(work!.error)}.</Note>}
   </>;
-  if (!hasCv) return <p>I write these from your approved CV, and you do not have one yet. <Link href="/you" className="link">Make your CV first</Link></p>;
-  if (!profiles) return <div className="max-w-reading space-y-4">{wrong}<p>I will write each text to fit the space the site gives it. Nothing goes in that is not on your CV, and nothing says you are looking for a job. It takes less than a minute.</p>{button("Write my profiles")}</div>;
+  if (!hasCv) return <p>I write these from your approved CV. <Link href="/you" className="link">Make your CV first</Link></p>;
+  if (!profiles) return <div className="max-w-reading space-y-4">{wrong}<p>Each text fits its site, uses only what is on your CV, and never says that you are looking for a job.</p>{button("Write my profiles")}</div>;
   const { changes, behind, again, sites } = profiles;
   return (
     <>
@@ -50,11 +50,11 @@ export function ProfilesScreen({ at, profiles, hasCv }: { at: string; profiles: 
             <a href={open} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-1 link text-sm">Open {name} <ArrowUpRight aria-hidden className="size-4" /></a>
             {seen && <p className="mb-3 text-sm text-quiet">{seen.says}{seen.source && <> <a href={seen.source} target="_blank" rel="noreferrer" className="link">Their page on this</a></>}</p>}
             {active && <p className="mb-3 text-sm text-quiet">{active.says} <a href={active.source} target="_blank" rel="noreferrer" className="link">Their page on this</a></p>}
-            <ul role="list" className="rows border-y border-line">{fields.map((field) => <Text key={field.key} field={field} />)}</ul>
+            <ul role="list" className="rows">{fields.map((field) => <Text key={field.key} field={field} />)}</ul>
           </Fold>
         );
       })}</div>
-      <p className="text-sm text-quiet">I checked the limits {onDay(profiles.checked)}. Where a site does not give its own, I took it from a guide.</p>
+      <p className="text-sm text-quiet">I checked the limits {onDay(profiles.checked)}. Where a site gives none, they come from a guide.</p>
     </>
   );
 }

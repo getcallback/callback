@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { askAgent } from "@/components/job-list/use-work";
-import { SwitchAccount } from "@/components/settings/claude";
+import { BackToClaude } from "@/components/settings/claude";
 import { Button } from "@/components/ui/button";
 import { Head } from "@/components/ui/head";
 import { Note } from "@/components/ui/note";
@@ -27,12 +27,12 @@ export function CompareOffers({ offers, weighed }: { offers: ReturnType<typeof r
       <div className="page-edge pt-6 @two/page:pb-24"><div className="max-w-page">
         {weighed && <Weigh said={weighed.said} />}
         {!two && <p className="text-sm text-quiet @reading:hidden">Slide the table sideways to see all {offers.length}.</p>}
-        <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Your offers beside each other">
+        <div className="frame overflow-x-auto" tabIndex={0} role="region" aria-label="Your offers beside each other">
           <table role="table" className={cn("w-full table-fixed text-left text-sm", !two && "min-w-reading")}>
             <thead role="rowgroup"><tr role="row" className={cn("border-b border-line", two && "@max-sentence:grid @max-sentence:grid-cols-2 @max-sentence:gap-x-4")}><td className={cn("w-1/4", two && "@max-sentence:hidden")} />{offers.map(({ n, company }) => <th key={n} role="columnheader" scope="col" className="py-3 pr-4 text-base last:pr-0 @reading:pr-6"><Link href={`/applications/${n}`} className="link-alone">{unnamed(company)}</Link></th>)}</tr></thead>
             <tbody role="rowgroup">
               {[...rows, ...same.map(({ name, cells: [cell] }) => ({ name, cells: [{ ...cell, notes: [...cell.notes, two ? "The same in both" : "The same in all of them"] }] }))].map(({ name, cells }, row) => (
-                <tr key={name} role="row" className={cn("border-b border-line align-baseline", two && "@max-sentence:grid @max-sentence:grid-cols-2 @max-sentence:gap-x-4 @max-sentence:py-3")}>
+                <tr key={name} role="row" className={cn("border-b border-line align-baseline last:border-b-0", two && "@max-sentence:grid @max-sentence:grid-cols-2 @max-sentence:gap-x-4 @max-sentence:py-3")}>
                   <th role="rowheader" scope="row" className={cn("py-3 pr-4 font-normal text-quiet @reading:pr-6", two && "@max-sentence:col-span-2 @max-sentence:py-0")}>{name}</th>
                   {cells.map(({ main, notes }, i) => (
                     <td key={offers[i].n} role="cell" colSpan={cells.length === 1 ? offers.length : undefined} className={cn("py-3 pr-4 font-medium last:pr-0 @reading:pr-6", two && "@max-sentence:py-1", two && cells.length === 1 && "@max-sentence:col-span-2", row === 0 && "text-lg font-semibold")}>
@@ -63,11 +63,11 @@ function Weigh({ said }: { said: Weighed["said"] }) {
             <h3 className="font-semibold">{unnamed(said.close ? `It is close. I would lean to ${said.company}.` : `I would take ${said.company}.`)}</h3>
             <p className="mt-1">{said.why}</p>
             <p className="mt-3"><span className="font-medium">What would change my mind.</span> {said.change}</p>
-            <p className="mt-3 text-sm text-quiet">I go by what these offers say and by <Link href="/you" className="link">what you told me you want</Link>. The choice is yours.</p>
+            <p className="mt-3 text-sm text-quiet">I go by what these offers say and by <Link href="/you" className="link">what you told me you want</Link>.</p>
           </>
-        ) : work?.status === "waiting" ? <div className="flex flex-wrap items-center gap-4"><p className="text-quiet">I weigh them for you once Claude is back.</p><SwitchAccount /></div>
+        ) : work?.status === "waiting" ? <div className="flex flex-wrap items-center gap-4"><p className="text-quiet">I weigh them for you once Claude is back.</p><BackToClaude /></div>
         : <>
-          <p className="text-quiet">I go by what you told me you want, and say what would change my mind.</p>
+          <p className="text-quiet">I go by what you told me you want.</p>
           <Button className="mt-3" variant="secondary" onClick={async () => setProblem(await askAgent("weigh", "offers", "Your offers beside each other"))}>Tell me which one you would take</Button>
         </>}
       {!said && wrong && <Note className="mt-3" kind="problem" title={wrong} />}

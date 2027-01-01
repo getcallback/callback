@@ -61,12 +61,12 @@ export function Settle({ n, settling: s, dates }: { n: string; settling: Settlin
   };
   if (s.keeps) return (
     <div className="space-y-10">
-      <Band title={`${chosen(s)}.`} why={<>If another company still waits for you, I ask about it on <Link href="/" className="link">Today</Link>, and the short note to it is there once it is written.</>} />
+      <Band title={`${chosen(s)}.`} why={<>If another company still waits for you, the note to it is on <Link href="/" className="link">Today</Link>.</>} />
       <Looking n={n} {...s} />
     </div>
   );
   const save: Save = (change) => put(`/api/applications/${n}/settle`, "PATCH", change);
-  const askNotice = s.now && s.stage === "resign" && !s.notice_days && <Ask name="notice" type="number" min={0} max={365} label="How many days’ notice do you have to give?" hint={`Your contract with ${s.now.company} says. I work out your last day from it.`} onSave={(value) => put("/api/you/note", "POST", { key: "notice", value })} />;
+  const askNotice = s.now && s.stage === "resign" && !s.notice_days && <Ask name="notice" type="number" min={0} max={365} label="How many days’ notice do you have to give?" hint={`It is in your contract with ${s.now.company}.`} onSave={(value) => put("/api/you/note", "POST", { key: "notice", value })} />;
   const askStart = !s.off && !s.start_on && <Ask name="start" min={today()} label={unnamed(`When do you start at ${s.company}?`)} hint="The offer did not say, or I have not read it." onSave={(start_on) => save({ start_on })} />;
   const unknown = [askNotice && "your notice", askStart && "your first day"].filter(Boolean).join(" and ");
   return (
@@ -91,7 +91,7 @@ export function Settle({ n, settling: s, dates }: { n: string; settling: Settlin
         {s.stage !== "start" && !s.off && <Plan n={n} s={s} />}
       </div>
       {!s.off && <Looking n={n} company={s.company} looking={s.looking} />}
-      {(s.checked || s.now) && <p className="text-sm text-quiet">{s.checked ? `I read these rules on ${longDay(s.checked)}${[...s.papers, ...s.careful].some(({ link }) => link?.unread) ? ", all but the ones that say “Check this one yourself”" : ""}. They are general and can change, and your contract comes first. For anything about money or law, ask a professional.` : `I do not know the rules for leaving a job ${s.country ? `in ${s.country}` : "where you live"}, so your contract comes first. Ask HR, or a labour lawyer, about notice and final pay.`}</p>}
+      {(s.checked || s.now) && <p className="text-sm text-quiet">{s.checked ? `I read these rules on ${longDay(s.checked)}${[...s.papers, ...s.careful].some(({ link }) => link?.unread) ? ", all but the ones that say “Check this one yourself”" : ""}. They can change, and your contract comes first. For money or law, ask a professional.` : `I do not know the rules for leaving a job ${s.country ? `in ${s.country}` : "where you live"}, so your contract comes first. Ask HR, or a labour lawyer, about notice and final pay.`}</p>}
     </div>
   );
 }
@@ -141,7 +141,7 @@ function Now({ s, save, onNoJob, children }: { s: Settling; save: Save; onNoJob:
 
 const Letter = ({ letter: { to, note, subject, body }, onSent }: { letter: Settling["letters"][number]; /** For a letter whose answer I wait for with them. */ onSent?: () => void }) => (
   <>
-    <p className="text-sm text-quiet">A draft for you to send.{/\[[^\]]+\]/.test(body) && " Fill in what is in brackets."} {note}</p>
+    <p className="text-sm text-quiet">{/\[[^\]]+\]/.test(body) && "Fill in what is in brackets. "}{note}</p>
     {subject && <p className="mt-4 text-sm"><span className="text-quiet">Subject </span>{subject}</p>}
     <p className="mt-3 whitespace-pre-line break-words">{body}</p>
     <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2"><Copy text={body} what={`the letter to ${to}`} />{onSent && <Button variant="secondary" onClick={onSent}>I sent it</Button>}</div>
@@ -187,7 +187,7 @@ function Plan({ n, s }: { n: string; s: Settling }) {
     <Part id="first-days" title="Your first 90 days" open={s.stage === "start"}>
       {problem && <Note kind="problem" title={problem} className="mb-4" />}
       {!busy && work?.status === "failed" && <Note kind="problem" title="I could not finish the plan." className="mb-4">{work.error}</Note>}
-      {s.plan ? <Days plan={s.plan} company={s.company} started={Boolean(s.start_on && s.start_on <= today())} /> : <p>I will plan it from {s.interviews ? "what they said in your interviews" : "the job post and what I know about them"}. It takes about a minute.</p>}
+      {s.plan ? <Days plan={s.plan} company={s.company} started={Boolean(s.start_on && s.start_on <= today())} /> : <p>I will plan it from {s.interviews ? "what they said in your interviews" : "the job post and what I know about them"}.</p>}
       <Button variant="secondary" className={cn("mt-4", busy && "at-work")} aria-disabled={busy || undefined} onClick={busy ? undefined : ask}>{busy ? work.step ?? "Starting" : s.plan ? "Plan it again" : "Plan my first 90 days"}</Button>
     </Part>
   );

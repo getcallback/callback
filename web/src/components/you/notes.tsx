@@ -12,20 +12,20 @@ import { Press } from "@/components/ui/press";
 type Row = { key: Exclude<NoteKey, "pages">; says: string; hint: string; secret?: boolean; long?: boolean; names?: boolean; missing: string };
 const WANTS: { title: string; rows: Row[] }[] = [
   { title: "What you look for", rows: [
-    { key: "roles", says: "Job titles", hint: "One on each line. I search for these, and for other names companies give the same job.", names: true, missing: "I do not know which jobs you want yet." },
-    { key: "rules", says: "Your limits", hint: "One on each line. A job that breaks one goes down the list or to Not for me, and says which.", missing: "None yet." },
+    { key: "roles", says: "Job titles", hint: "One on each line. I search for other names of the same job too.", names: true, missing: "Not told yet." },
+    { key: "rules", says: "Limits", hint: "One on each line. A job that breaks one goes down the list or to Not for me.", missing: "None yet." },
   ] },
   { title: "What you need", rows: [
-    { key: "goal", says: "Pay to ask for", hint: "For a year, before tax. I write this when an application asks what you expect.", missing: "I do not know what to ask for yet." },
-    { key: "floor", says: "Lowest you would take", hint: "I use this to warn you about low pay. I never tell an employer.", secret: true, missing: "Not told yet." },
-    { key: "happy", says: "You would be happy with", hint: "I use this when we talk about an offer. I never tell an employer.", secret: true, missing: "Not told yet." },
-    { key: "current", says: "What you earn now", hint: "Or what you earned last. I hold an offer against it, and never tell an employer. Leave it empty to keep it to yourself.", secret: true, missing: "Not told yet." },
-    { key: "notice", says: "When you can start", hint: "Now, or a month such as June 2027. If you have a job to leave, your notice in days or months.", missing: "Not told yet." },
-    { key: "places", says: "Where you will work", hint: "In your own words: remote or not, cities, days in the office.", long: true, missing: "I do not know where you will work yet." },
+    { key: "goal", says: "Pay to ask for", hint: "For a year, before tax. I write it on forms that ask.", missing: "Not told yet." },
+    { key: "floor", says: "Lowest pay", hint: "I warn you below this. I never tell an employer.", secret: true, missing: "Not told yet." },
+    { key: "happy", says: "Happy with", hint: "I use this when we talk about an offer. I never tell an employer.", secret: true, missing: "Not told yet." },
+    { key: "current", says: "Current pay", hint: "Or your last pay. I compare an offer with it, and never tell an employer.", secret: true, missing: "Not told yet." },
+    { key: "notice", says: "When you can start", hint: "Now, a month such as June 2027, or your notice in days or months.", missing: "Not told yet." },
+    { key: "places", says: "Where you will work", hint: "In your own words: remote or not, cities, days in the office.", long: true, missing: "Not told yet." },
   ] },
   { title: "Your work", rows: [
-    { key: "years", says: "Your experience", hint: "In years or months. A job that asks for a lot more goes under Harder to get.", missing: "Not told yet." },
-    { key: "strengths", says: "What you do best", hint: "One on each line. I start letters and CVs with these.", missing: "I do not know what to start with yet." },
+    { key: "years", says: "Experience", hint: "In years or months. A job that asks for a lot more goes under Harder to get.", missing: "Not told yet." },
+    { key: "strengths", says: "What you do best", hint: "One on each line. I start letters and CVs with these.", missing: "Not told yet." },
   ] },
 ];
 
@@ -94,10 +94,10 @@ export function Notes({ notes: loaded, details = false, after = {} }: { notes: N
     <dl className="rows">
       {rows.filter(({ key }) => key !== "happy" || notes.happy).map(({ key, secret, ...row }) => (
         <Fragment key={key}>
-          <Fact {...row} note={secret ? "Private" : key === "years" && notes.doctorate ? "Your doctorate is counted in it" : undefined} value={shown(notes, key)} onOpen={() => { setSaved(null); setProblem(null); }} save={save(key)}>
+          <Fact {...row} note={secret ? "Private" : key === "years" && notes.doctorate ? "Doctorate included" : undefined} value={shown(notes, key)} onOpen={() => { setSaved(null); setProblem(null); }} save={save(key)}>
             {saved?.key === key && (
               <p data-said className="mt-1 text-pretty text-sm">
-                <span className="font-medium text-good">Saved.</span>{saved.cvs ? ` I am ${shown(saved.notes, key).length ? "putting it on" : "taking it off"} ${saved.cvs === 1 ? "your CV" : `your ${saved.cvs} unsent CVs`} now.` : ""}{saved.forms.length > 0 && ` ${alsoSays(saved.forms)}`}{saved.searched && ` ${searchWords(key, saved.searched)}`}{saved.country && ` ${countryWords(saved.country)}`}{saved.left && " I took out your old address. Tell me the new one below, if you want it on forms."}
+                <span className="font-medium text-good">Saved.</span>{saved.cvs ? ` I am ${shown(saved.notes, key).length ? "putting it on" : "taking it off"} ${saved.cvs === 1 ? "your CV" : `your ${saved.cvs} unsent CVs`} now.` : ""}{saved.forms.length > 0 && ` ${alsoSays(saved.forms)}`}{saved.searched && ` ${searchWords(key, saved.searched)}`}{saved.country && ` ${countryWords(saved.country)}`}{saved.left && " I took out your old address. Add the new one below."}
                 {saved.searched && <> <Press type="button" onClick={undo} className="link min-h-8 finger:min-h-11">Undo</Press></>}
               </p>
             )}
@@ -110,7 +110,7 @@ export function Notes({ notes: loaded, details = false, after = {} }: { notes: N
               <dd className="min-w-0">
                 <details>
                   <summary className="wrap-anywhere">{addressIn(notes) || <span className="text-quiet">Not told yet.</span>}</summary>
-                  <p className="mt-1 text-pretty text-sm text-quiet">Only forms ask for this. I never put it on a CV or in a letter.</p>
+                  <p className="mt-1 text-pretty text-sm text-quiet">Only for forms. I never put it on a CV or in a letter.</p>
                   {list(ADDRESS)}
                 </details>
               </dd>

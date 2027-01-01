@@ -32,7 +32,7 @@ export function CodeBox({ describedBy, autoFocus, value, onChange, language, lan
 /** Code to read: theirs, or what the interviewer put on the screen. On a phone a long line goes on under itself, because what an example should give stands at its end. `from` numbers the lines, and `mark` is the one to look at. */
 export function CodeLines({ label, text, from, mark }: { label: string; text: string; from?: number; mark?: number | null }) {
   return (
-    <div role="region" aria-label={label} tabIndex={0} className="overflow-x-auto rounded-2xl bg-soft py-3 code [tab-size:4]">
+    <div role="region" aria-label={label} tabIndex={0} className="overflow-x-auto frame px-0 py-3 code [tab-size:4]">
       <div className="min-w-full @reading:w-max">
         {text.split("\n").map((line, i) => {
           const number = from === undefined ? null : from + i;

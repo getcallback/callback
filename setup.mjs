@@ -117,7 +117,7 @@ export function whatToDo(printed, again = has('--back') ? `${AGAIN} --back` : ha
   if (/\b407\b[^\n]*Proxy|Proxy Authentication/i.test(printed)) return `The proxy of your company asks for a name and a password, and I have none. Ask whoever looks after this computer for a proxy without them, put its address in HTTPS_PROXY, then run: ${again}`;
   if (/ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ERR_SOCKET_TIMEOUT|could not resolve host/i.test(printed)) return `I lost the internet connection. ${online(again)}`;
   const lines = forReport(printed);
-  return `Run it once more: ${again}\nIf it stops here again, tell us at ${REPORT}${lines.length ? `\nand paste the lines below. They say why. Look through them first, because everybody can read a report.\n\n  ${lines.join('\n  ')}` : ''}`;
+  return `Run it once more: ${again}\nIf it stops here again, tell us at ${REPORT}${lines.length ? `\nand paste the lines below. Look through them first, because everybody can read a report.\n\n  ${lines.join('\n  ')}` : ''}`;
 }
 
 /** What runs now. It can be two: the browser comes while the app is built. */
@@ -311,6 +311,14 @@ async function lookAtClaude() {
 export const browserParts = (chrome = hasChrome()) => ['install', ...(chrome ? ['--only-shell'] : []), 'chromium'];
 /** The line that gets that browser. The download can be what failed. PowerShell takes a path in quotes for a program only after `&`, and Playwright gets system libraries only with apt. */
 export const browserLine = (node = process.execPath, windows = WIN, apt = existsSync('/usr/bin/apt-get')) => `${windows && short(node).startsWith('"') ? '& ' : ''}${short(node)} ${short(PLAYWRIGHT)} install ${apt ? '--with-deps ' : ''}chromium`;
+
+/** Playwright gets no libraries for a Linux without apt. They come with any browser from its own programs. */
+export const browserNeeds = (linux = !MAC && !WIN, apt = existsSync('/usr/bin/apt-get')) => (linux && !apt ? ' If this computer has no Firefox and no Chromium, install one of them first: the libraries it needs come with it.' : '');
+/** What Playwright says of how far the browser is. It gets small parts too, which say nothing of the rest. */
+export function howFar(text) {
+  const [far, size] = text.match(/\d+% of (\d{2,}(?:\.\d+)?) MiB(?![^]*\d+% of \d{2,}(?:\.\d+)? MiB)/) ?? [];
+  return far ? `${far.split(' ')[0]} of ${Math.round(size * 1.048576)} MB` : null;
+}
 
 const DRAWS = ['--input-type=module', '-e', "import { chromium } from 'playwright'; await (await chromium.launch()).close();"];
 /** A download that breaks off is tried once more. `heard` gets what Playwright says of how far it is. */
@@ -584,7 +592,7 @@ async function install() {
   const yes = await askOnce([
     claude.thing,
     asks && app && !wantsApp && !existsSync(app) && ['app', 'Callback beside your other apps, in a window of its own.'],
-    asks && login === 'none' && ['start', 'Callback starts when you log in. Without this, you start it by hand.'],
+    asks && login === 'none' && ['start', 'Callback starts when you log in.'],
   ].filter(Boolean));
   if (yes.includes('app')) wantsApp = true;
   if (yes.includes('start')) login = 'ours';
@@ -598,14 +606,14 @@ async function install() {
   await show(['Getting the parts', 'Got the parts'], first ? 'about 30 MB' : 'a few seconds', run(...npmCommand('ci', '--no-audit', '--no-fund'), { more: { PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1' } }), first ? npmBrings(30) : undefined);
   // It comes while the app is built: one mostly waits for the internet, and the other for the computer.
   let part = `about ${hasChrome() ? 120 : 330} MB`;
-  const browser = dry ? null : getBrowser((text) => { const [far, size] = text.match(/\d+% of ([\d.]+) MiB(?![^]*\d+% of)/) ?? []; if (far) part = `${far.split(' ')[0]} of ${Math.round(size * 1.048576)} MB`; });
+  const browser = dry ? null : getBrowser((text) => { part = howFar(text) ?? part; });
   browser?.catch(() => {}); // looked at below
   await step(['Getting the rest and building the app', 'Built the app'], first ? 'about 120 MB' : 'about a minute', process.execPath, [SERVICE, 'prepare'], first ? npmBrings(120) : undefined).catch((err) => { endSteps(); throw err; });
   let draws = false;
   if (dry) say('  Would download the Chromium browser that draws PDFs, unless it is there already');
   else await show(['Getting the Chromium browser, which draws your PDFs', 'It can make a PDF'], first ? part : 'a few seconds', browser, first ? () => part : undefined).catch(getLibraries).then(() => { draws = true; }, (err) => {
     if (cut) throw err;
-    notes.push(`Callback cannot make PDFs yet, because the browser that draws them is not here or does not start. When you are online, run: ${browserLine()}`);
+    notes.push(`Callback cannot make PDFs yet, because the browser that draws them is not here or does not start.${browserNeeds()} When you are online, run: ${browserLine()}`);
   });
 
   const { port: hadPort = PORT, app: hadApp } = state;
@@ -667,8 +675,8 @@ async function install() {
   if (!dry && (!BY_BUTTON || (wantsApp && spawnSync('pgrep', ['-f', path.join(appFile, 'Contents', 'MacOS')]).status === 0))) open(address, wantsApp);
 
   say(`\nCallback is open: ${address}`);
-  if (!existsSync(path.join(mine, 'cv.md'))) say('It starts with your CV, so have that ready. No CV is fine too.');
-  if (wantsApp) say(`From now on, open it like any other app. It is in ${MAC ? 'the Applications folder of your user folder. To keep it in the Dock, press its picture there with the right button, then Options and Keep in Dock' : WIN ? 'the Start menu' : 'your list of apps'}.`);
+  if (!existsSync(path.join(mine, 'cv.md'))) say('It starts with your CV.');
+  if (wantsApp) say(`The app is in ${MAC ? 'the Applications folder of your user folder' : WIN ? 'the Start menu' : 'your list of apps'}.`);
   else if (login !== 'ours') say(`After a restart, open it again with: ${AGAIN}`);
   for (const note of notes) say(`\n${note}`);
 }
@@ -735,10 +743,10 @@ async function uninstall() {
     }
   }
   say(keep
-    ? `Callback is uninstalled. Your CV, jobs and applications are still in ${short(mine)}. Delete that folder${copy && ` and the copy in ${copy}`} and they are gone too.\nTo bring Callback back, run: ${AGAIN}`
+    ? `Callback is uninstalled. Your CV, jobs and applications are still in ${short(mine)}${copy && `, and a copy is in ${copy}`}.\nTo bring Callback back, run: ${AGAIN}`
     : `Callback is uninstalled, and ${short(HERE)} is deleted with everything in it.${copy && ` A copy of your files is still in ${copy}.`}`);
   if (!gone) say(`I could not remove the Chromium browser that Playwright downloaded. It is in ${short(browsers)}, and other programs may use it too.`);
-  say('Claude Code stays, because it is a program of its own.');
+  say('Claude Code stays.');
 }
 
 async function main() {
@@ -774,7 +782,7 @@ async function main() {
     process.exitCode = spawnSync(process.execPath, [SELF, ...args], { stdio: 'inherit' }).status ?? 1;
     return;
   }
-  say(state.port ? `\nChecking Callback in ${short(HERE)}\n` : `\nSetting up Callback. It takes a few minutes, longer on a slow connection.\n`);
+  say(state.port ? `\nChecking Callback in ${short(HERE)}\n` : `\nSetting up Callback. It takes a few minutes.\n`);
   remember({ by: process.pid });
   await install().catch((err) => {
     putBack();

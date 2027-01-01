@@ -31,9 +31,9 @@ export function LeftOut({ query, searched, none, onPick }: { query: string; sear
   }, [open, query, again]); // eslint-disable-line react-hooks/exhaustive-deps -- what has just loaded is no reason to load it again
   const more = left ? left.total - left.jobs.length : 0;
   return (
-    <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)} className="mt-6 border-t border-line pt-2">
-      <summary className="text-sm font-semibold">Jobs I left out</summary>
-      <p className="text-sm text-quiet">I went by the title, or by the years they ask for. When you change what you want, I look again at the last 30 days.</p>
+    <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)} className="fold mt-6">
+      <summary className="py-3 font-semibold">Jobs I left out</summary>
+      <p className="text-sm text-quiet">By the title, or by the years they ask for.</p>
       {failed ? <p role="alert" className="mt-3 text-sm font-medium text-problem">That did not load. <button type="button" onClick={() => { setFailed(false); setAgain(again + 1); }} className="link finger:min-h-11">Try again</button></p>
         : !left ? <p className="mt-3 text-sm text-quiet">One moment.</p>
         : <>

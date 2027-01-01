@@ -18,7 +18,7 @@ test("Skip is for the lowest once there is a pay above it, and for the pay befor
 
 test("a pay far from my guesses is remarked on, and one near them is not", () => {
   const said = (goal, country = "India") => aboutGoal(goal, [3_000_000, 4_000_000], country);
-  assert.match(said("20 LPA"), /^For your years and place I guessed ₹30 lakh fixed or more.* Your number stays\.$/);
+  assert.match(said("20 LPA"), /^For your years and place I guessed ₹30 lakh fixed or more, so you may be asking for too little\.$/);
   assert.match(said("60 LPA"), /I guessed ₹30 lakh fixed to ₹40 lakh fixed, so many jobs may pay less/);
   assert.deepEqual([said("35 LPA"), said("$90,000"), said(""), aboutGoal("20 LPA", [], "India")], ["", "", "", ""]);
   assert.equal(payGuess(90_000, "Germany"), "€90,000");

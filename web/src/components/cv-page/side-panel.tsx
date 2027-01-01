@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { askAgent, useWorkItem } from "@/components/job-list/use-work";
-import { SwitchAccount } from "@/components/settings/claude";
+import { BackToClaude } from "@/components/settings/claude";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
@@ -54,12 +54,12 @@ export function SidePanel({ n, cv, dirty, jobId, company, asks, told, leftOut, p
         <Textarea id="cv-wish" value={wish} onChange={(event) => setWish(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) void ask(event); }} placeholder="Start with my newest project, and take out the oldest one" className="mt-3 text-sm" />
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
           <Button type="submit" variant="secondary" aria-disabled={busy || !wish.trim()}>Rewrite</Button>
-          <p role="status" className="min-w-0 flex-1 text-sm text-quiet">{busy ? `${job?.step ?? "Starting"}. It takes about a minute. The new page then replaces this one, and Undo brings yours back.` : ""}</p>
+          <p role="status" className="min-w-0 flex-1 text-sm text-quiet">{busy ? `${job?.step ?? "Starting"}. The new page replaces this one, and Undo brings yours back.` : ""}</p>
         </div>
         {problem && <Note kind="problem" title={problem} className="mt-4" />}
         {job?.status === "done" && !busy && !wish && Array.isArray(job.result?.not_done) && <Note title="I did not do all of it." className="mt-4">{(job.result.not_done as string[]).join(" ")}</Note>}
         {job?.status === "failed" && !busy && <Note kind="problem" title="I could not make that change." className="mt-4">{job.error}</Note>}
-        {job?.status === "waiting" && <Note title={job.error!} className="mt-4" action={<SwitchAccount />}>I will continue with this {whenBack(job.error)}.</Note>}
+        {job?.status === "waiting" && <Note title={job.error!} className="mt-4" action={<BackToClaude />}>I will continue with this {whenBack(job.error)}.</Note>}
       </form>
 
       {needs.length > 0 && (
@@ -94,9 +94,9 @@ export function SidePanel({ n, cv, dirty, jobId, company, asks, told, leftOut, p
       <BareLines cv={cv} onPick={(path) => onPick(null, path)} />
 
       {leftOut.length > 0 && (
-        <section className="pt-6">
-          <h2 className="px-5 text-base font-semibold">What I left out</h2>
-          <ul role="list" className="rows px-5">
+        <section className="px-5 pt-6">
+          <h2 className="text-base font-semibold">What I left out</h2>
+          <ul role="list" className="rows">
             {leftOut.map(({ what, why, extra, link }) => {
               const state = standing(cv, what, extra);
               return (

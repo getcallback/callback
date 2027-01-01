@@ -55,7 +55,7 @@ export function CheckTest({ n, company, test, brief: known, main, plan }: { n: s
   return (
     <section id="check">
       <h3 ref={form ? focusHere : undefined} tabIndex={-1} className="text-lg font-semibold">Check your work before you send it</h3>
-      <p className="mt-3 text-quiet">I compare your finished work with their task and tell you what is missing. I read your files and never run them.</p>
+      <p className="mt-3 text-quiet">I compare your work with their task. I read your files and never run them.</p>
       <form onSubmit={sends(check)} className="mt-6 max-w-reading space-y-6">
         <fieldset disabled={busy}>
           <legend className="text-sm font-medium">{unnamed(`Does ${company} let you use AI on it?`)}</legend>
@@ -64,13 +64,13 @@ export function CheckTest({ n, company, test, brief: known, main, plan }: { n: s
             {ANSWERS.map(([value, name]) => <label key={value} className="flex min-h-11 cursor-pointer items-center gap-3"><input type="radio" name={`ai-${n}`} checked={ai === value} onChange={() => pick(value)} />{name}</label>)}
           </div>
         </fieldset>
-        {ai === "banned" && <Note title="Then I do not open your work.">My check would be the help that they do not allow. Read their task once more, line by line, with your work beside it.{rule?.bans && " If they have told you since that it is fine, or that line is about something else, pick the first answer."}</Note>}
-        {ai === "unsaid" && <div><p>Then you decide. When you are not sure, ask them first:</p><p className="mt-3 border-l-2 border-line pl-4">{ASK_THEM}</p><Copy text={ASK_THEM} /></div>}
+        {ai === "banned" && <Note title="Then I do not open your work.">My check would be help that they do not allow.{rule?.bans && " If they have allowed it since, or that line is about something else, pick the first answer."}</Note>}
+        {ai === "unsaid" && <div><p>If you are not sure, ask them first:</p><p className="mt-3 border-l-2 border-line pl-4">{ASK_THEM}</p><Copy text={ASK_THEM} /></div>}
         {(ai === "allowed" || ai === "unsaid") && (
           <>
-            <Field label="Their task" hint="All of it, word for word, so that I miss nothing."><Textarea mic={false} required value={brief} readOnly={busy} onChange={(e) => setBrief(e.target.value)} className="field-sizing-content max-h-64 min-h-24 read-only:bg-fill" /></Field>
+            <Field label="Their task" hint="All of it, word for word."><Textarea mic={false} required value={brief} readOnly={busy} onChange={(e) => setBrief(e.target.value)} className="field-sizing-content max-h-64 min-h-24 read-only:bg-fill" /></Field>
             <Field label="Your work" hint={`The folder on this computer, a public address, or the text itself.${mac ? " In Finder, pick the folder and press Option, Command and C to copy where it is." : windows ? " In File Explorer, hold Shift, right-click the folder and choose Copy as path." : ""}`}><Textarea mic={false} value={given} readOnly={busy} onChange={(e) => { setGiven(e.target.value); setProblem(null); }} className="field-sizing-content max-h-64 min-h-11 read-only:bg-fill" /></Field>
-            <p className="text-sm text-quiet">It is saved on this computer. Only Claude gets it, to read it.</p>
+            <p className="text-sm text-quiet">Saved on this computer. Only Claude gets it, to read it.</p>
             {wrong && <Note kind="problem" title={wrong} />}
             <div className="flex flex-wrap items-center gap-2">
               <Button type="submit" variant="secondary" className={busy ? "at-work" : undefined} disabled={busy}>{busy ? work?.step ?? "Starting" : "Check my work"}</Button>
@@ -131,7 +131,7 @@ function Found({ n, check, main, back, plan, onAgain }: { n: string; check: Test
   return (
     <section id="check">
       <h3 ref={back ? focusHere : undefined} tabIndex={-1} className="text-lg font-semibold">{missing.length ? `${counted(missing.length, "thing they asked for is", "things they asked for are")} missing.` : "I found nothing missing."}</h3>
-      <p className="mt-3 text-quiet">I read {check.read === 1 ? "one file" : `${check.read} files`} and ran nothing. Claude can be wrong about your work, so look before you change it.</p>
+      <p className="mt-3 text-quiet">I read {check.read === 1 ? "one file" : `${check.read} files`} and ran nothing. Claude can be wrong.</p>
       {missing.length > 0 && <div className="max-w-reading"><Requirements list={missing} /></div>}
       <div className="mt-4"><Button variant={main ? "primary" : "secondary"} onClick={onAgain}>Check it again</Button></div>
       <div className="mt-10">{rest.map((part) => part && <LookUp key={part.id} part={part} />)}</div>

@@ -67,6 +67,12 @@ function wrong({ finger }) {
   return [...new Set(found)];
 }
 
+/** Runs in the page, with all that opens open. Words that are there and cannot be seen. A row of a list may be cut, because it opens beside the list. */
+function cut() {
+  const shown = [...document.querySelectorAll("main *")].filter((el) => el.innerText?.trim() && el.clientWidth > 1 && !el.closest("[data-row], [data-may-cut], [inert], [aria-hidden=true], [class*=sr-only], button, select, textarea, input, iframe"));
+  return [...new Set(shown.filter((el) => { const { overflowX, overflowY } = getComputedStyle(el); return (/hidden|clip/.test(overflowX) && el.scrollWidth > el.clientWidth + 1) || (/hidden|clip/.test(overflowY) && el.scrollHeight > el.clientHeight + 2); }).map((el) => `its words are cut: "${el.innerText.trim().replace(/\s+/g, " ").slice(0, 60)}"`))];
+}
+
 test("every page at every size", { skip: liveServerSkip("SIZES_TEST_URL", "SIZES_TEST_ROOT"), timeout: 600_000 }, async (t) => {
   const browser = await openBrowser();
   t.after(() => browser.close());
@@ -104,7 +110,10 @@ test("every page at every size", { skip: liveServerSkip("SIZES_TEST_URL", "SIZES
           if (touch !== finger) continue;
           await page.setViewportSize({ width, height });
           await page.evaluate(() => new Promise((done) => { scrollTo(0, 0); requestAnimationFrame(() => requestAnimationFrame(done)); }));
-          for (const problem of await page.evaluate(wrong, { finger })) bad.set(`${address}: ${problem}`, [...(bad.get(`${address}: ${problem}`) ?? []), `${width}x${height}`]);
+          await page.evaluate(() => { const all = [...document.querySelectorAll("details:not([open])")]; for (const one of all) one.open = true; window.closeAgain = () => all.forEach((one) => { one.open = false; }); });
+          const hidden = await page.evaluate(cut);
+          await page.evaluate(() => window.closeAgain());
+          for (const problem of [...hidden, ...await page.evaluate(wrong, { finger })]) bad.set(`${address}: ${problem}`, [...(bad.get(`${address}: ${problem}`) ?? []), `${width}x${height}`]);
         }
         await context.close();
       }
@@ -162,6 +171,15 @@ test("every page at every size", { skip: liveServerSkip("SIZES_TEST_URL", "SIZES
       assert.deepEqual([await help.evaluate(seen), await line.evaluate(seen)], [true, true], `${width}x${height}`);
       await context.close();
     }
+  });
+
+  await t.test("a date in the CV stands in one line while it is edited, as it does in the PDF", async () => {
+    const page = await browser.newPage({ viewport: { width: 1320, height: 860 } });
+    await goTo(page, "/you/cv");
+    const dates = page.frameLocator("iframe").locator(".job-period, .project-badge, .edu-year, .award-meta, .award-meta [data-path]");
+    await dates.first().waitFor({ timeout: 10_000 });
+    assert.deepEqual(await dates.evaluateAll((all) => all.filter((el) => el.innerText.trim() && !/^(pre|nowrap)$/.test(getComputedStyle(el).whiteSpace)).map((el) => el.innerText)), []);
+    await page.close();
   });
 
   await t.test("a job they read without having picked it is still there when only one pane has room", async () => {

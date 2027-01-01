@@ -23,7 +23,7 @@ export function Looking({ n, company, keeps, looking = false, said = false }: { 
     if (data.asks) router.push("/");
     router.refresh();
   };
-  const says = looking ? "I am still looking for jobs for you." : !said && `${chosen({ company, keeps })}, so I have stopped looking. Everything I have is kept.`;
+  const says = looking ? "I am still looking for jobs." : !said && `${chosen({ company, keeps })}, so I have stopped looking.`;
   return (
     <div className="max-w-reading space-y-4">
       {says && <p className="text-pretty text-sm text-quiet">{says}</p>}

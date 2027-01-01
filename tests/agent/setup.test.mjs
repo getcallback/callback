@@ -9,7 +9,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { nodeFloor } from '../../engine/lib/node-floor.mjs';
-import { agreed, browserLine, browserParts, forReport, online, taken, whatToDo, withPort } from '../../setup.mjs';
+import { agreed, browserLine, browserNeeds, browserParts, forReport, howFar, online, taken, whatToDo, withPort } from '../../setup.mjs';
 import { hasChrome } from '../../engine/lib/computer.mjs';
 import { launchdPlist } from '../../agent/morning.mjs';
 import { addWork, listWork, pauseWork } from '../../agent/work.mjs';
@@ -52,6 +52,17 @@ test('the line that repairs the browser downloads it too, and is one that the te
   assert.equal(line('C:\\n\\node.exe', true, false), 'C:\\n\\node.exe cli install chromium');
   assert.equal(line('C:\\Program Files\\node.exe', true, false), '& "C:\\Program Files\\node.exe" cli install chromium');
   assert.equal(line("C:\\O'Brien\\node.exe", true, false), '& "C:\\O\'Brien\\node.exe" cli install chromium');
+});
+
+test('a Linux without apt is told where the libraries come from, and nobody else is', () => {
+  assert.match(browserNeeds(true, false), /no Firefox and no Chromium, install one of them first/);
+  assert.deepEqual([browserNeeds(true, true), browserNeeds(false, false)], ['', '']);
+});
+
+test('the count of the download goes by the browser, and not by the small parts after it', () => {
+  assert.equal(howFar('| 50% of 126.1 MiB\n|  60% of 126.1 MiB\n'), '60% of 132 MB');
+  assert.equal(howFar('|100% of 126.1 MiB\n| 10% of 0.1 MiB\n|100% of 1.3 MiB\n'), '100% of 132 MB');
+  assert.equal(howFar('|100% of 0.1 MiB'), null);
 });
 
 test('the line with another port is one that the terminal takes', () => {
@@ -682,7 +693,7 @@ test('a first install that was stopped is made again by the same line, wherever 
   assert.equal(asks(), false);
   delete env.CALLBACK_SAID;
   release('3.0.0'); // and by now there is a newer one
-  assert.match(update(), /slow connection\.\n\n  ✓ Got the newest version\n/, 'nothing of theirs is there to copy first');
+  assert.match(update(), /a few minutes\.\n\n  ✓ Got the newest version\n/, 'nothing of theirs is there to copy first');
   writeFileSync(path.join(fresh, '.callback', 'setup.json'), JSON.stringify({ port: 3987 }));
   assert.equal(asks(), false, 'an update of one that was set up asks nothing');
 });

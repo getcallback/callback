@@ -69,7 +69,7 @@ const rest = (off) => {
 };
 submit.addEventListener('click', () => {
   rest(true);
-  answer.textContent = 'That was you, not me. On this page it sends nothing.';
+  answer.textContent = 'That was you, not me. Nothing was sent.';
   please.focus({ preventScroll: true });
 });
 please.addEventListener('click', () => {
@@ -124,7 +124,7 @@ function weigh() {
     }
     list.append(...stay, ...gone);
   }, (post) => !why.get(post)); // the eye follows those that stay
-  say(document.querySelector('.count'), ['b', stay.length ? `${stay.length} of ${posts.length}` : 'None of them'], stay.length > 1 ? ' are worth a closer look.' : stay.length ? ' is worth a closer look.' : ' is worth a closer look. Ask for a little less, and I look again.');
+  say(document.querySelector('.count'), ['b', stay.length ? `${stay.length} of ${posts.length}` : 'None of them'], stay.length > 1 ? ' are worth a closer look.' : ' is worth a closer look.');
 }
 for (const one of wish.elements.home) one.addEventListener('change', () => {
   const { least, most, step, start: usual } = PLACES[one.value];
@@ -170,7 +170,7 @@ function check() {
   const mine = words(line);
   const [near] = told.map((text) => ({ text, shared: [...words(text)].filter((word) => mine.has(word)).length })).sort((a, b) => b.shared - a.shared);
   if (!line.trim()) say(said, 'Write something, or press one of these.');
-  else if (!found) say(said, ['b', 'It stays.', 'fine'], vouched.some((one) => line.toLowerCase().includes(one)) ? ' You said that it is true, so I write it down as your word and use it from now on.' : ' It has no number, tool or team that Tara did not tell me about. Whether the rest is true, only you can say.');
+  else if (!found) say(said, ['b', 'It stays.', 'fine'], vouched.some((one) => line.toLowerCase().includes(one)) ? ' You said that it is true, so I use it from now on.' : ' It has no number, tool or team that is new to me. The rest is for you to check.');
   else if (found.kind === 'led') say(said, ['b', `“${found.claim}” claims more than Tara’s work does. Is it true?`, 'careful'], ' Until you say so, it is not saved.');
   else say(said, ['b', `“${found.claim}” is new to me. Is it true?`, 'careful'], ' Tara’s work does not say it yet, so it is not saved.');
   theirs.textContent = near.text;

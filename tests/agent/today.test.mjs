@@ -47,7 +47,7 @@ test('while I get their first application ready, and while I write one, Today sa
   const work = (kind, status, subject = 'x', error = null) => ({ kind, status, subject, error });
   const seen = (input) => today({ jobs: [], applications: [], ...input }).next;
   assert.match(seen({ jobs: [job], work: [work('first', 'running')] }).title, /^I am getting your first application ready/, 'and not the very job I am preparing');
-  assert.match(seen({ jobs: [job], work: [work('first', 'running')] }).why, /minutes.*Leave the computer on/, 'how long it takes, and what it needs of them');
+  assert.match(seen({ jobs: [job], work: [work('first', 'running')] }).why, /^Leave the computer on/, 'what it needs of them');
   const broke = seen({ work: [work('first', 'failed', 'x', 'It broke.')] });
   assert.equal(broke.href, '/start#again', 'and that page does it without another press');
   assert.deepEqual([broke.why, broke.button], ['It broke.', 'Try again']);
@@ -70,8 +70,8 @@ test('an application is on Today once, with the one thing to do about it', () =>
   assert.match(waiting[0].title, /Kite interviews you on Friday,? 9 January/);
   assert.deepEqual(waiting.map((s) => s.kind), ['interview', 'follow-up', 'looked']);
   const talk = (day) => today({ jobs: [], now: Date.parse('2026-01-08T10:00'), applications: [application({ company: 'Kite', stage: 'interview', status: 'Interview', interview_on: day })] }).next.why;
-  assert.match(talk('2026-01-09'), /^Practise once for .* Sleep helps you pay attention\.$/);
-  assert.match(talk('2026-01-08'), /likely questions once more, then rest/);
+  assert.match(talk('2026-01-09'), /^Practise once for AI Engineer\.$/);
+  assert.match(talk('2026-01-08'), /^Read the likely questions once more\./);
   const elsewhere = today({ jobs: [], now: Date.parse('2026-01-08T10:00'), applications: [application({ company: 'Kite', stage: 'interview', status: 'Interview', interview_on: '2026-01-09', signed_with: 'Sol', next: 'Decide if you still go' })] }).next;
   assert.deepEqual([elsewhere.button, /^You signed with Sol\./.test(elsewhere.why)], ['Decide if you still go', true], 'no practice for a job they do not need');
 });
@@ -138,7 +138,7 @@ test('one I doubt is a question, so Today never says send it', () => {
 test('the one that comes closest is called so only while nothing scores higher, and never when they asked for it themselves', () => {
   const near = application({ job_id: 'n', score: 3.7, doubt: true, near: true, next: 'Read what I would check first' });
   const other = (view, score) => ({ ...job, id: 'o', ids: ['o'], view, score });
-  const says = (jobs, input) => { const { title, why } = today({ jobs, applications: [near], work: input === undefined ? [] : [{ kind: 'prepare', subject: 'n', status: 'done', input }] }).next; return [title, /no job I studied fits you better/.test(why), /You asked for it/.test(why)]; };
+  const says = (jobs, input) => { const { title, why } = today({ jobs, applications: [near], work: input === undefined ? [] : [{ kind: 'prepare', subject: 'n', status: 'done', input }] }).next; return [title, /nothing fits you better yet/.test(why), /Read what I found before you send it/.test(why)]; };
   const closest = ['Lumen Labs comes closest so far.', true, false];
   assert.deepEqual(says([]), closest);
   assert.deepEqual(says([other('weak', 3.5), other('fake', 4.8), other('closed', 4.8), { ...other('weak', 3.7), id: 'n', ids: ['n'] }], { auto: true, closest: true }), closest, 'one that is over is no better one');
@@ -208,7 +208,7 @@ test('after a while away they get one calm summary, true to what is there', () =
   const jobs = [{ ...job, foundAt: '2026-01-10T05:00' }, { ...job, id: 'g', ids: ['g'], view: 'closed', foundAt: '2025-12-01T05:00', opened: '2026-01-12' }];
   const { title, lines } = whileAway({ since: '2026-01-05', day: '2026-01-15', applications, jobs, resting: [{}] });
   assert.equal(title, 'You were away for 10 days.', 'one was lost');
-  assert.deepEqual(lines, ['Gone Co closed before you sent yours. What I wrote is kept.', 'I found 1 new job worth your time, and got it ready to send.', 'One message is written and waiting for you. None went out.', 'I stopped asking one question, and continued without the answer.']);
+  assert.deepEqual(lines, ['Gone Co closed before you sent yours.', 'I found 1 new job worth your time, and got it ready to send.', 'One message is written and waiting for you. None went out.', 'I stopped asking one question, and continued without the answer.']);
 });
 
 test('after a while away the dates that passed come first, and "nothing is lost" is said only when it is true', () => {
@@ -219,7 +219,7 @@ test('after a while away the dates that passed come first, and "nothing is lost"
     application({ n: '5', company: 'Late Co', late: true, job_id: 'a' }), application({ n: '6', company: 'Ahead', stage: 'interview', status: 'Interview', interview_on: '2026-01-15' }), application({ n: '7', company: 'Before', stage: 'offer', status: 'Offer', answer_by: '2026-01-02' }),
   ], [{ ...job, read: { closes_on: '2026-01-14' } }]);
   assert.equal(title, 'You were away for 10 days.');
-  assert.equal(lines[0].replaceAll('day,', 'day'), 'These dates passed: the test from Orbit on Monday 5 January, your answer to the offer from Sol on Friday 9 January, your interview with Kite on Tuesday 13 January, and the closing date at Late Co on Wednesday 14 January. What you can still do is below, and the rest is on Applications.');
+  assert.equal(lines[0].replaceAll('day,', 'day'), 'These dates passed: the test from Orbit on Monday 5 January, your answer to the offer from Sol on Friday 9 January, your interview with Kite on Tuesday 13 January, and the closing date at Late Co on Wednesday 14 January.');
   assert.equal(lines[1], 'Tern still waits for your reply.');
   const kept = back([application(), application({ n: '2', stage: 'interview', status: 'Interview', interview_on: '2026-01-16' })]);
   assert.deepEqual([kept.title, kept.lines], ['You were away for 10 days. Nothing is lost.', ['I found nothing new worth your time.']]);
@@ -281,7 +281,7 @@ test('when I am stuck I say what still works and when I go on', () => {
   assert.deepEqual(stuck({ work: [mine, { ...mine, kind: 'letter' }], last: null, now }), { title: 'I paused my own work, because less than 30% of your Claude plan is left.', why: 'It goes on Thursday at 2:30 am. Two things wait until then. What you ask me for does not wait.' });
   const { title, why } = stuck({ work: [opus, sonnet, opus], last: null, written: true, now });
   assert.equal(title, opus.error);
-  assert.match(why, /^You pay nothing more\. Two things wait for it, and .* is back\. Your Claude plan is used up for Sonnet until 5pm\. One thing waits for that\. Everything/);
+  assert.match(why, /^You pay nothing more\. Two things wait for it, and .* is back\. Your Claude plan is used up for Sonnet until 5pm\. One thing waits for that\. What I have written is here to read and send\.$/);
   const waits = (...kinds) => stuck({ work: kinds.map((kind) => ({ kind, status: 'waiting', error: 'x' })), last: null, now }).why;
   assert.deepEqual([/^One thing waits for it, and I continue by/.test(waits('cv', 'talk')), /^I continue by myself/.test(waits('talk'))], [true, true], 'my own bookkeeping is not counted, because Activity does not show it');
   const last = { at: '2026-01-09T01:30', problems: ['Finding logos: x', 'Finding and reading jobs: No network.'] };
@@ -356,7 +356,7 @@ test('with one company talking to them, good jobs waiting and nothing sent for a
     const { pace, list } = todayNow({ applications, jobs }, root, { now });
     return [pace, list.map((row) => row.job.company).join()];
   };
-  const why = 'Only Kite is talking to you now. Have two or three talks at the same time, so that you can compare.';
+  const why = 'Only Kite is talking to you now.';
   assert.deepEqual(said([kite]), [`${why} The next to apply to is Orbit.`, 'Orbit']);
   assert.equal(said([kite, application({ applied: '2026-03-09' })])[0], `${why} The next to send is Lumen Labs.`, 'the day of one that is only ready is no day on which it was sent');
   writeWhole(path.join(root, 'data/today.json'), JSON.stringify({ jobs: { a: '2026-03-01' } }));
@@ -451,15 +451,15 @@ test('a practice left halfway for a coming interview is carried on, not started 
   assert.deepEqual([...halfDone(sessions)], [['1', 'new']]);
   const { next } = today({ jobs: [], now: Date.parse('2026-01-08T10:00'), practising: halfDone(sessions), applications: [application({ n: '1', company: 'Kite', stage: 'interview', status: 'Interview', interview_on: '2026-01-14' })] });
   assert.deepEqual([next.button, next.href], ['Continue your practice', '/interviews/new']);
-  assert.match(next.why, /You stopped in the middle/);
+  assert.match(next.why, /^You are in the middle of a practice/);
   const seen = today({ jobs: [], now: Date.parse('2026-01-08T10:00'), practising: halfDone(sessions), unanswered: new Set(['new']), applications: [application({ n: '1', company: 'Kite', stage: 'interview', status: 'Interview', interview_on: '2026-01-14' })] }).next;
-  assert.deepEqual([seen.button, seen.why], ['Continue your practice', 'Your practice for AI Engineer has begun. Its first question waits for your answer.'], 'a question that was only seen has no answer to save');
+  assert.deepEqual([seen.button, seen.why], ['Continue your practice', 'Your practice for AI Engineer has begun.'], 'a question that was only seen has no answer to save');
 });
 
 test('the evening before, one practice is enough', () => {
   const why = (practised) => { const { next } = today({ jobs: [], now: Date.parse('2026-01-08T10:00'), practised: new Set(practised), applications: [application({ n: '1', company: 'Kite', stage: 'interview', status: 'Interview', interview_on: '2026-01-09' })] }); return [next.why, next.button]; };
   assert.match(why([])[0], /^Practise once/);
-  assert.deepEqual(why(['1']), ['You have practised today. Do the one short exercise from it, then rest.', 'See the interview']);
+  assert.deepEqual(why(['1']), ['Do the one short exercise from your practice today.', 'See the interview']);
 });
 
 test('one booked interview has one next step: only a practice for that round is carried on', () => {

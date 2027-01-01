@@ -96,7 +96,7 @@ export function GivenView({ given, onBack, onGo }: { given: Given; onBack: () =>
         <div className="mt-6 flex flex-wrap gap-2">
           {places.map((place, at) => <Button key={`${place.to} ${place.n}`} ref={at ? undefined : first} variant={at ? "secondary" : "primary"} aria-describedby="given" disabled={going} onClick={() => void put(place)}>{place.label}</Button>)}
         </div>
-        {!known && <p className="mt-3 text-xs text-quiet">{places.every(isRead) ? "I read it at once and show you what it means. Nothing is sent." : places.some(isRead) ? "What they wrote I read at once. Notes wait in their box until you save them. Nothing is sent." : "I put it in the box there. Nothing is saved or sent until you press the button of that box."}</p>}
+        {!known && <p className="mt-3 text-xs text-quiet">{places.every(isRead) ? "Nothing is sent." : places.some(isRead) ? "Notes wait in their box until you save them. Nothing is sent." : "Nothing is saved or sent until you press the button there."}</p>}
         {!known && (
           <details className="mt-3">
             <summary className="text-sm font-medium">It is something else</summary>

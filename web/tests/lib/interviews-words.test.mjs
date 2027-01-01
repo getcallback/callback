@@ -59,14 +59,14 @@ test('words nobody has sent keep their question on the screen once another windo
   for (const saved of [{ ended: null, turns: [turn('a'), turn('b')] }, { ended: null, turns: [turn('a'), turn('b'), turn(null)] }, { ended: '2026-03-02', turns: [turn('a')] }]) assert.equal(stillOpen(shown, saved), false, JSON.stringify(saved));
 });
 
-test('the evening before an interview says when to stop', () => {
+test('the evening before an interview says how little is left to do', () => {
   const now = new Date(2026, 2, 2, 21);
   const said = (day, practised) => restWords(day, practised, now);
   assert.deepEqual([said(null, false), said('2026-03-01', true), said('2026-03-04', false)], [null, null, null]);
-  assert.match(said('2026-03-03', false), /tomorrow\. Do this once today, then stop/);
-  assert.match(said('2026-03-03', true), /Do the one short exercise from it, then rest/);
+  assert.match(said('2026-03-03', false), /tomorrow\. Do this once today\.$/);
+  assert.match(said('2026-03-03', true), /Do only the one short exercise from your practice today/);
   assert.match(said('2026-03-02', false), /is today\. Read the likely questions once more/);
-  assert.match(said('2026-03-02', true), /is today\. Do the one short exercise from your practice, and read the likely questions once more, then rest/);
+  assert.match(said('2026-03-02', true), /is today\. Do the one short exercise from your practice, and read the likely questions once more\./);
   assert.deepEqual([answeredWords(3, 6), answeredWords(6, 6)], ['You have answered 3 of about 6 questions.', 'You have answered 6 questions, so you can finish it.']);
   assert.deepEqual(['Yes.', 'I would ask first', null].map(lengthWords), ['1 word', '4 words', '0 words']);
 });

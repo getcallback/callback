@@ -35,7 +35,7 @@ import type { Known } from "@/lib/you/types";
 import { isOnlyYears, postedWords, trustOf, type JobRow, viewIn } from "./job-row";
 import { MissedLine } from "./missed-line";
 import { SomethingWrong, type Wrong } from "@/components/corrections/wrong";
-import { SwitchAccount } from "@/components/settings/claude";
+import { BackToClaude } from "@/components/settings/claude";
 import { askAgent, useWork } from "./use-work";
 
 /** `people`: the others saved for the company, beside the ones they know (`known`). `ask`: what only they can tell me, and it can change what I think of this job. `how`: where its score comes from. `lifted`: they have told me since that they have the one thing that kept it under the line. */
@@ -48,13 +48,13 @@ const LOW_PAY = "Below your lowest pay";
 const ELSEWHERE = "Not where you want to work";
 /** Why a job that fits well enough is still not among the best matches. */
 const ASIDE: Record<string, string> = {
-  [LOW_PAY]: "Because of the pay, I do not get it ready by myself. You can still choose it.",
-  [ELSEWHERE]: "Because of the place, I do not get it ready by myself. You can still choose it.",
-  "Limits who may work there": "The post will not sponsor a work permit, or takes only some people, such as citizens. Read its words here before you spend time on it.",
-  "Collects CVs": "This post collects CVs for later. There may be no job behind it today.",
-  "Recruiter’s ad": "A recruiter posted this for another company. Ask which one before you spend time on it.",
+  [LOW_PAY]: "Because of the pay, I do not get it ready by myself.",
+  [ELSEWHERE]: "Because of the place, I do not get it ready by myself.",
+  "Limits who may work there": "The post will not sponsor a work permit, or takes only some people, such as citizens. Read its words here first.",
+  "Collects CVs": "It collects CVs for later. There may be no job today.",
+  "Recruiter’s ad": "A recruiter posted this for another company. Ask which one first.",
   "Warning in the post": "Something in this post needs a check first.",
-  "Employer not named": "The post does not name the company. Ask before you spend time on it.",
+  "Employer not named": "The post does not name the company. Ask first.",
 };
 
 const EMPLOYERS: Record<string, string> = {
@@ -148,7 +148,7 @@ export function JobDetail({ row, country, onPass, onKeep, onApplied, unsaved, on
   /** Somebody they know there can say more than the post, and they have not written to them yet. */
   const asks = start && row.asks && !worth && row.view !== "passed" && !wroteTo(detail?.known);
   /** Why I would leave it, or null. One word from somebody, or one thing I did not find, can still change my mind. */
-  const advice = !undecided || passedOn || row.score === null || row.asks || row.lifts ? null : row.aside && good ? ASIDE[row.note ?? ""] ?? null : worth || (ready && !row.held) || (row.held && !row.skip && !fake) ? null : `I would skip this one.${good ? (row.skip ? " Its application says why." : "") : " Under 4.0 I would pick one that fits better. You decide."}`;
+  const advice = !undecided || passedOn || row.score === null || row.asks || row.lifts ? null : row.aside && good ? ASIDE[row.note ?? ""] ?? null : worth || (ready && !row.held) || (row.held && !row.skip && !fake) ? null : `I would skip this one.${good ? (row.skip ? " Its application says why." : "") : " It is under 4.0."}`;
   /** I advise against it, so the way out has more weight than the way in. */
   const leave = start && !again && advice !== null;
   /** It looks fake and I have not started on it, so the way out is the main button. */
@@ -216,7 +216,7 @@ export function JobDetail({ row, country, onPass, onKeep, onApplied, unsaved, on
       {back && <Note kind="good" title={`This job is back in ${back}.`} />}
       {(unsaved ?? refused) && <Note kind="problem" title={(unsaved ?? refused)!} />}
       {failed && <Note kind="problem" title="I could not finish getting this ready.">{prepare!.error}</Note>}
-      {waiting && <Note title={prepare!.error!} action={<SwitchAccount />}>This starts by itself {whenBack(prepare!.error)}.</Note>}
+      {waiting && <Note title={prepare!.error!} action={<BackToClaude />}>This starts by itself {whenBack(prepare!.error)}.</Note>}
       {problem && <Note kind="problem" title={problem} action={<Button size="sm" variant="secondary" onClick={() => setTries((n) => n + 1)}>Try again</Button>} />}
       {!detail && !problem && <div className="late space-y-4 @max-two/page:min-h-dvh" aria-label="Loading the job"><Skeleton className="h-6 w-4/5" /><Skeleton className="h-6 w-3/5" /><Skeleton className="h-40 w-full" /></div>}
       {detail?.client && <ClientNote client={detail.client} />}
@@ -276,7 +276,7 @@ function Reading({ detail: { job, says, how, lifted, ask, post, known, people, b
   </>;
   // Why I could not read it is the last of the reasons to doubt it.
   if (!read) return <>
-    <Note title={ended(trust.reasons.at(-1) ?? "I could not read this post")}>Open it yourself, then decide.</Note>
+    <Note title={ended(trust.reasons.at(-1) ?? "I could not read this post")}>Open it yourself.</Note>
     {trust.reasons.length > 1 && <section><h3 className="text-lg font-semibold">Check this first</h3>{list(trust.reasons.slice(0, -1), "mt-3 space-y-1 text-sm")}</section>}
     {everyone}
     <WholePost post={post} />
@@ -322,14 +322,14 @@ function Reading({ detail: { job, says, how, lifted, ask, post, known, people, b
       {doubted && real}
 
       <section className="space-y-6">
-        <p>{read.summary}{job.called && ` The post itself calls the job “${job.called}”.`}{job.cut && " The post is very long, so I read only its first part. Look through the rest yourself."}</p>
+        <p>{read.summary}{job.called && ` The post itself calls the job “${job.called}”.`}{job.cut && " I read only the first part of this long post. Read the rest yourself."}</p>
         <Facts facts={facts(job, country, years)} />
         {tooMany.map((line) => <p key={line} className="text-pretty text-sm">{line}</p>)}
         {read.permit && !(visa && undecided) && <p className="text-sm">On who may work there, the post says: {ended(`“${read.permit}”`)}</p>}
       </section>
 
       {(has.length > 0 || missing.length > 0) && (
-        <div className="grid gap-10 @sentence:grid-cols-2">
+        <div className={cn("grid gap-10", has.length > 0 && missing.length > 0 && "@sentence:grid-cols-2")}>
           {has.length > 0 && <Points title="What you have" says={job.musts && provenWords(job.musts)} items={has} />}
           {missing.length > 0 && <Points title="What is missing" items={missing} row={undecided ? (item) => <Missing item={item} unnamed={unnamed.includes(item)} /> : undefined} />}
         </div>
@@ -353,7 +353,7 @@ const Why = ({ how: { parts, off }, studied }: { how: ScoreParts; studied: boole
       {parts.map(({ name, word, says }) => <div key={name} className="grid gap-x-6 @sentence:grid-cols-names"><dt className="text-quiet">{name}</dt><dd className="text-pretty"><span className="font-medium">{capital(word)}.</span> {says}</dd></div>)}
     </dl>
     {off.map((line) => <p key={line} className="mt-3 text-pretty">{line}</p>)}
-    {!studied && <p className="mt-3 text-pretty text-quiet">I have read only the post so far. This can change once I study the company.</p>}
+    {!studied && <p className="mt-3 text-pretty text-quiet">This is from the post alone. It can change once I study the company.</p>}
   </>
 );
 

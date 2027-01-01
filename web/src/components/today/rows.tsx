@@ -32,8 +32,8 @@ export function Rows({ rows }: { rows: Row[] }) {
             <Link href={href} className="row flex flex-wrap items-center gap-x-3 gap-y-2">
               {again ? <span className="w-10" /> : tile ? <Tile name={tile} /> : <span className="grid size-10 shrink-0 place-items-center"><Icon aria-hidden className={cn("size-5", tone)} /></span>}
               <span className="min-w-0 flex-1 text-xs text-quiet">
-                <span className={again ? "sr-only" : cn("block text-sm font-medium text-ink", tile ? "truncate" : "text-pretty")}>{title}{again && ", "}</span>
-                {(about || closing) && <span className={cn("block", again ? "text-pretty" : "line-clamp-2")}>{closing && <span className="font-medium text-careful">{closing}. </span>}{about}</span>}
+                <span className={again ? "sr-only" : "block text-pretty text-sm font-medium text-ink"}>{title}{again && ", "}</span>
+                {(about || closing) && <span className="block text-pretty">{closing && <span className="font-medium text-careful">{closing}. </span>}{about}</span>}
               </span>
               {button && <span className="flex min-w-0 gap-3 @max-sentence:w-full"><span className="w-10 shrink-0 @sentence:hidden" /><span className="flex min-w-0"><span className={buttonVariants({ size: "sm", variant: "secondary" })}>{button}</span></span></span>}
             </Link>

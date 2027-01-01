@@ -30,8 +30,8 @@ export function Report() {
   };
   return (
     <div className="space-y-4">
-      <p>This copies the versions, your computer, your browser, and the kinds of recent errors with their place in my code. Paste it in <a href="https://github.com/getcallback/callback/issues/new?template=bug.yml" target="_blank" rel="noreferrer" className="link">a report on GitHub</a>, where you need an account. No name, company, link or text of yours is in it.</p>
-      <p>Somebody may have had the same. You need no account to <a href="https://github.com/getcallback/callback/issues?q=is%3Aissue" target="_blank" rel="noreferrer" className="link">read what is known</a>.</p>
+      <p>Copy the details and paste them in <a href="https://github.com/getcallback/callback/issues/new?template=bug.yml" target="_blank" rel="noreferrer" className="link">a report on GitHub</a>, where you need an account. They hold the versions, your computer, your browser and the kinds of recent errors. No name, company, link or text of yours is in them.</p>
+      <p>You need no account to <a href="https://github.com/getcallback/callback/issues?q=is%3Aissue" target="_blank" rel="noreferrer" className="link">read what is known</a>.</p>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <Button variant="secondary" onClick={copy}>Copy details for a report</Button>
         <p role="status" className="text-sm font-medium text-good">{copied && "Copied. This is all of it:"}</p>

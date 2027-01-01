@@ -382,7 +382,7 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
       </span>}
     >
       {problem.why && <p>{problem.why}</p>}
-      {problem.vouch && <p>Yes puts it in Your work too, so I can use it again.</p>}
+      {problem.vouch && <p>Yes adds it to Your work too.</p>}
       {problem.path && problem.path !== at?.path && <button type="button" onClick={() => showLine(problem.path!)} className="link min-h-8 finger:min-h-11">Show the line</button>}
     </Note>
   );
@@ -411,7 +411,7 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
             <div className="min-w-0">
               <h1 className="text-base font-semibold in-data-[window=mac]:sr-only"><span className="block truncate">{job ? unnamed(`Your CV for ${job.company}`) : "Your CV"}</span></h1>
               {/* As wide as what it says while it saves, so the tools beside it stay where they are. */}
-              <p className="flex gap-3 text-xs text-quiet"><span className={cn("max-w-full shrink-0 before:invisible before:block before:h-0 before:content-['Checking_the_facts'] @beside/page:before:content-['1_question_before_I_save']", (questions.length > 0 || failure) && !saving && "font-medium text-careful")}>{says}</span>{job && <span className="min-w-0 truncate">{job.title}</span>}</p>
+              <p className="flex gap-3 text-xs text-quiet"><span className={cn("max-w-full shrink-0 before:invisible before:block before:h-0 before:content-['Checking_the_facts'] @beside/page:before:content-['1_question_before_I_save']", (questions.length > 0 || failure) && !saving && "font-medium text-careful")}>{says}</span>{job && <span title={job.title} data-may-cut className="min-w-0 truncate">{job.title}</span>}</p>
             </div>
           </div>
         )}

@@ -256,7 +256,7 @@ test('a job in one of the cities they look in is not at home when that city is a
   const atHome = ids();
   offered('Berlin', ['Germany']);
   assert.deepEqual([now().visa, now().papers.some(({ what }) => /UAN|PF moved/.test(what)), atHome.length > 0], ['Germany', false, true]);
-  assert.match(now().careful[0].what, /you need a visa to work in Germany/);
+  assert.match(now().careful[0].what, /You need a visa to work in Germany/);
   assert.notDeepEqual(ids(), atHome);
 });
 
