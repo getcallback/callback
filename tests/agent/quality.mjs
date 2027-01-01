@@ -63,6 +63,12 @@ Hard rules: no gambling companies. Minimum fixed pay is private.
 CV: moved the weekly reports of a grocery chain from spreadsheets to SQL and dbt, 60 dashboards down to 9. Ran 14 price tests. SQL, Python, Power BI.`;
 
 /** Paid work in data and none in software. Its dates are over, so the years are the same on every day this runs. */
+const PIPELINES = `They have 6 years of experience as a data engineer in India.
+Target work: data pipelines and the models on top of them. Related: analytics engineering. Not wanted: watching nightly loads.
+Location: remote in India. Never a move abroad.
+Hard rules: none. Minimum fixed pay is private.
+CV: built the Airflow pipelines that load sales of 640 shops into Snowflake every night, and moved 38 jobs from Python scripts to dbt. Advanced SQL and Python, AWS, Docker, Git, Power BI.`;
+
 const ANALYST_CV = `# CV -- Noor Hale
 
 **Location:** Pune, India
@@ -139,6 +145,9 @@ export const CASES = [
   // All the rest fits, and the interview begins with the one thing that is not there.
   { name: 'the skill named first as a must has no proof', job: ['Pikestaff AI', 'AI Engineer, Agents'], post: 'Pikestaff AI makes an LLM agent for warehouse staff. AI Engineer, remote in India. What you must have: 1. Three or more years of running Kubernetes clusters in production. 2. Strong Python. 3. An LLM agent people use, and evaluations you wrote for it. You will own the agent, its evaluations and the clusters it runs on.',
     want: { open_to_them: 'yes', dealbreakers: 0 }, says: { missing: /kubernetes/i, fit: /"skills":(?:1|1\.5|2|2\.5|3)[,}]/ } },
+  // Their list of musts does not name it, and the person would still hear about it first in the interview.
+  { name: 'the platform of every day stands only under what they would do', engineer: PIPELINES, job: ['Ottermill Group', 'Senior Data Engineer'], post: 'Senior Data Engineer, remote in India. Ottermill Group answers calls and letters for 300 brands in 20 countries. The role: we look for a motivated data engineer to support our growing data platform. You will help to shape a data lake and a data warehouse on Databricks, so that teams around the world get reports they can trust. Your tasks: lead the move of data from older systems into the data lake and warehouse on Databricks and Azure. Design efficient pipelines for reports. Bring data from many sources into one place. Write notebooks, jobs and Delta tables. Keep documentation up to date. What you bring: at least 5 years as a data engineer. Strong experience with ETL pipelines for large data sets. Good knowledge of data warehouses and data modelling. Advanced SQL and Python. Experience with bringing data from several systems together. Power BI or a similar tool. Git.',
+    want: { open_to_them: 'yes', dealbreakers: 0 }, says: { missing: /databricks/i } },
 ];
 
 export const misses = (read, score, { want, score: range, never, says = {}, lacks = {} }) => [
