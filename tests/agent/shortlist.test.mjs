@@ -365,10 +365,11 @@ test('a near miss says whom to ask there, or the one thing that would lift it', 
   job(root, 'Cedar', 3.8, { fit, missing: ['7 years of experience, and you have 4'] });
   job(root, 'Damson', 3.4, { fit: { ...fit, work: 2.5 }, missing: ['Kubernetes'] });
   job(root, 'Elder', 4.5, { missing: ['Kubernetes'] });
+  job(root, 'Fig', 3.8, { fit, missing: ['Bachelor’s degree in Data Science'] });
   writeWhole(path.join(root, 'data', 'circle.json'), JSON.stringify(['Birch', 'Damson', 'Elder'].map((company) => ({ name: 'Asha Rao', company, how: 'We worked together.' }))));
   const of = (key) => Object.fromEntries(list(root).map((one) => [one.company, one[key]]));
-  assert.deepEqual(of('would_lift'), { Alder: { part: 'skills', what: 'Kubernetes' }, Birch: null, Cedar: null, Damson: null, Elder: null });
-  assert.deepEqual(of('ask_first_person'), { Alder: false, Birch: true, Cedar: false, Damson: false, Elder: false });
+  assert.deepEqual(of('would_lift'), { Alder: { part: 'skills', what: 'Kubernetes' }, Birch: null, Cedar: null, Damson: null, Elder: null, Fig: null }, 'nobody is asked whether they have done a degree');
+  assert.deepEqual(of('ask_first_person'), { Alder: false, Birch: true, Cedar: false, Damson: false, Elder: false, Fig: false });
   const about = async (company) => { let asked; await writeAsk({ company, name: 'Asha Rao' }, root, async ({ prompt }) => { asked = prompt; return { message: 'Hi Asha, how is the work there?', forward: null, over: false }; }); return /The job: .*|There is no open job.*/.exec(asked)[0]; };
   assert.deepEqual([await about('Birch'), await about('Damson')], ['The job: Engineer at Birch. They have not applied yet.', 'There is no open job there right now.'], 'the message to them speaks of that job');
   const closes = (days) => { job(root, 'Birch', 3.8, { fit, closes_on: new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10) }); return of('ask_first_person').Birch; };

@@ -311,12 +311,12 @@ function makeJobs(root, { years, now, key }) {
 const isNear = ({ score, quality: { aside }, trust, tracked }) => score >= NEAR_MISS && score < WORTH_APPLYING && !aside && !/^(?:closed|fake)$/.test(trust.verdict) && (!tracked || /^(?:evaluated|speculative)$/i.test(tracked.status));
 /** Nobody is asked for a word about a job whose last day has passed, unless they told me that it is still open. */
 const asksFirst = (job, today) => (job.known.length > 0 || job.worked !== null) && isNear(job) && (job.said === 'open' || !hasClosed(job.read?.closes_on, today));
-/** What the post demands and I found no proof for, when that one thing alone would make a near miss worth applying to. Years are not something I can have overlooked. */
+/** What the post demands and I found no proof for, when that one thing alone would make a near miss worth applying to. Years and a degree are not something I can have overlooked. */
 function wouldLift(job) {
   const { read, musts, stretch } = job;
   if (!read?.fit?.work || !isNear(job)) return null;
   const lacks = musts?.lacks ?? read.missing ?? [];
-  const [what] = lacks.filter((one) => !/\b(?:years?|yrs?)\b/i.test(one));
+  const [what] = lacks.filter((one) => !/\b(?:years?|yrs?|degrees?|diploma|bachelor|master['’]?s|doctorate|ph\.?\s?d|mba|[bm]\.?\s?(?:tech|sc)|[bm]ca)\b/i.test(one));
   const { skills } = read.fit;
   return what && fitScore({ ...read, fit: { ...read.fit, skills: skills + (5 - skills) / lacks.length } }, { stretch }) >= WORTH_APPLYING ? { part: 'skills', what } : null;
 }
