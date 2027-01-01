@@ -34,6 +34,7 @@ import { askClaude, claudeIsAway, inParallel } from './claude.mjs';
 import { boardReader, employerFinder } from './confirm.mjs';
 import { endsSoon, forContracts, runsFor, unsaidEmployer } from './contract.mjs';
 import { passedBecause, whatHappened } from './corrections.mjs';
+import { jobsOf } from './cv-text.mjs';
 import { inventedNumber, inventedQuote, yearsIn } from './grounding.mjs';
 import { jobId, loadPost, loadReads, savePost, saveRead } from './job-reads.mjs';
 import { loadNameBook } from './companies.mjs';
@@ -342,11 +343,12 @@ export async function choose(all, { work, place, cities, cv = '', wanted = '', a
   const nearFirst = (list) => [...list.filter(isNear), ...list.filter((job) => !isNear(job))];
   const jobs = nearFirst(all).slice(0, TITLES_IN_ALL);
   const tools = [...extractSkills(cv)].slice(0, 25).join(', ');
+  const last = isNew(them) ? '' : jobsOf(cv)[0]?.role;
   const { best } = await ask({
     task: 'first_pick', system: readFileSync(path.join(HERE, 'prompts', 'first-pick.md'), 'utf8'),
     schema: { type: 'object', additionalProperties: false, required: ['best'], properties: { best: { type: 'array', maxItems: limit, items: { type: 'integer' } } } },
     // The list can have thousands of lines, so it comes first and the question last.
-    prompt: `<openings>\n${jobs.map((job, i) => `${i + 1}. ${job.title} | ${job.company || 'company not given'} | ${job.place || 'place not given'} | ${job.posted ? `${Math.max(0, Math.floor((Date.now() - Date.parse(job.posted)) / 864e5))} days ago` : 'no date'}`).join('\n')}\n</openings>\n\nThey want: ${work}${tools && `\nTools on their CV: ${tools}`}\nWhere: ${place}\nExperience: ${isNew(them) ? `a new graduate${working ? '' : ' without a job yet, so internships count too, after the jobs that stay'}` : yearsWords(them)}${wanted ? `\n\n<companies_they_want>\n${wanted}\n</companies_they_want>` : ''}${avoid ? `\n\n<they_said_no_to>\n${avoid}\n</they_said_no_to>` : ''}${before ? `\n\n<what_happened_before>\n${before}\n</what_happened_before>` : ''}\n\nReturn up to ${limit} numbers, best first.`,
+    prompt: `<openings>\n${jobs.map((job, i) => `${i + 1}. ${job.title} | ${job.company || 'company not given'} | ${job.place || 'place not given'} | ${job.posted ? `${Math.max(0, Math.floor((Date.now() - Date.parse(job.posted)) / 864e5))} days ago` : 'no date'}`).join('\n')}\n</openings>\n\nThey want: ${work}${tools && `\nTools on their CV: ${tools}`}\nWhere: ${place}\nExperience: ${isNew(them) ? `a new graduate${working ? '' : ' without a job yet, so internships count too, after the jobs that stay'}` : yearsWords(them)}${last ? `\nTheir last title: ${last}` : ''}${wanted ? `\n\n<companies_they_want>\n${wanted}\n</companies_they_want>` : ''}${avoid ? `\n\n<they_said_no_to>\n${avoid}\n</they_said_no_to>` : ''}${before ? `\n\n<what_happened_before>\n${before}\n</what_happened_before>` : ''}\n\nReturn up to ${limit} numbers, best first.`,
     check: ({ best: made }) => (made.some((n) => n < 1 || n > jobs.length) ? `use only the numbers 1 to ${jobs.length}.` : new Set(made).size < made.length ? 'a number is there twice.' : null),
   }).catch(ifRefused({ best: jobs.slice(0, limit).map((_, i) => i + 1) }));
   return nearFirst(best.map((n) => jobs[n - 1]));

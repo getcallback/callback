@@ -178,6 +178,8 @@ test('one opening is read once, however many cities it is posted in, and only fr
   assert.match(asked, /\nTools on their CV: (?:Kotlin, Java|Java, Kotlin)\nWhere: Remote\n/, 'a title can name a tool they never used');
   await choose(jobs, { work: 'AI', place: 'Remote', years: 4 }, { ask: async ({ prompt }) => { asked = prompt; return { best: [1] }; } });
   assert.ok(!asked.includes('they_said_no_to'), 'nothing is said about rules they do not have');
+  const lastTitle = async (years) => { await choose(jobs, { work: 'AI', place: 'Remote', years, cv: '## Work Experience\n\n### Acme -- Pune\n\n**Engineering Manager**\n2022 - 2026\n' }, { ask: async ({ prompt }) => { asked = prompt; return { best: [1] }; } }); return asked.match(/Their last title: (.+)/)?.[1]; };
+  assert.deepEqual([await lastTitle(12), await lastTitle(0)], ['Engineering Manager', undefined], 'who leads engineers is not sent to write code, and the internship of a graduate is no level');
   // One odd title among thousands would stop each look, for ever.
   const refuses = async () => { throw Object.assign(new Error('no'), { refused: true }); };
   assert.deepEqual((await choose(jobs, { work: 'AI', place: 'Remote', years: 4 }, { ask: refuses, limit: 1 })).map((job) => job.company), ['Mock Metals']);
