@@ -549,6 +549,17 @@ test('"Responsible for" makes "Owned" and "Contributed to" true, of all that the
   for (const [line, i] of [['Built the parcel dashboard used by 1,200 depot staff every day', 0], ['Owned the dashboard used by 1,200 depot staff', 0], ['Owned the billing API', 2], ['Owned the yearly recovery exercise', 3], ['Owned the billing API', 4]]) assert.deepEqual(left(line, i), [line.split(' ')[0].toLowerCase()], line);
 });
 
+test('"Development of the booking app" says that they developed it, and nothing about what stands beside it', () => {
+  const left = (from, line, verb) => unprovenVerbs({ line, sourceLine: from, added: [verb] }, [`- ${from}`]).length;
+  for (const [from, line, verb] of [['Development of the booking app in React', 'Developed the booking app in React', 'developed'], ['Introduction of a component library, used by 4 teams', 'Introduced a component library, used by 4 teams', 'introduced'],
+    ['Design, development, and testing of the shop', 'Designed and developed the shop', 'developed'], ['Implementation of CI/CD pipelines', 'Implemented CI/CD pipelines', 'implemented'], ['Development of the app and maintenance of the shop', 'Developed the app and maintained the shop', 'maintained'],
+    ['Responsible for backend development of the shop', 'Developed the backend of the shop', 'developed'], ['Responsible for end to end development of the shop', 'Developed the shop', 'developed'], ['Responsible for Android app development and maintenance', 'Developed and maintained an Android app', 'developed'],
+    ['Responsible for the integration of payment gateways (Razorpay, Stripe)', 'Integrated payment gateways (Razorpay, Stripe)', 'integrated']]) assert.equal(left(from, line, verb), 0, `${from} => ${line}`);
+  for (const [from, line, verb] of [['Support in the development of the booking app', 'Developed the booking app', 'developed'], ['Supported design and development of the booking app', 'Developed the booking app', 'developed'], ['Coordination of the development of the booking app', 'Developed the booking app', 'developed'],
+    ['Development of tests for the booking app', 'Developed the booking app', 'developed'], ['Responsible for development of tests for the billing API', 'Developed the billing API', 'developed'], ['Development of the app and maintenance of the shop', 'Maintained the app', 'maintained'],
+    ['Responsible for backend development of the shop', 'Developed the shop', 'developed'], ['Tools for design and development of apps', 'Developed apps', 'developed'], ['Development of the booking app together with the team', 'Developed the booking app', 'developed']]) assert.equal(left(from, line, verb), 1, `${from} => ${line}`);
+});
+
 test('"Contributed to" may join two lines of theirs, and what it joins has to be theirs too', () => {
   const [own, line] = [['- Worked on 3 client projects in React', '- Fixed bugs and did code reviews'], 'Contributed to 3 client projects in React, fixed bugs and did code reviews'];
   const left = unprovenVerbs({ line, sourceLine: own[0].slice(2), added: ['contributed', 'fixed', 'did'] }, own);

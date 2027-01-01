@@ -6,7 +6,7 @@ import { pass, fail, ROOT } from '../helpers.mjs';
 
 console.log('\nProvider — stapply (open job index)');
 
-const { default: stapply, SYSTEMS } = await import(pathToFileURL(join(ROOT, 'engine/providers/stapply.mjs')).href);
+const { default: stapply, companyName, SYSTEMS } = await import(pathToFileURL(join(ROOT, 'engine/providers/stapply.mjs')).href);
 const { openParquet } = await import(pathToFileURL(join(ROOT, 'engine/providers/_parquet.mjs')).href);
 
 // Ten made-up rows in two row groups of eight and two, written by pyarrow with zstd: once with
@@ -70,6 +70,8 @@ for (const [name, file] of Object.entries(FILES)) {
     deepStrictEqual(remote.slice(0, 4), [false, null, true, false]);
   });
 }
+
+await check('a company named by the address of its board keeps only its own part', () => deepStrictEqual(['bonify.jobs.personio.com', ' Acme ', 'L.L.Bean', null].map(companyName), ['bonify', 'Acme', 'L.L.Bean', undefined]));
 
 await check('a row that is older than the last look is kept when its group has something newer', async () => {
   const realNow = Date.now;
