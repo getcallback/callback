@@ -18,13 +18,13 @@ import { getCallbackRoot, getProfilePath, resolveTrackerPath, resolveTrackerPath
 import { NEW_TRACKER_CONTENT } from '../engine/tracker-parse.mjs';
 import { countWords } from '../web/src/lib/dictation.mjs';
 import { homeCurrency, likely, moneyIn, moneyOf, namesPay, sayMoney } from '../web/src/lib/money.mjs';
-import { aboutGoal, CROSSED, LOWEST_WHY, lowestPicks, NO_FIGURE, noFigure, noPay, payGuess, payIn, shares, under } from '../web/src/lib/you/asked-pay.mjs';
+import { aboutGoal, CROSSED, leavesPayToMe, LOWEST_WHY, lowestPicks, NO_FIGURE, noFigure, noPay, payGuess, payIn, shares, under } from '../web/src/lib/you/asked-pay.mjs';
 import { RIGHT } from '../web/src/lib/you/doubts.mjs';
 import { changeHistory } from '../web/src/lib/you/history.mjs';
 import { readPasted, shortName } from '../web/src/lib/pasted.mjs';
 import { hasLeft, noSuchDay, setField, startInFull, startWhen } from '../web/src/lib/you/notes.mjs';
 import { typeset } from '../web/src/lib/typeset.mjs';
-import { answersFor, BACK_AT_WORK, contactFrom, DREAM_ASKED, isDay, isEmail, isNew, longDate, notesFor, officeWords, placeName, readForm, rightHint, RIGHTS, rightWords, rulesFor, TOLD, TRACKS, WHY_NOW } from '../web/src/lib/you/start.mjs';
+import { answersFor, BACK_AT_WORK, contactFrom, DREAM_ASKED, ENDED, isDay, isEmail, isNew, longDate, notesFor, officeWords, placeName, readForm, rightHint, RIGHTS, rightWords, rulesFor, TOLD, TRACKS, WHY_NOW } from '../web/src/lib/you/start.mjs';
 import { fableAway } from './account.mjs';
 import { avoidCompany } from './companies.mjs';
 import { inHistory } from './contact.mjs';
@@ -128,7 +128,7 @@ function nextOf({ intro, details }) {
   const first = !intro?.jobs?.length && isNew({ years: details?.years ?? intro?.years ?? null });
   const levels = first ? [['A job at once', 'A job'], ['An internship that can become a job'], ['Either a job at once or an internship that can become one', 'Either']] : [['A step up'], ['The same level'], ['Either a step up or the same level', 'Either']];
   return [
-    ...(worked ? [{ id: 'next:leaving', kind: 'leaving', name: 'Why you look', ask: 'What makes you look now?', hint: 'An employer sees this only in what you read and send yourself.', many: true, box: 'In your own words', options: Object.keys(WHY_NOW).filter((one) => one !== BACK_AT_WORK || !intro.employer).map((one) => pick(one)) }] : []),
+    ...(worked ? [{ id: 'next:leaving', kind: 'leaving', name: 'Why you look', ask: 'What makes you look now?', hint: 'An employer sees this only in what you read and send yourself.', many: true, box: 'In your own words', options: (intro.employer ? Object.keys(WHY_NOW).filter((one) => one !== BACK_AT_WORK) : [...new Set([ENDED, BACK_AT_WORK, ...Object.keys(WHY_NOW)])]).map((one) => pick(one)) }] : []), // without a job now, what is likely stands first
     { id: 'next:level', kind: 'level', name: 'Level', ask: first ? 'A job, or an internship first?' : 'A step up, or the same level?', options: levels.map(([value, name]) => pick(value, name)) },
     { id: 'next:size', kind: 'size', name: 'Company size', ask: 'How big may the company be?', many: true, options: SIZES.map((size, i) => pick(size, i ? size.replace(' people', '') : size, SIZE_MEANS[i])) },
     { id: 'next:matters', kind: 'trade', name: 'Matters most', ask: 'What matters most to you?', hint: 'Choose two. When a job cannot give you everything, these count first.', many: true, most: 2, options: MATTERS.map((one) => pick(one)) },
@@ -488,7 +488,7 @@ function withAnswer(m, { id, skipped = false, from, asked, ...given }) {
   if (question.follows) [picked, said] = [[], [...picked, said].filter(Boolean).join('. ')];
   if (question.needed && (skipped || (!said && !picked.length))) throw new Error('I cannot start looking without this one.');
   const isPay = id === 'pay' || id === 'lowest';
-  if (isPay && !picked.length && noFigure(said)) throw new Error(NO_FIGURE);
+  if (isPay && !picked.length && noFigure(said) && !(id === 'pay' && leavesPayToMe(said))) throw new Error(NO_FIGURE);
   // The figure they typed is the one they mean, and not one they tapped before it.
   if (isPay && picked.length && payIn(said, factsOf(m).base)) picked = [];
   if (question.most) picked = picked.slice(0, question.most);

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { aboutGoal, lowestPicks, namesPay, noFigure, noPay, payGuess, payIn, under } from "../../src/lib/you/asked-pay.mjs";
+import { aboutGoal, leavesPayToMe, lowestPicks, namesPay, noFigure, noPay, payGuess, payIn, under } from "../../src/lib/you/asked-pay.mjs";
 
 test("three figures at and under the pay they ask for are offered as the lowest", () => {
   assert.deepEqual(lowestPicks(payIn("₹40 lakh fixed", "India")).map(({ name }) => name), ["₹40 lakh fixed, no less", "₹36 lakh fixed", "₹32 lakh fixed"]);
@@ -42,4 +42,6 @@ test("a sentence that names a pay stays out of the notes that every reader sees"
 
 test("a pay without a figure is asked for on the spot, and a question of theirs is not", () => {
   assert.deepEqual(["something fair", "45 LPA", "eighty thousand", "What is normal?", "what do others get", ""].map(noFigure), [true, false, false, false, false, false]);
+  assert.deepEqual(["I do not know, whatever is normal for a fresher", "as per company norms", "Not sure yet", "don't know", "Market standard", "negotiable"].filter((said) => !leavesPayToMe(said)), [], "who does not know gets a figure from me, and no error");
+  assert.deepEqual(["something fair", "a lot", "18 lakh, or whatever is normal", "I know my worth", ""].filter(leavesPayToMe), []);
 });
