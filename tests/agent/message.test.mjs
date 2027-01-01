@@ -199,7 +199,8 @@ test('that they stay where they work is said in fixed words, and never where tha
   assert.ok(short.subject === null && short.body.length <= 200, 'LinkedIn takes no more with an invitation');
   const german = { replies: [{ from: 'Noor Haddad <noor@sol.example>', kind: 'offer', text: 'Wir möchten Ihnen die Stelle gern anbieten. Bitte geben Sie uns bis Freitag Bescheid.' }] };
   const [said, brief] = [await note({ ...german, offered: true }), await note(german, { channel: 'LinkedIn' })];
-  assert.deepEqual([said.subject, said.body.split('\n\n').slice(0, 2).join(' ')], ['Angebot: AI Engineer', 'Guten Tag Noor Haddad, Vielen Dank für das Angebot und für die Zeit, die sich alle genommen haben. Ich habe mich entschieden, bei meinem jetzigen Arbeitgeber zu bleiben, und nehme es deshalb nicht an.'], 'in the language they wrote in');
+  assert.deepEqual([said.subject, said.body.split('\n\n').slice(0, 2).join(' ')], ['Angebot: AI Engineer', 'Guten Tag Noor Haddad, vielen Dank für das Angebot und für die Zeit, die sich alle genommen haben. Ich habe mich entschieden, bei meinem jetzigen Arbeitgeber zu bleiben, und nehme es deshalb nicht an.'], 'in the language they wrote in');
+  assert.match(brief.body, /^Guten Tag Noor Haddad, ich habe mich entschieden/);
   assert.ok(/ziehe meine Bewerbung für die Stelle „AI Engineer“ zurück\.$/.test(brief.body) && brief.body.length <= 200);
 });
 
