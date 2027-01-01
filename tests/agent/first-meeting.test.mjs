@@ -1347,8 +1347,8 @@ test('a first search that was stopped goes on from there, and keeps the pages it
         writeFileSync(file('pipeline.md'), urls.map((url, i) => `- [ ] ${url} | Mock ${i} | ML Engineer\n`).join(''));
         return { stdout: '\nErrors (1):\n  ✗ Open job index: HTTP 503\n' };
       }
-      const left = Number(args.at(-1));
-      did.push(`read ${left}`);
+      const [left, spare] = ['--limit', '--spare'].map((flag) => Number(args[args.indexOf(flag) + 1]));
+      did.push(`read ${left}${spare ? `, or of ${spare} more` : ''}`);
       const have = readFileSync(file('pipeline.md'), 'utf8').split('\n').filter((line) => line.startsWith('- [ ]')).map((line) => line.slice(6).split(' | ')[0]);
       const done = existsSync(file('job-reads.jsonl')) ? readFileSync(file('job-reads.jsonl'), 'utf8') : '';
       const next = have.filter((url) => !done.includes(jobId(url))).slice(0, stop === 'read' ? 5 : left);
@@ -1358,15 +1358,15 @@ test('a first search that was stopped goes on from there, and keeps the pages it
     pick: async (jobs) => { did.push('choose'); if (stop === 'choose') throw new ClaudeLimitError('resets 5pm'); return jobs.slice(2); },
   };
   for (stop of ['scan', 'choose', 'read']) await assert.rejects(look(() => {}, root, parts), stop);
-  assert.deepEqual(did, ['scan', 'scan with its pages', 'more employers', 'choose', 'choose', 'read 16'], 'without the index more employers are asked');
+  assert.deepEqual(did, ['scan', 'scan with its pages', 'more employers', 'choose', 'choose', 'read 16, or of 2 more'], 'without the index more employers are asked');
   stop = null;
   await look(() => {}, root, parts);
-  assert.deepEqual(did.slice(6), ['read 11', 'read 2'], 'the five it read are not read again');
+  assert.deepEqual(did.slice(6), ['read 11, or of 2 more', 'read 2'], 'the five it read are not read again, and the rest of what I chose stands in for one that cannot be read');
   assert.deepEqual([viewLook(root).stage, viewLook(root).found, viewLook(root).missed], ['found', 20, true], 'when the biggest list is down, that is known at the end');
 
   await saveAnswer({ id: 'work', picked: ['backend'] }, root);
   await look(() => {}, root, parts);
-  assert.deepEqual(did.slice(8), ['scan with its pages', 'more employers', 'choose', 'read 16', 'read 2']);
+  assert.deepEqual(did.slice(8), ['scan with its pages', 'more employers', 'choose', 'read 16, or of 2 more', 'read 2']);
 });
 
 test('a wish that changes while I look is looked for at once, not after all of the old one', async (t) => {

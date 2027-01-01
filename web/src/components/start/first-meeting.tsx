@@ -37,9 +37,9 @@ function pace(view: View): number | null {
   if (view.problem?.limit || view.questions.some((q) => q.limit)) return 15_000;
   if (view.moment === "job") {
     const { first } = view;
-    if (view.nothing) return null;
-    // One that was not good enough gets no papers.
-    return first && !first.doing && ((first.cv && first.letter) || !(first.ready || first.unfinished)) ? null : 2_000;
+    // Nothing that fits yet: the search goes on, and what it finds begins an application here.
+    if (view.nothing || (first && !first.doing && !first.ready && !first.unfinished)) return 15_000;
+    return first && !first.doing && first.cv && first.letter ? null : 2_000;
   }
   return view.look.stage && !["found", "ready"].includes(view.look.stage) ? 4_000 : null;
 }

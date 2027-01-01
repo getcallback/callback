@@ -506,8 +506,9 @@ const WORK = {
   async look(_, step) {
     await look(step);
   },
-  async first(_, step) {
-    return firstJob(step);
+  /** `auto`: I began it by myself, after the full search. */
+  async first(_, step, input) {
+    return firstJob(step, undefined, { again: Boolean(input?.auto) });
   },
   /** What I do each morning, at the moment they ask for it. */
   async morning(_, step, input, { kept, addedAt, share }) {

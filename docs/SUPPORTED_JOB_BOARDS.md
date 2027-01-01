@@ -30,7 +30,6 @@ large board, what it cannot see, and which settings it takes.
 | [Careers page (one card for each job)](#careers-page-one-card-for-each-job) | HTML | `provider: careers-page` |
 | [Comeet / Spark Hire Recruit](#comeet--spark-hire-recruit) | API | `https://www.comeet.com/jobs/<slug>/<uid>` |
 | [Cornerstone OnDemand](#cornerstone-ondemand) | API | `<tenant>.csod.com/ux/ats/careersite/...`, or `provider: csod` |
-| [Darwinbox](#darwinbox) | API | `https://<tenant>.darwinbox.in/ms/candidatev2/<companyId>/careers/...`, or the same on `darwinbox.com` |
 | [Deel](#deel) | Parser | `https://jobs.deel.com/<slug>` |
 | [Eightfold AI](#eightfold-ai) | API | `<tenant>.eightfold.ai` |
 | [Gem](#gem) | API | `https://jobs.gem.com/<boardId>` |
@@ -171,12 +170,6 @@ For an employer that wrote its careers page itself, such as D. E. Shaw and G-Res
 ### Cornerstone OnDemand
 
 - `careers_url` has to be the address at csod.com. The search API wants a token. The home page of the careers site has one for everybody, without a sign-in, so each read takes that first and then goes through the pages.
-
-### Darwinbox
-
-- Many large employers in India use it. Reads `/ms/candidateapi/job/alljobs` on the same host, 50 jobs a page. Pages: 20, at most 200.
-- The company id in the address is needed: `main` for most, another one for some. Asked with the wrong id, the site answers "no jobs" without an error. So a bare host is not accepted.
-- A yearly salary is read when a job states one.
 
 ### Deel
 
@@ -490,6 +483,7 @@ well has `links: false` in the list, and its jobs are never shown.
 | Amazon | `amazon` | Amazon's terms forbid robots and data mining. |
 | Meta | `meta` | robots.txt forbids automated collection without written permission. |
 | Rippling | `rippling` | Its job boards answer software with a bot check. |
+| Darwinbox | `darwinbox` | The pages of its jobs answer software with a bot check, and its open list does not say what the work is. Looked at on 2027-01-01. |
 | Uber | `uber` | robots.txt closes the address its careers page reads. |
 | Goldman Sachs | `goldman` | robots.txt closes the careers site. |
 

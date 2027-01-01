@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { bestToRead, checkRead, choose, describes, fetchPost, firstPosted, leftFor, leftToRead, noteLook, noteWhatIKnow, oneEach, openPost, oraclePost, placesAbroad, profileNotes, readAgain, readerPrompt, readPost, saysClosed, toReadAgain, trackedJobs, waitingJobs, worthAnotherTry, sortTitles } from '../../agent/read-jobs.mjs';
+import { bestToRead, checkRead, choose, describes, fetchPost, firstPosted, leftFor, leftToRead, noteLook, noteWhatIKnow, oneEach, openPost, oraclePost, placesAbroad, profileNotes, readAgain, readerPrompt, readEach, readPost, saysClosed, toReadAgain, trackedJobs, waitingJobs, worthAnotherTry, sortTitles } from '../../agent/read-jobs.mjs';
 import { jobId, loadReads, savePost, saveRead } from '../../agent/job-reads.mjs';
 import { writeWhole } from '../../agent/kits.mjs';
 import { fitScore, fitWords, mostAgainst, scoreChange, scoreParts } from '../../agent/score.mjs';
@@ -161,6 +161,20 @@ test('a post that waits is not read once they avoid its company, however the pos
   assert.equal(leftToRead(root), 4);
   writeFileSync(path.join(root, 'data', 'blacklist.md'), '| Company | Since | Scope | Reason |\n|---|---|---|---|\n| Fernbank | 2026-01-01 | company |  |\n');
   assert.equal(leftToRead(root), 2);
+  writeFileSync(path.join(root, 'data', 'pipeline.md'), ['https://tidewell.darwinbox.in/ms/candidatev2/main/careers/jobDetails/a1', 'https://jobs.example.com/4'].map((url) => `- [ ] ${url} | Tidewell | Backend Engineer | Pune`).join('\n'));
+  assert.equal(leftToRead(root), 1, 'and one on a site that keeps software out takes no place either');
+});
+
+test('a post that cannot be read gives its place to the next one that was chosen, at once', async () => {
+  const jobs = ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => ({ id, company: 'Mock Metals', title: id }));
+  const shut = { b: 'unread', c: 'closed', d: 'unread' };
+  const read = async (spare) => {
+    const [began, said] = [[], []];
+    await readEach(jobs.slice(0, 3), { spare, parallel: 2, say: (line) => said.push(line), readJob: async ({ id }) => { began.push(id); return { state: shut[id] ?? 'read', trust: { verdict: 'verified' } }; } });
+    return [began.filter((id) => !shut[id]), began.length, said.at(-1).split(' ')[0]];
+  };
+  assert.deepEqual(await read(jobs.slice(3)), [['a', 'e', 'f'], 6, '6/6'], 'three were to be read, and three are');
+  assert.deepEqual(await read([]), [['a'], 3, '3/3'], 'as long as there are some');
 });
 
 test('one opening is read once, however many cities it is posted in, and only from the list', async () => {

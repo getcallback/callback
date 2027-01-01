@@ -152,6 +152,7 @@ function Job({ first, look, wider, ask, asked, act, onNo }: { first: First; look
     return (
       <>
         <Title>I found {some(others.count, "good job", "good jobs")} for you</Title>
+        {looking && <p className="mt-3 text-pretty text-quiet">I am still looking. When I am through, I get the best one ready for you.</p>}
         <Link href="/jobs?view=best" className={buttonVariants({ className: "mt-6" })}>{others.count === 1 ? "See the job" : "See the jobs"}</Link>
       </>
     );
@@ -170,7 +171,7 @@ function Job({ first, look, wider, ask, asked, act, onNo }: { first: First; look
   if (!good) return (
     <>
       <Title>{next ? "No other good job yet" : "Nothing fits you well yet"}</Title>
-      <p className="mt-3 text-pretty text-quiet">{next ? `I read ${some(read, "post", "posts")}, and none of the others fits you well enough.` : read === 1 ? "I read 1 post, and it does not fit you well enough." : looked ? `I studied the best of the ${read} posts I read, and none fits you well enough.` : `I read ${read} posts and I would not send you to any of them.`} {looking && "I am looking further now, and what I find shows up in Jobs. "}{read !== 1 && "This one came closest."}</p>
+      <p className="mt-3 text-pretty text-quiet">{next ? `I read ${some(read, "post", "posts")}, and none of the others fits you well enough.` : read === 1 ? "I read 1 post, and it does not fit you well enough." : looked ? `I studied the best of the ${read} posts I read, and none fits you well enough.` : `I read ${read} posts and I would not send you to any of them.`} <NotRead look={look} />{looking && (next ? "I am looking further now, and what I find shows up in Jobs. " : FURTHER)}{read !== 1 && "This one came closest."}</p>
       <div className="mt-6 flex items-start gap-4">
         <Tile name={company} className="size-11 rounded-xl text-lg" />
         <div className="min-w-0"><h2 className="text-pretty text-lg font-semibold"><Link href={here} className="link">{title}</Link></h2><p className="text-quiet">{company}</p></div>
@@ -251,12 +252,18 @@ function Wider({ wider, onTake }: { wider: NonNullable<Meeting["wider"]>; onTake
   return <>{problem && <Note kind="problem" title={problem} className="w-full" />}<Button aria-keyshortcuts={keys} disabled={state === "busy"} onClick={widen}>{label}</Button></>;
 }
 
+/** What happens by itself when the first search had nothing: the rule `first` in agent/follows.mjs. */
+const FURTHER = "I am looking further now. When a job fits, or comes close, I write your first application for it, and it will be on Today. ";
+
+/** The posts I could not open are no posts I said no to, and they can open those themselves. */
+const NotRead = ({ look: { unread } }: { look: Look }) => unread > 0 && <>I could not read <Link href="/jobs?view=unread" className="link">{some(unread, "post", "posts")}</Link> that looked right by title. </>;
+
 function Nothing({ look, wider }: { look: Look; wider: React.ReactNode }) {
   const looking = useLooking();
   return (
     <>
       <Title>I found nothing that fits yet</Title>
-      <p className="mt-3 text-pretty text-quiet">{look.found ? `I went through ${some(look.found, "job", "jobs")} and none fits what you told me.` : "None of the first job boards has a job for this."} {look.missed && "The biggest job board did not answer, so there may be more. I ask it again with every search. "}{looking && "I am going through more job boards now, and what I find shows up in Jobs. "}{wider ? <>You can also <Link href="/you#want" className="link">change what I look for</Link>.</> : "Add a place or a kind of work, and I find more."}</p>
+      <p className="mt-3 text-pretty text-quiet">{look.found ? `I went through ${some(look.found, "job", "jobs")} and none fits what you told me.` : "None of the first job boards has a job for this."} {look.missed && "The biggest job board did not answer, so there may be more. I ask it again with every search. "}<NotRead look={look} />{looking && FURTHER}{wider ? <>You can also <Link href="/you#want" className="link">change what I look for</Link>.</> : "Add a place or a kind of work, and I find more."}</p>
       <div className="mt-6 flex flex-wrap items-center gap-2">{wider || <Link href="/you#want" className={buttonVariants()}>Change what I look for</Link>}</div>
     </>
   );

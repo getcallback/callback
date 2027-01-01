@@ -17,9 +17,11 @@ import { listSessions, planAhead, resumeSession } from './interview.mjs';
 import { asOneStep, comesClose, readJson, readText, seeKit, writeWhole } from './kits.mjs';
 import { isMissed, schedule, startMissed } from './morning.mjs';
 import { filedAs } from './outcome.mjs';
+import { yearsOfExperience } from './person.mjs';
 import { prepareBest, roomToPrepare } from './prepare-best.mjs';
 import { toReadAgain } from './read-jobs.mjs';
 import { mailWaits } from './saved-mail.mjs';
+import { WORTH_APPLYING } from './score.mjs';
 import { followSigning, signedFor } from './settle.mjs';
 import { toCompare } from './shortlist.mjs';
 import { plus } from './timeline.mjs';
@@ -36,11 +38,14 @@ const LIVE = /^(queued|running|waiting)$/;
 /** A post from before that is often closed. */
 const CLOSE_DAYS = 14;
 const SEARCHES = /^(morning|look|find|read|first|again|shortlist)$/;
+/** They have nothing to send, nothing is out, and nothing is on its way to them. */
+const emptyHanded = ({ applications, root }) => !applications.some(({ stage }) => /^(ready|applied|interview|offer)$/.test(stage)) && !listWork(root).some(({ kind, status }) => LIVE.test(status) && (kind === 'prepare' || SEARCHES.test(kind))) && roomToPrepare(applications, root) > 0;
 
+/** @typedef {{ about?: string, why: string, work?: object, run?: () => unknown }} Owed */
 /**
  * `owed`: what is owed now, each with what it is `about`, its reason `why`, and the `work` for the queue, or `run` for what is done here. `run` that gives false is tried again at the next look.
  * `app`: only the app may do it. `searching`: not once they have signed, on a break, or while they are away for long.
- * @type {{ name: string, app?: boolean, searching?: boolean, owed(facts: Awaited<ReturnType<typeof factsOf>>): { about?: string, why: string, work?: object, run?: () => unknown }[] }[]}
+ * @type {{ name: string, app?: boolean, searching?: boolean, owed(facts: Awaited<ReturnType<typeof factsOf>>): Owed[] | Promise<Owed[]> }[]}
  */
 const RULES = [
   { // Their search rests once they have signed, and goes on when that is taken back. The app can have been closed in between.
@@ -109,10 +114,20 @@ const RULES = [
       return sent.map(({ row }) => ({ about: row, why: 'sent', run: () => Boolean(roomToPrepare(applications, root)) && prepareBest({ limit: 1, root, start: () => {} }) }));
     },
   },
+  { // The first look had nothing that fits, and the full search after it is through: their first application comes from there, and no press is needed.
+    name: 'first', searching: true,
+    async owed(facts) {
+      const { first, done } = readJson(path.join(facts.root, 'data', 'first-meeting.json')) ?? {};
+      if (!first || first.ready || first.unfinished || !(done >= plus(facts.today, -CLOSE_DAYS)) || !emptyHanded(facts)) return [];
+      const { toTry } = await import('./first-look.mjs'); // it loads the whole search, and hardly anybody is here
+      const [best] = toTry(facts.root, yearsOfExperience(facts.root), true);
+      return best ? [{ about: best.score >= WORTH_APPLYING ? 'fits' : 'comes close', why: facts.today, work: { kind: 'first', subject: 'first job' } }] : [];
+    },
+  },
   { // They have nothing to send and nothing is out, so the closest I studied lately is better than nothing. The first look does the same.
     name: 'closest', searching: true,
     owed({ applications, root, today }) {
-      if (applications.some(({ stage }) => /^(ready|applied|interview|offer)$/.test(stage)) || listWork(root).some(({ kind, status }) => LIVE.test(status) && (kind === 'prepare' || SEARCHES.test(kind))) || !roomToPrepare(applications, root)) return [];
+      if (!emptyHanded({ applications, root })) return [];
       const near = applications.filter(({ n, stage, doubt, date, job_id: id }) => stage === 'looked' && !doubt && id && date >= plus(today, -CLOSE_DAYS) && seeKit(n, root)?.evaluation && comesClose(seeKit(n, root)));
       return near.sort((a, b) => b.score - a.score).slice(0, 1).map(({ row, company, job_id: id }) => ({ about: row, why: 'nothing else to send', work: { kind: 'prepare', subject: id, label: `${company}: application`, input: { closest: true } } }));
     },
@@ -206,7 +221,7 @@ export async function look(root = getCallbackRoot(), { start = startWorker, app 
   for (const { name, owed, ...rule } of rules) {
     if ((rule.app && !app) || (rule.searching && facts.rests)) continue;
     try {
-      for (const { about = 'all', why, work, run } of owed(facts)) {
+      for (const { about = 'all', why, work, run } of await owed(facts)) {
         const key = `${name} ${about}`;
         // The same kind of work that runs now began before this reason came, so this is asked again when it is through.
         const mine = once(root, key, why, now, () => !work || addWork({ ...work, input: { ...work.input, auto: true } }, root).status !== 'running');
