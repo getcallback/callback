@@ -95,6 +95,10 @@ export function quickPortals(portals, { country, remote, cities, tracks }, emplo
 
 const pipelineOf = (jobs) => `# Pipeline — Pending URLs\n\n## Pending\n\n${jobs.map((job) => `- [ ] ${job.url} | ${job.company} | ${job.title}${job.place ? ` | ${job.place}` : ''}${job.posted ? ` | posted: ${job.posted}` : ''}`).join('\n')}\n\n## Processed\n`;
 
+const asSaid = ({ ask, words }) => (ask ? `Asked "${ask}" they said "${words}"` : `In their own words: "${words}"`);
+/** The work they want, with all they said of it in the first meeting. Later searches read the same in their notes. */
+export const wishesFor = (tracks, { wish, told }) => [tracks.map((track) => track.name).join(', '), ...[wish, told.wish, told.more, told.level, told.break, told.size, told.trade].flat().map(asSaid), ...told.drains.map(({ words }) => `Work they want less of: "${words}"`)].join('\n');
+
 /** A search that was stopped begins again, but the pages and the posts it got still hold: only what changed since is asked for. */
 function clearLook(dir) {
   const all = (folder) => (existsSync(folder) ? readdirSync(folder) : []).map((name) => path.join(folder, name));
@@ -202,8 +206,8 @@ async function lookOnce(want, root, step, { script = runIn(lookDir(root), root),
     for (const read of kept) if (waiting.some(({ id }) => id === read.id)) saveRead(read, dir);
     stage(root, 'choose', { found: found.length });
     step(`Choosing the best of ${found.length} ${found.length === 1 ? 'job' : 'jobs'}`);
-    const { wish, told } = factsOf(loadMeeting(root)); // what they said while I searched counts too
-    const chosen = found.length ? await pick(found, { work: [setup.want.tracks.map((track) => track.name).join(', '), ...wish.map(({ words }) => `In their own words: "${words}"`)].join('. '), wanted: told.companies.map(({ words }) => `"${words}"`).join('\n'), ...where, working: setup.want.working, years: facts.years, doctorate: facts.doctorate }) : [];
+    const said = factsOf(loadMeeting(root)); // what they said while I searched counts too
+    const chosen = found.length ? await pick(found, { work: wishesFor(setup.want.tracks, said), wanted: said.told.companies.map(({ words }) => `"${words}"`).join('\n'), avoid: said.rules.join('\n'), ...where, working: setup.want.working, years: facts.years, doctorate: facts.doctorate }) : [];
     if (moved()) return;
     // The rest stay on the list, for the full search to read, with the copies in other cities: a scan never finds one again that it has seen.
     writeWhole(list, pipelineOf([...chosen, ...waiting.filter((job) => !chosen.includes(job))]));

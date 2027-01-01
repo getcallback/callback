@@ -1389,19 +1389,21 @@ test('of one job in two cities the one near them is weighed, and no copy is lost
   const dir = path.join(root, 'data', 'first-look');
   const list = path.join(dir, 'data', 'pipeline.md');
   const found = [['1', 'Backend Engineer', 'Bengaluru, India', '2026-12-20'], ['2', 'Backend Engineer', 'Hyderabad, India', '2026-12-28'], ['3', 'C++ Developer', 'Bengaluru, India', '2026-12-20'], ['4', 'C# Developer', 'Bengaluru, India', '2026-12-21']];
-  let weighed, wanted;
+  let weighed, wanted, told;
   await look(() => {}, root, {
     script: async (name) => {
       if (name !== 'engine/scan.mjs') return;
-      await saveAnswer({ rows: [{ id: 'next:companies', picked: [], said: 'Sarvam, or somebody like them' }] }, root);
+      await saveAnswer({ rows: [{ id: 'next:companies', picked: [], said: 'Sarvam, or somebody like them' }, { id: 'next:level', picked: [], said: 'I lead people, and write no code' }, { id: 'never', picked: [], said: 'No gambling' }] }, root);
       mkdirSync(path.dirname(list), { recursive: true });
       writeFileSync(list, found.map(([n, title, place, posted]) => `- [ ] https://acme.example.com/jobs/${n} | Acme | ${title} | ${place} | posted: ${posted}\n`).join(''));
     },
-    pick: async (jobs, about) => { wanted = about.wanted; weighed = jobs.map(({ url }) => url.at(-1)).sort(); return jobs.slice(0, 1); },
+    pick: async (jobs, about) => { wanted = about.wanted; told = [about.work, about.avoid]; weighed = jobs.map(({ url }) => url.at(-1)).sort(); return jobs.slice(0, 1); },
     research: async () => {},
   });
   assert.deepEqual(weighed, ['1', '3', '4']);
   assert.equal(wanted, '"Sarvam, or somebody like them"', 'a company they dream of counts from the first pick on, also when they name it while I search');
+  assert.match(told[0], /^Backend\nAsked ".+" they said "I lead people, and write no code"$/, 'and so does all they say about the work: a manager would get the jobs of an engineer');
+  assert.equal(told[1], 'No gambling');
   assert.deepEqual([...readFileSync(list, 'utf8').matchAll(/jobs\/(\d)/g)].map(([, n]) => n).sort(), ['1', '2', '3', '4'], 'a scan never finds one again that it has seen');
 });
 
