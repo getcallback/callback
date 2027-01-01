@@ -291,6 +291,8 @@ function movedTool(part, { lines, parts, projects, given }) {
   const ofProject = (line) => all.find(({ name, at }) => at.test(line.slice(0, name.length + 10)));
   const works = all.filter((one) => one.at.test(part) || on.some((line) => ofProject(line) === one));
   const about = [...on, ...lines.filter((line) => works.some(({ at }) => at.test(line))), ...parts.filter((one) => one.split('\n').some((line) => isOn(line) && !ofProject(line)))];
+  // What they only told me of it names no job and no tool, so it cannot say that the tool belongs elsewhere.
+  if (about.every((one) => /\bSaid by them on\b/.test(one) && !extractSkills(one).size)) return false;
   // "Next.js: I used it for the clinic board only" is about the tool, so one word of that work is enough.
   const ofTool = (line, tool) => extractSkills(line.match(/^[^:]+(?=: )/)?.[0] ?? '').has(tool) && sharedWords(part, line, tools) > 0;
   return about.length > 0 && tools.some((tool) => lines.some((line) => extractSkills(line).has(tool)) && !about.some((one) => extractSkills(one).has(tool) || SAYS[tool]?.test(one)) && !lines.some((line) => ofTool(line, tool)));

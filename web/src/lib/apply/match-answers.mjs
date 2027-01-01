@@ -339,6 +339,7 @@ export function matchFields({ fields: read, kit, profile, asks = null, history =
 
     const saved = answers[answerIndex(answers, fields, field)];
     const typed = saved?.from_you ? fitted(field, saved.answer) : null;
+    if (saved?.from_you && saved.answer === NO_PAGE && canStayEmpty(field)) return answered("", "you");
     if (saved?.from_you && (typed || !saved.answer)) return { ...question, value: typed ?? "", from: "you", yours: !typed, ...(saved.caution && { caution: saved.caution }) };
     if (aboutAi || isAiDirectedField(field)) return { ...question, why: aboutAi ? "ai_rule" : "ai" };
     const past = history.get(id);
@@ -449,6 +450,8 @@ export async function matchByMeaning({ questions, kit, profile, ask }) {
 /** The answers that still count once the form was read: an empty one only while the form asks for it. The pay goes by many names, and one figure settles them all. */
 export const stillAsked = (answers, questions) => answers.filter((a) => a.answer || questions.some((q) => questionKey(q.label) === questionKey(a.question) || q.matched === a.question || (!q.value && asksPay(q.label) && asksPay(a.question))));
 
+/** What I keep when they have no such page. A box that has to be filled gets this word, and any other stays empty. */
+export const NO_PAGE = "None";
 /** A page of their own on the web: "LinkedIn Profile", "Website", "Portfolio URL". */
 export const isOwnPage = (label) => /^(?:your |personal )?(?:linked ?in|git ?hub|twitter|x|web ?site|portfolio|blog|home ?page)(?: (?:profile|page|account))?(?: ?\(?(?:url|link)\)?)?$/i.test(plainLabel(label).trim());
 

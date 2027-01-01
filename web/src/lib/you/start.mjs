@@ -326,6 +326,8 @@ export const WHY_NOW = Object.freeze({
   "I want to grow": "", "The pay": "Never give pay as the reason.", "The team or company": "Say nothing against a team or a company.",
   [ENDED]: "Say no more about how or why their job ended than they did, and only when an employer asks.", [BACK_AT_WORK]: "Say no more about why they were away than they did, and only when an employer asks.", "I am moving": "", "Only looking": "No employer hears that they are only looking.",
 });
+/** "Do not mention this to employers", beside the reason they gave me. */
+export const KEEP_QUIET = /\b(?:do ?n(?:['’]?t|ot)|never|not to|please no) (?:mention|tell|say|share|disclose|reveal|write|bring)\b(?! (?:no|yes)\b)|\b(?:confidential|secret|between us)\b|\bkeep (?:it|this|that) (?:to yourself|private|quiet)\b/i;
 /** @param {Said[]} all */
 const careWith = (all) => Object.entries(WHY_NOW).filter(([tap, care]) => care && all.some(({ words }) => words.split(". ").includes(tap))).map(([, care]) => ` ${care}`).join("");
 /** What stands under "Your Exit Narrative" until they say it. */
@@ -380,7 +382,7 @@ ${level}
 ${want.liked.length ? `\nReal jobs they said yes to when we met: ${want.liked.map(({ words }) => `"${words}"`).join(" ")} They have applied to none of them.\n` : ""}
 ## Your Exit Narrative
 
-${want.leaving.length ? `${inTheirWords(want.leaving)}\n\nThis was said to their agent. To an employer, say it kindly and in a sentence.${careWith(want.leaving)}` : NO_REASON_YET}
+${want.leaving.length ? `${inTheirWords(want.leaving)}\n\nThis was said to their agent. ${want.leaving.some(({ words }) => KEEP_QUIET.test(words)) ? "They asked that no employer hears it. Never bring it up, and say only what they look for." : `To an employer, say it kindly and in a sentence.${careWith(want.leaving)}`}` : NO_REASON_YET}
 ${want.corrected.length ? `\n${inTheirWords(want.corrected)}\n\nThis was said to their agent about their CV. What the CV does not say, an employer hears only when they ask, kindly and in a sentence.\n` : ""}
 ## Your Cross-cutting Advantage
 

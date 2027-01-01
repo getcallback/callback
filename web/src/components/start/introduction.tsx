@@ -81,7 +81,7 @@ export function Introduction({ view, act, busy, error, nth, onRight, onAnother }
         <p className="text-pretty">{intro.proof}</p>
         {doubts.length > 0 && <div key={now} className="mt-6 animate-settle"><h2 className="text-sm font-semibold">{intro.again ? "What I would still ask you" : "What I would ask you"}{doubts.length > 1 && <span className="font-normal text-quiet"> {now + 1} of {doubts.length}</span>}</h2><p className="text-pretty">{doubts[now]}</p></div>}
       </div>
-      {view.reading ? <p data-said className="mt-6 text-sm text-quiet">I am putting that in. It takes up to a minute.</p>
+      {view.reading ? <p data-said className="mt-6 text-sm text-quiet">I am reading your answer. It takes up to a minute.</p>
         // One button: with nothing written all of it is right, and with words there is something to put right.
         : <div className="mt-4">
           {taps.length > 0 && <div key={now} className="mb-3 flex flex-wrap gap-2">{taps.map((one, i) => <Choice key={one} autoFocus={at > 0 && i === 0} on={given.tap === one} aria-disabled={busy} onClick={() => tap(one)}>{one.slice(0, -1)}</Choice>)}</div>}

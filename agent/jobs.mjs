@@ -325,6 +325,8 @@ function wouldLift(job) {
 const POOR_EMPLOYER = 2.5;
 /** The post does not say what it pays, and the most that I found for this work there is under the least they would take. Their figure stays out of the sentence. */
 export const LOW_FOUND = 'The pay I found elsewhere is lower than you want, so ask what they pay in the first call.';
+/** "You would build a platform, and you said you want that": a part that went well and holds nothing against the job, though it is not a full five. */
+const isPraise = (rating, why) => rating >= 4 && /\byour?\b/i.test(why ?? '') && !/\b(?:but|no|not|only|less|little|few(?:er)?|without|though|although|however|lacks?|missing|nothing|unclear)\b/i.test(why);
 /** An employer that lets people go, or does not pay them. Whoever leaves a job wants to know that first, however well the work fits. */
 const SHRINKS = /\b(?:lay-?offs?|la(?:id|ying) off|job cuts?|cut(?:ting)? (?:about |around |over |nearly |more than )?\d[\d,.]*%? (?:of (?:its|the) )?(?:jobs|staff|people|workforce)|insolven\w+|bankrupt\w*|unpaid (?:salar\w+|wages)|salar\w+ (?:are|were|is|was) (?:paid )?late)\b/i;
 /**
@@ -332,7 +334,8 @@ const SHRINKS = /\b(?:lay-?offs?|la(?:id|ying) off|job cuts?|cut(?:ting)? (?:abo
  * @param {{ top_worry?: string, min_years?: number | null }} read what the post alone said @param {number | null} [years] @param {boolean} [low] the pay I found is under the least they would take
  */
 export function catchOf(study, read, years = null, low = false) {
-  const most = mostAgainst(study) ?? read.top_worry;
+  const fit = study.fit?.work ? Object.fromEntries(Object.entries(study.fit).map(([part, rating]) => [part, isPraise(rating, study.fit_why?.[part]) ? 5 : rating])) : study.fit;
+  const most = mostAgainst({ ...study, fit }) ?? (mostAgainst(study) && study.risks?.find((risk) => !SHRINKS.test(risk))) ?? read.top_worry;
   const poor = study.fit?.company && study.fit.company <= POOR_EMPLOYER && study.fit_why?.company;
   const shrinks = !SHRINKS.test(`${poor || ''} ${most ?? ''}`) && study.risks?.find((risk) => SHRINKS.test(risk));
   const short = years !== null && read.min_years > years && !/\d\+? years/.test(most ?? '') && `They ask for ${read.max_years > read.min_years ? `${read.min_years} to ${read.max_years} years` : `${read.min_years} years or more`}, and you have ${years}.`;

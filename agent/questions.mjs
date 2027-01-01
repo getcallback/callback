@@ -8,13 +8,14 @@ import path from 'node:path';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot, getProfilePath } from '../engine/path-resolver.mjs';
 import { doubtsOnce, theirNo, unsaved } from '../web/src/lib/applications.mjs';
+import { isOwnPage, NO_PAGE } from '../web/src/lib/apply/match-answers.mjs';
 import { sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { noticeAnswer } from '../web/src/lib/apply/told-once.mjs';
 import { tooLong } from '../web/src/lib/cv/upload.mjs';
 import { noPay } from '../web/src/lib/you/asked-pay.mjs';
 import { noSuchDay, readNotes, setLine, startFields, startWhen } from '../web/src/lib/you/notes.mjs';
 import { readSearch, shown as asTitle } from '../web/src/lib/you/search.mjs';
-import { inTheirWords, isDay, longDate, NO_REASON_YET, RIGHTS, tidyLink } from '../web/src/lib/you/start.mjs';
+import { inTheirWords, isDay, KEEP_QUIET, longDate, NO_REASON_YET, RIGHTS, tidyLink } from '../web/src/lib/you/start.mjs';
 import { newestFirst } from '../engine/cv-experience-order.mjs';
 import { extractSkills } from '../engine/skill-extract.mjs';
 import { knownSkillsText } from '../engine/upskill.mjs';
@@ -186,14 +187,17 @@ function factQuestion({ same, question, options, company }) {
   const notice = same === NOTICE;
   const asked = question.trim().replace(/[\s*.]+$/, '');
   // What a form gets from someone who has left is that they have no notice, and not why.
-  const picks = (options?.length ? options : notice ? ['I can start now', '30 days', '60 days', '90 days'] : []).map((say) => ({ value: say, say }));
+  const none = !options?.length && isOwnPage(same);
+  const picks = none ? [{ value: NO_PAGE, say: 'I have none' }] : (options?.length ? options : notice ? ['I can start now', '30 days', '60 days', '90 days'] : []).map((say) => ({ value: say, say }));
   if (notice && !options?.length) picks.unshift({ value: 'None', say: 'I have already left' });
   return {
     id: `fact:${slug(same)}`, company, what: notice ? 'Do you have a notice period?' : asked.endsWith('?') ? asked : `${company} asks for “${asked}”. What should I put?`,
-    choices: picks, words: options?.length ? null : { label: notice ? 'Another length, or the day you can start' : 'Your answer', type: 'text' },
-    otherwise: 'I leave it blank, and you fill it in on the form.', done: 'I put it on every form that asks.', to: { same },
+    choices: picks, words: options?.length ? null : { label: notice ? 'Another length, or the day you can start' : none ? 'The link to it' : 'Your answer', type: 'text' },
+    otherwise: 'I leave it blank, and you fill it in on the form.', done: none ? { [NO_PAGE]: 'I leave that box empty where the form lets me.', other: 'I put it on every form that asks.' } : 'I put it on every form that asks.', to: { same },
   };
 }
+/** "dont have one", typed where a form asks for a page of theirs. */
+const NONE_OF_IT = /^(?:i )?(?:(?:do ?n['’]?o?t|dont) have (?:one|any|it|an?\b.{0,20})|have none|none|no|nil|n\/?a|not (?:available|applicable))\W*$/i;
 /** Is there an application on its way at this company? */
 const underWay = (applications) => oneOf(applications.filter(({ stage }) => /^(?:ready|looked|applied|interview)$/.test(stage)).map(({ company }) => company));
 
@@ -303,7 +307,8 @@ const KINDS = {
       if (!signed || asked.some(({ to }) => to.same === NOTICE)) return asked;
       return [...asked, { ...factQuestion({ same: NOTICE, question: '', options: null, company: signed.company }), now: true, by: null, href: `/applications/${signed.n}`, why: `It sets the day you have to resign from ${signed.now.company}.`, otherwise: 'I cannot work out your last day.', done: 'I have worked out your dates with it, and I put it on every form that asks.' }];
     },
-    keep({ same }, { value }, root) {
+    keep({ same }, { value: told }, root) {
+      const value = isOwnPage(same) && NONE_OF_IT.test(told.trim()) ? NO_PAGE : told;
       onForms(root, same, (q) => (!q.answer && takes(q, value) ? { ...q, answer: value, from_you: true } : q));
       return { value, ...keepNotice(root, same, value) };
     },
@@ -837,7 +842,7 @@ const KINDS = {
     keep({ ask, leaving }, { value: told }, root) {
       const value = told === LEAVE_OUT ? told : noPay(told, readProfile(root).location?.country ?? '');
       if (!value) throw new Error(NO_PAY_HERE);
-      const line = `${inTheirWords([{ ask, words: value, on: localToday() }])} ${value === LEAVE_OUT ? 'Never bring it up. When a form asks, the answer is theirs to give.' : 'This was said to their agent. To an employer, say it kindly and in a sentence.'}`;
+      const line = `${inTheirWords([{ ask, words: value, on: localToday() }])} ${value === LEAVE_OUT || KEEP_QUIET.test(value) ? 'Never bring it up. When a form asks, the answer is theirs to give.' : 'This was said to their agent. To an employer, say it kindly and in a sentence.'}`;
       const first = leaving && readText(YOU_FILES.notes(root)).includes(NO_REASON_YET);
       changeYou(root, ({ notes }) => ({ notes: setLine(notes, WHY, first ? NO_REASON_YET : line, line) }));
       if (leaving && value !== LEAVE_OUT) setProfile(root, 'narrative', { exit_story: value });

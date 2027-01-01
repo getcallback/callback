@@ -214,6 +214,17 @@ test('a count in other words is the same count, and another count is not', () =>
   assert.deepEqual([spoken('84%', 'in the first three 71 percent of the time, now it is 84. That was four months'), spoken('84%', '71 percent of the time, and 84 people use it'), spoken('84%', 'It was 71 before, now 84')], [true, false, false], 'a number takes the sign of the one it is held against');
 });
 
+test('a count that stands a few words away is theirs, and so are a short form and two words written as one', () => {
+  const own = '- Designed all 9 microservices of the outward payment flow. Coded 3 of the 9 (validation, duplicate check and release).\n- Duplicate payment incidents came down from 11 in 2021 to 0 in 2023.\n- Handled production issues and RCA preparation. Prepared run books for 30+ alerts.';
+  const same = (claim) => sameCount(claim, '', own);
+  assert.deepEqual([same('9 services'), same('3 services'), same('11 incidents')], [true, true, true]);
+  assert.deepEqual([same('8 services'), same('2 services'), same('2021 incidents'), same('3 incidents'), sameCount('3 services', '', 'We had 9 services. Coded 3 of the 12 reports.')], Array(5).fill(false));
+  const open = (line) => newWording([line], own.split('\n')).filter((one) => !inOnePart(one, [own]));
+  for (const line of ['Handled production issues and prepared root cause analysis (RCA)', 'Prepared runbooks for 30+ alerts']) assert.deepEqual([open(line), inOnePart(line, [own])], [[], true], line);
+  assert.equal(inOnePart('Prepared the annual audit review (AAR)', [own]), false, 'a short form that is not theirs');
+  assert.equal(inOnePart('Handled 9202 alerts', ['Handled alerts of 9 202 kinds']), false, 'two numbers never become one');
+});
+
 test('a number from a history in another language counts, and one that is not there does not', () => {
   const own = '- Abrechnungsdienst für 900.000 Verträge gebaut.\n- Release-Dauer von 45 auf 8 Minuten gesenkt.\n- Moved 60 services with José';
   const same = (claim) => sameCount(claim, '', own);
