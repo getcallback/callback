@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { brokeOff, firstsWords, isAt, isLook, nameOf, newsIn, resultOf, stoppedFor, waitsToLook, worthSaying } from "../../src/lib/work-result.mjs";
+import { brokeOff, firstsWords, isAt, isLook, isMaking, nameOf, newsIn, resultOf, stoppedFor, waitsToLook, worthSaying } from "../../src/lib/work-result.mjs";
 
 const now = Date.parse("2026-12-24T12:00Z");
 const done = (kind, over = {}) => ({ id: `${kind}--x`, kind, subject: "7", label: "Lumen Labs: work", status: "done", endedAt: "2026-12-24T10:00:00Z", ...over });
@@ -21,6 +21,8 @@ test("what I finished for them is news until they open it, and what I did by mys
   assert.match(alert({ jobs: 0, added: 0 })[0], /found no jobs in it/);
   const saved = (result) => newsIn([done("mail", { subject: "folder", label: "Read the emails you saved", result })], now).map(({ say, href }) => [say, href]);
   assert.deepEqual([saved({ read: 3, asks: 0 }), saved({}), saved({ read: 3, asks: 2 })], [[], [], [["2 emails you saved wait for you to say where they belong.", "/settings#emails"]]], "what I read in their folder is news only when it needs them");
+  const mine = (result) => newsIn([done("prepare", { label: "Lumen Labs: application", input: { auto: true }, result: { report: "3", ...result } })], now).map(({ say, why, href }) => [say, why, href]);
+  assert.deepEqual([mine({}), mine({ stopped: true }), mine({ stopped: true, why: "They want ten years." })], [[], [], [["I looked closer at Lumen Labs, and it is no clear yes any more.", "They want ten years.", "/applications/3"]]], "an application I stopped by myself is news when Today had called the job a good one");
   assert.deepEqual(newsIn([added, { ...plan, seen: true }], now).map(({ key }) => key), ["add--x"]);
 });
 
@@ -33,6 +35,10 @@ test("a note to a friend opens on You and is no news, because Today has a step f
 test("I am looking for jobs while a look waits or runs, and not once it is done", () => {
   assert.deepEqual([["morning", "running"], ["first", "queued"], ["find", "done"], ["prepare", "running"]].map(([kind, status]) => isLook({ kind, status })), [true, true, false, false]);
   assert.deepEqual([["find", "waiting"], ["morning", "waiting"], ["find", "running"], ["prepare", "waiting"]].map(([kind, status]) => waitsToLook({ kind, status })), [true, true, false, false], "the first look is a find, and it waits for Claude too");
+});
+
+test("the day is not over while an application is being made, also while it waits for Claude", () => {
+  assert.deepEqual([["prepare", "running"], ["prepare", "waiting"], ["letter", "queued"], ["prepare", "done"], ["find", "running"]].map(([kind, status]) => isMaking({ kind, status })), [true, true, true, false, false]);
 });
 
 test("they have opened it once they are on its page", () => {

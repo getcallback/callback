@@ -195,6 +195,12 @@ test('a change is the same one whichever end of it stands first, and "then it wa
   assert.deepEqual(['Brought refunds down to 3 days from 4 hours', 'Settling a refund takes 40 minutes now', 'Brought the bus page from 1 second to 6 seconds'].map((line) => change(line)), ['turned', 'other', 'other']);
 });
 
+test('the versions of an upgrade are a from and a to, also without the word "from"', () => {
+  const change = changeCheck(['- Did the cluster version upgrades (1.21 to 1.27) of 9 clusters', '- Upgraded PostgreSQL 11 to 15', '- Upgraded 10 to 15 servers a month']);
+  for (const line of ['I upgraded 9 clusters from 1.21 to 1.27', 'I moved PostgreSQL from 11 to 15']) assert.equal(change(line), null, line);
+  assert.deepEqual(['I upgraded 9 clusters from 1.27 to 1.21', 'I raised conversion from 1.21 to 1.27'].map((line) => change(line)), ['turned', 'other']);
+});
+
 test('"by half in a year" says how long it took, and not how often', () => {
   const own = '- Introduced code reviews, and bugs found by customers fell by half in one year\n- The import handles 300 files a year';
   for (const line of ['After code reviews the bugs that customers found fell by half in a year', 'The import handles 300 files a year']) assert.equal(wrongFigures([line], own, historyLines(own)).wrong, null, line);

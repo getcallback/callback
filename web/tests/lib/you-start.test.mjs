@@ -5,7 +5,7 @@ import { loadYaml } from "../../../engine/lib/yaml-document.mjs";
 import { buildPortals, normalizeAnswers } from "../../../engine/onboard-write.mjs";
 import { buildTitleFilter } from "../../../engine/title-keywords.mjs";
 import { homeCurrency, readPay, sayMoney } from "../../src/lib/money.mjs";
-import { alsoSays, answersFor, companiesIn, contactFrom, isEmail, isLinkedIn, localTitles, looser, notesFor, onePhone, placeName, readForm, spacedPhone, tidyLink, TRACKS } from "../../src/lib/you/start.mjs";
+import { alsoSays, answersFor, companiesIn, contactFrom, isEmail, isLinkedIn, localTitles, looser, notesFor, onePhone, placeName, readForm, spacedPhone, tidyLink, TRACKS, yearsAsked } from "../../src/lib/you/start.mjs";
 import { changeNote, readNotes } from "../../src/lib/you/notes.mjs";
 
 const form = { name: "Asha Example", email: "asha@example.com", country: "India", cities: ["Pune", "Pune"], remote: true, tracks: ["ai", "backend"], years: "4", goal: "40 LPA", floor: "30 LPA", rules: ["No regular night shifts"] };
@@ -197,10 +197,11 @@ test("one job that is posted under several names is looked for by all of them", 
 });
 
 test("of two phone numbers the first is taken, and one number with a slash in it stays whole", () => {
-  const two = { "+91 90000 00001 / 90000 00002": "+91 90000 00001", "9000000001, 9000000002": "9000000001", "90000 00001 (M) | 080 4000 0001 (R)": "90000 00001", "9123 4567 or 8123 4567": "9123 4567" };
+  const two = { "+91 90000 00001 / 90000 00002": "+91 90000 00001", "9000000001, 9000000002": "9000000001", "90000 00001 (M) | 080 4000 0001 (R)": "90000 00001", "9123 4567 or 8123 4567": "9123 4567", "(+91) 90000 00001 / 90000 00002": "(+91) 90000 00001", "+91 90000 00001 / (+91) 90000 00002": "+91 90000 00001" };
   for (const [both, first] of Object.entries(two)) assert.equal(onePhone(both), first);
-  for (const one of ["0171 / 23456789", "+49 (0)33203 / 12345678", "+49 1512 0004170", "(416) 555-0142", "416 555 0142, ext. 12345678", "90000 00001/2", ""]) assert.equal(onePhone(one), one);
+  for (const one of ["0171 / 23456789", "+49 (0)33203 / 12345678", "(0049) (0)176 / 12345678", "+49 1512 0004170", "(416) 555-0142", "416 555 0142, ext. 12345678", "90000 00001/2", ""]) assert.equal(onePhone(one), one);
   assert.equal(contactFrom("**Phone:** +91 90000 00001 / 90000 00002\n").phone, "+91 90000 00001");
+  assert.equal(contactFrom("**Phone:**\n**Email:** asha@example.com\n").phone, "", "an empty line is no reason to take the next one");
 });
 
 test("ten figures of a phone number in a row get spaces, and any other number stays", () => {
@@ -227,4 +228,8 @@ test("a changed fact says which forms follow it, and never repeats a long answer
   assert.equal(alsoSays([{ company: "Quillstack", says: "60 days" }]), "Your application to Quillstack says 60 days now too.");
   assert.equal(alsoSays([{ company: "Quillstack", says: "I can start 60 days after I sign, to the end of a month." }]), "Your application to Quillstack says so now too.");
   assert.equal(alsoSays([{ company: "Quillstack", says: "60 days" }, { company: "Fernlight", says: "60" }, { company: "Saltmarsh", says: "" }]), "Your applications to Quillstack and Fernlight say so now too. Your application to Saltmarsh needs a new answer from you.");
+});
+
+test("a post that asks for 2 to 4 years is not shown as 2 or more", () => {
+  assert.deepEqual([{ min_years: 2, max_years: 4 }, { min_years: 2 }, { min_years: 0.5 }, { min_years: 5, max_years: 4 }].map(yearsAsked), ["2 to 4 years", "2+ years", "0 to 1 year", "5+ years"]);
 });

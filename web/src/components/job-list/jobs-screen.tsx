@@ -23,7 +23,7 @@ import { Empty, Note } from "@/components/ui/note";
 import { Looking } from "@/components/today/looking";
 import { CompareJobs } from "./compare-jobs";
 import { detailOf, JobDetail } from "./job-detail";
-import { arrange, byMoreThanScore, countOf, endOf, EVERY, figureOf, lengthIn, listIn, listOf, openOn, REST, restOf, type JobRow, type Jobs, type Show, viewIn } from "./job-row";
+import { arrange, byMoreThanScore, countOf, endOf, EVERY, figureOf, lengthIn, listIn, listOf, REST, restOf, type JobRow, type Jobs, type Show, viewIn } from "./job-row";
 import { LeftOut } from "./left-out";
 import { LOOK, LookLine } from "./look-line";
 import { markOpened, useOpened } from "./use-opened";
@@ -88,16 +88,16 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed, a
   const opened = useOpened();
   const lost = Boolean(asked) && !picked;
   const gone = lost && whole && !named(start.rows);
-  const lead = openOn(rows);
+  const good = rows.some((row) => row.view === "best");
   const city = cities.find(({ name }) => name === address.get("place"));
   const place = city?.name ?? (address.get("place") === "remote" ? "remote" : "any");
   const query = address.get("q") ?? "";
   const search = useDeferredValue(query);
   const fitting = useMemo(() => { const fits = searchFor(search); return rows.filter((row) => matches(row, place, city, fits)); }, [rows, place, city, search]);
-  const { back: soon, few, ask, under, lists } = useMemo(() => arrange(fitting, lead), [fitting, lead]);
+  const { back: soon, few, ask, apart, under, lists } = useMemo(() => arrange(fitting, good), [fitting, good]);
   const asList = address.get("view");
   // "best" and the closest there is are the first page, whatever it is called in an old link.
-  const inAddress: Show = address.get("place") === "new" ? "new" : asList === "more" ? "more" : asList === lead || asList === "best" ? "first" : (listIn(asList) as Show | null) ?? "first";
+  const inAddress: Show = address.get("place") === "new" ? "new" : asList === "more" ? "more" : asList === "best" ? "first" : (listIn(asList) as Show | null) ?? "first";
   // A link opens its job on whichever list the job is on.
   const holds = (show: Show) => (show === "first" && search.trim() ? listOf(picked!.view) !== null : lists[show].includes(picked!));
   const view = !picked || holds(inAddress) ? inAddress : LISTS.find(({ id }) => id !== "new" && lists[id].includes(picked))?.id ?? "first";
@@ -111,8 +111,8 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed, a
   /** How long a list is, also while only the start of each is here. */
   const lengthOf = (show: Show) => {
     if (whole || narrowed || show === "first" || show === "new") return lists[show].length;
-    if (show === "more") return lists.more.length && (counts[lead] ?? 0) - few.length;
-    return (Object.keys(counts) as JobView[]).reduce((sum, id) => sum + (id !== lead && listOf(id) === show ? lengthIn(counts, id, ask) : 0), 0);
+    if (show === "more") return lists.more.length && (counts.best ?? 0) - few.length;
+    return (Object.keys(counts) as JobView[]).reduce((sum, id) => sum + (listOf(id) === show ? lengthIn(counts, id, apart) : 0), 0);
   };
 
   const looking = useLooking();
@@ -170,7 +170,7 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed, a
   /** The list on show, kept in the address when what is open on it changes. */
   const addressOf = (show: Show) => ({ view: show === "first" || show === "new" ? null : show, place: show === "new" ? "new" : place === "any" ? null : place });
   const here = { ...addressOf(view), compare: null };
-  const canCompare = lead === "best" && few.length > 1 && view === "first" && !searches;
+  const canCompare = good && few.length > 1 && view === "first" && !searches;
   /** The ones they compared last, for as long as this page is open. */
   const [compared, setCompared] = useState<string | null>(null);
   const compare = (ids: string) => { setCompared(ids); change({ ...here, job: null, compare: ids }); };
@@ -207,7 +207,7 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed, a
   /** The row under this one, or the one that takes its place when it goes. */
   const after = (row: JobRow, goes = true): JobRow | undefined => {
     const at = shown.findIndex((entry) => entry.id === row.id);
-    return shown[at + 1] ?? (goes && view === "first" && !searches && at >= 0 ? arrange(fitting.filter((entry) => entry !== row), lead).lists.first[at] : undefined);
+    return shown[at + 1] ?? (goes && view === "first" && !searches && at >= 0 ? arrange(fitting.filter((entry) => entry !== row), good).lists.first[at] : undefined);
   };
 
   /** Pass on a job or keep it for later, or take either back. `undo`: the row is as it was before, and they want to see it again. */
@@ -297,16 +297,16 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed, a
   const groups = searches || view === "rest" ? restOf(shown, searches ? EVERY : REST) : null;
   const parts = groups ? groups.map((entry) => {
     const open = all.includes(entry.id) || groups.length === 1 || entry.rows.slice(AT_FIRST).some((row) => row.id === chosenId);
-    const count = narrowed ? entry.rows.length : lengthIn(counts, entry.id, ask);
+    const count = narrowed ? entry.rows.length : lengthIn(counts, entry.id, apart);
     return {
       ...entry, count, rows: open ? entry.rows : entry.rows.slice(0, AT_FIRST),
       more: !open && entry.rows.length > AT_FIRST && <Button variant="ghost" size="sm" className="mt-1" onClick={() => showAll(entry.id, entry.rows[AT_FIRST].id)}>Show all {figure(count)}</Button>,
     };
   }) : view === "first" ? [
     { id: "soon", name: soon.length === 1 ? "You kept this one, and it closes soon" : "You kept these, and they close soon", rows: soon },
-    { id: "first", beside: canCompare && <Button id="compare" variant="ghost" size="sm" className="-my-1 -mr-3 ml-auto aria-pressed:bg-fill-strong aria-pressed:text-ink" aria-pressed={compares} onClick={compares ? () => pick(null) : toCompare}>Compare</Button>, name: lead === "best" ? `Look at ${few.length === 1 ? "this one" : "these"} first` : rows.some((row) => row.view === "later" && row.home === "best") ? "These come closest after those you kept" : "No good match yet. These come closest.", rows: few, more: lead === "best" && byMoreThanScore([...few, ...under]) && <p className="px-3 pt-2 text-pretty text-sm text-quiet">This is the order in which I would apply, so a lower score can come first.</p> },
+    { id: "first", beside: canCompare && <Button id="compare" variant="ghost" size="sm" className="-my-1 -mr-3 ml-auto aria-pressed:bg-fill-strong aria-pressed:text-ink" aria-pressed={compares} onClick={compares ? () => pick(null) : toCompare}>Compare</Button>, name: good ? `Look at ${few.length === 1 ? "this one" : "these"} first` : rows.some((row) => row.view === "later" && row.home === "best") ? "These come closest after those you kept" : "No good match yet. These come closest.", rows: few, more: good && byMoreThanScore([...few, ...under]) && <p className="px-3 pt-2 text-pretty text-sm text-quiet">This is the order in which I would apply, so a lower score can come first.</p> },
     { id: "ask", name: "You know somebody there, so ask first", rows: ask },
-    { id: "more", name: lead === "best" ? LISTS[1].label : "More that come close", count: under.length, rows: under },
+    { id: "more", name: LISTS[1].label, count: under.length, rows: under },
   ] : [{ id: view, rows: shown }];
   /** The window counts the new ones beside "Jobs", so this page says which they are, unless they are all there is on it. */
   const lines = LISTS.map((entry) => ({ ...entry, count: lengthOf(entry.id) })).filter(({ id, count }) => count > 0 && (id !== "new" || lists.new.length !== few.length + under.length));

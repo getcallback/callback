@@ -85,7 +85,7 @@ export function Gmail({ gmail: { on, away, looked, more, asks, read, connect }, 
   const when = looked && `${dayWords(looked)} at ${clockAt(looked)}`;
   return (
     <div className="space-y-4">
-      {!on ? <p>When a company writes to you, I see it, tell you what it means and write your reply. The reply waits in your Gmail drafts, and you press Send.</p>
+      {!on ? <p>When a company writes to you, I see it, tell you what it means and write your reply. The reply waits in your Gmail drafts, and you press Send. This is the newest part of Callback, so please read my first drafts with care.</p>
         : away ? <Note kind="problem" title="I cannot reach your Gmail any more.">Google or Claude ended the connection. Connect it again, and I go on where I stopped.</Note>
         : <p>I look in your Gmail every two hours while Callback runs, and every morning. My reply to an email waits in your drafts there, and you press Send.</p>}
       <ul role="list" className="space-y-1 text-sm text-quiet">

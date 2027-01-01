@@ -178,7 +178,7 @@ export function ApplicationScreen({ application, kit, past, connected, people, s
   const job = <JobPart application={application} kit={kit} people={people} post={post} study={study} pay={before || status === "Applied" ? payPart : null} />;
   const sheets: Sheet[] = [
     ...(kit?.cv ? [{ id: "cv", name: "CV", state: before ? toCheck(doubtsOnce(kit.cv.new_wording ?? [])) : undefined, body: <CvPart n={n} kit={kit} cv={kit.cv} jobId={jobId} company={company} open={before} /> }] : []),
-    ...(kit?.letter || (before && kit?.letter === "") ? [{ id: "letter", name: "Letter", state: kit.letter ? (!before && kit.letter_unasked ? "not sent" : toCheck(doubtsOnce(kit.letter_doubts ?? []))) : kit.letter_unasked ? "not asked for" : "empty", body: <LetterPart n={n} kit={kit} letter={kit.letter} jobId={before ? jobId : null} company={company} locked={rewriting} sent={!before} sources={before ? sources : []} /> }] : []),
+    ...(kit?.letter || (before && kit?.letter === "") ? [{ id: "letter", name: "Letter", state: kit.letter ? (kit.letter_unasked ? (before ? "not on their form" : "not sent") : toCheck(doubtsOnce(kit.letter_doubts ?? []))) : kit.letter_unasked ? "not asked for" : "empty", body: <LetterPart n={n} kit={kit} letter={kit.letter} jobId={before ? jobId : null} company={company} locked={rewriting} sent={!before} sources={before ? sources : []} /> }] : []),
     ...(kit?.answers?.length ? [{ id: "answers", name: "Answers", state: [unanswered && (before ? `${unanswered} for you` : `${unanswered} left blank`), toCheck(kit.answers.flatMap((answer) => doubtsOnce(answer.doubts ?? [])))].filter(Boolean).join(", ") || undefined, body: <AnswersPart n={n} answers={kit.answers} intro={!before ? null : kit.real_questions ? "These are the questions on their form." : kit.form_read ? "This is what their form asks, with what I had written before." : `Their form is not public, so these are the ones ${kit.evaluation?.to_answer?.length ? "in the post, and the ones " : ""}most companies ask. I will read the real ones when we fill it in.`} locked={rewriting} sent={!before} /> }] : []),
   ];
   const papers = <Sheets sheets={sheets} />;
@@ -240,7 +240,7 @@ export function ApplicationScreen({ application, kit, past, connected, people, s
   /** They want to meet, so a first note to somebody else there would only cross their own. */
   const invited = Boolean(kit?.replies?.some(({ interview, scam, unsure }) => interview && !scam && !unsure));
   // Only what this stage needs, under the same few names wherever it stands.
-  const lines: Part[] = before ? [...(client ? [] : [someone]), ...(count ? [wrote] : []), ...(ready ? [jobLine] : [])]
+  const lines: Part[] = before ? [...(client ? [] : [someone]), wrote, ...(ready ? [jobLine] : [])]
     : deciding || stage === "closed" ? [...(naming ? [{ id: "people", name: "People", about: unnamed(`${company} asked for references`), body: naming }] : []), wrote, all]
     : [
       ...(talks ? [{ id: "interview", name: "What they will ask", open: application.ahead || Boolean(talk.on && status === "Responded"), body: <div className="space-y-10">{plan && <InterviewPart n={n} kit={kit} practise={status !== "Interview"} />}<section id="pay" className="scroll-mt-6"><h3 className="mb-3 text-lg font-semibold">What pay to ask for</h3>{payPart}</section></div> }] : []),

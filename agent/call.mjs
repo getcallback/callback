@@ -7,7 +7,7 @@ import { phoneWords, sayAloud, settledOnPhone } from '../web/src/lib/offers.mjs'
 import { readPay } from '../web/src/lib/money.mjs';
 import { asksPresentPay } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { dayWords, midSentence, onDay } from '../web/src/lib/interviews/words.mjs';
-import { NO_REASON_YET } from '../web/src/lib/you/start.mjs';
+import { KEEP_QUIET, NO_REASON_YET } from '../web/src/lib/you/start.mjs';
 import { sentences } from './grounding.mjs';
 import { cvOf, seeKit } from './kits.mjs';
 import { namedPay, payToAsk } from './offer.mjs';
@@ -56,7 +56,7 @@ export function sayWhy(root = getCallbackRoot()) {
   if (quoted) return { say: quoted, own: null };
   // A list holds rules for whoever writes for them, so the reason is the first line that is not in one.
   const [first = ''] = notes.split('\n').map((one) => one.trim()).filter((one) => one && !/^(?:[-+*#>|]|\d+\.)\s/.test(one));
-  if (/Never bring it up/.test(first)) return { say: looks, own: null };
+  if (/Never bring it up/.test(first) || KEEP_QUIET.test(first)) return { say: looks, own: null };
   const told = first.replace(/^Asked "[^"]*"\s*/, '').replace(/^(?:given|said) by .+? on (?:[^:\n]{1,30}:|\S+)\s*/i, '');
   const words = told.match(/^"(.+)"(?=\s*(?:This was said|$))/)?.[1];
   return { say: looks, own: aloud(words ?? told, words ? 2 : 1, root) || null };

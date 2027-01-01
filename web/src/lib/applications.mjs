@@ -10,7 +10,7 @@ import { whenBack } from "./when-back.mjs";
 /** Below this I say to skip it. */
 export const WORTH_APPLYING = 4;
 /** A little under it I say that it comes close (`NEAR_MISS` in agent/score.mjs). */
-const COMES_CLOSE = 3.5;
+export const COMES_CLOSE = 3.5;
 /** @param {number} n @param {string} one */
 const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
@@ -420,6 +420,8 @@ export const whoComes = ({ with: names, roles = [], does }) => names.map((name) 
 
 /** Does this thing they ask for only say again which times they offer? @param {string} ask @param {{ theirs: string }[]} times each as "Tuesday 5 January at 15:00", in their words */
 export function asksTime(ask, times) {
+  // "Confirm it by the end of Monday 4 January" says until when, and that stands nowhere else.
+  if (/\b(?:by|before|until|till|no later than|within)\b.*(?:\d|day\b|tomorrow|tonight)/i.test(ask)) return false;
   const days = times.map(({ theirs }) => theirs.match(/\d{1,2} \p{L}+/u)?.[0]);
   return days.every((day) => day && ask.includes(day)) || /^(?:choose|pick|select|confirm|say|tell|let)\b.*\b(?:which|one of|an?) (?:(?:of|the|these|those|two|three|four|offered) )*(?:times?|slots?)\b/i.test(ask);
 }

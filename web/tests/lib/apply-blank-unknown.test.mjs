@@ -427,7 +427,7 @@ const YEARS_ASKED = [
   ["Years of experience (required)", [], "5"],
   ["Overall work experience (in years)", [], "5"],
   ["Work experience in years", [], "5"],
-  ["Total Experience*", [], "5 years"],
+  ["Total Experience*", [], "5"],
   ["Total work experience", ["0-2 years", "3-5 years"], "3-5 years"],
   ["Total YOE", [], "5"],
   ["How many years of experience do you have?", [], "5"],

@@ -484,6 +484,8 @@ test('doubt about oneself is left out without a word, and nothing is named twice
   const copy = '# CV --\n\n## Projects\n\n- **Hostel portal** -- A React portal for complaints\n';
   for (const line of ['i dont know much honestly', 'Honestly, I am just a fresher', "I don't have any experience", 'no internship yet', 'sorry if this is too little']) assert.deepEqual(leftOff(`I made a React portal for hostel complaints\n${line}`, copy), [], line);
   for (const line of ['I taught chess to school children', 'I never missed a release in Kubernetes', 'I only used Python for scraping']) assert.match(leftOff(line, copy).join(), /^My copy leaves this out/, line);
+  for (const line of ['Degree University / Board Year Marks', 'Course School / College Year Percentage', 'S.No. Examination Board Year of Passing CGPA']) assert.deepEqual(leftOff(line, copy), [], line);
+  assert.match(leftOff('Course on kite design at school', copy).join(), /^My copy leaves this out/);
   assert.deepEqual(leftOff('I taught chess to school children', copy, ['You taught chess to school children. I had no place for it.']), []);
 });
 
@@ -569,7 +571,7 @@ test('what they say of their own permit is no line of a job, and is not offered 
   assert.deepEqual(leftOff(`${cv(portal)}\n${plea}`, cv(portal)), []);
   assert.deepEqual(leftOff(`${cv(portal)}\nLaid off in December. On an H-1B visa, last day of\nthe 60 day period 14 February 2027.\n`, `${cv(portal)}\nLaid off in December.`), [], 'its second line has no word of the visa');
   assert.match(leftOff(`${cv(portal)}\nOn an H-1B visa.\nTaught chess to school children`, cv(portal)).join(), /“Taught chess/, 'the line after it is asked about');
-  for (const line of ['Date of Birth: 14 March 1999', "Father's Name - Ravi Example", 'Passport No.: X0000000', 'Nationality: Indian', 'I hereby declare that all of this is true']) assert.deepEqual(leftOff(`${cv(portal)}\n${line}`, cv(portal)), [], line);
+  for (const line of ['Date of Birth: 14 March 1999', "Father's Name - Ravi Example", 'Passport No.: X0000000', 'Nationality: Indian', 'I hereby declare that all of this is true', 'Date of Birth 14 March 1999', "Father's Name Ravi Example", 'Gender / Marital Status Female / Married', 'Passport No X0000000', 'X0000000 (valid till 2031)', 'correctness of the above mentioned particulars']) assert.deepEqual(leftOff(`${cv(portal)}\n${line}`, cv(portal)), [], line);
   for (const line of ['Areas of expertise', 'Expérience professionnelle', 'Beruflicher Werdegang', 'Formación académica', 'Curriculum Vitae', 'Geburtsdatum: 3. Mai 1990', 'Geboren am 3. Mai 1990 in Musterstadt', 'Staatsangehörigkeit: deutsch', 'Date de naissance : 3 mai 1990', 'Estado civil: soltero', 'Seite 1 von 2', 'Last updated: December 2026', 'Place: Lagos          Date: 12 December 2026']) assert.deepEqual(leftOff(`${cv(portal)}\n${line}`, cv(portal)), [], line);
   for (const line of ['Nationality checks: wrote the service behind them', 'Geburtsdatum-Service: Umbau auf Java', 'Curriculum planning tool for 40 schools', 'Formation continue de 12 collègues', 'Date: March 2019 to June 2020']) assert.match(leftOff(`${cv(portal)}\n${line}`, cv(portal)).join(), /^My copy leaves this out/, line);
   assert.match(leftOff(`${cv(portal)}\nPassport office: built its booking page`, cv(portal)).join(), /“Passport office/);

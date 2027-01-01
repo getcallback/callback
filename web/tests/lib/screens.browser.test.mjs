@@ -1190,6 +1190,30 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     }
   });
 
+  await t.test("the page that waits for the first application goes from no good job to a good one, and back, by itself", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const { rows } = await (await fetch(new URL("/api/jobs", url))).json();
+    const [file, at] = [path.join(root, "data", "first-meeting.json"), new Date().toISOString()];
+    const before = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
+    fs.writeFileSync(file, JSON.stringify({ at, source: "x", words: 40, cv: { markdown: "# Ira Sample", check: [] }, intro: { text: "x", proof: "x", unsure: [], tracks: ["ai"], own: null, country: "India", city: "Pune", cities: ["Pune"], years: 5, jobs: [], pay: [3_000_000, 4_000_000], questions: [] }, agreed: at, fixes: [], answers: {}, details: {}, working: {}, problems: {}, done: at, first: { id: rows.at(-1).id, ready: false } }));
+    let good = false;
+    await page.route("**/api/start", async (route) => { const json = await (await route.fetch()).json(); if (!good) json.first.others = { ...json.first.others, count: 0 }; await route.fulfill({ json }); });
+    await page.clock.install();
+    try {
+      await page.goto(new URL("/start", url).href, { waitUntil: "networkidle" });
+      const title = page.locator("h1");
+      await title.filter({ hasText: /^I found \d+ good jobs? for you$/ }).waitFor();
+      for (const [now, words] of [[false, /^Nothing fits you well yet$/], [true, /^I found \d+ good jobs? for you$/]]) {
+        good = now;
+        await page.clock.runFor(16_000);
+        await title.filter({ hasText: words }).waitFor();
+      }
+    } finally {
+      if (before === null) fs.rmSync(file); else fs.writeFileSync(file, before);
+      await page.close();
+    }
+  });
+
   await t.test("a line about what they have done waits for them, also when they opened another job while I read", async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     const entry = { section: "Projects", role: null, title: "Order queue", entry: "- Ran the queue behind our orders for two years", instead: null, facts: [{ fact: "You ran it for two years", quote: "for two years" }] };
@@ -1338,7 +1362,7 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await page.close();
   });
 
-  await t.test("Go to: two letters and Return lead there, Escape gives the keyboard back, and a paste waits in its box", async () => {
+  await t.test("Go to: two letters and Return lead there, Escape gives the keyboard back, and what a company wrote is read at once", async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     const mod = await page.evaluate(() => /mac/i.test(navigator.platform)) ? "Meta" : "Control";
     await page.goto(new URL("/applications/call", url).href, { waitUntil: "networkidle" });
@@ -1354,17 +1378,54 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     assert.equal(await box.getAttribute("aria-activedescendant"), await first.getAttribute("id"));
     await box.press("Enter");
     await page.waitForURL("**/applications/2");
+    const asked = [];
+    let starts = true;
+    await page.route("**/api/work", (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      asked.push(route.request().postDataJSON());
+      return starts ? route.fulfill({ json: {} }) : route.fulfill({ status: 409, json: { error: "Not now." } });
+    });
+    const paste = async (text, heading) => {
+      await page.evaluate((words) => {
+        const clipboardData = new DataTransfer();
+        clipboardData.setData("text/plain", words);
+        document.body.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+      }, text);
+      await page.getByRole("heading", { name: heading }).waitFor();
+      await page.keyboard.press("Enter");
+    };
     const words = "Hi,\n\nWe would like to invite you to an interview on Tuesday 5 January at 3 pm.\n\nBest regards,\nAnita\nOakline Health";
-    await page.evaluate((text) => {
-      const clipboardData = new DataTransfer();
-      clipboardData.setData("text/plain", text);
-      document.body.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
-    }, words);
-    await page.getByRole("heading", { name: "This is a message from Oakline Health about your interview." }).waitFor();
-    await page.keyboard.press("Enter");
-    await page.waitForFunction((text) => document.activeElement.value === text, words);
-    assert.ok(!page.url().includes("Anita"), "their words are in no address");
+    await paste(words, "This is a message from Oakline Health about your interview.");
+    await page.waitForURL("**/applications/2#next");
+    assert.deepEqual(asked.splice(0), [{ kind: "reply", subject: "2", label: "Oakline Health: read what they wrote", input: { text: words, call: false } }]);
+    // One they never told me that they sent has its place for what the company wrote too, and the words wait there when I cannot begin.
+    starts = false;
+    const no = "Hi,\n\nUnfortunately we decided to go with somebody else this time.\n\nBest regards,\nAnita\nQuillstack";
+    await paste(no, "This is a message from Quillstack. It reads like a no.");
+    await page.waitForFunction((text) => document.activeElement.value === text, no);
+    assert.match(page.url(), /\/applications\/1#wrote$/, "their words are in no address");
+    assert.equal(asked.length, 1);
     await page.evaluate(() => localStorage.clear());
+    await page.close();
+  });
+
+  await t.test("what a company wrote about the application that is open leads to its answer, also while that page loads what has begun", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    let begun = false;
+    await page.route("**/api/work", async (route) => {
+      if (route.request().method() === "POST") { begun = true; return route.fulfill({ json: {} }); }
+      const json = await (await route.fetch()).json();
+      if (begun) json.work.push({ id: "reply--5", kind: "reply", subject: "5", label: "Kestrel Maps: read what they wrote", status: "running", step: null, addedAt: new Date().toISOString(), startedAt: new Date().toISOString(), error: null });
+      return route.fulfill({ json });
+    });
+    await page.goto(new URL("/applications/5", url).href, { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: "Paste what a company wrote" }).click();
+    await page.getByRole("textbox", { name: /^What they wrote/ }).fill("Hi,\n\nWe would like to invite you to an interview on Tuesday 5 January at 3 pm.\n\nBest regards,\nAnita\nKestrel Maps");
+    await page.getByRole("button", { name: "Tell me what it means" }).click();
+    await page.getByText("I am reading what they wrote.").waitFor();
+    await page.waitForTimeout(1_500);
+    assert.match(page.url(), /\/applications\/5#next$/);
+    assert.equal(await page.getByRole("button", { name: "Tell me what it means" }).isVisible(), false, "the box is closed, and the answer comes in its place");
     await page.close();
   });
 

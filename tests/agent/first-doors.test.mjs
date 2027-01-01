@@ -10,7 +10,8 @@ import { recordJob } from '../../agent/evaluate.mjs';
 import { firstJob, look, viewLook } from '../../agent/first-look.mjs';
 import { begin, change, loadMeeting, openDoor, resumeMeeting, saveAnswer, setDoor, setMore, settle, stopped, viewMeeting } from '../../agent/first-meeting.mjs';
 import { loadTarget, planAgain, planAhead } from '../../agent/interview.mjs';
-import { jobId, saveRead } from '../../agent/job-reads.mjs';
+import { look as follow } from '../../agent/follows.mjs';
+import { jobId, savePost, saveRead } from '../../agent/job-reads.mjs';
 import { loadJobs } from '../../agent/jobs.mjs';
 import { saveKit, writeWhole } from '../../agent/kits.mjs';
 import { readProfile } from '../../agent/person.mjs';
@@ -198,6 +199,40 @@ test('a job at the company they dream of is read too when they named it after I 
   await firstJob(nobody, root, { start: nobody, research: async () => {}, read: async ({ company }) => { seen.push(company); } });
   assert.deepEqual(seen, ['Lumen Labs']);
   assert.deepEqual(failed(), [], 'the search is through, so nothing says that it stopped');
+});
+
+test('when nothing of the first look fits, the full search begins their first application by itself: one that fits, or else the closest', async (t) => {
+  for (const [found, chosen] of [[{ Umbra: 3.8, Lumen: 4.2, Acme: 3.2 }, 'Lumen'], [{ Umbra: 3.6, Lumen: 3.8, Acme: 3.2 }, 'Lumen'], [{ Acme: 3.2 }, null]]) {
+    const root = folder(t);
+    await begin({ text: CV }, root, nobody);
+    await read(root, { agreed: '2026-12-24T10:01:00Z' });
+    await answerAll(root);
+    await settle({ start: nobody }, root);
+    const urlOf = (company) => `https://jobs.lever.co/${company.toLowerCase()}/1`;
+    const did = [];
+    const work = async ({ kind, subject, input }) => {
+      if (/^(?:first|find|prepare)$/.test(kind)) did.push(kind);
+      if (kind === 'first') await firstJob(nobody, root, { script: async (name) => { if (name === 'engine/scan.mjs') writeWhole(path.join(root, 'data', 'first-look', 'data', 'pipeline.md'), ''); }, pick: async () => [], research: async () => {}, start: nobody, again: input?.auto });
+      if (kind === 'find') saveRead({ id: jobId(urlOf('Shut')), url: urlOf('Shut'), company: 'Shut', title: 'ML Engineer', state: 'unread' }, root);
+      if (kind === 'find') for (const [company, score] of Object.entries(found)) {
+        const [url, now] = [urlOf(company), new Date().toISOString()];
+        savePost(jobId(url), POST, root);
+        saveRead({ id: jobId(url), url, company, title: 'ML Engineer', place: 'Remote, India', state: 'read', score, posted: localToday(), opened: now, at: now, read: { fit: { work: score, skills: score, level: score, place: score, company: score }, requirements: [], stop_signs: [] } }, root);
+      }
+      if (kind !== 'prepare') return;
+      const job = loadJobs(root).find(({ ids }) => ids.includes(subject)); // as `prepare` in tasks.mjs: studied, and written when it fits or they have no better one
+      const n = job.tracked?.report ?? await recordJob({ job, post: POST }, root);
+      const score = found[job.company];
+      const written = score >= 4 || input.closest;
+      saveKit(n, { evaluation: { score, decision: score >= 4 ? 'Apply' : 'Consider', gaps: [], legitimacy: { tier: 'High Confidence', signals: [], doubt: null } }, ...(written && { cv: { json: 'output/cv.json' }, letter: 'Hello' }) }, root);
+      return { report: n, ...(!written && { stopped: true }) };
+    };
+    await runQueue(work, root, { idleMs: 1, then: () => follow(root, { start: nobody }) });
+    const { first } = loadMeeting(root);
+    assert.deepEqual([first.ready, first.id], chosen ? [true, jobId(urlOf(chosen))] : [false, first.id], JSON.stringify(first));
+    assert.deepEqual([did.slice(0, 3), did.filter((kind) => kind === 'find').length], [chosen ? ['first', 'find', 'first'] : ['first', 'find'], 1], 'and nothing is looked for twice');
+    assert.deepEqual([viewLook(root).read, viewLook(root).unread], [Object.keys(found).length, 1], 'one I could not read is not among those I read, and the page can say so');
+  }
 });
 
 test('a job I cannot read is said on the page, and the rest goes on', async (t) => {

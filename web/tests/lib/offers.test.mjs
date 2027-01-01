@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { againstNow, apart, askAboutShares, askedIn, askTime, dayOff, isToSign, leftOut, noticeOf, notSalary, notYet, officeOnce, offerRows, phoneWords, restIsSame, sayAloud, sayNo, sayYes, settledOnPhone, weekAfter, onLeaving } from "../../src/lib/offers.mjs";
+import { againstNow, apart, askAboutShares, askedIn, askTime, dayOff, isToSign, leftOut, noticeOf, notSalary, notYet, officeOnce, offerRows, phoneWords, restIsSame, sayAloud, sayNo, sayYes, settledOnPhone, weekAfter, onLeaving, overLimit, payFor, paysNotice } from "../../src/lib/offers.mjs";
 import { asMessage } from "../../src/lib/their-language.mjs";
 
 const figures = (over) => ({ currency: "INR", total: null, paid: 4e6, fixed: 4e6, variable: null, stock: null, whole: 4e6, sure: 4e6, unsure: 0, missing: 0, kept: [], month: null, variable_terms: null, once: [], stock_terms: null, start_on: null, answer_by: null, notice: null, probation: null, bond: null, place: null, leaving: null, terms: { compete: null, on_call: null, own_work: null }, ...over });
@@ -97,6 +97,29 @@ test("what to say on the phone comes from the reply: the pay, what they ask, and
   assert.deepEqual(sayAloud(more).slice(0, 2), ["The offer says I repay all of it if I leave within 12 months. Could you change this so that it counts only if I resign?", "Can you confirm that I am part of the one for 2027?"], "said aloud, each says what it is about");
   assert.deepEqual(sayAloud("Liebe Frau Vollmer,\n\nvielen Dank für das Angebot.\n\nKönnen Sie mir bestätigen, dass der Vertrag alles aus Ihrer Nachricht vom 25. Januar enthält?\n\nLena"), ["Können Sie mir bestätigen, dass der Vertrag alles aus Ihrer Nachricht vom 25. Januar enthält?"], "the dot of a day ends no sentence");
   assert.match(sayAloud(reply, phone)[0], /^On our last call you said a fixed pay of ₹44 lakh a year/, "after a call that is what counts");
+});
+
+test("the lines for the phone name the pay they ask for and the day, and no heading", () => {
+  const reply = "Hi Rohan,\n\nThank you for the offer.\n\n1. Pay (Annexure B). I was told earlier that it would be ₹55 lakh, and the offer has ₹48 lakh. I am asking for ₹55 lakh fixed a year. If that part cannot move, which part can?\n2. Joining date. The offer says 1 March 2027. My notice is 60 days, so my last working day would be 2 April 2027. Could you move the joining date to after that day?\n3. Office days (clause 4). You told me that 2 days are fine. Could you add 2 office days a week to the letter and send me the updated copy?\n\nTara";
+  assert.deepEqual(sayAloud(reply), ["I am asking for ₹55 lakh fixed a year.", "If that part cannot move, which part can?", "My notice is 60 days, so my last working day would be 2 April 2027. Could you move the joining date to after that day?", "Could you put that in a new letter for me?"]);
+  assert.deepEqual(sayAloud(reply.replace(/1\. Pay.*\n/, "")).slice(1), ["Could you add 2 office days a week to the letter?", "Could you put that in a new letter for me?"], "a question that also asks for the letter is still asked");
+  assert.deepEqual(sayAloud("Hi Rohan,\n\nI earn ₹30 lakh now. Could the fixed pay be ₹55 lakh?\n\nTara"), ["Could the fixed pay be ₹55 lakh?", "Could you put that in a new letter for me?"], "what they earn now is never said aloud");
+  assert.deepEqual(sayAloud("Hi Rohan,\n\nI currently earn ₹30 lakh, so can the fixed pay be ₹55 lakh? I earn ₹30 lakh now. Could you change this?\n\nTara"), ["Could you change this?", "Could you put that in a new letter for me?"], "nor is it in what comes along with a question");
+  assert.deepEqual(sayAloud("Hi Rohan,\n\nI was told that the fixed pay would be ₹55 lakh. Can the letter say that I work in Pune?\n\nTara")[0], "Can the letter say that I work in Pune?", "what they said before is no wish");
+});
+
+test("a company that pays for the notice up to a limit is never said to pay for all of it", () => {
+  const most = (text) => { const pays = paysNotice({ offer: { text } }); return pays && pays.most; };
+  assert.equal(most("We will reimburse your notice buyout."), null);
+  assert.equal(most("Your notice buyout will be reimbursed up to\nINR 1,50,000 against proof of payment. This amount is recoverable."), "₹1.5 lakh", "the page cut the line");
+  assert.equal(most("We will reimburse your notice buyout. The reimbursement is capped at Rs. 1,33,900."), "Rs. 1,33,900", "a rounded figure would say more than the letter");
+  assert.equal(most("We will reimburse INR 2,00,000 towards your notice buyout."), "₹2 lakh");
+  assert.equal(most("We will pay a joining bonus of INR 5,00,000 and reimburse your notice buyout."), null, "another amount is no limit");
+  assert.equal(most("The company, Moss Software Private Limited, will reimburse your notice buyout."), null, "and neither is a name");
+  for (const text of ["We will reimburse your notice buyout, up to 30 days.", "We will reimburse 50% of your notice buyout.", "We will reimburse your notice buyout and relocation up to INR 50,000."]) assert.equal(most(text), "a limit", text);
+  for (const text of ["We do not reimburse any notice buyout.", "Notice buyout shall not be reimbursed by the company."]) assert.equal(paysNotice({ offer: { text } }), null, text);
+  assert.deepEqual([payFor({ by: "letter", most: null }, "your notice"), overLimit({ by: "letter", most: null }), payFor({ by: "phone", most: "a limit" }, "your notice")], ["for your notice", "", "up to a limit for your notice"]);
+  assert.match(overLimit({ by: "letter", most: "a limit" }), /^ What is over the limit is yours to pay\./);
 });
 
 test("what my reply leaves out is never what it asks, and that the rest stays the same is no promise", () => {

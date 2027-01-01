@@ -36,7 +36,7 @@ import { openIndex, restIndex, scanList } from './sources.mjs';
 import { sayWhy } from './work.mjs';
 
 /** The parts of the index with such jobs: the hiring systems that keep software out, and three where an employer that does has its board. Workday has hardly one that these three do not have, and takes as long to read as all the others. */
-export const PARTS = ['smartrecruiters', 'wellfound', 'icims', 'bamboohr', 'rippling', 'pinpoint', 'paycor', 'ukg', 'paycom', 'catsone', 'ycombinator', 'amazon', 'apple', 'meta', 'uber', 'eightfold', 'phenom', 'oracle'];
+export const PARTS = ['smartrecruiters', 'wellfound', 'icims', 'bamboohr', 'rippling', 'darwinbox', 'pinpoint', 'paycor', 'ukg', 'paycom', 'catsone', 'ycombinator', 'amazon', 'apple', 'meta', 'uber', 'eightfold', 'phenom', 'oracle'];
 const DAY_MS = 86_400_000;
 /** Put up this many days ago at most. */
 const NEWEST_DAYS = 30;

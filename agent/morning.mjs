@@ -29,6 +29,7 @@ import { loadKit, readJson, readText, writeWhole } from './kits.mjs';
 import { loadReads } from './job-reads.mjs';
 import { findLogos } from './logos.mjs';
 import { loadJobs, viewOf } from './jobs.mjs';
+import { exceptLater } from './later.mjs';
 import { putAside } from './no-answer.mjs';
 import { toLookFor } from './people.mjs';
 import { yearsOfExperience } from './person.mjs';
@@ -332,8 +333,8 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
   /** When the queue is empty. @param {string[]} written the jobs this morning wrote for */
   const tellAtTheEnd = async (result, written) => {
     const rests = await resting();
-    const jobs = jobsNow();
-    const applications = await applicationsNow(root, jobs);
+    const all = jobsNow();
+    const { jobs, applications } = exceptLater({ jobs: all, applications: await applicationsNow(root, all) }, root);
     const { next, waiting } = screenNow({ applications, jobs }, root);
     const told = await tell(alertText({
       next, waiting, news: newsWords(applications, root), ask: rests ? openQuestions({ applications, jobs }, root).find((q) => q.kind === 'settle')?.what : null, ready: applications.filter((a) => isReady(a) && written.includes(a.job_id)), newJobs: newIn(jobs, rests).filter((job) => !job.tracked),

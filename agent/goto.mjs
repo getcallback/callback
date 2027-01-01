@@ -107,12 +107,12 @@ export const speaksOf = (company) => `This speaks of ${company}, but it does not
 
 const box = (to, label, text) => ({ to, label, text });
 /** More than two of one company, and they choose on the list. */
-const forEach = (entries, one, rest) => (entries.length > 2 ? [rest] : entries.map((entry) => ({ ...one(entry), n: entry.n })));
+const forEach = (entries, one, rest) => (entries.length > 2 ? [rest] : entries.map((entry) => ({ ...one(entry), n: entry.n, company: entry.company })));
 
 /**
  * @param {{ text: string, html?: string, email?: boolean }} given `html`: the same words as the page or the email had them, with their links. `email`: it came as the file of one
  * @param {{ applications: { n: string, company: string, title: string, stage: string, status: string, url: string, offer?: object | null }[], jobs: { id: string, ids: string[], company: string, title: string }[], root?: string }} mine
- * @returns {{ says: string, places: { to: string, label: string, text: string, n?: string, job?: string }[] }} One place when I am sure and two when I am not.
+ * @returns {{ says: string, places: { to: string, label: string, text: string, n?: string, company?: string, job?: string }[] }} One place when I am sure and two when I am not.
  */
 export function whatIsIt({ text: raw, html = '', email = false }, { applications, jobs, root = getCallbackRoot() }) {
   const text = raw.replace(/\r\n?|[\u2028\u2029]/g, '\n').trim();
@@ -180,7 +180,7 @@ export function whatIsIt({ text: raw, html = '', email = false }, { applications
   }
 
   if (OF_WORK.test(text) && !matched.length) return { says: 'This is about work of yours.', places: [work()] };
-  if (who) return { says: `This is about ${who}. Did they write it, or did they say it on the phone?`, places: [{ ...box('message', 'They wrote it', text), ...(one.length === 1 && { n: one[0].n }) }, { ...box('call', 'They said it', text), ...(one.length === 1 && { n: one[0].n }) }] };
+  if (who) return { says: `This is about ${who}. Did they write it, or did they say it on the phone?`, places: [{ ...box('message', 'They wrote it', text), ...(one.length === 1 && { n: one[0].n, company: one[0].company }) }, { ...box('call', 'They said it', text), ...(one.length === 1 && { n: one[0].n }) }] };
   if (post > 1) return { says: 'This could be a job post.', places: [add(), anyone('A company wrote it')] };
   return { says: 'I do not know what this is. Did a company write it, or is it a job?', places: [anyone('A company wrote it'), add('It is a job')] };
 }

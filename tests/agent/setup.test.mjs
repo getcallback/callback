@@ -249,7 +249,7 @@ test('on a new Mac one question names all that is missing, and Return opens a cl
   let answered = 0;
   installing.stdout.on('data', (text) => {
     stdout += text;
-    if (answered < (stdout.match(/type its number first: |I open it again\./g) ?? []).length) { answered += 1; installing.stdin.write('\n'); }
+    if (answered < (stdout.match(/To stop here, type n: |I open it again\./g) ?? []).length) { answered += 1; installing.stdin.write('\n'); }
     if (/I could not download Callback|so I stopped/.test(stdout)) installing.stdin.end();
   });
   await once(installing, 'close');
@@ -258,6 +258,19 @@ test('on a new Mac one question names all that is missing, and Return opens a cl
   assert.equal(stdout.match(/Press Return for all of it/g).length, 1);
   assert.match(stdout, /Getting Callback into ~\/callback/);
   assert.equal(times(), 2);
+});
+
+test('on a new Mac a no installs nothing, and neither does a macOS without a browser for the PDFs', { skip: process.platform !== 'darwin' && 'script takes other flags there' }, async (t) => {
+  const { home, times, how } = closedWindow(t, 1);
+  const installing = spawn('sh', ['-c', 'cat | script -q /dev/null sh install.sh'], how);
+  let stdout = '';
+  installing.stdout.on('data', (text) => { stdout += text; if (/type n: $/.test(stdout)) installing.stdin.end('No, thanks\n'); });
+  const [status] = await once(installing, 'close');
+  assert.match(stdout, /I stopped, and nothing was installed\./);
+  writeFileSync(path.join(home, 'bin', 'sw_vers'), '#!/bin/sh\necho 13.7.1\n', { mode: 0o755 });
+  const old = spawnSync('sh', ['install.sh', '--yes'], how);
+  assert.match(old.stderr, /This Mac has macOS 13\.7\.1, and Callback needs 14 or newer/);
+  assert.deepEqual([status, old.status, times(), existsSync(path.join(home, 'callback'))], [1, 1, 0, false]);
 });
 
 test('the pasted line updates the Callback folder it stands in and takes a short path, and the file in that folder repairs it', (t) => {

@@ -29,7 +29,7 @@ export function hintFor(q: ApplyQuestion) {
   if (q.why === "unread") return "Look at it in the form, or on the post, before you answer.";
   if (q.why === "ai") return "They wrote this one for AI tools, so I left it alone.";
   if (q.why === "ai_rule") return AI_IS_THEIRS;
-  if (q.why === "fit") return q.maxLength && q.suggestion && q.suggestion.length > q.maxLength ? `${q.maxLength} characters here, so my answer has to be shorter.` : "What I wrote is not one of the form’s choices.";
+  if (q.why === "fit") return q.maxLength && q.suggestion && q.suggestion.length > q.maxLength ? `${q.maxLength} characters here, so my answer has to be shorter.` : q.options.length ? "What I wrote is not one of the form’s choices." : "They want a number alone here.";
   return (q.yours && q.note) || undefined;
 }
 

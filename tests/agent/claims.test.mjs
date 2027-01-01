@@ -378,6 +378,9 @@ test('a tool of another job, and being the first one there, are shown to them, i
   const about = { own, given: own, figures: own, secret: [], company: 'Quarrystone', to: 'Engineer' };
   for (const said of ['I wrote the route planner in Go', 'I built the refunds service with Python and Django', 'I was the first engineer at Zorvex Pay']) assert.deepEqual(toSettle(`${said}.`, about), [said]);
   for (const said of ['I wrote the route planner in Python.', 'I built the refunds service on PostgreSQL, with Kafka for the nightly reports.', 'I know Python from the route planner, and I built the refunds service in Go.', 'My first engineering job was at Tarn Freight.']) assert.deepEqual(toSettle(said, about), [], said);
+  const told = (words) => ({ ...about, own: `${own}\n\n## Notes\n\nSaid by them on 2027-01-01: "${words}"` });
+  assert.deepEqual(toSettle('I coded three of them myself in Go: limits, retries and refunds.', told('I coded 3 of the 9 myself, limits and retries')), [], 'what they told me names no tool, so it does not say where this one belongs');
+  assert.equal(toSettle('I coded three of them myself in Go: limits, retries and refunds.', told('I coded 3 of the 9 myself in Python')).length, 1);
   const page = ['Wrote the route planner in Go', 'Built the refunds service as the first engineer', 'Built the refunds service in Go'];
   assert.deepEqual(onPage(page, own, cv).unsure, page.slice(0, 2));
 });

@@ -117,18 +117,13 @@ export async function readMessages() {
   return applications.filter((a) => due.has(a) || (a.stage !== "closed" && a.sent.some(({ date }) => date === today))).map((application) => ({ application, kit: withDrafts(loadKit(application.n, callbackRoot()), callbackRoot()) })).map(({ application, kit }) => ({ application, kit, message: due.has(application) && application.drafted ? kit?.messages?.find((message) => message.at === application.draft) ?? null : null }));
 }
 
-/** What they keep for later waits on Jobs, so Today is silent about it until its post is about to close. With no other good job left, it is still better than nothing to do. */
+type ForToday = { jobs: AgentJob[]; applications: Application[] };
 async function readForToday() {
-  const [jobs, applications] = await Promise.all([readJobs(), readApplications()]);
-  if (!jobs.some((job) => job.view === "best" && job.later !== "aside")) return { jobs, applications };
-  const aside = new Set(jobs.flatMap((job) => (job.later === "aside" ? job.ids : [])));
-  return {
-    jobs: jobs.map((job) => (job.later === "aside" && job.view !== "applied" ? { ...job, view: "later" as const } : job)),
-    applications: applications.filter(({ stage, job_id }) => !(/^(ready|looked)$/.test(stage) && aside.has(job_id ?? ""))),
-  };
+  const [jobs, applications, { exceptLater }] = await Promise.all([readJobs(), readApplications(), agent<{ exceptLater(all: ForToday, root: string): ForToday }>("later")]);
+  return exceptLater({ jobs, applications }, callbackRoot());
 }
 
-const freshIn = (jobs: AgentJob[]) => jobs.filter((job) => job.view === "best" && job.later !== "aside" && isNew(job)).length;
+const freshIn = (jobs: AgentJob[]) => jobs.filter((job) => job.view === "best" && isNew(job)).length;
 
 export async function readToday() {
   const [{ jobs, applications }, { todayNow }, { schedule }] = await Promise.all([readForToday(), agent<TodayModule>("today"), agent<{ schedule(root: string): Schedule }>("morning")]);

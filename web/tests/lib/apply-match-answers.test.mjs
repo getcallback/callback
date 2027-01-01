@@ -2,7 +2,7 @@
 // Run from web/: node --test tests/lib/apply-match-answers.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { answeredBefore, canStayEmpty, copyList, fillValues, fitted, hasTheirName, matchByMeaning, matchFields, renewed, rightToWork, stillAsked, unwritten, withWritten, isOwnPage } from "../../src/lib/apply/match-answers.mjs";
+import { answeredBefore, canStayEmpty, copyList, fillValues, fitted, hasTheirName, matchByMeaning, matchFields, renewed, rightToWork, stillAsked, unwritten, withWritten, isOwnPage, NO_PAGE } from "../../src/lib/apply/match-answers.mjs";
 import { phoneParts } from "../../src/lib/apply/phone.mjs";
 
 const profile = {
@@ -70,6 +70,14 @@ test("personal, legal and pay questions stay with the user unless the profile st
   assert.deepEqual([q["Will you require visa sponsorship to work in Testland?"].value, q["Will you require visa sponsorship to work in Testland?"].from], ["No", "profile"]);
   assert.deepEqual([q["Are you authorized to work in Elsewhere?"].value, q["Are you authorized to work in Elsewhere?"].must], ["", true]);
   assert.equal(q["Years of experience"].value, "6");
+});
+
+test("a box for months or days gets the number, and words I prepared for it wait for them", () => {
+  const [experience, notice, team] = ["Relevant experience (in Months)", "Notice Period (days)", "Time in your team (years)"];
+  const answers = [[experience, "June 2019 to January 2026, which is over 6 years"], [notice, "Six weeks, and a bit less when they agree"], [team, "3 years"]].map(([question, answer]) => ({ question, answer, needs_you: false, options: [] }));
+  const q = match([field(experience), field(notice), field(team)], { kit: { ...kit, answers } });
+  assert.deepEqual([q[experience].value, q[experience].yours, q[experience].suggestion], ["", true, answers[0].answer]);
+  assert.deepEqual([q[notice].value, q[team].value], ["45", "3"]);
 });
 
 test("years with one thing wait for them, with what I prepared beside it", () => {
@@ -574,6 +582,11 @@ test("an empty box for a page of theirs is told from a question", () => {
   const [open, needed] = [false, true].map((required) => (/** @type {string} */ label) => canStayEmpty({ label, required }));
   assert.deepEqual(["Middle Name", "Preferred first name", "Suffix", "LinkedIn Profile"].filter((label) => !open(label) || needed(label)), [], "nobody is asked for a middle name while the form does not ask for it");
   assert.deepEqual(["First Name", "Name of your manager", "Second language", "What suffix do you use in Python?"].filter(open), []);
+});
+
+test("who has no website leaves that box empty, and says so only where it has to be filled", () => {
+  const box = (/** @type {boolean} */ required) => matchFields({ fields: [{ id: "w", type: "text", label: "Website", required, options: [] }], kit: { answers: [{ question: "Website", answer: NO_PAGE, from_you: true }] }, profile: {} })[0];
+  assert.deepEqual([box(false), box(true)].map(({ value, yours }) => [value, yours]), [["", false], ["None", false]]);
 });
 
 test("a profile with two phone numbers gives a form the first one, also beside a box for the code", () => {

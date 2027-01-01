@@ -48,8 +48,10 @@ const spelled = (text) => inDigits(sameTeam(unlinked(text).replaceAll('**', ''))
   .replace(/(\d)(?=(?:[-–]| to )\d[\d.,]*\s?%)/g, '$1%').replace(/\b(\d+) ?h(?:ours?|rs?)? (?:and )?(\d+) ?m(?:in(?:ute)?s?)?\b/gi, (_, hours, minutes) => `${hours * 60 + Number(minutes)} minutes`);
 
 const TIME = '(?:ms|milliseconds?|s|secs?|seconds?|mins?|minutes?|h|hrs?|hours?|days?|weeks?|months?|quarters?|years?|yrs?)';
+/** "Did the version upgrades (1.21 to 1.27)" and "Upgraded PostgreSQL 11 to 15" are a from and a to. "Upgraded 10 to 15 servers" is a number of servers. */
+const UPGRADED = /\b(?:upgrad|migrat|version)\w*\b[^\n.;:\d]{0,60}?(?<!\bfrom )(?=\d[\d.]* to \d[\d.]*(?:\s*$|\s*[),;:]|\.(?:\s|$)| (?:of|for|on|in|with|across|and|without)\b))/gimu;
 /** "9 seconds to load before and 2 after" and "so they wait 2 minutes and not 2 days" are a before and an after, and read as "from 9 seconds to load to 2" and "from 2 days to 2 minutes". "9 orders before noon and 2 after lunch" is none. */
-export const asChange = (text) => text
+export const asChange = (text) => text.replace(UPGRADED, '$&from ')
   .replace(/(?<![\d.,]|\b(?:from|to|of) )(\d[\d.,]*[^\n.,;:\d]{0,40}?),? before(?: (?:that|this|it))?(?:,? (?:and|but)|[,;])(?: (?:only|just|now))? (\d[\d.,]*(?: ?(?!after\b)[\p{L}%]+){0,3}),? (?:after(?=\s*(?:[.,;:)]|$)|(?: (?:that|this|it|I|we)\b))|afterwards\b)/giu, 'from $1 to $2')
   .replace(new RegExp(`(\\b(?:so|now|which means)\\b[^\\n.;:\\d]{0,60}?)(\\d[\\d.,]*\\s?${TIME}\\b),? (?:(?:and |but )?not|rather than|instead of) (\\d[\\d.,]*\\s?${TIME}\\b)`, 'giu'), '$1from $3 to $2');
 const END = '(?![\\p{L}\\p{N}])';

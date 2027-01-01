@@ -400,7 +400,7 @@ function rowWords(m, id, facts = factsOf(m)) {
     const said = answer ? [id === 'next:matters' ? answer.picked.map((one, i) => (i ? small(one) : one)).join(' and ') : tappedWords(id, answer.picked), noPay(answer.said, facts.country)].filter(Boolean).join('. ') : facts.told[nextOf(m).find((row) => row.id === id).kind].map(({ words }) => words).join('. ') || (id === 'next:level' ? 'From the job titles you gave me' : 'From what you told me');
     return said || LEFT_OPEN;
   }
-  if (answer?.skipped) return { work: workWords(facts) || 'From your CV', pay: facts.floor || facts.current ? NO_GOAL : LEFT_OPEN, never: 'Nothing' }[id] ?? LEFT_OPEN;
+  if (answer?.skipped) return { work: workWords(facts) || 'From your CV', pay: facts.floor || facts.current ? NO_GOAL : LEFT_OPEN, lowest: facts.floor || null, never: 'Nothing' }[id] ?? LEFT_OPEN;
   // Not understood yet, so their own words stand beside what they ticked.
   if (answer?.said && !answer.read) return [...questionsOf(m).find((q) => q.id === id).options.filter(({ value }) => answer.picked.includes(value)).map(({ name }) => name), answer.said].join(', ');
   const words = { work: [workWords(facts), !answer?.skipped && answer?.read?.note].filter(Boolean).join('. '), where: [placeWords(facts), !answer?.skipped && answer?.read?.note].filter(Boolean).join('. '), pay: facts.payWords ? `${facts.goal}. You said: “${facts.payWords}”` : facts.goal || (answer && (facts.floor || facts.current) ? NO_GOAL : ''), lowest: facts.floor && answer?.said && needsReading('lowest', answer.said, facts.base) ? `${facts.floor}. You said: “${answer.said}”` : facts.floor, never: capital([...facts.avoid.map((name) => `jobs at ${name}`), ...facts.rules.map(ruledOut)].join(', ')), start: capital(facts.start) || (facts.notice === null ? '' : startWords(facts.notice)) }[id];
@@ -590,7 +590,7 @@ export function viewMeeting(root = getCallbackRoot()) {
   return {
     moment, door: doorOf(m), first: m.first, file: m.file, count: m.words, copied: Boolean(m.cv), introduced: Boolean(m.intro),
     reading, problem: COPY.map((step) => problems[step]).find(Boolean) ?? null, behind: m.cv && isBehind(m) ? { working: working.copy ?? false, problem: problems.copy ?? null } : null,
-    cv: m.cv && { markdown: m.cv.markdown, street: withoutStreet(m, facts) }, intro: m.intro && { text: m.intro.text, proof: m.intro.proof, unsure: doubtsOf(m), again: Boolean(m.fixes?.some(({ earlier, right, lead }) => !earlier && !right && !lead)) }, questions,
+    cv: m.cv && { markdown: (m.done && readText(path.join(root, 'cv.md'))) || m.cv.markdown, street: withoutStreet(m, facts) }, intro: m.intro && { text: m.intro.text, proof: m.intro.proof, unsure: doubtsOf(m), again: Boolean(m.fixes?.some(({ earlier, right, lead }) => !earlier && !right && !lead)) }, questions,
     // They can still be asked something that is not on this list.
     planning, more: moreOf(m, problems.leads), aside: lostFable(m, root), pages: m.intro && { waiting: Number(Boolean(working.leads)) + (planning ? roomFor(m) : 0) + Number(asksPermit(m.intro) && (!m.answers.where || questions.some((q) => q.id === 'where' && q.pending)) && !questions.some((q) => q.page === PERMITS && !q.known)) },
     facts: { contact: facts.contact, country: facts.country, years: facts.years, doctorate: facts.doctorate, current: facts.current }, jobs, missing, unsaid: lines.length ? asOne(lines.map(shown)) : null,

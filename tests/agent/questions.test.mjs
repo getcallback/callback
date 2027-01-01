@@ -187,6 +187,11 @@ test('every kind of question can be answered and taken back, and changes the rea
     saveKit(ready.n, { answers: [ask('What was the hardest problem you solved?'), ask('Are there adjustments we can make for you?'), ask('What is your GitLab username?')] }, root);
     const { applications, jobs } = await now();
     assert.deepEqual(openQuestions({ applications, jobs }, root).filter((q) => q.kind === 'fact').map((q) => q.what), ['What is your GitLab username?']);
+    saveKit(ready.n, { answers: [ask('Website')] }, root);
+    const page = await show('fact:website');
+    assert.deepEqual(page.choices.map(({ say }) => say), ['I have none']);
+    await answerQuestion(page.id, { value: '', words: 'dont have one' }, root);
+    assert.equal(loadKit(ready.n, root).answers[0].answer, 'None', 'their refusal is never put on a form as it was typed');
     saveKit(ready.n, { answers }, root);
   });
 

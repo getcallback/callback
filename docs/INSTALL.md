@@ -4,7 +4,7 @@ The short version is in the [README](../README.md). This page has the rest: what
 
 ## Install it
 
-One line installs it. It downloads about 300 MB, or 500 MB on a computer without Google Chrome, and takes a few minutes. It takes longer on a slow connection or computer, or on a Mac that first has to install Apple's command line tools. On a new computer it first lists what is missing and asks once for all of it, on Windows up to three times. Enter means yes. You can read the line's script first: [install.sh](../install.sh), or [install.ps1](../install.ps1) for Windows, each under 200 lines.
+One line installs it. It downloads about 300 MB, or 500 MB on a computer without Google Chrome, and takes a few minutes. It takes longer on a slow connection or computer, or on a Mac that first has to install Apple's command line tools. On a new computer it first lists what is missing and asks once for all of it, on Windows up to three times. Enter means yes. You can read the line's script first: [install.sh](../install.sh), or [install.ps1](../install.ps1) for Windows, each under 210 lines.
 
 **Mac and Linux.** Open Terminal, paste this line and press Return. On a Mac, press Command and Space and type Terminal to find it. On Ubuntu and Debian, first run `sudo apt install curl git`.
 
@@ -20,7 +20,7 @@ irm https://raw.githubusercontent.com/getcallback/callback/main/install.ps1 | ie
 
 If it stops, it says why. Paste the same line again, and it goes on from there.
 
-If your company reaches the internet through a proxy, tell the terminal its address first, and Callback keeps it: `export HTTPS_PROXY=http://proxy.example.com:8080`, or in PowerShell `$env:HTTPS_PROXY = 'http://proxy.example.com:8080'`.
+If your company reaches the internet through a proxy, tell the terminal its address first, and Callback keeps it: `export HTTPS_PROXY=http://proxy.example.com:8080`, or in PowerShell `$env:HTTPS_PROXY = 'http://proxy.example.com:8080'`. A search for jobs still asks the job boards directly. Where only the proxy reaches the internet, [one more line](../.env.example) sends the search through it too.
 
 Callback is an app now, with its own window: in the Applications folder of your user folder on a Mac, in the Start menu on Windows, and in the list of apps on Linux. It opens by itself the first time, and takes you through this:
 
@@ -35,7 +35,7 @@ In four trials on 31 December 2026, one with a real CV and three with made-up pe
 - **A paid Claude plan.** Callback does its thinking with [Claude Code](https://claude.com/claude-code), signed in as you. It uses your plan's limits, and costs nothing else. The cheapest, Claude Pro, cost [20 dollars a month](https://claude.com/pricing) before tax on 28 December 2026. The free plan does not work. You can [cancel the plan at any time](https://support.claude.com/en/articles/8325617-cancel-your-pro-max-or-ultra-subscription), at least a day before the next payment. It then runs to the end of the time you paid for, and what Callback has written stays on your computer.
 
   You sign in yourself, with your own plan, to Claude Code as Anthropic made it, and [Anthropic's rules](https://code.claude.com/docs/en/legal-and-compliance) leave you free to do that. They also say that an app may not send requests through the plans of its users for them, that a plan is meant for ordinary use by one person, and that Anthropic can act without telling you first. Whether Callback fits those rules is for Anthropic to say, and Anthropic does not endorse it. If you would rather pay for each use, sign Claude Code in to an Anthropic Console account with `claude auth login --console`, and Callback uses that.
-- **A Mac, Windows 10 or 11, or Linux**, with about 2 GB of disk.
+- **A Mac with macOS 14 or newer, Windows 10 or 11, or Linux**, with about 2 GB of disk.
 - **Chrome, Edge or Brave**, on Windows and Linux, for a window of its own. With Firefox, Callback opens in a tab and works the same, only without the microphone.
 
 One application, from reading about the company to a finished CV, letter and answers, uses about 8 calls to Claude and takes about 4 minutes. That was measured with three made-up jobs on 25 December 2026, and includes one draft each that the checks sent back. Finding who to write to is about 2 more calls and 1 to 2 minutes, in the background. A whole morning on 31 December 2026, for a made-up person, took 19 minutes and 65 calls: it read 35 new posts and got three applications ready. A first day with the first talk, the first search and one application took between 46 and 111 calls. Settings shows how much of your plan is left. When it is less than 30%, the search and what Callback gets ready by itself wait. What you ask for does not, and nor does an answer from a company. You can turn that off.

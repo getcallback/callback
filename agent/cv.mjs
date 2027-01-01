@@ -420,7 +420,7 @@ const NOT_ALONE = new RegExp(String.raw`\b(?:involved|participated|helped|assist
 const FOR_A_TEAM = /\b(?:allow(?:s|ed|ing)?|lets?|letting|enabl(?:e[sd]|ing)|(?<!\b(?:responsible|work(?:s|ed|ing)?|intern(?:ed|ing|ship)?|engineers?|developers?|analysts?|leads?|led|consult(?:s|ed|ing|ants?)?|contract(?:s|ed|ing|ors?)?|freelanc(?:e[ds]?|ers?|ing)) )for) (?:an?|the|our|their) (?:\p{L}+ ){1,3}teams?\b/gu;
 /** Only of what they made themselves: who tested a search for a team did not make it faster. */
 /** What was made: the "route planner" of "wrote the route planner in Python". */
-const whatWas = (verbs, line) => line.match(new RegExp(`^[-*\\s]*(?:i )?(?:${verbs}) (?:(?:an?|the|our|their) )?([\\p{L}\\d -]+?)(?= (?:in|on|over|for|that|which|with|using|to|of|and|from|by)\\b|[.,;:(]|$)`, 'u'))?.[1];
+const whatWas = (verbs, line) => line.match(new RegExp(`^[-*\\s]*(?:i )?(?:${verbs}) (?:(?:an?|the|our|their) )?([\\p{L}\\d -]+?)(?= (?:in|on|for|that|which|with|using|to|of|and|from|by)\\b|[.,;:(]|$)`, 'u'))?.[1];
 const MADE_FOR = /^[-*\s]*(?:i )?(?:built|developed|created|made|implemented|wrote|rewrote|designed|automated|shipped|launched)\b/;
 const withoutUsers = (line) => { if (!MADE_FOR.test(line)) return line; const rest = line.replace(FOR_A_TEAM, ' '); return rest === line ? line : rest.replace(/(?<!\b(?:part|members?|one|rest) )\bof the team\b/gu, ' '); };
 
@@ -468,14 +468,20 @@ const THEN_IT_ENDED = /\bi (?:changed|fixed|rewrote|added|removed|replaced|moved
 const asQuoted = (text) => flat(stripMarkup(text));
 
 const IN_CHARGE_OF = '(?:was )?(?:responsible for|in charge of)';
+/** A second thing in the line: "the unlock flow and payment service". */
+const SECOND_THING = /[,;&+]|\b(?:and|plus|as well as|along with|together with|including)\b/;
+/** Every word of the line that says something stands in their history. */
+const allTheirs = (line, own) => inHistory((line.match(/\p{L}{4,}/gu) ?? []).filter((word) => word !== 'owned' && !CARRIES.has(word)), own);
 /**
  * "Responsible for the booking page" says that they owned it. "Responsible for tests of the booking page" says that of the tests alone, so what they owned is named whole.
- * "The unlock flow over Bluetooth" is "the Bluetooth unlock flow" too. "Owned the booking page and the shop" says more than their line, when that has no shop.
+ * "The unlock flow over Bluetooth" may also be "the Bluetooth unlock flow", when the line names nothing else.
  */
-const ownedIt = (line, from) => {
+const ownedIt = (line, from, own) => {
   const [mine, theirs] = [whatWas('owned', line), whatWas(IN_CHARGE_OF, from)];
-  const also = line.match(/(?:,| and|,? as well as) (?:the|an?|our) ([\p{L}\d -]+?)(?= (?:in|on|for|of|from|by|with|used)\b|[.,;:(]|$)/u)?.[1];
-  return Boolean(mine && theirs) && !(also && !from.includes(also)) && ([mine, `${mine} used`].includes(theirs) || (mine.endsWith(` ${theirs}`) && inHistory(mine.slice(0, -theirs.length).trim().split(' '), from)));
+  if (!mine || !theirs || [mine, `${mine} used`].includes(theirs)) return Boolean(mine && theirs);
+  const [[what, by], [theirWhat, theirBy]] = [mine, theirs].map((one) => one.split(' over '));
+  return !SECOND_THING.test(line) && allTheirs(line, own) && (!by || (Boolean(theirBy) && by.startsWith(theirBy) && inHistory(by.split(' '), own)))
+    && (what === theirWhat || (what.endsWith(` ${theirWhat}`) && inHistory(what.slice(0, -theirWhat.length).trim().split(' '), from)));
 };
 
 /** Whoever ran an A/B test tested, compared and measured. */
@@ -506,7 +512,7 @@ export function unprovenVerbs({ line = '', sourceLine = '', added = [] }, own) {
   const taken = shared.length && !shared.every((word) => plain(line).includes(word) || (partOf && /^(?:involved|participated|helped|assisted|supported|worked (?:on|with))$/.test(word)));
   // "Contributed to 3 projects, fixed bugs and did code reviews" joins two lines of theirs. The rest of it has verbs of its own, which are looked at below.
   // "Owned the unlock flow in the rider app for electric scooters" says where, in words that stand elsewhere in their history.
-  const placed = () => String(added) === 'owned' && ownedIt(plain(line), from) && inHistory((plain(line).match(/\p{L}{4,}/gu) ?? []).filter((word) => word !== 'owned' && !CARRIES.has(word)), own);
+  const placed = () => String(added) === 'owned' && !SECOND_THING.test(plain(line)) && allTheirs(plain(line), own) && ownedIt(plain(line), from, own);
   if (!from || (!next && !tookPart && taken) || (saysMore(partOf ? line.split(/[,;]\s/)[0] : line, from) && !placed())) return added;
   // "62% to 90% exact match" may be a range. Another line of theirs about the same work, their approved CV included, can say that it went from one to the other.
   const way = direction(plain(line), from) ?? own.filter((other) => !NOT_ALONE.test(withoutUsers(plain(other))) && sharedWords(line, other, added) >= 2).map((other) => direction(plain(line), plain(other))).find(Boolean);
@@ -522,7 +528,7 @@ export function unprovenVerbs({ line = '', sourceLine = '', added = [] }, own) {
   // "The exercise done with the SRE team", or held with them, is their "exercise with the SRE team".
   const withWhom = plain(line).match(/\b(?:done|held) (with (?:\p{L}+ ){1,2}\p{L}+)/u)?.[1];
   // "Doubled" and "halved" are figures, and stand when their history gives them for the same thing.
-  const proven = (verb) => (verb === 'owned' && ownedIt(plain(line), from)) || (/^(?:doubl|tripl|quadrupl|halv)/.test(verb) && !wrongFigures([line], own.join('\n'), own).wrong) || (/^(?:done|held)$/.test(verb) && withWhom && from.includes(withWhom)) || (MOVES[verb] === 0 && (way || (moved && from.includes(moved)) || (new RegExp(`\\b${verb} [^.;]*\\bdown (?:by|to)\\b`).test(plain(line)) && CUT.test(from)))) || (way && MOVES[verb] === way) || (MOVES[verb] && Object.keys(MOVES).some((other) => MOVES[other] === MOVES[verb] && new RegExp(`\\b${other}\\b`).test(from))) || named(verb) || from.includes(`-${verb}`) || (MADE.test(verb) && [from, plain(sourceLine)].some((said) => MADE.test(said) || (whatWas('wrote|coded', said) ?? '-') === whatWas(verb, plain(line))))
+  const proven = (verb) => (verb === 'owned' && ownedIt(plain(line), from, own)) || (/^(?:doubl|tripl|quadrupl|halv)/.test(verb) && !wrongFigures([line], own.join('\n'), own).wrong) || (/^(?:done|held)$/.test(verb) && withWhom && from.includes(withWhom)) || (MOVES[verb] === 0 && (way || (moved && from.includes(moved)) || (new RegExp(`\\b${verb} [^.;]*\\bdown (?:by|to)\\b`).test(plain(line)) && CUT.test(from)))) || (way && MOVES[verb] === way) || (MOVES[verb] && Object.keys(MOVES).some((other) => MOVES[other] === MOVES[verb] && new RegExp(`\\b${other}\\b`).test(from))) || named(verb) || from.includes(`-${verb}`) || (MADE.test(verb) && [from, plain(sourceLine)].some((said) => MADE.test(said) || (whatWas('wrote|coded', said) ?? '-') === whatWas(verb, plain(line))))
     || (MADE.test(from) && tookItsPlace(verb, plain(line), from)) || (ENDED.test(verb) && THEN_IT_ENDED.test(from)) || (TRIED.test(verb) && AB_TEST.test(from) && AB_TEST.test(plain(line)))
     || [...from.matchAll(/\bi (\p{L}+)\b([^.;]*)/gu)].some(([, did, what]) => did === verb && sharedWords(line, what) > 0);
   return added.filter((verb) => !(tookPart && /^t(?:ook|ake)$/.test(verb)) && !(partOf && verb === 'contributed') && !(verb === 'helped' && next ? inHistory([next], from) || [next, `${next}d`, `${next}ed`].some(proven) : proven(verb)));

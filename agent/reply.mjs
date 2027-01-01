@@ -50,7 +50,7 @@ const STATUS_AFTER = Object.freeze({ interview: 'Interview', test: 'Assessment',
 /** A test on the way to a talk leaves the talk standing. */
 const onTheWay = (kit) => (kit?.interview_on ? isBooked(kit) : Boolean(invitations(kit)[0]) && !invitations(kit)[0].interview.off);
 const saidGoodbye = (kit) => Boolean(kit?.out_since) || Boolean(kit?.messages?.some(({ purpose }) => purpose === 'withdraw'));
-const statusAfter = (kind, status, { interview, kit }) => (kind === 'test' && !/^(offer|hired)$/i.test(status) && !interview?.off && (interview || (/^interview$/i.test(standsAt(status, kit, localToday())) && onTheWay(kit))) ? 'Interview' : (kind !== 'rejection' && /^(offer|hired)$/i.test(status)) || (kind === 'question' && (!/^(evaluated|applied|rejected|discarded|skip)$/i.test(status) || (/^discarded$/i.test(status) && saidGoodbye(kit)))) ? null : STATUS_AFTER[kind]);
+const statusAfter = (kind, status, { interview, kit }) => (kind === 'test' && !/^(offer|hired)$/i.test(status) && !interview?.off && (interview || (/^interview$/i.test(standsAt(status, kit, localToday())) && onTheWay(kit))) ? 'Interview' : (kind !== 'rejection' && /^(offer|hired)$/i.test(status)) || (kind === 'question' && (!/^(evaluated|applied|rejected|discarded|skip)$/i.test(status) || (/^discarded$/i.test(status) && saidGoodbye(kit)))) ? null : kind === 'receipt' && /^evaluated$/i.test(status) ? 'Applied' : STATUS_AFTER[kind]); // it arrived, so it went out, also when nobody told me
 
 /** What the quick word match may say of a no. When it sees an offer, a call or something to do, the two readings do not agree. */
 const FITS_A_NO = /^(Rejected|Unknown|Auto-confirmation)$/;
@@ -318,7 +318,9 @@ export async function answerReply(n, kit, step, { text: received, call = false, 
   if (reply.kind === 'rejection' && !reply.scam && !sure) reply.unsure = true;
   if (!again) saveKit(n, (now) => { const { replies, messages } = without(now, instead); return { company: kit.company, title: kit.title, job_id: kit.job_id, replies: [{ ...reply, ...(mail && { mail }), logged: sent.length }, ...replies.filter(({ text: before }) => before !== reply.text)], messages }; });
   if (reply.unsure) return;
-  if (reply.clear && !wrong && !real && !(reply.dated < applied) && /^(applied|responded|assessment|interview)$/i.test(status)) return await saveNo(n, reply.at, status) && auto ? { no: true } : undefined;
+  // A company says no only to somebody who applied, so it counts also when they never told me. One that came by itself can be about an earlier application, so that one waits for their word.
+  const went = /^(applied|responded|assessment|interview)$/i.test(status) || (/^evaluated$/i.test(status) && !auto);
+  if (reply.clear && !wrong && !real && !(reply.dated < applied) && went) return await saveNo(n, reply.at, status) && auto ? { no: true } : undefined;
   if (reply.call) return;
   /** They want them, and the offer itself has not come, so there is nothing to read and something to ask for. */
   const ask_letter = reply.kind === 'offer' && !reply.scam && !kit.offer && onlyPromises(reply.text);

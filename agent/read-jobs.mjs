@@ -166,7 +166,8 @@ export function waitingJobs(pipeline) {
 function toWeigh(root) {
   const waiting = waitingJobs(readText(path.join(root, 'data', 'pipeline.md')));
   const avoids = avoider(readText(path.join(root, 'data', 'blacklist.md')), loadNameBook(root, waiting.map(({ company }) => company)));
-  return waiting.filter(({ company, url }) => !avoids(company, url));
+  // One on a site that keeps software out, from before that was known, would take the place of one I can read.
+  return waiting.filter(({ company, url }) => !refusesSoftware(url) && !avoids(company, url));
 }
 
 /** The posts I found and no look has read yet. */
@@ -212,7 +213,7 @@ export async function oraclePost(url, get = fetch) {
 export async function firstPosted(url, { facts = boardFacts, list = boardReader() } = {}) {
   const said = (await facts(url))?.posted;
   if (said) return said;
-  // Some systems, Keka and Darwinbox among them, give the date only on the list of all their jobs. Workday's list
+  // Some systems, such as Keka, give the date only on the list of all their jobs. Workday's list
   // has thousands, takes minutes, and says no more than the post does.
   const jobs = isJobBoard(url) || atsVendorOf(url) === 'workday' ? null : await list(boardOfPosting(url) || url, '');
   const postedAt = jobs?.find?.((job) => jobId(job.url) === jobId(url))?.postedAt;
@@ -429,6 +430,8 @@ export async function readPost(job, text, { country = wherePerson().country, sys
   // The only years it asks for can be ones that nobody has, and then it asks for none.
   const tooMany = nobodyHas(clean);
   if (tooMany.some(({ years }) => years === read.min_years) && !yearsIn(tooMany.reduce((rest, { words }) => rest.replaceAll(words, ' '), inDigits(clean))).includes(read.min_years)) read.min_years = null;
+  const upTo = read.min_years && inDigits(clean).match(new RegExp(`(?<![\\d.])${String(read.min_years).replace('.', '\\.')}\\s*(?:-|–|—|to)\\s*(\\d{1,2})\\s*(?:years?|yrs?)\\b`, 'i'))?.[1];
+  if (Number(upTo) > read.min_years) read.max_years = Number(upTo);
   if (read.pay && paysByDay(`${job.title}\n${clean}`)) read.pays_by_day = true;
   read.pay_below_floor = underMinimum(read.pay, undefined, undefined, read.pays_by_day);
   if (read.legal_name && inventedQuote([read.legal_name], clean)) read.legal_name = null; // the name on the listing, or one it knew: not worth a second reading
@@ -640,10 +643,26 @@ export async function readAgain(root, { ask, step = () => {} } = {}) {
   });
 }
 
+/** Read these, so many at once. One that could not be read costs them no place: the next of `spare` begins in its stead, at once. */
+export async function readEach(jobs, { spare = [], parallel, readJob, say = console.log }) {
+  const next = [...spare];
+  let [done, all] = [0, jobs.length];
+  const readOne = async (job) => {
+    say(`reading | ${job.company} | ${job.title}`);
+    const result = await readJob(job);
+    const instead = result.state === 'read' ? undefined : next.shift();
+    done += 1;
+    if (instead) all += 1;
+    say(`${done}/${all} ${result.state} ${result.score ?? ''} ${result.trust.verdict} | ${job.company} | ${job.title}`);
+    if (instead) await readOne(instead);
+  };
+  await inParallel(jobs, parallel, readOne);
+}
+
 async function main() {
   const args = process.argv.slice(2);
-  const usage = 'Usage: node agent/read-jobs.mjs [--best N | --limit N] [--parallel N] [--picked]';
-  validateFlags(args, ['--best', '--limit', '--parallel', '--picked', '--help'], usage, { valueFlags: ['--best', '--limit', '--parallel'], requireOperand: true, rejectPositionals: true });
+  const usage = 'Usage: node agent/read-jobs.mjs [--best N | --limit N [--spare N]] [--parallel N] [--picked]';
+  validateFlags(args, ['--best', '--limit', '--spare', '--parallel', '--picked', '--help'], usage, { valueFlags: ['--best', '--limit', '--spare', '--parallel'], requireOperand: true, rejectPositionals: true });
   if (hasFlag(args, '--help')) {
     console.log(usage);
     return;
@@ -661,7 +680,9 @@ async function main() {
   const second = best ? secondLook(root) : null;
   const open = [...waiting.filter(toRead), ...(second?.jobs ?? [])];
   const orStop = (err) => { throw beyondThePost(err) ? err : new Error(KEEPS_FAILING, { cause: err }); };
-  const jobs = best ? await bestToRead({ tracked, waiting: open }, Number(best)).catch(orStop) : [...tracked, ...open].slice(0, Number(flagValue(args, '--limit') ?? Infinity));
+  const limit = Number(flagValue(args, '--limit') ?? Infinity);
+  const jobs = best ? await bestToRead({ tracked, waiting: open }, Number(best)).catch(orStop) : [...tracked, ...open].slice(0, limit);
+  const spare = [...tracked, ...open].slice(limit, limit + Number(flagValue(args, '--spare') ?? 0));
   console.log(`${jobs.length} of ${tracked.length + open.length} jobs to read`);
   const at = () => new Date().toISOString();
 
@@ -671,14 +692,7 @@ async function main() {
   const keep = jobs.filter((job) => !dropped.has(job.id));
   console.log(`${dropped.size} dropped by title, ${keep.length} to read in full`);
 
-  const readJob = jobReader(root);
-  let done = 0;
-  await inParallel(keep, Number(flagValue(args, '--parallel') ?? 6), async (job) => {
-    console.log(`reading | ${job.company} | ${job.title}`);
-    const result = await readJob(job);
-    done += 1;
-    console.log(`${done}/${keep.length} ${result.state} ${result.score ?? ''} ${result.trust.verdict} | ${job.company} | ${job.title}`);
-  });
+  await readEach(keep, { spare, parallel: Number(flagValue(args, '--parallel') ?? 6), readJob: jobReader(root) });
   second?.done();
 }
 

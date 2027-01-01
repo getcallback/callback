@@ -38,7 +38,7 @@ const ASKS_YEARS = [
   /\bhave you\b.*\bfor (?:[a-z]+ ){0,3}\d+ ?\+? ?(?:years?|yrs?)\b/,
 ];
 /** "Total experience", with no word about years. */
-const TOTAL = /^\W*(?:total|overall)(?: (?:work|professional))? (?:experience|exp)\W*$/i;
+const TOTAL = /^\W*total(?: (?:work|professional))? (?:experience|exp)\W*$/i;
 const LIVED = /\b(?:liv(?:e|ed|ing)|resid\w*|address)\b/;
 /** The words that ask for all their years. Any other word, such as "Kubernetes" or "relevant", asks about a part of them, and there all their years are a false number. */
 const ALL_YEARS = "how many much long number no of total overall altogether combined all in years year yrs yr yoe experience exp work working worked been professional professionally what s is are your the a do you have had so far to date currently please enter state provide specify mention indicate select choose required optional numbers digits";
@@ -235,7 +235,7 @@ export function statedAnswer(category, field, profile) {
     if (asRecord(doc.candidate).doctoral_years) return null;
     const years = String(raw).trim();
     if (!/^\d+(\.\d+)?$/.test(years)) return null;
-    if (!field.options?.length) return TOTAL.test(field.label ?? "") && field.type !== "number" ? `${years} ${years === "1" ? "year" : "years"}` : years;
+    if (!field.options?.length) return years;
     // With "3-5" and "5-8" in the list, 5 years fit both, and only they know which.
     const fits = field.options.filter((option) => holdsYears(option, Number(years)));
     return fits.length === 1 ? fits[0] : null;

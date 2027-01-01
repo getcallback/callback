@@ -23,3 +23,13 @@ export function laterOn(root = getCallbackRoot(), now = new Date()) {
     return !since ? null : since < today && read?.closes_on >= today && read.closes_on <= soon ? 'back' : 'aside';
   };
 }
+
+/** What Today and my alerts may speak of: what they keep for later waits on Jobs, in silence, until its post is about to close. `jobs` come with their `view`. What they have sent goes on as ever. */
+export function exceptLater({ jobs, applications }, root = getCallbackRoot(), now = new Date()) {
+  const later = laterOn(root, now);
+  const aside = new Set(jobs.flatMap((job) => (later(job) === 'aside' ? job.ids : [])));
+  return {
+    jobs: jobs.map((job) => (aside.has(job.ids[0]) && job.view !== 'applied' ? { ...job, view: 'later' } : job)),
+    applications: applications.filter(({ stage, job_id: id }) => !(/^(ready|looked)$/.test(stage) && aside.has(id))),
+  };
+}

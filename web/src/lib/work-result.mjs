@@ -51,12 +51,16 @@ export const stoppedFor = (step, broke) => (step.kind === "looked" ? broke.find(
 /** Am I looking for new jobs with this? @param {Pick<Item, "kind" | "status">} item */
 const LOOKS = /^(morning|find|read|look|first)$/;
 export const isLook = ({ kind, status }) => LOOKS.test(kind) && /^(queued|running)$/.test(status);
+/** An application, or a part of one, that is not there yet. @param {Pick<Item, "kind" | "status">} item */
+export const isMaking = ({ kind, status }) => /^(prepare|cv|letter)$/.test(kind) && /^(queued|running|waiting)$/.test(status);
 /** One that goes on by itself once Claude or the internet is back. */
 export const waitsToLook = ({ kind, status }) => LOOKS.test(kind) && status === "waiting";
 
 /** What they asked for and Today says nowhere else. An application, a message and an offer are steps there already. @type {Record<string, (company: string, result: Record<string, unknown>) => string>} */
 const READY = {
   alert: (_, { jobs, added }) => (jobs ? `I read your job alert. It names ${jobs === 1 ? "1 job" : `${jobs} jobs`}, and ${added || "none"} ${Number(added) > 1 ? "are" : "is"} new on your list.` : "I read the email you gave me, and found no jobs in it."),
+  // One I began by myself and that my study stopped, after Today had called it a good job.
+  prepare: (at) => `I looked closer at ${at}, and it is no clear yes any more.`,
   // What I read there by myself is news only when it needs them.
   mail: (_, { asks }) => (!asks ? "" : asks === 1 ? "An email you saved waits for you to say where it belongs." : `${asks} emails you saved wait for you to say where they belong.`),
   gmail: (_, { asks }) => (!asks ? "" : asks === 1 ? "An email in your Gmail waits for you to say which application it is about." : `${asks} emails in your Gmail wait for you to say which application they are about.`),
@@ -77,10 +81,10 @@ const NEWS_FOR_MS = 3 * 86_400_000;
  */
 export const newsIn = (work, now = Date.now()) => work.flatMap((item) => {
   // A note to a friend has a step of its own on Today. What a company wrote has one too, but for a no that I saved from their folder of emails.
-  const result = item.status === "done" && READY[item.kind] && (item.kind === "reply" ? item.result?.no : !item.input?.auto) && !item.result?.friend ? resultOf(item) : null;
+  const result = item.status === "done" && READY[item.kind] && (item.kind === "reply" ? item.result?.no : item.kind === "prepare" ? item.result?.why : !item.input?.auto) && !item.result?.friend ? resultOf(item) : null;
   if (!result || !(now - Date.parse(item.endedAt ?? "") < NEWS_FOR_MS) || item.seen) return [];
   const say = READY[item.kind](item.label.split(":")[0], item.result ?? {});
-  return say ? [{ key: item.id, at: item.endedAt ?? "", say: unnamed(say), href: result[0], label: result[1] }] : [];
+  return say ? [{ key: item.id, at: item.endedAt ?? "", say: unnamed(say), ...(item.kind === "prepare" && { why: String(item.result?.why) }), href: result[0], label: result[1] }] : [];
 }).sort((a, b) => b.at.localeCompare(a.at));
 
 /** Are they on the page a link leads to? @param {string} href @param {string} path @param {{ get(name: string): string | null }} search */

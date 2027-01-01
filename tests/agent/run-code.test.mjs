@@ -7,10 +7,13 @@ import { CASES } from './quality-code.mjs';
 
 const oks = (results) => results.map((result) => result.ok);
 
+/** The limits have their own tests below. Here only the answer counts, however slow the computer is: one of GitHub's needed more than 30 seconds to start Python. */
+const SLOW = { bootMs: 120_000, eachMs: 60_000, allMs: 240_000 };
+
 // One problem in each language here. RUN=all node --test tests/agent/run-code.test.mjs runs the seven.
 test('right answers pass every test, and wrong or nearly right ones fail', { timeout: 300_000 }, async () => {
   for (const { id, language, cases, ...answers } of CASES.filter((problem) => problem.cases && (process.env.RUN === 'all' || ['outages', 'first-day', 'quiet-customers'].includes(problem.id)))) {
-    const [right, ...others] = await Promise.all(['right', 'wrong', 'subtle'].map((kind) => runCases({ language, code: answers[kind], ...(kind !== 'right' && { solution: answers.right }), cases })));
+    const [right, ...others] = await Promise.all(['right', 'wrong', 'subtle'].map((kind) => runCases({ language, code: answers[kind], ...(kind !== 'right' && { solution: answers.right }), cases }, SLOW)));
     assert.deepEqual(right.filter((r) => !r.ok), [], `${id}: the tests agree with the right answer`);
     for (const [i, kind] of ['wrong', 'subtle'].entries()) assert.ok(oks(others[i]).includes(false), `${id}: the ${kind} answer fails`);
   }

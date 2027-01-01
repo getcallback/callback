@@ -142,16 +142,19 @@ export function choiceWithoutProof({ question, options = [] }, answer, own) {
 
 const words = (text) => new Set(String(text).toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}-]*/gu)?.filter((word) => word.length > 4 || /\d/.test(word)).map((word) => word.replace(/s$/, '')));
 
+/** What the research found about the company itself. What others earn there or were asked is in no letter. */
+const ABOUT_THEM = ['what_they_do', 'stage', 'new_there', 'india', 'ai_work', 'good_signs'];
 /**
  * What the letter says about the company, with the page it came from. An interviewer may ask about any of it.
- * shortcut: three shared words make a match, ask the writer to name its sources if this shows the wrong page.
+ * shortcut: three shared words in one sentence about them make a match, ask the writer to name its sources if this shows the wrong page.
  */
 export function leansOn({ letter, company, research }) {
   if (!letter || !research) return [];
-  const said = words(letter);
-  for (const word of words(company)) said.delete(word);
-  const found = Object.values(research).flatMap((facts) => (Array.isArray(facts) ? facts : [])).filter(({ source }) => URL.canParse(source))
-    .map((fact) => ({ ...fact, shared: [...words(fact.fact)].filter((word) => said.has(word)).length })).filter(({ shared }) => shared >= 3).sort((a, b) => b.shared - a.shared);
+  const names = words(company);
+  // "Your post asks for" comes from the post, and what they did themselves is no fact about the company.
+  const said = sentences(letter).filter((one) => /\b(?:you|your)\b/i.test(one) || one.includes(company)).filter((one) => !/\byour? (?:job )?post\b|\b(?:the|this) (?:post|role|job)\b/i.test(one)).map((one) => [...words(one)].filter((word) => !names.has(word)));
+  const found = ABOUT_THEM.flatMap((part) => (Array.isArray(research[part]) ? research[part] : [])).filter(({ source }) => URL.canParse(source))
+    .map((fact) => { const theirs = words(fact.fact); return { ...fact, shared: Math.max(0, ...said.map((one) => one.filter((word) => theirs.has(word)).length)) }; }).filter(({ shared }) => shared >= 3).sort((a, b) => b.shared - a.shared);
   return found.filter((fact, i) => found.findIndex(({ source }) => source === fact.source) === i).slice(0, 3).map(({ fact, source }) => ({ fact, source }));
 }
 

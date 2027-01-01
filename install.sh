@@ -16,18 +16,19 @@ NODE_FROM=https://nodejs.org/dist/latest-v24.x
 stop() { printf '\n%s\n' "$1" >&2; exit 1; }
 terminal() { (: < /dev/tty) 2> /dev/null; }
 
-# One question for all that is missing, asked through the terminal, because this script may itself be arriving on standard input. A no to one thing is a no to nothing else.
+# One question for all that is missing, asked through the terminal, because this script may itself be arriving on standard input. A no to one thing is a no to nothing else, and a word that is not yes means that they do not want Callback.
 names='' things='' no='' at=0
 needs() { at=$((at + 1)) names="$names $1" things="$things  $at  $2
 "; }
 ask() {
   case "$names, $ARGS " in ,* | *" --yes "*) return ;; esac
   terminal || { no=$names; return; }
-  printf '\n%s\n\n%s\nPress Return for all of it. To leave something out, type its number first: ' "$1" "$things" > /dev/tty
-  read -r answer < /dev/tty || answer=no
+  printf '\n%s\n\n%s\nPress Return for all of it. To leave something out, type its number first. To stop here, type n: ' "$1" "$things" > /dev/tty
+  read -r answer < /dev/tty || answer=n
+  case $answer in [Yy]*) answer='' ;; *[A-Za-z]*) stop "I stopped, and nothing was installed. If you change your mind, run the same line again." ;; esac
   at=0 CALLBACK_SAID=''
   for name in $names; do at=$((at + 1))
-    case " $answer " in *[Nn]* | *[!0-9]$at[!0-9]*) no="$no $name" CALLBACK_SAID="$CALLBACK_SAID $name:no" ;; *) CALLBACK_SAID="$CALLBACK_SAID $name:yes" ;; esac
+    case " $answer " in *[!0-9]$at[!0-9]*) no="$no $name" CALLBACK_SAID="$CALLBACK_SAID $name:no" ;; *) CALLBACK_SAID="$CALLBACK_SAID $name:yes" ;; esac
   done
   export CALLBACK_SAID # so that setup.mjs does not ask again
 }
@@ -144,16 +145,21 @@ irm https://raw.githubusercontent.com/$REPO/main/install.ps1 | iex" ;;
     stop "$SHOWN already has something else in it, so I left it alone. To put Callback somewhere else, end the line with: | CALLBACK_DIR=~/somewhere sh"
   fi
 
+  # Playwright has no browser for an older macOS, so there would be no PDF of any CV.
+  if [ "$OS" = darwin ] && ! is_callback "$DIR" && mac=$(sw_vers -productVersion 2> /dev/null) && [ "${mac%%.*}" -lt 14 ]; then
+    stop "This Mac has macOS $mac, and Callback needs 14 or newer: the browser that makes your PDFs does not run here. I installed nothing. In System Settings, General, Software Update you can see whether this Mac can get a newer one."
+  fi
+
   # What is here already is not on the list. The last three are for setup.mjs, which looks closer, and asks by itself for what I do not know here.
   words="Callback needs these, and I cannot find them here. May I add them?"
-  if [ "$OS" = darwin ] && ! apple_git; then needs git "Apple's command line tools, up to 1 GB, from Apple. Git is in them."; fi
+  if [ "$OS" = darwin ] && ! apple_git; then needs git "Apple's command line tools, up to 1 GB, from Apple. Git is in them. They take the longest."; fi
   node=$(command -v node || true)
   if [ -z "$node" ] || ! new_enough "$node" || ! command -v npm > /dev/null; then
     node=$DIR/.callback/node/bin/node
     new_enough "$node" || needs node "Node.js, about $([ $PACK = xz ] && echo 30 || echo 60) MB, from nodejs.org. It stays inside $SHOWN."
   fi
   if [ "$OS" = darwin ] && ! is_callback "$DIR"; then
-    words="Callback goes into $SHOWN. It downloads about $([ -d '/Applications/Google Chrome.app' ] && echo 300 || echo 500) MB and takes a few minutes. May I add these too?"
+    words="Callback goes into $SHOWN. It downloads about $([ -d '/Applications/Google Chrome.app' ] && echo 300 || echo 500) MB and takes a few minutes, and what is on this list comes on top. May I add it too?"
     (PATH=$PATH:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin; command -v claude) > /dev/null || needs claude "Claude Code, about 340 MB, from Anthropic. I think with it. It may replace a copy that npm installed."
     [ -e "$HOME/Applications/Callback.app" ] || needs app "Callback beside your other apps, in a window of its own."
     [ -e "$HOME/Library/LaunchAgents/app.callback.web.plist" ] || needs start "Callback starts when you log in. Without this, you start it by hand."

@@ -54,8 +54,17 @@ test("every job that has not gone out is on one list, and a few more good ones s
   const others = [...rows("stretch", 2), ...rows("passed", 3), ...rows("weak", 4), ...rows("fake", 1), ...rows("applied", 9)];
   assert.deepEqual(lists([...rows("best", 10), ...others]), { first: 10, more: 0, later: 0, new: 1, stretch: 2, passed: 3, rest: 5 });
   assert.deepEqual(lists([...rows("best", 11), ...others]), { first: 5, more: 6, later: 0, new: 1, stretch: 2, passed: 3, rest: 5 });
-  // With no good one the closest there are come first, and are not counted again on their own list.
-  assert.deepEqual(lists(others), { first: 2, more: 0, later: 0, new: 1, stretch: 0, passed: 3, rest: 5 });
+  // With no good one the closest there are come first, and are not counted again on their own list. None of them is a good match that is new.
+  assert.deepEqual(lists(others), { first: 5, more: 0, later: 0, new: 0, stretch: 0, passed: 3, rest: 2 });
+});
+
+test("with no good job the best scores come first, also before one that asks for more years, and never one that something else speaks against", () => {
+  const row = (id, view, score, more) => ({ id, ids: [id], company: id, view, score, asks: false, aside: false, skip: false, isNew: false, ...more });
+  const rows = [row("a", "passed", 4.9), row("b", "fake", 4.5), row("c", "weak", 4.2, { aside: true }), row("d", "weak", 3.9), row("e", "weak", 3.9), row("f", "stretch", 3.8), row("g", "weak", 3.8, { asks: true }), row("h", "weak", 3.7), row("i", "stretch", 3.5), row("j", "weak", 3.5, { asks: true }), row("k", "closed", 4.4)];
+  const { few, ask, apart, lists } = arrange(rows);
+  const ids = (list) => list.map(({ id }) => id).join("");
+  assert.deepEqual([ids(few), ids(ask), ids(lists.first), ids(lists.stretch), ids(lists.rest)], ["defgh", "j", "defghj", "i", "bck"]);
+  assert.equal(lengthIn(countOf(rows), "weak", apart), 1, "the heading of the weaker ones counts what is left there");
 });
 
 test("a job a little under the line, where they know somebody, has a place of its own under the best and is on no other list", () => {

@@ -1,11 +1,12 @@
 /**
- * Text the agent wrote, with the curly quotes the app's own words use. Names and links are left as
+ * Text the agent wrote, with the curly quotes the app's own words use, and with one full stop after a sentence that ends with a name such as "Mock Ltd.". Names and links are left as
  * they are, because they are also used to look things up.
  */
 const LEAVE = new Set(["id", "ids", "key", "url", "link", "source", "href", "company", "name", "email", "status", "report_link", "text"]);
 
-/** Most texts have no quote in them, and the list of jobs has thousands of texts. @param {string} text */
-const curly = (text) => !/["']/.test(text) ? text : text
+/** Most texts have nothing to change in them, and the list of jobs has thousands of texts. @param {string} text */
+const curly = (text) => !/["']|\.\./.test(text) ? text : text
+  .replace(/(?<=\p{L})\.\.(?=\s|$)/gu, ".")
   .replace(/(^|[\s([{\u2014\u2013/-])"/g, "$1\u201c").replace(/"/g, "\u201d")
   .replace(/(^|[\s([{\u2014\u2013/-])'(?=\S)(?!\d\ds?\b)/g, "$1\u2018").replace(/'/g, "\u2019");
 

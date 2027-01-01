@@ -157,7 +157,7 @@ export const TOLD = "what you told me";
 
 /** Name and contact lines, from the top of a CV in the shape import-cv.md writes. @param {string} cv */
 export function contactFrom(cv) {
-  const line = (/** @type {string} */ name) => cv.match(new RegExp(`^\\*\\*${name}:\\*\\*\\s*(.+)$`, "im"))?.[1].trim() ?? "";
+  const line = (/** @type {string} */ name) => cv.match(new RegExp(`^\\*\\*${name}:\\*\\*[ \\t]*(\\S.*)$`, "im"))?.[1].trim() ?? "";
   return {
     full_name: cv.match(/^# (?!CV\s*(?:--|—|:)\s*$)(?:CV\s*(?:--|—|:)\s*)?(.+)$/m)?.[1].trim() ?? "", email: line("Email"), phone: onePhone(line("Phone")), location: line("Location"),
     linkedin: tidyLink(line("LinkedIn"), "linkedin"), github: tidyLink(line("GitHub"), "github"), portfolio_url: line("Portfolio"),
@@ -165,7 +165,7 @@ export function contactFrom(cv) {
 }
 
 /** "+91 90000 00001 / 90000 00002" are two phones, and a form takes one. "0171 / 2345678" is one: a whole number has eight figures, or ten with the code of its country. @param {string} phone */
-export const onePhone = (phone) => phone.match(/^((?:\+|00)(?:[\s().-]*\d){10,}|(?!00)(?:[\s().-]*\d){8,})\s*(?:\(\p{L}[^)]*\)\s*)?(?:[/,;|&]|or\b|and\b)\s*\+?(?:[\s().-]*\d){8,}/iu)?.[1] ?? phone;
+export const onePhone = (phone) => phone.match(/^(\(?(?:\+|00)(?:[\s().-]*\d){10,}|(?!\(?00)(?:[\s().-]*\d){8,})\s*(?:\(\p{L}[^)]*\)\s*)?(?:[/,;|&]|or\b|and\b)\s*\(?\+?(?:[\s().-]*\d){8,}/iu)?.[1] ?? phone;
 
 /** Ten figures in a row are hard to read and to dial: "4165550142" is "416 555 0142", and in India "9000000001" is "90000 00001". A number in groups stays as it is, but for one from India that I grouped the American way before 1.11.2. @param {string} phone @param {unknown} [country] where they live */
 export const spacedPhone = (phone, country) => (/^india$/i.test(String(country ?? "")) ? phone.replace(/^([6-9]\d{2}) ?(\d{2})(\d) ?(\d{4})$/, "$1$2 $3$4") : phone)
@@ -326,6 +326,8 @@ export const WHY_NOW = Object.freeze({
   "I want to grow": "", "The pay": "Never give pay as the reason.", "The team or company": "Say nothing against a team or a company.",
   [ENDED]: "Say no more about how or why their job ended than they did, and only when an employer asks.", [BACK_AT_WORK]: "Say no more about why they were away than they did, and only when an employer asks.", "I am moving": "", "Only looking": "No employer hears that they are only looking.",
 });
+/** "Do not mention this to employers", beside the reason they gave me. */
+export const KEEP_QUIET = /\b(?:do ?n(?:['’]?t|ot)|never|not to|please no) (?:mention|tell|say|share|disclose|reveal|write|bring)\b(?! (?:no|yes)\b)|\b(?:confidential|secret|between us)\b|\bkeep (?:it|this|that) (?:to yourself|private|quiet)\b/i;
 /** @param {Said[]} all */
 const careWith = (all) => Object.entries(WHY_NOW).filter(([tap, care]) => care && all.some(({ words }) => words.split(". ").includes(tap))).map(([, care]) => ` ${care}`).join("");
 /** What stands under "Your Exit Narrative" until they say it. */
@@ -333,8 +335,8 @@ export const NO_REASON_YET = "Not written yet. Never invent a reason for leaving
 export const inTheirWords = (/** @type {Said[]} */ all) => all.map(({ words, on, ask }) => `${ask ? `Asked "${ask}" ` : ""}${on ? `Said by them on ${on}: ` : ""}"${words}"`).join("\n\n");
 /** As they stand on the You page, which is also what a window sends back as what it began from. @param {number | null} years */
 export const yearsShown = (years) => (years === null ? "" : yearsWords({ years }).replace(" of experience", ""));
-/** What a post asks for at least. Some write six months as "0.6 years", so under one year I name no number of months. @param {number} years */
-export const yearsAsked = (years) => (years < 1 ? "0 to 1 year" : `${years}+ years`);
+/** What a post asks for. Some write six months as "0.6 years", so under one year I name no number of months. @param {{ min_years: number, max_years?: number }} read */
+export const yearsAsked = ({ min_years: years, max_years: most = 0 }) => (most > years ? `${years} to ${most} years` : years < 1 ? "0 to 1 year" : `${years}+ years`);
 const experience = (/** @type {Want} */ want) => (isNew(want) ? "New to the work" : yearsWords(want));
 
 /** The one question whose answer is names and nothing else, so the names are read from the words under it. */
@@ -380,7 +382,7 @@ ${level}
 ${want.liked.length ? `\nReal jobs they said yes to when we met: ${want.liked.map(({ words }) => `"${words}"`).join(" ")} They have applied to none of them.\n` : ""}
 ## Your Exit Narrative
 
-${want.leaving.length ? `${inTheirWords(want.leaving)}\n\nThis was said to their agent. To an employer, say it kindly and in a sentence.${careWith(want.leaving)}` : NO_REASON_YET}
+${want.leaving.length ? `${inTheirWords(want.leaving)}\n\nThis was said to their agent. ${want.leaving.some(({ words }) => KEEP_QUIET.test(words)) ? "They asked that no employer hears it. Never bring it up, and say only what they look for." : `To an employer, say it kindly and in a sentence.${careWith(want.leaving)}`}` : NO_REASON_YET}
 ${want.corrected.length ? `\n${inTheirWords(want.corrected)}\n\nThis was said to their agent about their CV. What the CV does not say, an employer hears only when they ask, kindly and in a sentence.\n` : ""}
 ## Your Cross-cutting Advantage
 

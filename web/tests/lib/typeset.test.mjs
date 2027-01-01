@@ -13,6 +13,10 @@ test("a question shown by its code name is said in words, and a real question is
   for (const label of ["Name", "Are you open to iOS work?", "LinkedIn", "email", "0to1Work"]) assert.equal(spoken(label), label);
 });
 
+test("a sentence that ends with the name of a company has one full stop, and dots of their own stay", () => {
+  assert.deepEqual(typeset(["You still work at Mock Metals Pvt. Ltd.. What was your last month there?", "You promised Mock & Co..", "And then...", "Look in ../mock"]), ["You still work at Mock Metals Pvt. Ltd. What was your last month there?", "You promised Mock & Co.", "And then...", "Look in ../mock"]);
+});
+
 test("a sentence gets one full stop, also when what it quotes ended in one", () => {
   assert.deepEqual(["The page is gone", "It asks for an answer \u201cwithin 24 hours.\u201d", "Is it real?", "It says \u201cnow\u201d"].map(ended), ["The page is gone.", "It asks for an answer \u201cwithin 24 hours.\u201d", "Is it real?", "It says \u201cnow\u201d."]);
 });

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { bestToRead, checkRead, choose, describes, fetchPost, firstPosted, leftFor, leftToRead, noteLook, noteWhatIKnow, oneEach, openPost, oraclePost, placesAbroad, profileNotes, readAgain, readerPrompt, readPost, saysClosed, toReadAgain, trackedJobs, waitingJobs, worthAnotherTry, sortTitles } from '../../agent/read-jobs.mjs';
+import { bestToRead, checkRead, choose, describes, fetchPost, firstPosted, leftFor, leftToRead, noteLook, noteWhatIKnow, oneEach, openPost, oraclePost, placesAbroad, profileNotes, readAgain, readerPrompt, readEach, readPost, saysClosed, toReadAgain, trackedJobs, waitingJobs, worthAnotherTry, sortTitles } from '../../agent/read-jobs.mjs';
 import { jobId, loadReads, savePost, saveRead } from '../../agent/job-reads.mjs';
 import { writeWhole } from '../../agent/kits.mjs';
 import { fitScore, fitWords, mostAgainst, scoreChange, scoreParts } from '../../agent/score.mjs';
@@ -100,6 +100,8 @@ test('a reading may only quote the post and use numbers from the post or the not
   assert.equal((await readPost({ company: 'Lumen Labs', title: 'Engineer' }, post, { country: 'India', system: '', notes: '6 agents', ask: async () => read({ fit: fit(4), legal_name: 'Lumen Laboratories Corp.' }) })).read.legal_name, null);
   const byDay = async (title, words = post) => (await readPost({ company: 'Lumen Labs', title }, words, { country: 'India', system: '', notes: '6 agents', ask: async () => read({ fit: fit(4), pay: '$1,500' }) })).read.pays_by_day;
   assert.deepEqual([await byDay('Engineer (Contract)'), await byDay('Engineer')], [true, undefined], 'what the post says about the time stays beside its pay');
+  const most = async (min_years, words) => (await readPost({ company: 'Lumen Labs', title: 'Engineer' }, `${post}\n${words}`, { country: 'India', system: '', notes: '6 agents', ask: async () => read({ fit: fit(4), min_years }) })).read.max_years;
+  assert.deepEqual([await most(2, '2-4 years of SQL'), await most(2, '2 to 4 yrs'), await most(2, '2+ years'), await most(2, '12 - 14 years as a company'), await most(null, '2-4 years')], [4, 4, undefined, undefined, undefined]);
   const closing = async (closes_on) => (await readPost({ company: 'Lumen Labs', title: 'Engineer' }, post, { country: 'India', system: '', notes: '6 agents', ask: async () => read({ fit: fit(4), closes_on }) })).read.closes_on;
   assert.deepEqual([await closing('2027-02-31'), await closing('2027-02-28')], [null, '2027-02-28'], 'a day that no calendar has');
   assert.equal(checkRead(read({ no_real_opening: 'It\'s in "Pune"' }), post, '6 agents'), null);
@@ -159,6 +161,20 @@ test('a post that waits is not read once they avoid its company, however the pos
   assert.equal(leftToRead(root), 4);
   writeFileSync(path.join(root, 'data', 'blacklist.md'), '| Company | Since | Scope | Reason |\n|---|---|---|---|\n| Fernbank | 2026-01-01 | company |  |\n');
   assert.equal(leftToRead(root), 2);
+  writeFileSync(path.join(root, 'data', 'pipeline.md'), ['https://tidewell.darwinbox.in/ms/candidatev2/main/careers/jobDetails/a1', 'https://jobs.example.com/4'].map((url) => `- [ ] ${url} | Tidewell | Backend Engineer | Pune`).join('\n'));
+  assert.equal(leftToRead(root), 1, 'and one on a site that keeps software out takes no place either');
+});
+
+test('a post that cannot be read gives its place to the next one that was chosen, at once', async () => {
+  const jobs = ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => ({ id, company: 'Mock Metals', title: id }));
+  const shut = { b: 'unread', c: 'closed', d: 'unread' };
+  const read = async (spare) => {
+    const [began, said] = [[], []];
+    await readEach(jobs.slice(0, 3), { spare, parallel: 2, say: (line) => said.push(line), readJob: async ({ id }) => { began.push(id); return { state: shut[id] ?? 'read', trust: { verdict: 'verified' } }; } });
+    return [began.filter((id) => !shut[id]), began.length, said.at(-1).split(' ')[0]];
+  };
+  assert.deepEqual(await read(jobs.slice(3)), [['a', 'e', 'f'], 6, '6/6'], 'three were to be read, and three are');
+  assert.deepEqual(await read([]), [['a'], 3, '3/3'], 'as long as there are some');
 });
 
 test('one opening is read once, however many cities it is posted in, and only from the list', async () => {

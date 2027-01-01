@@ -637,8 +637,11 @@ export const DOUBTS_SELF = /^\W*(?:(?:but|and|so|well|honestly|to be honest)\b[\
 /** The name of a section and nothing else, such as "Training and certificates" or "Expérience professionnelle". My copy has its own names for them, and what stood under one is looked for line by line. */
 const SECTION = /^(?:(?:about|academics?|accomplishments?|achievements?|additional|and|awards?|background|career|certificat(?:es?|ions?)|competenc(?:e|es|ies)|contact|core|courses?|details|education|employment|expertise|experience|history|hobbies|honou?rs?|information|interests?|key|languages?|licen[cs]es?|me|objective|other|patents?|personal|professional|profile|projects?|publications?|qualifications?|references?|relevant|selected|skills?|summary|talks|technical|technolog(?:y|ies)|tools|trainings?|volunteering|work|areas of|expériences?|professionnelles?|formations?|diplômes|compétences|centres d['’]intérêts?|loisirs|langues|et|berufliche[rn]?|berufserfahrung|erfahrung(?:en)?|werdegang|persönliche|daten|angaben|ausbildung|kenntnisse|fähigkeiten|interessen|und|experiencia|laboral|profesional|formación|datos|personales|habilidades|intereses|y|experiência|profissional|formação|acad[êé]mica|dados|pessoais|competências|esperienz[ae]|lavorativ[ae]|professional[ei]|istruzione|formazione|competenze|dati|personali|e|doświadczenie|zawodowe|dane|osobowe)(?:[\s,/&:]+|$))+$/i;
 
-/** What some CVs have at their end, and no employer needs to read one. My copy leaves it out, and does not ask for it back. */
-const PERSONAL = /^(?:(?:date|place) of birth|d\.?o\.?b\.?|birth ?(?:date|day)|age|gender|sex|marital status|(?:father|mother|husband|wife|spouse)(?:['\u2019]?s)? name|nationality|citizenship|religion|caste|blood group|state of origin|local government area|(?:passport|aadhaa?r|pan)(?: (?:no|number|card|details))*\.?)(?:\s*:|\s+[\u2013-]\s)|\bI (?:hereby|solemnly) declare\b|^(?:(?:references?|referees?)\b\W*)?(?:(?:are|will be) )?(?:available|furnished|provided) (?:up)?on request\W*$/i;
+/** The top row of a table of studies: "Degree University / Board Year Marks". */
+const TABLE_TOP = /^(?:(?:s\.? ?no\.?|sr\.? ?no\.?|degree|course|class|exam(?:ination)?|qualifications?|stream|branch|speciali[sz]ation|name|of|the|and|in|school|college|institut(?:e|ion)|university|board|year|passing|completion|duration|marks?|percentage|percent|score|grades?|division|cgpa|gpa|sgpa|obtained|aggregate)\b[\s/&|,.()%-]*){3,}$/i;
+
+/** What some CVs have at their end, and no employer needs to read one. My copy leaves it out, and does not ask for it back. A table there has no colon, so a label that means nothing else is enough. */
+const PERSONAL = /^(?:(?:date|place) of birth|d\.?o\.?b\.?|birth ?(?:date|day)|age|gender|sex|marital status|(?:father|mother|husband|wife|spouse)(?:['\u2019]?s)? name|nationality|citizenship|religion|caste|blood group|state of origin|local government area|(?:passport|aadhaa?r|pan)(?: (?:no|number|card|details))*\.?)(?:\s*:|\s+[\u2013-]\s)|^(?:(?:date|place) of birth|d\.?o\.?b\.?|gender|marital status|(?:father|mother|husband|wife|spouse)['\u2019]?s? name|blood group|(?:passport|aadhaa?r|pan) (?:no|number|card)\b)|^[A-Z]{1,5}\d{4,}[A-Z]?\s*\(?valid (?:till|until|up ?to)\b|\babove[- ]mentioned (?:particulars|information|details)\b|\bI (?:hereby|solemnly) declare\b|^(?:(?:references?|referees?)\b\W*)?(?:(?:are|will be) )?(?:available|furnished|provided) (?:up)?on request\W*$/i;
 /** The same in the languages of Europe, where most CVs have it, and what stands above and below a CV and says nothing of them: its name, a page number, the day they signed it. */
 const PERSONAL_ELSEWHERE = /^(?:geburts(?:datum|ort|tag)|geboren|staatsangehörigkeit|nationalität|familienstand|(?:date|lieu) de naissance|née? le|nationalité|situation (?:familiale|de famille)|état civil|(?:fecha|lugar) de nacimiento|nacionalidad|estado civil|data de nascimento|nacionalidade|(?:data|luogo)(?: e (?:data|luogo))? di nascita|nazionalità|cittadinanza|stato civile|geboorte(?:datum|plaats)|nationaliteit|burgerlijke staat|data urodzenia|narodowość|stan cywilny)(?:\s*:|\s+[\u2013-]\s|\s+(?:am\s+)?\d)|^curriculum vit(?:ae|æ)(?: (?:of|von|de) .{1,40})?$|^(?:page|seite|página|pagina|strona) \d+(?:\D{1,5}\d+)?$|^(?:(?:last )?updated\b|stand\s*:).{0,20}\d{4}$|^(?:place\s*:.*)?date\s*:\s*\d{1,2}[\s./-]/i;
 /** How a CV says that a job goes on: "till date", "bis heute". My copy says "Present". */
@@ -652,7 +655,7 @@ function hasTime(copy, line) {
 /** What of theirs my copy of their CV lost, in words for them. `said`: what they are told about it already. */
 export function leftOff(given, markdown, said = []) {
   const [source] = given.split(`\n${LINKS_BELOW}\n`);
-  const missing = (from, into) => newWording(from.split('\n').map((line) => line.replace(/^[\s•*-]+/, '')).filter((line) => /\p{Ll}/u.test(line) && !line.startsWith('#') && !SECTION.test(line.trim()) && !PERSONAL_ELSEWHERE.test(line.trim()) && /\s/.test(line.trim())), [into, ...said], 1).filter((line) => !DOUBTS_SELF.test(line) && !PERSONAL.test(line) && !ownPermit(line));
+  const missing = (from, into) => newWording(from.split('\n').map((line) => line.replace(/^[\s•*-]+/, '')).filter((line) => /\p{Ll}/u.test(line) && !line.startsWith('#') && !SECTION.test(line.trim()) && !TABLE_TOP.test(line.trim()) && !PERSONAL_ELSEWHERE.test(line.trim()) && /\s/.test(line.trim())), [into, ...said], 1).filter((line) => !DOUBTS_SELF.test(line) && !PERSONAL.test(line) && !ownPermit(line));
   const quoted = (lines) => lines.map((line) => `“${line.length > 120 ? `${line.slice(0, 117)}...` : line.replace(/\.$/, '')}”`).join(', ');
   // A line whose years my copy wrote out is still there.
   // What they said of their permit can run over two lines, and the second one has no word of it.
@@ -744,10 +747,10 @@ export function firstCv(cv) {
   };
 }
 
-/** The years on a CV in work of any kind, internships left out. */
-export function yearsOn({ experience = [] }) {
+/** The years on a CV in work of any kind, internships left out. `count`: in years or in months. */
+export function yearsOn({ experience = [] }, count = yearsWorked) {
   const day = ({ year, month }) => (year === Infinity ? null : [year, ...(month ? [String(month).padStart(2, '0')] : [])].join('-'));
-  return yearsWorked(experience.filter((job) => !isBreak(job) && !/\b(?:intern(?:ship)?|trainee)\b/i.test(job.role)).map(({ dates }) => { const at = parsePeriod(fullYears(dates)); return { dates, from: at && day(at.start), to: at && day(at.end) }; }));
+  return count(experience.filter((job) => !isBreak(job) && !/\b(?:intern(?:ship)?|trainee)\b/i.test(job.role)).map(({ dates }) => { const at = parsePeriod(fullYears(dates)); return { dates, from: at && day(at.start), to: at && day(at.end) }; }));
 }
 
 /**

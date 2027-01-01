@@ -1,4 +1,4 @@
-// scan.mjs prints a timestamped progress line on stderr every 25 sources, and
+// scan.mjs prints a timestamped progress line on stderr every 5 sources, and
 // after the last one, so a long --quiet or --json run is visibly alive.
 import { pass, fail, ROOT, NODE, rmSync } from './helpers.mjs';
 import { spawnSync } from 'node:child_process';
@@ -42,10 +42,10 @@ function progress(stderr) {
 }
 
 {
-  const run = scan(30, ['--quiet']);
+  const run = scan(12, ['--quiet']);
   const seen = progress(run.stderr);
-  if (run.status === 0 && seen.join(',') === '25/30,30/30' && !/sources done/.test(run.stdout)) {
-    pass('--quiet still reports progress every 25 sources and at the end');
+  if (run.status === 0 && seen.join(',') === '5/12,10/12,12/12' && !/sources done/.test(run.stdout)) {
+    pass('--quiet still reports progress every 5 sources and at the end');
   } else {
     fail(`--quiet progress: status ${run.status}, lines ${JSON.stringify(seen)}\n${run.stderr.slice(-400)}`);
   }

@@ -189,6 +189,7 @@ refused:
   - { name: Amazon, provider: amazon, hosts: [amazon.jobs], why: Amazon's terms forbid robots and data mining. }
   - { name: Meta, provider: meta, hosts: [metacareers.com], why: robots.txt forbids automated collection without written permission. }
   - { name: Rippling, provider: rippling, hosts: [ats.rippling.com], why: Its job boards answer software with a bot check. }
+  - { name: Darwinbox, provider: darwinbox, hosts: [darwinbox.in, darwinbox.com], why: 'The pages of its jobs answer software with a bot check, and its open list does not say what the work is. Looked at on 2027-01-01.' }
   - { name: Uber, provider: uber, hosts: [uber.com, iaziqy.fa.ocs.oraclecloud.com], why: robots.txt closes the address its careers page reads. }
   - { name: Goldman Sachs, provider: goldman, hosts: [higher.gs.com], why: robots.txt closes the careers site. }
   - { name: Adobe, hosts: [adobe.com, adobe.wd5.myworkdayjobs.com], why: The website's terms forbid automated reading or copying. }

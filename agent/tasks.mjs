@@ -23,7 +23,7 @@ import { keepEdit } from './habits.mjs';
 import { loadJobs, viewOf } from './jobs.mjs';
 import { loadPost, loadReads, saveRead } from './job-reads.mjs';
 import { pageText } from './cv-text.mjs';
-import { comesClose, cvOf, fromLastTime, holdsUp, loadKit, readJson, readText, saveKit, whereFound, worthATry } from './kits.mjs';
+import { comesClose, cvOf, fromLastTime, holdsUp, loadKit, readJson, readText, saveKit, studyDoubt, whereFound, worthATry } from './kits.mjs';
 import { readProfile, yearsOfExperience } from './person.mjs';
 import { writeMessage, wroteBefore } from './message.mjs';
 import { partsOf } from '../web/src/lib/money.mjs';
@@ -57,13 +57,14 @@ import { sponsorOf } from './sponsor.mjs';
 import { planTalk, writeLines } from './talk.mjs';
 import { dayWords, noShow } from './timeline.mjs';
 import { findWork } from './find-work.mjs';
-import { pauseNow } from './today.mjs';
+import { pauseNow, wasOnToday } from './today.mjs';
 import { openedOn } from './trust.mjs';
 import { markAgain, says, withoutThem } from './untrue.mjs';
 import { followWanted } from './wanted.mjs';
 import { weighOffers } from './weigh.mjs';
 import { lookWider } from './wider.mjs';
 import { answeredBefore } from '../web/src/lib/apply/match-answers.mjs';
+import { ended } from '../web/src/lib/typeset.mjs';
 
 const CODE_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
@@ -88,6 +89,13 @@ function findJob(id) {
   const own = job.tracked && loadApplications(getCallbackRoot(), { jobs }).find((row) => row.job_id === id);
   if (!own || own.n === job.tracked.report) return { job, post };
   return { job: { ...job, id, url: own.url, title: own.title, tracked: { ...job.tracked, report: own.n, status: own.status, date: own.date, score: own.score } }, post };
+}
+
+/** Why a job that they read about on Today as a good one is none after my study. Null for any other, which is no news to them. `was`: the job before it. */
+function whyLowered(was, kit) {
+  if (viewOf(was) !== 'best' || !wasOnToday(was)) return null;
+  const { words, why } = findJob(was.id).job.rescored ?? {};
+  return words ? `${why ? `${ended(why)} ` : ''}${words}` : studyDoubt(kit)?.what ?? kit.evaluation.verdict;
 }
 
 /** Study a job once. Doing it again needs `again`. `of`: the application this post belongs to, when they told me of it before I had the post. */
@@ -120,7 +128,7 @@ async function study(id, step, { again = false, of = null } = {}) {
 async function tracked(n) {
   const row = (await applicationsNow()).find((entry) => entry.n === String(Number(n)));
   if (!row) throw final('This application is no longer in your list.');
-  return { job_id: row.job_id, url: row.url, company: row.company, title: row.title, ...loadKit(n), applied: ['ready', 'looked'].includes(row.stage) ? null : row.unsent ? undefined : row.applied, gone: row.sent.length, offered: row.stage === 'offer', leaves: /^hired$/i.test(row.status) && Boolean(row.signed_with), ask_letter: row.ask_letter, clash: row.clash, answer_by: row.answer_by, in_hand: row.in_hand, staying: row.staying, on_phone: row.offer?.phone, asks: payToAsk(loadKit(n), row.row) };
+  return { job_id: row.job_id, url: row.url, company: row.company, title: row.title, ...loadKit(n), applied: ['ready', 'looked'].includes(row.stage) ? null : row.unsent ? undefined : row.applied, gone: row.sent.length, offered: row.stage === 'offer', leaves: /^hired$/i.test(row.status) && Boolean(row.signed_with), ask_letter: row.ask_letter, clash: row.clash, answer_by: row.answer_by, in_hand: row.in_hand, staying: row.staying, next_note: row.wrote ? null : row.message?.purpose, on_phone: row.offer?.phone, asks: payToAsk(loadKit(n), row.row) };
 }
 
 async function lookUpPay(n, kit, step) {
@@ -271,7 +279,7 @@ const WORK = {
   },
   /**
    * Everything needed to apply. Each part is saved as it finishes, and a retry carries on from there. "Not for me", said while it waits or while I am at it, ends it before the next part.
-   * When the agent chose the job itself (`auto`), a study that ends in anything but Apply, that finds the pay too low, or that doubts the employer or the opening, stops it there. One they said yes to (`wanted`) goes on when it is worth a try, the closest of the first look (`closest`) a little under my line, and one whose employer I could not confirm (`unsure`) is studied, because the study looks the employer up.
+   * When the agent chose the job itself (`auto`), a study that ends in anything but Apply, that finds the pay too low, or that doubts the employer or the opening, stops it there, and says why (`why`) when Today had called it a good one. One they said yes to (`wanted`) goes on when it is worth a try, the closest of the first look (`closest`) a little under my line, and one whose employer I could not confirm (`unsure`) is studied, because the study looks the employer up.
    */
   async prepare(id, step, input) {
     const { job, post } = findJob(id);
@@ -285,7 +293,10 @@ const WORK = {
     const kit = await study(id, step);
     if (!job.tracked && findJob(id).job.let_go) return void await setStatus(getCallbackRoot(), '--report', String(Number(kit.n)), 'SKIP');
     const maybe = worthATry(kit);
-    if (input?.auto && !holdsUp(kit) && !(input.wanted && maybe && !kit.evaluation.pay_below_floor) && !(input.closest && comesClose(kit))) return { report: String(Number(kit.n)), stopped: maybe ? 'ask' : true };
+    if (input?.auto && !holdsUp(kit) && !(input.wanted && maybe && !kit.evaluation.pay_below_floor) && !(input.closest && comesClose(kit))) {
+      const why = maybe ? null : whyLowered(job, kit); // one that is worth a try is a question on Today
+      return { report: String(Number(kit.n)), stopped: maybe ? 'ask' : true, ...(why && { why }) };
+    }
     const n = String(Number(kit.n));
     const let_go = { report: n, stopped: 'passed' };
     if (await passedOn(n)) return let_go;
@@ -336,14 +347,16 @@ const WORK = {
   /** `subject` is a report number: these come after applying, when the post may be gone. */
   async message(n, step, input) {
     const kit = await tracked(n);
-    // The offer has gone since, or they took it back. Or they said meanwhile that nobody came, or that somebody did.
-    const over = (now) => (input.purpose === 'sooner' ? !kit.in_hand : input.purpose === 'new_time' ? !noShow(now) : input.purpose === 'thank_you' && Boolean(noShow(now)));
+    let owed = kit.next_note;
+    // The offer has gone since, or they took it back. Or they said meanwhile that nobody came, or that somebody did. Or the company has answered, so the note that I began by myself to ask for news is not owed any more.
+    const over = (now) => (input.purpose === 'sooner' ? !kit.in_hand : input.auto && /^(chase|follow_up)$/.test(input.purpose) ? owed !== input.purpose : input.purpose === 'new_time' ? !noShow(now) : input.purpose === 'thank_you' && Boolean(noShow(now)));
     if (over(kit)) return;
     step('Writing the message');
     // Of two messages that wait, it answers the one they are at.
     const theirs = ({ replies }) => replies?.find(({ text }) => text === input.received) ?? replies?.[0];
     const message = await writeMessage({ job: { ...kit, against: theirs(kit)?.against, wants: theirs(kit)?.asks, choice: theirs(kit)?.interview }, post: loadPost(kit.job_id) ?? '', answers: kit.answers, ...(input.purpose === 'more_time' && kit.offer && { received: kit.offer.text }), ...input });
-    const { sent } = (await applicationsNow()).find((entry) => entry.n === String(Number(n)));
+    const { sent, wrote, message: next } = (await applicationsNow()).find((entry) => entry.n === String(Number(n)));
+    owed = wrote ? null : next?.purpose;
     // They may have pressed Undo, or picked a time, while I wrote.
     saveKit(n, (now) => { const { messages = [] } = now; const fits = input.purpose === 'reply' ? asChosen(message, theirs(now)?.interview, theirs(kit)?.interview) : !over(now) && message; return fits ? { messages: [{ ...fits, logged: sent.length, ...(input.purpose === 'reply' && { answers: theirs(kit)?.at }) }, ...messages] } : {}; });
   },
@@ -493,8 +506,9 @@ const WORK = {
   async look(_, step) {
     await look(step);
   },
-  async first(_, step) {
-    return firstJob(step);
+  /** `auto`: I began it by myself, after the full search. */
+  async first(_, step, input) {
+    return firstJob(step, undefined, { again: Boolean(input?.auto) });
   },
   /** What I do each morning, at the moment they ask for it. */
   async morning(_, step, input, { kept, addedAt, share }) {
@@ -510,7 +524,7 @@ const WORK = {
     if (!pages || Date.now() - Date.parse(pages.at) > PAGES_HOLD_MS) {
       step('Checking careers pages');
       await followWanted().catch((err) => console.error('The companies they want were not added:', err.message));
-      const { stdout } = await script('agent/sources.mjs', [], countIn(/(\d+)\/(\d+) sources done/g, (done, all) => `Checked ${done} of ${all} careers pages`, step));
+      const { stdout } = await script('agent/sources.mjs', [], countIn(/(\d+)\/(\d+) sources done/g, (done, all) => (done === all ? `Checked all ${all} careers pages. I am sorting what I found` : `Checked ${done} of ${all} careers pages`), step));
       pages = { at: new Date().toISOString(), warnings: stdout.trim().split('\n').slice(0, -1) }; // the last line counts the new jobs
     }
     step('Reading the new jobs', { pages });

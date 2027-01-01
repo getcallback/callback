@@ -105,6 +105,8 @@ test('long notes come down to a sentence they can say, and nothing marked privat
   assert.equal(why(secret, `> "${line}"`).own, null, 'and nothing under it either');
   assert.equal(why('Said by them on 2026-12-28: "I want to own a product. We are twelve. And more."', '', 'This was said to their agent. To an employer, say it kindly and in a sentence.').own, 'I want to own a product. We are twelve.');
   assert.equal(why('Asked "Why did you go?" Said by them on 2026-12-28: "Leave it out" Never bring it up. When a form asks, the answer is theirs to give.').own, null);
+  assert.equal(why('Said by them on 2026-12-28: "my team is getting closed, dont mention this to employers"', '', 'This was said to their agent.').own, null, 'what no employer may hear does not stand in front of them during the call');
+  assert.equal(why('Said by them on 2026-12-28: "My manager never tells us anything."').own, 'My manager never tells us anything.');
   assert.equal(sayNotice({ cover_letter: { notice_period_days: 60, start_from: '- **60 days**, or from 1 March. They may let me go sooner.\n- Private: I would leave today' } }), '60 days, or from 1 March.');
   assert.equal(toAsk({ evaluation: { ask_first: ['Which team is it? The post names two, so this matters.'] } })[0], 'Which team is it?');
   assert.match(onTheCall([{ n: '1', company: 'Umber', title: 'Engineer', stage: 'looked' }], root).pay.say, /55 lakh/);

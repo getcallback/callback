@@ -19,7 +19,7 @@ test("each person at a talk has their own role, and the times are not asked for 
   assert.deepEqual(whoComes({ with: ["Mina Rao"], roles: ["Talent Partner"] }), [{ name: "Mina Rao", does: "Talent Partner" }]);
   assert.deepEqual(whoComes({ with: ["Mina Rao", "Tom Weir"], roles: ["Talent Partner"] }).map(({ does }) => does), [null, null], "whose job that is, nobody said");
   const times = [{ theirs: "Tuesday 5 January at 15:00" }, { theirs: "Thursday 7 January at 11:00" }];
-  assert.deepEqual(["Choose Tuesday 5 January at 15:00 or Thursday 7 January at 11:00", "Tell them which of these times works", "Pick a slot", "Tell them your notice period", "Send your CV by 5 January"].map((ask) => asksTime(ask, times)), [true, true, true, false, false]);
+  assert.deepEqual(["Choose Tuesday 5 January at 15:00 or Thursday 7 January at 11:00", "Tell them which of these times works", "Pick a slot", "Tell them your notice period", "Send your CV by 5 January", "Choose Tuesday 5 January at 15:00 or Thursday 7 January at 11:00 and confirm by the end of Monday 4 January"].map((ask) => asksTime(ask, times)), [true, true, true, false, false, false]);
 });
 
 test("a time is written one way, from a clock or from a moment", () => {

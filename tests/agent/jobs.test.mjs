@@ -50,6 +50,9 @@ test('what may be against a good job says the most serious first, and two things
   assert.doesNotMatch(catchOf(study(4.3), post, 6), /years/, 'who has the years hears nothing of them');
   assert.doesNotMatch(catchOf(study(4.3), post, null), /years/, 'nor does somebody whose years I do not know');
   assert.match(catchOf(study(4.3), post, 5, true), /^The pay I found elsewhere is lower than you want.* They ask for 6 years/, 'pay under their least comes before the years');
+  const praised = { score: 4.1, risks: ['It lost money last year, and you want a safe job.'], fit: { work: 4, skills: 5, level: 5, place: 5, company: 5 }, fit_why: { work: 'You would build a platform, hands on, and you said you want that.' } };
+  assert.equal(catchOf(praised, {}), praised.risks[0], 'a sentence that only praises the job is no worry');
+  assert.equal(catchOf({ ...praised, fit_why: { work: 'You would build a platform, but you want payments.' } }, {}), 'You would build a platform, but you want payments.');
 });
 
 test('an estimate under the least they would take is said, and any other is not', async (t) => {
@@ -63,6 +66,8 @@ test('an estimate under the least they would take is said, and any other is not'
   const { evaluation } = loadKit(report, root);
   const says = (pay) => { saveKit(report, { evaluation: { ...evaluation, pay: { stated: null, market: '', more: null, ...pay } } }, root); return /lower than you want/.test(loadJobs(root, { now }).find((one) => one.id === id).read.top_worry); };
   assert.deepEqual([{ found: '₹12 to 15 lakh a year in total, on Glassdoor' }, { found: '₹90 lakh to ₹1.2 crore a year, on Levels.fyi' }, { found: '₹12 lakh a year for a different role' }, { found: null }].map(says), [true, false, false, false]);
+  writeWhole(profile, fs.readFileSync(profile, 'utf8').replace(/^  minimum: .*$/m, '  minimum: ""').replace(/^  target_range: .*$/m, '  target_range: "₹28 to 30 lakh"'));
+  assert.deepEqual([{ found: '₹12 to 15 lakh a year in total, on Glassdoor' }, { found: '₹25 to 32 lakh a year, on Glassdoor' }].map(says), [true, false], 'who named no least pay has named what they want');
 });
 
 test('an estimate of the pay loses only the doubt behind it', () => {

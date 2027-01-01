@@ -23,7 +23,7 @@ import { agent, kits, readToday, type ReasonsModule, work } from "@/lib/agent/se
 import { callbackRoot } from "@/lib/callback";
 import { cn } from "@/lib/cn";
 import { longDay } from "@/lib/interviews/words.mjs";
-import { brokeOff, isLook, nameOf, newsIn, stoppedFor } from "@/lib/work-result.mjs";
+import { brokeOff, isLook, isMaking, nameOf, newsIn, stoppedFor } from "@/lib/work-result.mjs";
 import { workedThere, youKnow } from "@/lib/you/known-words.mjs";
 import { readUser } from "@/lib/you/server";
 
@@ -85,7 +85,7 @@ export default async function TodayPage() {
   const { days, later } = byDay<Row & { kind: string }>([
     ...waiting.map((item) => ({ key: item.kind + item.href, kind: item.kind, title: item.company, href: item.href, button: item.button, ...(ABOUT_NO_COMPANY[item.kind] ? { sign: ABOUT_NO_COMPANY[item.kind] } : { tile: item.company }), about: item.about, day: item.day,
       closing: item.closing && item.day ? "Last day to apply" : item.closing })),
-    ...(signed || pause ? [] : newsIn(works)).map(({ key, say, href, label }) => ({ key, kind: "news", title: say, href, button: label, sign: "done" as const, day: "now" })),
+    ...(signed || pause ? [] : newsIn(works)).map(({ key, say, why, href, label }) => ({ key, kind: "news", title: say, about: why, href, button: label, sign: "done" as const, day: "now" })),
     ...(broke.length > STOPPED_AT_MOST ? [{ key: "stopped", kind: "stopped", title: `${broke.length} things stopped`, href: "/activity", button: "See why", sign: "stopped" as const, day: "now" }]
       : broke.map((item) => ({ key: item.id, kind: "stopped", title: nameOf(item), about: "This stopped", href: "/activity", button: "See why", sign: "stopped" as const, day: "now" }))),
   ], today, step.day === today || step.day === "now");
@@ -95,7 +95,7 @@ export default async function TodayPage() {
   const send = ready - [step, ...days.flatMap(({ rows, more }) => [...rows, ...more])].filter(isReady).length;
   const can = waitsWords({ send, read: kind === "ready" ? 0 : jobs.length, write: later.filter(isMessage).length, others: later.filter((row) => !isReady(row)).map(({ title }) => title) });
   // The Jobs page opens on the good ones, or on the closest when there is none.
-  const all = kind === "ready" ? { href: "/applications", words: ready > list.length ? `See all ${ready}` : null } : kind === "new" && fresh > list.length && fresh < open ? { href: "/jobs?place=new", words: `See all ${fresh} new jobs` } : kind === "near" ? { href: "/jobs?view=weak", words: "See the rest" } : { href: "/jobs", words: open > list.length ? `See all ${open} ${open === 1 ? "job" : "jobs"}` : null };
+  const all = kind === "ready" ? { href: "/applications", words: ready > list.length ? `See all ${ready}` : null } : kind === "new" && fresh > list.length && fresh < open ? { href: "/jobs?place=new", words: `See all ${fresh} new jobs` } : kind === "near" ? { href: "/jobs", words: "See the rest" } : { href: "/jobs", words: open > list.length ? `See all ${open} ${open === 1 ? "job" : "jobs"}` : null };
   return (
     <div className="page-edge page-top pb-24">
       <KeepPlace />
@@ -195,7 +195,7 @@ export default async function TodayPage() {
           )}
         </div>
         <section aria-label="The end of today" className="space-y-2 border-line pt-6 text-sm text-quiet not-empty:border-t">
-          {!NOTHING_TO_DO.test(step.kind) && <p className="text-lg font-semibold text-ink">That is all for today.</p>}
+          {!NOTHING_TO_DO.test(step.kind) && !works.some(isMaking) && <p className="text-lg font-semibold text-ink">That is all for today.</p>}
           {signed ? <Looking {...signed} said={signed.keeps && step.kind === "signed"} /> : pause ? step.kind !== "quiet" && <p>You are on a break until {longDay(pause.until)}. <Link href="/settings#morning" className="link">Change the day</Link></p>
             : !none && !jobs.length && kind !== "top" && (open > 0 || closest > 0 || next.href !== NONE_YET.href) && <p>{open ? <>{open === 1 ? "1 job is" : `${open} jobs are`} on <Link href="/jobs" className="link">Jobs</Link>, for later.</> : <>{next.href !== NONE_YET.href && "I have no strong match right now. "}{closest > 0 && <>Some come close. <Link href="/jobs" className="link">See the closest</Link></>}</>}</p>}
           {!none && <p>{done} <Link href="/activity" className="link whitespace-nowrap">See all activity</Link></p>}

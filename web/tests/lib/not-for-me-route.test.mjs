@@ -32,7 +32,7 @@ test("a job they said no to comes back, also when a second copy of it was found 
   assert.deepEqual(whyNot, ["3 days in the office", "The pay is not stated", "Not this company"], "what their reason may be comes with the job, so nothing moves after the press");
 });
 
-test("a job they keep for later is ticked off nowhere, and Today is silent about it while there is another good one", async (t) => {
+test("a job they keep for later is ticked off nowhere, and Today is silent about it, also when it is the only good one", async (t) => {
   const root = mkdtempSync(path.join(tmpdir(), "callback-later-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(path.join(root, "data"));
@@ -54,7 +54,7 @@ test("a job they keep for later is ticked off nowhere, and Today is silent about
   assert.deepEqual([await views(), await today(), await fresh()], [["later", "best"], ["Tidewell"], 1]);
   assert.equal(readFileSync(path.join(root, "data", "pipeline.md"), "utf8"), pipeline, "it is neither a yes nor a no");
   await keep(second, true);
-  assert.deepEqual(await today(), ["Fernhill", "Tidewell"], "with nothing else to show, they are not told that nothing fits");
+  assert.deepEqual(await today(), ["/jobs?view=later"], "they said later, so it is not put in front of them again, and where the good ones wait is said");
   assert.equal(await fresh(), 0, "Jobs has none of them as new either");
   // The one that closes soon is back, and it is the only good job they have not put aside.
   const [day, reads] = [(n) => new Date(Date.now() + n * 86_400_000).toLocaleDateString("en-CA"), path.join(root, "data", "job-reads.jsonl")];

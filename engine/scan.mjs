@@ -154,7 +154,7 @@ export function companyFetchPoolOptions(targets, hostLimit = HOST_CONCURRENCY) {
     hostLimit: (host) => limits.get(host) ?? hostLimit,
   };
 }
-const PROGRESS_EVERY = 25;
+const PROGRESS_EVERY = 5;
 
 export function isIgnorableDirectoryFsyncError(err, platform = process.platform) {
   return ['EINVAL', 'ENOTSUP', 'ENOSYS'].includes(err?.code)
