@@ -960,7 +960,8 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     const saved = () => page.waitForResponse((answer) => answer.url().endsWith("/api/corrections") && answer.ok());
     const [first, second] = [await tap(0).innerText(), await tap(1).innerText()];
     await tap(0).click();
-    await Promise.all([saved(), page.waitForResponse((answer) => answer.request().method() === "PUT" && answer.ok()), page.getByRole("button", { name: "Undo" }).click()]);
+    // The answer to "Not for me" itself can still be on its way.
+    await Promise.all([saved(), page.waitForResponse((answer) => answer.request().method() === "PUT" && answer.request().postData().includes("false") && answer.ok()), page.getByRole("button", { name: "Undo" }).click()]);
     await pass();
     assert.deepEqual(kept(), before, "nothing is left of a reason they took back at once");
     await tap(0).click();
