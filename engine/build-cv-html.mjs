@@ -348,6 +348,9 @@ function buildCompetencies(entries, partial) {
     .join('\n      ');
 }
 
+/** "IIT (BHU), Varanasi": a place does not stand in brackets right after brackets. The app's page of the CV does the same. */
+const oneBracket = (html) => html.replace(/\)<\/span> (<span class="(?:job|edu)-location">)\((<span class="place">[^<]*<\/span>)\)/g, ')</span>$1, $2');
+
 const bulletItems = (bullets) => (Array.isArray(bullets) ? bullets.filter(Boolean).map(b => `<li>${escapeHtml(b)}</li>`).join('\n    ') : '');
 
 function buildExperience(entries, partial) {
@@ -391,7 +394,7 @@ ${bullets}
       CONTEXT: escapeHtml(e.context || ''),
       BULLETS: bullets,
     }, blockValues);
-  }).join('\n  ');
+  }).map(oneBracket).join('\n  ');
 }
 
 function buildProjects(entries, partial) {
@@ -500,7 +503,7 @@ function buildEducation(entries, partial) {
       YEAR:     escapeHtml(e.year || ''),
       DESC:     escapeHtml(e.description || ''),
     }, blockValues);
-  }).join('\n  ');
+  }).map(oneBracket).join('\n  ');
 }
 
 function linkedTitle(entry) {

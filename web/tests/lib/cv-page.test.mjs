@@ -33,6 +33,9 @@ const CV = {
   skills: [{ category: "Agents & Tools", items: "MCP | Tool-Calling" }, { category: "Data", items: "SQL | dbt" }],
 };
 
+// Names that end in brackets, as many companies and schools have them.
+const BRACKETS = { ...CV, experience: [{ ...CV.experience[0], company: "Lumen (rail software)", location: "Oslo" }, { ...CV.experience[1], location: "Pune" }], education: [{ title: "BTech in Physics", org: "Institute of Technology (NHU)", location: "Varanasi", year: "2021" }, { title: "School (science)", location: "Pune", year: "2017" }, { title: "Diploma (part-time)", org: "City College", location: "Pune" }] };
+
 const flat = (html) => html.replace(/\s+/g, " ").replace(/> </g, "> <").trim();
 
 test("the page in the editor is the page that prints", (t) => {
@@ -40,6 +43,7 @@ test("the page in the editor is the page that prints", (t) => {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const theirs = { ...CV, more: [{ id: "own1", name: "Outside work & more", lines: ["**Rows** a boat", "Sings"] }], hidden: ["awards", "summary"] };
   for (const cv of [CV, { ...CV, order: orderOf({ order: ["education", "experience", "awards"] }) }, { ...CV, certifications: [], order: orderOf({ order: ["experience", "awards"] }) }, { ...CV, candidate: { ...CV.candidate, permit: "May work in Germany without a sponsor" }, summary: "Teacher who built a **timetable tool** \u2013 used by 25 teachers." },
+    BRACKETS,
     { ...theirs, hidden: ["own1"] },
     { ...CV, experience: CV.experience.map((job, n) => ({ ...job, dates: ["April 2023 - Present", "08/2020 - March 2023"][n] })) },
     { ...CV, projects: [{ name: "Night Bus Map", badge: "", description: "" }], skills: [{ category: "", items: "SQL | dbt" }] },
@@ -54,6 +58,11 @@ test("the page in the editor is the page that prints", (t) => {
     if (cv.design) assert.match(printed, /<html [^>]*style="--font-size: 8\.4pt; --bullet: &quot;\\2013\\a0\\a0&quot;; --accent-color: #1d4ed8"[^>]* data-marks="&#123;&quot;Sings&quot;/);
     else assert.doesNotMatch(printed, /<html [^>]*(?:style|data-marks)=/);
   }
+});
+
+test("a place after a name in brackets follows a comma, so no two brackets stand in a row", () => {
+  const words = paperText(opened(BRACKETS));
+  for (const line of ["Lumen (rail software), Oslo", "Lumen & Co (Pune)", "Institute of Technology (NHU), Varanasi", "School (science), Pune", "City College (Pune)"]) assert.ok(words.includes(line), `${line}\n${words}`);
 });
 
 test("dates written in many ways are written one way on the page, and nowhere else", () => {
