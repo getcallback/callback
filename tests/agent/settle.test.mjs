@@ -123,16 +123,28 @@ test('a company that pays for the notice is asked to write that down, and the la
   const said = (over) => { saveKit('7', { offer: { promised: [], package: { ...PAY, start_on: '2027-02-08' }, reply: 'Hi Sana,\n\nThank you.' }, replies: [], ...over }, root); return at(); };
   const call = (says, quote = says) => ({ replies: [{ kind: 'offer', call: true, kept: `${TODAY}T08:01:00Z`, at: `${TODAY}T08:00:00Z`, facts: [{ about: 'pay', says, quote }] }] });
   const phone = said(call('They pay for the rest of your notice period if your company asks for it.'));
-  assert.equal(phone.pays, 'phone');
+  assert.deepEqual(phone.pays, { by: 'phone', most: null });
   assert.match(phone.letters[0].body, /^Hi Sana,.*joining on 8 February 2027\. My notice where I am now is 60 days, so I will ask to leave by 7 February 2027\.\n\nYou told me that Lumen Labs pays for the rest of my notice\. Could you confirm that in writing\?\n\nIf they need me for all of it, could I start on 15 March 2027 instead\?/s);
   assert.match(phone.letters[2].note, /told you that they pay for them\. Have that in writing/);
   tracker([7, 'Lumen Labs', 'Hired']);
   const { next } = screenNow({ applications: loadApplications(root, { today: TODAY, followUps: new Map() }), jobs: [], now: Date.parse(`${TODAY}T10:00`) }, root);
   assert.deepEqual([next.title, /but .+ can still say no\. Your letters to both are written\./.test(next.why)], ['Get it in writing that Lumen Labs pays for your notice.', true]);
-  const letter = (text) => said({ offer: { text, promised: [], package: { ...PAY, start_on: '2027-02-08' } } }).pays;
-  assert.equal(letter('Joining bonus: none.\nWe will reimburse your notice period buyout up to INR 3,00,000.'), 'letter');
+  const wrote = (text) => said({ offer: { text, promised: [], package: { ...PAY, start_on: '2027-02-08' } } });
+  const letter = (text) => wrote(text).pays;
+  assert.deepEqual(letter('Joining bonus: none.\nWe will reimburse your notice period buyout.'), { by: 'letter', most: null });
   for (const other of ['You must reimburse the company for any notice you do not serve.', 'The company may pay you salary in lieu of notice.', 'We cannot cover a buyout of your notice.', 'Your notice period is 60 days.']) assert.equal(letter(other), null, other);
   assert.equal(said(call('They do not pay for your notice.', 'they cant pay for my notice')).pays, null);
+
+  // With a limit, no text says that they pay for all of it, and none tells the company what the rest costs or what they earn.
+  const limited = wrote('Joining bonus: INR 5,00,000.\nYour notice period buyout will be reimbursed up to\nINR 3,00,000 against proof of payment.');
+  assert.deepEqual(limited.pays, { by: 'letter', most: '₹3 lakh' });
+  assert.match(limited.letters[0].body, /\n\nYour letter says that you pay up to ₹3 lakh for the rest of my notice\. What do you need from me for that\?\n\n/);
+  assert.match(limited.letters[2].note, /Lumen Labs pays up to ₹3 lakh for them, by its letter\. What is over ₹3 lakh is yours to pay\./);
+  const why = () => screenNow({ applications: loadApplications(root, { today: TODAY, followUps: new Map() }), jobs: [], now: Date.parse(`${TODAY}T10:00`) }, root).next;
+  assert.match(why().why, /They wrote that they pay up to ₹3 lakh for the rest of your notice, but .+ can still say no\. What is over ₹3 lakh is yours to pay\./);
+  const told = said(call('They pay for the rest of your notice, up to ₹2 lakh.'));
+  assert.match(told.letters[0].body, /You told me that Lumen Labs pays up to ₹2 lakh for the rest of my notice\. Could you confirm that in writing\?/);
+  assert.equal(why().title, 'Get it in writing what Lumen Labs pays for your notice.');
 });
 
 test('an offer that depends on a check is no reason to resign before the check is done', () => {

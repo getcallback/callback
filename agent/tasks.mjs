@@ -128,7 +128,7 @@ async function study(id, step, { again = false, of = null } = {}) {
 async function tracked(n) {
   const row = (await applicationsNow()).find((entry) => entry.n === String(Number(n)));
   if (!row) throw final('This application is no longer in your list.');
-  return { job_id: row.job_id, url: row.url, company: row.company, title: row.title, ...loadKit(n), applied: ['ready', 'looked'].includes(row.stage) ? null : row.unsent ? undefined : row.applied, gone: row.sent.length, offered: row.stage === 'offer', leaves: /^hired$/i.test(row.status) && Boolean(row.signed_with), ask_letter: row.ask_letter, clash: row.clash, answer_by: row.answer_by, in_hand: row.in_hand, staying: row.staying, on_phone: row.offer?.phone, asks: payToAsk(loadKit(n), row.row) };
+  return { job_id: row.job_id, url: row.url, company: row.company, title: row.title, ...loadKit(n), applied: ['ready', 'looked'].includes(row.stage) ? null : row.unsent ? undefined : row.applied, gone: row.sent.length, offered: row.stage === 'offer', leaves: /^hired$/i.test(row.status) && Boolean(row.signed_with), ask_letter: row.ask_letter, clash: row.clash, answer_by: row.answer_by, in_hand: row.in_hand, staying: row.staying, next_note: row.wrote ? null : row.message?.purpose, on_phone: row.offer?.phone, asks: payToAsk(loadKit(n), row.row) };
 }
 
 async function lookUpPay(n, kit, step) {
@@ -347,14 +347,16 @@ const WORK = {
   /** `subject` is a report number: these come after applying, when the post may be gone. */
   async message(n, step, input) {
     const kit = await tracked(n);
-    // The offer has gone since, or they took it back. Or they said meanwhile that nobody came, or that somebody did.
-    const over = (now) => (input.purpose === 'sooner' ? !kit.in_hand : input.purpose === 'new_time' ? !noShow(now) : input.purpose === 'thank_you' && Boolean(noShow(now)));
+    let owed = kit.next_note;
+    // The offer has gone since, or they took it back. Or they said meanwhile that nobody came, or that somebody did. Or the company has answered, so the note that I began by myself to ask for news is not owed any more.
+    const over = (now) => (input.purpose === 'sooner' ? !kit.in_hand : input.auto && /^(chase|follow_up)$/.test(input.purpose) ? owed !== input.purpose : input.purpose === 'new_time' ? !noShow(now) : input.purpose === 'thank_you' && Boolean(noShow(now)));
     if (over(kit)) return;
     step('Writing the message');
     // Of two messages that wait, it answers the one they are at.
     const theirs = ({ replies }) => replies?.find(({ text }) => text === input.received) ?? replies?.[0];
     const message = await writeMessage({ job: { ...kit, against: theirs(kit)?.against, wants: theirs(kit)?.asks, choice: theirs(kit)?.interview }, post: loadPost(kit.job_id) ?? '', answers: kit.answers, ...(input.purpose === 'more_time' && kit.offer && { received: kit.offer.text }), ...input });
-    const { sent } = (await applicationsNow()).find((entry) => entry.n === String(Number(n)));
+    const { sent, wrote, message: next } = (await applicationsNow()).find((entry) => entry.n === String(Number(n)));
+    owed = wrote ? null : next?.purpose;
     // They may have pressed Undo, or picked a time, while I wrote.
     saveKit(n, (now) => { const { messages = [] } = now; const fits = input.purpose === 'reply' ? asChosen(message, theirs(now)?.interview, theirs(kit)?.interview) : !over(now) && message; return fits ? { messages: [{ ...fits, logged: sent.length, ...(input.purpose === 'reply' && { answers: theirs(kit)?.at }) }, ...messages] } : {}; });
   },

@@ -24,7 +24,7 @@ import { countryOf, permitAtHome, visaAnswers } from './sponsor.mjs';
 import { howFar } from './stuck.mjs';
 import { countriesOf, daysFrom, isDayOff, plus, workingDayAfter } from './timeline.mjs';
 import { restWork, wakeWork } from './work.mjs';
-import { paysNotice } from '../web/src/lib/offers.mjs';
+import { overLimit, payFor, paysNotice } from '../web/src/lib/offers.mjs';
 import { isDay } from '../web/src/lib/you/start.mjs';
 
 const PROMPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'prompts', 'first-days.md');
@@ -134,8 +134,8 @@ function letters({ country, now, company, name, dates: { last_day: last, gap }, 
   const papers = india ? 'my relieving letter, my experience letter and the full and final settlement' : 'anything else you need from me';
   return [
     late && pays && !resigned && {
-      id: 'start', to: company, name: pays === 'phone' ? `Ask ${company} to write down that they pay` : `Ask ${company} what happens if you have to stay longer`, subject: 'My notice and my start date', note: 'Send this one before you resign, so you know where you stand if your company says no.',
-      body: `${hi}\n\nI am looking forward to joining on ${fullDay(start)}. My notice where I am now is ${days} days, so I will ask to leave by ${fullDay(free)}.\n\n${pays === 'phone' ? `You told me that ${company} pays for the rest of my notice. Could you confirm that in writing?` : 'Your letter says that you pay for the rest of my notice. What do you need from me for that?'}\n\nIf they need me for all of it, could I start on ${begin} instead? I resign once I have your answer${check ? ' and the background check is done' : ''}.\n\n${name}`,
+      id: 'start', to: company, name: pays.by === 'phone' ? `Ask ${company} to write down ${pays.most ? 'what' : 'that'} they pay` : `Ask ${company} what happens if you have to stay longer`, subject: 'My notice and my start date', note: 'Send this one before you resign, so you know where you stand if your company says no.',
+      body: `${hi}\n\nI am looking forward to joining on ${fullDay(start)}. My notice where I am now is ${days} days, so I will ask to leave by ${fullDay(free)}.\n\n${pays.by === 'phone' ? `You told me that ${company} pays ${payFor(pays, 'the rest of my notice')}. Could you confirm that in writing?` : `Your letter says that you pay ${payFor(pays, 'the rest of my notice')}. What do you need from me for that?`}\n\nIf they need me for all of it, could I start on ${begin} instead? I resign once I have your answer${check ? ' and the background check is done' : ''}.\n\n${name}`,
     },
     late && !(pays && !resigned) && {
       id: 'start', to: company, name: `Ask ${company} for a later start`, subject: `My start date`, note: resigned ? 'Send it today, so they know the day you can come.' : `Send this one before you resign, so the new date is agreed first. The day in it leaves you ${spare / 7 === 1 ? 'a week' : 'three weeks'} to ${check ? 'hear about the check and resign' : 'agree and resign'}.`,
@@ -154,7 +154,7 @@ function letters({ country, now, company, name, dates: { last_day: last, gap }, 
     },
     late && {
       id: 'early', to: now.company, name: `Ask ${now.company} to let you go earlier`, subject: 'My last working day',
-      note: `${india ? 'Many contracts let you pay for the days you do not serve. ' : ''}${pays === 'letter' ? `${company} pays for them, by its letter. Ask what they need from you before you agree.` : pays ? `${company} told you that they pay for them. Have that in writing before you agree.` : `If it costs you something, ask ${company} whether they will cover it before you agree.`}`,
+      note: `${india ? 'Many contracts let you pay for the days you do not serve. ' : ''}${pays?.by === 'letter' ? `${company} pays ${payFor(pays, 'them')}, by its letter.${overLimit(pays)} Ask ${company} what they need from you before you agree.` : pays ? `${company} told you that they pay ${payFor(pays, 'them')}.${overLimit(pays)} Have that in writing before you agree.` : `If it costs you something, ask ${company} whether they will cover it before you agree.`}`,
       body: `Hi ${manager},\n\nMy notice runs until ${fullDay(last)}. Could my last working day be ${fullDay(free)} instead? I will finish the handover by then.\n\nIf the days in between cannot be waived, please tell me what my contract asks me to pay for them, so I can decide.\n\n${name}`,
     },
   ].filter(Boolean);

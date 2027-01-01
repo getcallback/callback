@@ -6,7 +6,7 @@ import path from 'node:path';
 import { analyze, parseFollowups } from '../engine/followup-cadence.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { countryCodeOf } from '../engine/providers/_country.mjs';
-import { clockAt, TEST_REPLY, unsaved, YES_REPLY } from '../web/src/lib/applications.mjs';
+import { clockAt, MESSAGE_NAMES, TEST_REPLY, unsaved, YES_REPLY } from '../web/src/lib/applications.mjs';
 import { dayWords as shortDay, midSentence } from '../web/src/lib/interviews/words.mjs';
 import { onlyPromises } from '../web/src/lib/money.mjs';
 import { readText } from './kits.mjs';
@@ -25,6 +25,8 @@ const AFTER_CALL = 'Your note after the call';
 /** What it says about a note that asks for more time. It answers nothing. */
 const MORE_TIME = 'Asking for more time';
 const ASKED_TIME = 'You asked for more time';
+/** These can go out after an offer came, and none of them answers it. */
+const NO_ANSWER = new Set([MORE_TIME, TEST_REPLY, THANKS, MESSAGE_NAMES.chase, MESSAGE_NAMES.follow_up, MESSAGE_NAMES.new_time, MESSAGE_NAMES.sooner]);
 
 /** Every follow-up sent and due, by tracker row, from the engine's own calculator. It sets no days for an offer, but what went out about one counts too. */
 export async function cadence(root) {
@@ -112,7 +114,7 @@ const sentSince = (sent, { at, logged = 0 }) => sent.slice(Math.max(logged, sent
 /**
  * What waits between the user and one company, from everything that went back and forth, in order. Every screen gets it from here.
  * `counts`: which of the notes that went out settle something here.
- * @returns {{ sent: object[], word: object | null, heard: string | null, asked: object | null, owes: boolean, draft: object | null }} `sent`: oldest first. `word`: the last message from them that says something, and `heard` its day. `asked`: the last one that still waits for an answer, which a later one that asks nothing does not hide. `owes`: something is still to be answered. `draft`: my newest message, while it has not gone out and they have not written since.
+ * @returns {{ sent: object[], word: object | null, heard: string | null, asked: object | null, owes: boolean, draft: object | null }} `sent`: oldest first. `word`: the last message from them that says something, and `heard` its day. `asked`: the last one that still waits for an answer, which a later one that asks nothing does not hide. `owes`: something is still to be answered. `draft`: my newest message, while it has not gone out, they have not written since and no offer of theirs has come.
  */
 export function standing(kit, entry, counts = () => true) {
   const sent = [...(entry?.followups ?? [])].sort((a, b) => a.date.localeCompare(b.date) || a.num - b.num);
@@ -123,7 +125,7 @@ export function standing(kit, entry, counts = () => true) {
   const asked = theirs.find((reply) => reply.answer && !settled(reply)) ?? null;
   const newest = kit?.messages?.[0];
   const named = newest?.purpose === 'more_time' && kit.replies?.find((reply) => reply.kept && !reply.scam && reply.answer_by); // a note for more time asks nothing new once they have named a day
-  const late = (/^(reply|follow_up|chase)$/.test(newest?.purpose) && ((newest.purpose === 'reply' && asked) || word)?.at > newest.at) || named?.at > newest?.at;
+  const late = (/^(reply|follow_up|chase)$/.test(newest?.purpose) && ((newest.purpose === 'reply' && asked) || word)?.at > newest.at) || named?.at > newest?.at || kit?.offer?.at > newest?.at; // an offer they pasted is no message of `word`, and it has a reply of its own
   const draft = newest && !late && !since(newest).length ? newest : null;
   return { sent, word, heard: word && wroteOn(word), asked, owes: Boolean(asked) || (!(word && settled(word)) && draft?.purpose === 'reply'), draft };
 }
@@ -131,10 +133,10 @@ export function standing(kit, entry, counts = () => true) {
 /** Does this reply answer their message about a test? */
 export const forTest = (kit, { purpose, at, answers }) => purpose === 'reply' && Boolean(kit.replies?.find((reply) => (answers ? reply.at === answers : reply.answer && !reply.scam && reply.at <= at))?.test);
 /** A test beside an offer is a thread of its own: what goes out in one settles nothing in the other. @param {boolean} test the thread of the test, or that of the offer */
-export const besideOffer = (kit, entry, test) => standing({ ...kit, replies: kit?.replies?.filter((reply) => Boolean(reply.test) === test), messages: kit?.messages?.filter((message) => forTest(kit, message) === test) }, entry, ({ notes }) => (notes === TEST_REPLY) === test);
+export const besideOffer = (kit, entry, test) => standing({ ...kit, offer: test ? null : kit?.offer, replies: kit?.replies?.filter((reply) => Boolean(reply.test) === test), messages: kit?.messages?.filter((message) => forTest(kit, message) === test) }, entry, ({ notes }) => (notes === TEST_REPLY) === test);
 
 /** Whether the first answer to their offer has gone out, whatever they wrote since. `from`: the offer, or what they said about it later. */
-export const offerAnswered = (kit, entry, from = kit.offer) => sentSince(standing(kit, entry).sent, from).some(({ notes }) => notes !== MORE_TIME && notes !== TEST_REPLY);
+export const offerAnswered = (kit, entry, from = kit.offer) => sentSince(standing(kit, entry).sent, from).some(({ notes }) => !NO_ANSWER.has(notes));
 /** The day they said yes to the offer as it is now, or null. A new version of it asks again. */
 export const saidYes = (kit, entry) => sentSince(standing(kit, entry).sent, kit.offer).findLast(({ notes }) => notes === YES_REPLY)?.date ?? null;
 
@@ -168,7 +170,7 @@ export function whoWaits({ status, entry, kit, applied, owes, wrote, been, test,
     const talk = on > today || (on === today && Date.parse(kit.interview?.starts) > Date.now()) ? `You talk to them ${when(on)}` : null;
     // They have answered a note for more time once they name a day after it, and then it is the user's turn again.
     const named = kit?.replies?.find((reply) => reply.kept && !reply.scam && reply.answer_by);
-    const settles = (note) => note.notes !== TEST_REPLY && (note.notes !== MORE_TIME || !named || sentSince(sent, named).includes(note));
+    const settles = (note) => (note.notes === MORE_TIME ? !named || sentSince(sent, named).includes(note) : theirs === kit?.offer ? !NO_ANSWER.has(note.notes) : note.notes !== TEST_REPLY);
     if (!theirs || !sentSince(sent, theirs).some(settles)) return you([by ? `They ${by < today ? 'wanted' : 'want'} your answer by ${day(by)}` : word && theyWrote(word), talk].filter(Boolean).join('. ') || null);
   }
   if (owes) return you(word && theyWrote(asked ?? word));

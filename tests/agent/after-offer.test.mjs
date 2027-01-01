@@ -17,6 +17,7 @@ const { addWork, listWork, restWork, wakeWork } = await import('../../agent/work
 const { inHand, reasonToGive } = await import('../../agent/offer.mjs');
 const { whyEnded } = await import('../../agent/outcome.mjs');
 const { howFar } = await import('../../agent/stuck.mjs');
+const { doWork } = await import('../../agent/tasks.mjs');
 const { alertText } = await import('../../agent/alerts.mjs');
 const { plus } = await import('../../agent/timeline.mjs');
 const { grouped, rowOf } = await import('../../web/src/lib/applications.mjs');
@@ -155,6 +156,34 @@ test('two offers at once: what I sent, who waits, and the no to the second one',
   saveSettle('1', { resigned_on: '2026-12-10', last_day: '2027-01-10', start_on: '2027-01-11' }, root);
   for (const [day, company] of [['2027-01-11', 'Brindle'], ['2027-01-12', 'Paperlantern']]) { on(day); assert.equal(top().next.company, company, 'on their first day, nothing is before it'); }
   assert.equal(whyEnded({ messages: [{ purpose: 'withdraw', at: '2027-01-20T10:00:00Z' }] }, 'Discarded').reason, 'I took another job', 'and nobody asks why it ended');
+});
+
+test('an offer puts away every note of mine from before it that has not gone out, and a note that only asks for news answers no offer', async () => {
+  person();
+  on('2027-01-06');
+  const note = (purpose, at, more) => ({ at, purpose, channel: 'Email', subject: '', body: 'Is there a decision on that round yet?', logged: 0, ...more });
+  const stands = (messages, sent, replies = []) => { saveKit('1', { messages, replies }, root); const [{ draft, offer: { answered }, waits }] = list(sent); return [draft, answered, waits.on]; };
+  tracker([1, 'Brindle', 'Offer']);
+  offer('1', 'Brindle', { answer_by: '2027-01-12' }); // read on 4 January at 09:00
+  const before = '2027-01-04T08:00:00Z';
+  const later = '2027-01-04T10:00:00Z';
+  for (const purpose of ['chase', 'follow_up', 'thank_you', 'reply', 'new_time', 'sooner', 'more_time']) assert.deepEqual(stands([note(purpose, before)]), [null, false, 'you'], `${purpose} from before the offer`);
+  assert.deepEqual(stands([note('reply', later), note('chase', before)]), [later, false, 'you'], 'what they asked for after the offer still goes first');
+  for (const name of ['Asking for news', 'Your follow-up', 'Your thank-you', 'Asking them to answer faster']) assert.deepEqual(stands([note('chase', before)], { 1: [['2027-01-05', name]] }), [null, false, 'you'], `${name} answers no offer`);
+  assert.deepEqual(stands([note('chase', before)], { 1: [['2027-01-05', 'Your reply to the offer']] }), [null, true, 'them']);
+
+  // I was still writing my note, or it waited its turn, when the offer came in.
+  const begin = (ask, step = () => {}) => doWork({ kind: 'message', subject: '1', input: { purpose: 'chase', channel: 'Email', auto: true, ask } }, step);
+  const body = 'Hello,\n\nIs there a decision on that round yet?\n\nTara';
+  const read = loadKit('1', root).offer;
+  tracker([1, 'Brindle', 'Responded']);
+  saveKit('1', { offer: undefined, messages: [], replies: [{ at: '2026-12-20T09:00:00Z', logged: 0, kept: '2026-12-20T09:01:00Z', kind: 'question', answer: false, text: 'We will write to you.' }] }, root);
+  await begin(async () => ({ subject: null, body }));
+  assert.equal(loadKit('1', root).messages[0].purpose, 'chase', 'with no answer it is written');
+  saveKit('1', { messages: [] }, root);
+  await begin(async () => { tracker([1, 'Brindle', 'Offer']); saveKit('1', { offer: read }, root); return { subject: null, body }; });
+  assert.deepEqual(loadKit('1', root).messages, []);
+  await begin(null, () => assert.fail('the offer is there, so there is nothing to ask for'));
 });
 
 test('an offer made on the phone: first the note that asks for it in writing, then it is their turn, and after the day they named I ask again', () => {

@@ -1,7 +1,7 @@
 /** What the pages about an offer say in words: the month, the shares, what a sum leaves out, and one offer beside another. */
 import { capital } from "./typeset.mjs";
 import { lastDay, longDay } from "./interviews/words.mjs";
-import { isNewVersion, money, moneyName, namesPay } from "./money.mjs";
+import { isNewVersion, money, moneyIn, moneyName, namesPay, partsOf } from "./money.mjs";
 import { dayIn, languageOf, saysIn } from "./their-language.mjs";
 
 /** @typedef {import("./agent/types").OfferFigures} OfferFigures */
@@ -199,19 +199,38 @@ const OFFICE_DAYS = /\bdays?\b.*\b(?:office|on-?site|home|remote(?:ly)?)\b|\b(?:
 export const officeOnce = (points) => { const first = points.find(({ what }) => OFFICE_DAYS.test(what)); return points.filter((point) => point === first || !OFFICE_DAYS.test(point.what)); };
 
 const SAID_MOST = 3;
+/** "2. Joining date." stands over a point of the reply, and nobody says it aloud. */
+const HEADING = /^(?!(?:I|My|We|Our|You|Your|The|This|That|These|It|A|An|There|Please)\b)[^.?!,]{2,40}\.$/;
+const ASKS_FOR = /\b(?:ask(?:ing)?|look(?:ing)?|hop(?:e|ing)) for\b|\bwould like\b|\b(?:(?<!told to )expect(?:ing)?|want|wish|propose|request(?:ing)?)\b/i;
+/** A figure that is only repeated, and the pay of today, which is never said. */
+const REPEATS = /\btold\b|\b(?:you|they|offer|letter) (?:said|mentioned|wrote|says?|has)\b/i;
+const EARNS = /\bI (?:now |currently )?(?:earn|make|get)\b|\bcurrently\b|\bmy (?:current|present)\b/i;
+const A_DAY = /\b\d{1,2}(?:st|nd|rd|th)? (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)|\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \d{1,2}\b/;
+const THAT_DAY = /\bthat (?:day|date)\b|\b(?:after|before|by|from|on|until) that\b/i;
 /** What to say on the phone, in the words of the reply that is written already: the pay first, then what they ask for, and that they want it in writing. @param {string} reply @param {OnPhone} [phone] what they said there last @returns {string[]} */
 export function sayAloud(reply, phone) {
   const last = "Could you put that in a new letter for me?";
   if (phone?.terms.length) return [`On our last call you said ${inTheirYes(phone.terms).replace("as my first day", "as the first day")}.`, "Is that still right?", last];
-  const lines = reply.split(/\n+/).slice(1).map((line) => line.trim().replace(/^(?:\d+[.)]|[-•*])\s*/, "").replace(/^(?!(?:if|when|falls|wenn)\b)[^.:?!,]{2,40}:\s+/i, "")).filter(Boolean).map((line) => capital(line).split(SENTENCES));
+  const lines = reply.split(/\n+/).slice(1).map((line) => line.trim().replace(/^(?:\d+[.)]|[-•*])\s*/, "").replace(/^(?!(?:if|when|falls|wenn)\b)[^.:?!,]{2,40}:\s+/i, "")).filter(Boolean).map((line) => capital(line).split(SENTENCES))
+    .map((line) => line.slice(line.length > 1 && HEADING.test(line[0]) ? 1 : 0).filter((one) => !(EARNS.test(one) && namesPay(one))))
+    // The last line asks for the letter, so "add it and send me the letter" is only "add it" here.
+    .map((line) => line.map((one) => one.replace(/,? and (?:please )?(?:send|share)\b[^?]*\b(?:letter|copy|offer|version)\?$/i, "?")));
   const said = lines.flat();
-  const pay = said.find((one) => /^(?:I|My)\b/.test(one) && namesPay(one));
+  const figures = said.filter(namesPay);
+  const pay = figures.find((one) => /^(?:I|My)\b/.test(one) && ASKS_FOR.test(one)) ?? figures.find((one) => (/^(?:I|My)\b/.test(one) && !REPEATS.test(one)) || (one.endsWith("?") && /\b(?:fixed|base|salary|pay)\b/i.test(one)));
   const asks = said.filter((one) => one.endsWith("?") && one !== pay && !/\b(?:send|share|update|updated|revised)\b.*\b(?:letter|copy|offer|version)\b/i.test(one));
   // A question that goes with the pay, such as "If that cannot move, which part can?", comes right after it.
   const with_pay = pay ? asks.filter((one) => said.indexOf(one) > said.indexOf(pay)).slice(0, 1).filter((one) => /\bpay|\bfixed|\bsalary|₹|\bmove\b/i.test(one)) : [];
   const words = [...(pay ? [pay] : []), ...with_pay, ...asks.filter((one) => !with_pay.includes(one))].slice(0, SAID_MOST);
   // "Could you change this?" says nothing by itself, so what stands before it comes along.
-  const whole = words.map((one) => { const line = lines.find((all) => all.includes(one)) ?? []; const before = line.slice(0, line.indexOf(one)); return /^.{0,40}\b(?:this|(?<!\b(?:confirm|say|so|write) )that|it|them|these|those)\b/i.test(one) && !before.some((other) => words.includes(other)) ? [...before, one].join(" ") : one; });
+  const whole = words.map((one) => {
+    const line = lines.find((all) => all.includes(one)) ?? [];
+    const all = line.slice(0, line.indexOf(one));
+    // Nor does "after that day", or another start with no day in it: then the sentence that names the day is enough.
+    const no_day = !A_DAY.test(one) && (THAT_DAY.test(one) || START.test(one));
+    const before = no_day ? all.slice(Math.max(0, all.findLastIndex((other) => A_DAY.test(other)))) : all;
+    return ((no_day && before.some((other) => A_DAY.test(other))) || THAT_DAY.test(one) || /^.{0,40}\b(?:this|(?<!\b(?:confirm|say|so|write) )that|it|them|these|those)\b/i.test(one)) && !before.some((other) => words.includes(other)) ? [...before, one].join(" ") : one;
+  });
   return !words.length ? [] : languageOf(reply) === "en" ? [...whole, last] : whole;
 }
 
@@ -246,17 +265,40 @@ export const onThePhone = (kit) => (kit?.replies ?? []).filter(({ call, kept, sc
 /** The newest offer that came as a message and that I have not read as the offer. @param {{ offer?: { at?: string, text?: string } | null, replies?: { at: string, kind: string, text: string, call?: boolean, kept?: string | null, scam?: boolean }[] } | null | undefined} kit */
 export const unreadOffer = (kit) => kit?.replies?.find((reply) => reply.kind === "offer" && !reply.call && !reply.scam && reply.at > (kit.offer?.at ?? "") && isNewVersion(reply.text, kit.offer?.text));
 
-/** Whether the company pays for the notice they do not serve, and where it says so. "Pay in lieu of notice", or a notice that they buy out themselves, is about leaving the new job. @param {Parameters<typeof onThePhone>[0] & { offer?: { text?: string } | null } | null | undefined} kit @returns {"letter" | "phone" | null} */
-export function paysNotice(kit) {
-  const said = (/** @type {string} */ line) => /\bnotice\b/i.test(line) && !SAID_NO.test(line) && !/\bin lieu\b|\byou (?:shall|will|must|may|can|have to|agree|leave|resign)\b/i.test(line);
-  const written = String(kit?.offer?.text ?? "").split(/(?<=[.!?])\s+|\n+/).some((line) => said(line) && /\b(?:reimburs\w*|buy-?out|cover)\b/i.test(line) && /\b(?:we|us|company|will be|shall be)\b/i.test(line));
-  return written ? "letter" : onThePhone(kit).split("\n").some((line) => said(line) && /^they\b.*\b(?:pay|cover|reimburse|buy)\b/i.test(line)) ? "phone" : null;
+/** A line that the page of a letter cut off goes on in the next one. */
+const CUT_LINE = /(?<![.!?:;\s])[ \t]*\n(?=[ \t]*(?:[a-z₹$€£(]|(?:INR|Rs|USD|EUR|GBP)\b|\d(?!\d?[.)]\s)))/g;
+const LIMIT = /\b(?:up ?to|maximum|max\.?(?= ?(?:of|[₹$€£\d]|INR|Rs))|cap(?:ped)?|limit(?:s|ed to)?|ceiling|not exceed\w*|(?:not|no) more than|(?:at|the) most|partly|partial(?:ly)?|half)\b|\b(?!100\b)\d+ ?(?:%|per ?cent)/i;
+const GOES_ON = /^(?:this|that|it|such|the (?:reimbursement|most|amount|buy-?out|payment|cover|limit|cap|maximum)|up ?to|max(?:imum)?|capped|limited to|subject to)\b/i;
+/** An amount after one of these is paid for something else. */
+const OTHER_PAY = /\b(?:bonus|relocation|moving|travel|fixed|salary|ctc|stock|shares)\b[^,;]*$/i;
+const OTHER_NEXT = /^\W*(?:as )?(?:a )?(?:joining|sign|relocation|moving|travel|bonus)/i;
+/** The most they pay for the notice, "a limit" when I cannot read how much that is, and null when they set none. @param {string} line @param {string} [next] the sentence after it */
+function limitOf(line, next = "") {
+  const words = !LIMIT.test(line) && GOES_ON.test(next) && LIMIT.test(next) ? next : line;
+  const amount = moneyIn(words).find(({ at, said, bare }) => (!bare || /\d,\d/.test(said)) && !OTHER_PAY.test(words.slice(0, at)) && !OTHER_NEXT.test(words.slice(at + said.length)));
+  // Rounded, a figure could say more than the letter does.
+  return amount ? (amount.high % 1000 || !amount.currency ? amount.said.trim() : money(amount.high, amount.currency)) : LIMIT.test(words) ? "a limit" : null;
 }
 
-/** What comes first when their notice runs past the first day at the new company. @param {{ company: string, now: { company: string } | null, pays?: "letter" | "phone" | null, last_day: string | null, start_on: string | null }} settling @param {(day: string) => string} day how that page writes a day */
+/** Whether the company pays for the notice they do not serve, where it says so, and the most it pays. "Pay in lieu of notice", or a notice that they buy out themselves, is about leaving the new job. @typedef {{ by: "letter" | "phone", most: string | null }} PaysNotice @param {Parameters<typeof onThePhone>[0] & { offer?: { text?: string } | null } | null | undefined} kit @returns {PaysNotice | null} */
+export function paysNotice(kit) {
+  const said = (/** @type {string} */ line) => /\bnotice\b/i.test(line) && !SAID_NO.test(line) && !/\bnot (?:be )?(?:pay|paid|cover|reimburs|buy|bought)/i.test(line) && !/\bin lieu\b|\byou (?:shall|will|must|may|can|have to|agree|leave|resign)\b/i.test(line);
+  const limits = (/** @type {string} */ text, /** @type {(line: string) => boolean} */ pays) => text.replace(CUT_LINE, " ").split(/(?<=[.!?])(?<!\b(?:Rs|max)\.)\s+|\n+/i).flatMap((line, i, all) => (said(line) && pays(line) ? [limitOf(line, all[i + 1])] : []));
+  // The newest message about the offer counts, and in it a limit goes before a sentence that leaves it out.
+  const written = partsOf(String(kit?.offer?.text ?? "")).map((part) => limits(part, (line) => /\b(?:reimburs\w*|buy-?out|cover)\b/i.test(line) && /\b(?:we|us|company|will be|shall be)\b/i.test(line))).find((all) => all.length);
+  if (written) return { by: "letter", most: written.find(Boolean) ?? null };
+  const told = onThePhone(kit).split("\n").filter((line) => !SAID_NO.test(line)).flatMap((line) => limits(line, (one) => /^they\b.*\b(?:pay|cover|reimburse|buy)\b/i.test(one)).slice(0, 1));
+  return told.length ? { by: "phone", most: told[0] } : null;
+}
+/** What they pay, after "they pay": never more than they said. @param {PaysNotice} pays @param {string} what */
+export const payFor = ({ most }, what) => `${most ? `up to ${most} ` : ""}for ${what}`;
+/** What their limit leaves to the person. I know no figure for it: only the contract with the old company says what that one can ask. @param {PaysNotice} pays */
+export const overLimit = ({ most }) => (most ? ` What is over ${most === "a limit" ? "the limit" : most} is yours to pay. Look in your contract for how much your employer can ask.` : "");
+
+/** What comes first when their notice runs past the first day at the new company. @param {{ company: string, now: { company: string } | null, pays?: PaysNotice | null, last_day: string | null, start_on: string | null }} settling @param {(day: string) => string} day how that page writes a day */
 export const beforeNotice = ({ company, now, pays, last_day, start_on }, day) => ({
-  title: pays === "phone" ? `Get it in writing that ${company} pays for your notice.` : pays ? `Ask ${company} if you can start later too.` : `Agree on a later start with ${company} first.`,
-  why: `If you resign today, your last day is ${day(last_day ?? "")}, and they want you on ${day(start_on ?? "")}.${pays ? ` They ${pays === "phone" ? "told you" : "wrote"} that they pay for the rest of your notice, but ${now?.company} can still say no.` : ""}`,
+  title: pays?.by === "phone" ? `Get it in writing ${pays.most ? "what" : "that"} ${company} pays for your notice.` : pays ? `Ask ${company} if you can start later too.` : `Agree on a later start with ${company} first.`,
+  why: `If you resign today, your last day is ${day(last_day ?? "")}, and they want you on ${day(start_on ?? "")}.${pays ? ` They ${pays.by === "phone" ? "told you" : "wrote"} that they pay ${payFor(pays, "the rest of your notice")}, but ${now?.company} can still say no.${overLimit(pays)}` : ""}`,
 });
 
 /** While the background check is open: ask them, and once they have asked, wait. `check_asked`: the day they asked, for as long as an answer can still be on its way. @param {{ company: string, check_asked?: string | null, wait: string }} settling @param {(day: string) => string} day how that page writes a day */
