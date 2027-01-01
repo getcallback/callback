@@ -307,5 +307,5 @@ test('what a form asks about their past is read from the CV that goes with it, a
   for (const letter of [{ notice_period_days: 60 }, { notice_period_days: 0 }, { notice_period_days: 0, left_company: 'Farco' }]) assert.equal(now(letter)[0][0], true);
   assert.deepEqual(pastOf({ ...cv, hidden: ['education', 'm1'] }).schools, [], 'what they took off the page is not in the form either');
   const at = (company) => pastOf({ ...cv, experience: [{ ...cv.experience[0], company }] }).jobs[0].company;
-  assert.deepEqual(['Example Services Ltd (client: a UK bank)', 'Example Services Ltd (Client - Acme)', 'Clientele (India) Ltd'].map(at), ['Example Services Ltd', 'Example Services Ltd', 'Clientele (India) Ltd'], 'the employer, and not whom they worked for through it');
+  assert.deepEqual(['Example Services Ltd (client: a UK bank)', 'Example Services Ltd (Client - Acme)', 'Clientele (India) Ltd', '(Client: Acme)'].map(at), ['Example Services Ltd', 'Example Services Ltd', 'Clientele (India) Ltd', '(Client: Acme)'], 'the employer, and not whom they worked for through it');
 });

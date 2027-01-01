@@ -111,7 +111,7 @@ const spokenIn = (line) => line.split(/\s*[;,|]\s*(?![^(]*\))/).reduce((all, wor
 }, []);
 
 /** "Example Services Ltd (client: a bank)" is employed by Example Services Ltd, and a form asks for the employer. */
-const withoutClient = (company) => company.replace(/\s*\((?:end )?client\b[^)]*\)$/i, '');
+const withoutClient = (company) => company.replace(/(?<=\S)\s*\((?:end )?client\b[^)]*\)$/i, '');
 
 /**
  * What a form asks about their past, from the CV that goes with it, so both say the same.

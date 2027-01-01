@@ -157,7 +157,7 @@ export const TOLD = "what you told me";
 
 /** Name and contact lines, from the top of a CV in the shape import-cv.md writes. @param {string} cv */
 export function contactFrom(cv) {
-  const line = (/** @type {string} */ name) => cv.match(new RegExp(`^\\*\\*${name}:\\*\\*\\s*(.+)$`, "im"))?.[1].trim() ?? "";
+  const line = (/** @type {string} */ name) => cv.match(new RegExp(`^\\*\\*${name}:\\*\\*[ \\t]*(\\S.*)$`, "im"))?.[1].trim() ?? "";
   return {
     full_name: cv.match(/^# (?!CV\s*(?:--|—|:)\s*$)(?:CV\s*(?:--|—|:)\s*)?(.+)$/m)?.[1].trim() ?? "", email: line("Email"), phone: onePhone(line("Phone")), location: line("Location"),
     linkedin: tidyLink(line("LinkedIn"), "linkedin"), github: tidyLink(line("GitHub"), "github"), portfolio_url: line("Portfolio"),
@@ -165,7 +165,7 @@ export function contactFrom(cv) {
 }
 
 /** "+91 90000 00001 / 90000 00002" are two phones, and a form takes one. "0171 / 2345678" is one: a whole number has eight figures, or ten with the code of its country. @param {string} phone */
-export const onePhone = (phone) => phone.match(/^((?:\+|00)(?:[\s().-]*\d){10,}|(?!00)(?:[\s().-]*\d){8,})\s*(?:\(\p{L}[^)]*\)\s*)?(?:[/,;|&]|or\b|and\b)\s*\+?(?:[\s().-]*\d){8,}/iu)?.[1] ?? phone;
+export const onePhone = (phone) => phone.match(/^(\(?(?:\+|00)(?:[\s().-]*\d){10,}|(?!\(?00)(?:[\s().-]*\d){8,})\s*(?:\(\p{L}[^)]*\)\s*)?(?:[/,;|&]|or\b|and\b)\s*\(?\+?(?:[\s().-]*\d){8,}/iu)?.[1] ?? phone;
 
 /** Ten figures in a row are hard to read and to dial: "4165550142" is "416 555 0142", and in India "9000000001" is "90000 00001". A number in groups stays as it is, but for one from India that I grouped the American way before 1.11.2. @param {string} phone @param {unknown} [country] where they live */
 export const spacedPhone = (phone, country) => (/^india$/i.test(String(country ?? "")) ? phone.replace(/^([6-9]\d{2}) ?(\d{2})(\d) ?(\d{4})$/, "$1$2 $3$4") : phone)

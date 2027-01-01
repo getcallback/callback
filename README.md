@@ -58,13 +58,13 @@ It also fills in the employer's form for you to check, finds who to write to the
 ## What you need
 
 - **A paid Claude plan.** Callback thinks with Claude Code, the program made by Anthropic, signed in as you. The free plan does not work. Whether Callback fits Anthropic's rules is for Anthropic to say, and Anthropic does not endorse it. [The rules, and how to pay for each use instead](docs/INSTALL.md#what-you-need).
-- **A Mac, Windows 10 or 11, or Linux**, with about 2 GB of disk.
+- **A Mac with macOS 14 or newer, Windows 10 or 11, or Linux**, with about 2 GB of disk.
 
-It is new, and nobody has reported a result yet. In four trials on 31 December 2026, the first real job was ready 9 to 14 minutes after the CV. One application takes about 4 minutes and 8 calls to Claude.
+It is new, and nobody has reported a result yet. Its newest part, reading and drafting in Gmail, has only been tried with a made-up mailbox. In four trials on 31 December 2026, the first real job was ready 9 to 14 minutes after the CV. One application takes about 4 minutes and 8 calls to Claude.
 
 ## What leaves your computer
 
-Your CV, jobs, contacts and pay are kept in one folder on your computer. What Claude has to read goes to Anthropic, through your own plan. Your answers go into the employer's form when it is filled in with you. If you connect your Gmail, it is searched only for companies where you applied or have an application ready. [The full list, with who gets what](docs/WHAT_LEAVES_YOUR_COMPUTER.md).
+Your CV, jobs, contacts and pay are kept in one folder on your computer, with a copy beside it each week. What Claude has to read goes to Anthropic, through your own plan. Your answers go into the employer's form when it is filled in with you. If you connect your Gmail, it is searched only for companies where you applied or have an application ready. [The full list, with who gets what](docs/WHAT_LEAVES_YOUR_COMPUTER.md).
 
 ## How it is built
 

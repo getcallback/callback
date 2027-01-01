@@ -550,10 +550,12 @@ test('"Responsible for" makes "Owned" and "Contributed to" true, of all that the
 });
 
 test('"Owned" may say where the work stands, in words from the rest of their history, and never that they owned more', () => {
-  const own = ['- Responsible for the unlock flow over Bluetooth', '- Responsible for support via chat', '- Responsible for the tests in the billing API', '**Rider App** (Kotlin): an app for renting electric scooters'];
+  const own = ['- Responsible for the unlock flow over Bluetooth', '- Responsible for support via chat', '- Responsible for the tests in the billing API', '- Responsible for the booking page and the login page', '- Fixed bugs in the payment service with four colleagues', '- Built the HTTP service', '**Rider App** (Kotlin): an app for renting electric scooters'];
   const left = (line, i) => unprovenVerbs({ line, sourceLine: own[i].slice(2), added: ['owned'] }, own).length;
-  for (const [line, i] of [['Owned the **unlock flow over Bluetooth** in the rider app for renting electric scooters', 0], ['Owned the Bluetooth unlock flow in the rider app', 0], ['Owned the billing API tests', 2]]) assert.equal(left(line, i), 0, line);
-  for (const [line, i] of [['Owned the unlock flow and the rider app', 0], ['Owned the unlock flow over Bluetooth, the rider app and the payment service', 0], ['Owned the unlock flow over Bluetooth for three insurance companies', 0], ['Owned support via chat and email', 1], ['Owned the billing API', 2]]) assert.equal(left(line, i), 1, line);
+  for (const [line, i] of [['Owned the **unlock flow over Bluetooth** in the rider app for renting electric scooters', 0], ['Owned the Bluetooth unlock flow in the rider app', 0], ['Owned the billing API tests', 2], ['Owned the booking page and the login page', 3], ['Owned the booking page, a web app', 3]]) assert.equal(left(line, i), 0, line);
+  for (const [line, i] of [['Owned the unlock flow and the rider app', 0], ['Owned the unlock flow over Bluetooth, the rider app and the payment service', 0], ['Owned the unlock flow over Bluetooth for three insurance companies', 0], ['Owned support via chat and email', 1], ['Owned the billing API', 2],
+    ['Owned the unlock flow, payment service and rider app', 0], ['Owned the unlock flow over Bluetooth and payment service', 0], ['Owned the unlock flow over Bluetooth & the payment service', 0], ['Owned the unlock flow over Bluetooth and its payment service', 0], ['Owned the unlock flow over Bluetooth, along with the payment service', 0],
+    ['Owned the booking page, the login page, and the payment service', 3], ['Owned the unlock flow over HTTP', 0]]) assert.equal(left(line, i), 1, line);
 });
 
 test('"Development of the booking app" says that they developed it, and nothing about what stands beside it', () => {

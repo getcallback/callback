@@ -197,10 +197,11 @@ test("one job that is posted under several names is looked for by all of them", 
 });
 
 test("of two phone numbers the first is taken, and one number with a slash in it stays whole", () => {
-  const two = { "+91 90000 00001 / 90000 00002": "+91 90000 00001", "9000000001, 9000000002": "9000000001", "90000 00001 (M) | 080 4000 0001 (R)": "90000 00001", "9123 4567 or 8123 4567": "9123 4567" };
+  const two = { "+91 90000 00001 / 90000 00002": "+91 90000 00001", "9000000001, 9000000002": "9000000001", "90000 00001 (M) | 080 4000 0001 (R)": "90000 00001", "9123 4567 or 8123 4567": "9123 4567", "(+91) 90000 00001 / 90000 00002": "(+91) 90000 00001", "+91 90000 00001 / (+91) 90000 00002": "+91 90000 00001" };
   for (const [both, first] of Object.entries(two)) assert.equal(onePhone(both), first);
-  for (const one of ["0171 / 23456789", "+49 (0)33203 / 12345678", "+49 1512 0004170", "(416) 555-0142", "416 555 0142, ext. 12345678", "90000 00001/2", ""]) assert.equal(onePhone(one), one);
+  for (const one of ["0171 / 23456789", "+49 (0)33203 / 12345678", "(0049) (0)176 / 12345678", "+49 1512 0004170", "(416) 555-0142", "416 555 0142, ext. 12345678", "90000 00001/2", ""]) assert.equal(onePhone(one), one);
   assert.equal(contactFrom("**Phone:** +91 90000 00001 / 90000 00002\n").phone, "+91 90000 00001");
+  assert.equal(contactFrom("**Phone:**\n**Email:** asha@example.com\n").phone, "", "an empty line is no reason to take the next one");
 });
 
 test("ten figures of a phone number in a row get spaces, and any other number stays", () => {
