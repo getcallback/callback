@@ -68,7 +68,7 @@ const SUBJECTS = [
 ];
 const subjectsIn = (text) => SUBJECTS.filter((one) => one.test(text));
 const A_DEGREE = String.raw`(?:degrees?|diploma|(?:bachelor|master)(?:'?s)?|[bm]\.?\s?(?:tech|sc|eng|com|ca)|[bm]\.\s?(?:ed|[aes])|b[as]|ma|mba|ph\.?\s?d|doctorate|graduate)(?![\w'’])`;
-const STUDIED = new RegExp(`\\b(?:${A_DEGREE}|graduat\\w+|studie[ds]|studying|university|college)`, 'i');
+export const STUDIED = new RegExp(`\\b(?:${A_DEGREE}|graduat\\w+|studie[ds]|studying|university|college)`, 'i');
 /** "A degree in physics", "a physics degree", "I studied physics". */
 const IN_SUBJECT = new RegExp(`\\b${A_DEGREE} (?:degree )?(?:in|of) ((?:(?!(?:at|from|with|which|that|where|and I|but|to|for|on|in)\\b)[\\p{L}&-]+ ?){1,5})|\\b((?:[\\p{L}-]+ ){1,2})(?:degree|graduate)\\b(?! (?:in|of)\\b)|\\bI (?:have )?(?:studied|majored in) ((?:(?!(?:at|from|with|which|that|where|how|and I|but|to|for|on|in|the|an?)\\b)[\\p{L}&-]+ ?){1,4})`, 'iu');
 /** What a subject can have in its name beside itself. "I studied design systems" names none. */

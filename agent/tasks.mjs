@@ -43,7 +43,7 @@ import { KEEP_OUT } from '../engine/lib/refused.mjs';
 import { researchCompany } from './research.mjs';
 import { A_LOOK, jobReader, readAgain, toReadAgain } from './read-jobs.mjs';
 import { addWork, countIn, isMine, limitIn, LOOKS_FIRST } from './work.mjs';
-import { refreshCvs } from './contact.mjs';
+import { refreshCvs, writing } from './contact.mjs';
 import { findPay } from './pay-range.mjs';
 import { setStatus } from './status.mjs';
 import { writeProfiles } from './profiles.mjs';
@@ -142,8 +142,10 @@ async function cv({ n, job, post, evaluation, cv: made }, step, asked, mine = fa
   const before = file ? readText(file) : '';
   const history = historyNow();
   const now = wish && before ? JSON.parse(before) : null;
-  const written = await writeCv({ number: n, job, post, evaluation, step, wish, asked: mine ? null : asked, byThem: Boolean(wish) && !(mine && wish === asked), now, was: now && made.html ? path.join(getCallbackRoot(), made.html) : null, asks: made?.asks, stillWanted: () => !file || readText(file) === before });
-  if (!written) return false;
+  const one = String(Number(n));
+  writing.add(one);
+  const written = await writeCv({ number: n, job, post, evaluation, step, wish, asked: mine ? null : asked, byThem: Boolean(wish) && !(mine && wish === asked), now, was: now && made.html ? path.join(getCallbackRoot(), made.html) : null, asks: made?.asks, stillWanted: () => !file || readText(file) === before }).finally(() => writing.delete(one)).catch(async (err) => { await printAgain(getCallbackRoot()); throw err; });
+  if (!written) { await printAgain(getCallbackRoot()); return false; }
   if (made?.untrue?.length) await letterWithout(made.untrue, { ...loadKit(n), n, job, post, evaluation, cv: written }, step);
   // What was said about a page stands for as long as the page does.
   const page = readJson(path.join(getCallbackRoot(), written.json));

@@ -7,7 +7,7 @@ import test from 'node:test';
 const root = mkdtempSync(path.join(tmpdir(), 'contact-'));
 process.env.CALLBACK_ROOT = root;
 test.after(() => rmSync(root, { recursive: true, force: true }));
-const { countOutdated, inHistory, mayLeave, onCv, refreshCvs, whyKept, withDetails } = await import('../../agent/contact.mjs');
+const { countOutdated, inHistory, mayLeave, onCv, refreshCvs, whyKept, withDetails, writing } = await import('../../agent/contact.mjs');
 const { withDates } = await import('../../agent/grow.mjs');
 const { makeDemo } = await import('../../agent/demo.mjs');
 const { loadApplications } = await import('../../agent/applications.mjs');
@@ -75,6 +75,13 @@ test('a phone number in groups prints a CV again, and is nothing that was not tr
   writeFileSync(path.join(home, 'output', 'cv.json'), JSON.stringify(made));
   saveKit(n, (kit) => ({ cv: { ...kit.cv, json: 'output/cv.json', html: 'output/cv.html', pdf: 'output/cv.pdf' } }), home);
   const before = countOutdated(home);
+  // While Claude writes this page, it is not printed beside it: the writer would take that for an edit of theirs, and stop.
+  const tried = async () => { const steps = []; await refreshCvs((step) => steps.push(step), home).catch(() => {}); return steps.length > 0; };
+  writing.add(n);
+  const beside = await tried();
+  writing.delete(n);
+  assert.deepEqual([beside, await tried()], [false, true]);
+  writeFileSync(path.join(home, 'output', 'cv.json'), JSON.stringify(made));
   // This page does not pass my checks, so it is not printed again, and all that is left is what I say of the old one.
   writeFileSync(path.join(home, 'output', 'cv.json'), JSON.stringify({ ...made, summary: 'Saved $9,999,999 for 77 banks.' }));
   assert.deepEqual([before > 0, await whyKept(n, home)], [true, null]);
