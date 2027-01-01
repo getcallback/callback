@@ -106,7 +106,7 @@ test('one search reads 40 posts in all, however often a used-up plan stops it', 
   read(5, 42);
   read(42, 43, { state: 'dropped', to: 'abc' }); // read on the employer's own page
   await goOn();
-  assert.match(readFileSync(path.join(root, 'prompt'), 'utf8'), /Return up to 3 numbers/);
+  assert.match(readFileSync(path.join(root, 'prompt'), 'utf8'), /Return up to 5 numbers/, 'three are left to read, and two stand in for those that cannot be');
   read(43, 46);
   await goOn();
   assert.equal(asked(), 1, 'all 40 are read, so there is nothing to choose');

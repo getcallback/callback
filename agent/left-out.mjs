@@ -1,4 +1,4 @@
-/** The jobs the first look left out by their title alone, with the reason, in data/job-reads.jsonl. The person can have any of them read, and once what they want has changed, the next look weighs the newer ones again. */
+/** The jobs I left out by their title or by the years they ask for, with the reason, in data/job-reads.jsonl. The person can have any of them read, and once what they want has changed, the next look weighs the newer ones again. */
 import path from 'node:path';
 import { loadTrackerRows } from '../engine/company-history.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';

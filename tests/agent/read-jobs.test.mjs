@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { bestToRead, checkRead, choose, describes, fetchPost, firstPosted, leftFor, leftToRead, noteLook, noteWhatIKnow, oneEach, openPost, oraclePost, placesAbroad, profileNotes, readAgain, readerPrompt, readEach, readPost, saysClosed, toReadAgain, trackedJobs, waitingJobs, worthAnotherTry, sortTitles } from '../../agent/read-jobs.mjs';
+import { bestToRead, checkRead, choose, describes, fetchPost, firstPosted, jobReader, leftFor, leftToRead, noteLook, noteWhatIKnow, oneEach, openPost, oraclePost, placesAbroad, profileNotes, readAgain, readerPrompt, readEach, readPost, saysClosed, tooFarOff, toReadAgain, trackedJobs, waitingJobs, worthAnotherTry, sortTitles } from '../../agent/read-jobs.mjs';
 import { jobId, loadReads, savePost, saveRead } from '../../agent/job-reads.mjs';
 import { writeWhole } from '../../agent/kits.mjs';
 import { fitScore, fitWords, mostAgainst, scoreChange, scoreParts } from '../../agent/score.mjs';
@@ -175,6 +175,36 @@ test('a post that cannot be read gives its place to the next one that was chosen
   };
   assert.deepEqual(await read(jobs.slice(3)), [['a', 'e', 'f'], 6, '6/6'], 'three were to be read, and three are');
   assert.deepEqual(await read([]), [['a'], 3, '3/3'], 'as long as there are some');
+});
+
+test('somebody new to the work has no place taken by a post that asks for years they cannot have', async (t) => {
+  const far = (text, title = 'Software Engineer', years = 0, doctorate = null) => tooFarOff(text, title, { years, doctorate });
+  const said = ['3+ years of experience with React', 'Experience: 5 - 8 yrs', 'You bring 4 to 6 years of hands-on experience.', 'Minimum of 10 years’ experience', 'More than 6 years of experience'];
+  assert.deepEqual(said.map((text) => far(text)), [3, 5, 4, 10, 6]);
+  const read = ['0-3 years of experience', '2+ years of experience', '5+ years of experience in Java, or 1 year of experience in Go', 'We have paid fair wages for 9 years.', '25 years of experience in retail', 'We want somebody who likes to learn.', 'For people with up to 4 years of experience.', 'Not more than 3 years of experience.', '3+ years of experience. Recent graduates are welcome too.'];
+  assert.deepEqual(read.map((text) => far(text)), read.map(() => null), 'in doubt Claude reads it');
+  assert.deepEqual([far(said[0], 'Junior Engineer'), far(said[0], 'Graduate Trainee'), far(said[1], 'Engineer', 2), far(said[1], 'Engineer', 3), far(said[1], 'Engineer', null), far(said[0], 'Engineer', 0, 4)], [null, null, 5, null, null, null], 'a title for beginners, more years than a beginner has, years I do not know, and years of a doctorate');
+
+  const root = mkdtempSync(path.join(tmpdir(), 'far-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  writeWhole(path.join(root, 'config', 'profile.yml'), JSON.stringify({ candidate: { full_name: 'Asha Rao', years_of_experience: 0 } }));
+  for (const name of ['_brief.md', '_profile.md']) writeWhole(path.join(root, 'modes', name), '');
+  const job = { url: 'https://jobs.example.com/1', company: 'Mock Metals', title: 'Software Engineer', place: 'Pune, India', posted: null };
+  job.id = jobId(job.url);
+  let asked = 0;
+  const reader = (more) => jobReader(root, { open: async () => ({ text: `Mock Metals wants a software engineer. ${said[1]}.` }), ask: async () => { asked += 1; throw new Error('not now'); }, find: async () => ({ why: 'Not there' }), askSite: async () => ({ linked: false }), reach: async () => true, ...more });
+  const left = await reader({ mayLeave: () => true })(job);
+  assert.deepEqual([left.state, left.why, asked], ['dropped', 'It asks for 5 years or more, and you have less than one.', 0]);
+  assert.equal(worthAnotherTry(loadReads(root).get(job.id)), false, 'and the next look does not open it again');
+  await reader()(job);
+  assert.equal(asked, 1, 'one they ask me to read is read');
+});
+
+test('more are chosen than are read, and the best of them come first', async () => {
+  const jobs = ['Delhi', 'Pune', 'Delhi', 'Pune', 'Pune'].map((place, i) => ({ url: `https://a.example/${i}`, company: `Mock ${i}`, title: 'SDET', place: `${place}, India`, posted: null }));
+  let asked;
+  const order = (await choose(jobs, { work: 'Testing', years: 5, cities: ['Pune'], place: 'An office in Pune' }, { limit: 3, spare: 1, ask: async ({ prompt, schema }) => { asked = [schema.properties.best.maxItems, prompt.match(/Return up to (\d+)/)[1]]; return { best: [4, 1, 5, 2] }; } })).map(({ company }) => company);
+  assert.deepEqual([order, asked], [['Mock 1', 'Mock 0', 'Mock 2', 'Mock 3'], [4, '4']], 'one near them comes first among those that are read, and takes no place from a better one');
 });
 
 test('one opening is read once, however many cities it is posted in, and only from the list', async () => {

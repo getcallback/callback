@@ -271,7 +271,7 @@ const WORK = {
   /** What is new in the folder where they save emails for me. */
   mail: (_, step) => readSaved(getCallbackRoot(), step),
   gmail: (what, step) => (what === 'drafts' ? saveDrafts : readGmail)(getCallbackRoot(), step),
-  /** A job I left out by its title, read because they asked. From then on it is on the list like any other, as one found now. */
+  /** A job I left out, read because they asked. From then on it is on the list like any other, as one found now. */
   async reread(id, step) {
     const { state, why, at, ...job } = loadReads().get(id) ?? {};
     if (!state) throw final('This job is no longer on the list.');
@@ -551,7 +551,7 @@ const WORK = {
   async read(_, step, _input, { kept }) {
     const pages = Date.now() - Date.parse(kept?.pages?.at) < PAGES_HOLD_MS ? kept.pages : { at: new Date().toISOString() };
     step('Choosing the best new jobs', { pages });
-    const left = A_LOOK - [...loadReads(getCallbackRoot()).values()].filter(({ at, to }) => at >= pages.at && !to).length; // `to`: the same job, read on another page
+    const left = A_LOOK - [...loadReads(getCallbackRoot()).values()].filter(({ at, state }) => at >= pages.at && state !== 'dropped').length; // one I left out took no place
     if (left > 0) await script('agent/read-jobs.mjs', ['--best', String(left), '--parallel', '6'], countIn(/^(\d+)\/(\d+) /gm, (done, all) => `Read ${done} of ${all} new jobs`, step));
   },
 };

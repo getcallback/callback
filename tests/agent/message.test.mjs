@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -264,6 +264,11 @@ test('what they earn now goes to nobody they did not tell it to, also from what 
   const gap = 'Hello,\n\nI earn [what you earn now, or take this sentence out].';
   const [asked, fine] = await write(gap);
   assert.deepEqual([/earns now is private/.test(asked), /Leave that question out/.test(fine)], [false, false], 'they never said whether to tell it');
+  const main = path.join(root, 'data', 'cv-approved.json');
+  const was = existsSync(main) ? readFileSync(main, 'utf8') : null;
+  const gapWith = async (dates) => { writeFileSync(main, JSON.stringify({ candidate: {}, experience: [{ company: 'Lumen', role: 'Engineer', dates, bullets: [] }], education: [] })); return (await writeMessage({ job: { company: 'Sol', title: 'AI Engineer' }, purpose: 'reply', channel: 'Email', received: 'Current CTC?', ask: async () => ({ subject: 'x', body: gap, left_out: [] }) })).body.match(/\[.*\]/)[0]; };
+  assert.deepEqual([await gapWith('Jan 2022 - Present'), await gapWith('Jan 2022 - Nov 2026')], ['[what you earn now, or take this sentence out]', '[what you earned last, or take this sentence out]'], 'without a job there is no pay of now');
+  if (was === null) rmSync(main); else writeFileSync(main, was);
   const notes = path.join(root, 'modes', '_profile.md');
   writeFileSync(notes, `${readFileSync(notes, 'utf8')}\n- **Current pay:** 18 LPA. Private: never tell an employer.\n`);
   const [hushed, wrong] = await write(gap);

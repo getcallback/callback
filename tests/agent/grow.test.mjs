@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { countGaps, covered, findCourses, findMissing, firstCv, githubWork, hardened, importCv, leftOff, nearYears, onPage, placeEntry, planProblem, proposeEntries, proposeFromAnswers, readGaps, skillNamed, stillMissing, thinLines, whatWorked, dropped, withMarks } from '../../agent/grow.mjs';
+import { countGaps, covered, findCourses, findMissing, firstCv, githubWork, hardened, importCv, leftOff, nearYears, onPage, placeEntry, planProblem, proposeEntries, proposeFromAnswers, readGaps, schoolExams, skillNamed, stillMissing, thinLines, whatWorked, dropped, withMarks } from '../../agent/grow.mjs';
 import { withLinks } from '../../web/src/lib/pdf-text.mjs';
 
 const CV = `# CV -- Asha Example
@@ -346,6 +346,14 @@ test('a good mark they told me since stands beside the studies it belongs to, an
   assert.deepEqual([shown('3.6', 'What was your GPA?'), shown('3.0', 'What was your GPA?')], ['GPA 3.6', '']);
   assert.equal(shown('7.6', 'What CGPA did you get?', [{ ...studies[0], description: 'CGPA 7.9' }]), 'CGPA 7.9');
   assert.equal(shown('4', 'How many courses in databases did you take?'), '');
+});
+
+test('the exams of school leave a page only after a degree and years of work, and never when the post asks for them', () => {
+  const names = ['B.E. Computer Engineering', 'HSC (Science)', 'SSC', 'Class XII (Commerce)', 'Class X', '12th', 'SSLC (X)', 'Higher Secondary Certificate', 'B.Ed. in Mathematics'];
+  const studies = names.map((title) => ({ title }));
+  const gone = (years, post = 'You build services in Java.', on = studies) => schoolExams(on, years, post).map(({ title }) => title);
+  assert.deepEqual(gone(6), names.slice(1, -1));
+  assert.deepEqual([gone(2), gone(null), gone(6, '60% and above throughout academics'), gone(6, 'Share your 10th and 12th marks'), gone(6, 'x', studies.slice(1, -1))], [[], [], [], [], []], 'who is new, who did not say, who is asked, and who has no degree keep them');
 });
 
 test('a line in place of one with bold words stands where that one stood, in bold too', () => {

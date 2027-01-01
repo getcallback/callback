@@ -790,6 +790,11 @@ export const withMarks = (education = [], told = '') => education.map((one) => {
   return { ...one, description: [one.description, words].filter(Boolean).join(', ') };
 });
 
+const SCHOOL_EXAM = /^(?:HSC|SSC|SSLC|PUC|ISC|ICSE|CBSE|1[02]th|(?:class|std\.?|standard) (?:XII|X|12|10)|intermediate|matriculation)\b|\b(?:higher|senior) secondary\b/i;
+const ASKS_SCHOOL = /\b(?:HSC|SSC|SSLC|1[02]th|class (?:XII|X|12|10))\b|\bthroughout (?:\w+ )?academic/i;
+/** The exams of school that a new page leaves out: after a degree and three years of work they say nothing more, unless this post asks for them. */
+export const schoolExams = (education = [], years, post) => ((years ?? 0) >= 3 && !ASKS_SCHOOL.test(post) && education.some(({ title }) => !SCHOOL_EXAM.test(title)) ? education.filter(({ title }) => SCHOOL_EXAM.test(title)) : []);
+
 /** The first approved CV. An older cv.md in another layout is copied into ours first, unless the caller has that `copy`. */
 export async function approveFirstCv(root = getCallbackRoot(), copy = null) {
   const cv = copy ?? readFileSync(path.join(root, 'cv.md'), 'utf8');

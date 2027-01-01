@@ -29,7 +29,7 @@ import { findLogos } from './logos.mjs';
 import { whileOnline } from './online.mjs';
 import { readProfile, wherePerson } from './person.mjs';
 import { onePerCompanyFirst } from './prepare-best.mjs';
-import { bestToRead, changedBy, choose, jobReader, nearThem, oneEach, profileNotes, readPost, unreadJobs, waitingJobs, worthAnotherTry } from './read-jobs.mjs';
+import { A_LOOK, bestToRead, changedBy, choose, FEW_YEARS, jobReader, nearThem, oneEach, profileNotes, readPost, unreadJobs, waitingJobs, worthAnotherTry } from './read-jobs.mjs';
 import { KEEP_OUT, refusesSoftware } from '../engine/lib/refused.mjs';
 import { researchCompany } from './research.mjs';
 import { levelOf, trackOf } from './rounds.mjs';
@@ -49,6 +49,8 @@ const CODE_ROOT = path.dirname(HERE);
 /** Few enough to read in a minute. When they hold too few good ones, I read on to the end of what I chose. */
 const READ_FIRST = 16;
 const ENOUGH_GOOD = 3;
+/** So many are chosen for somebody new to the work, and no more of them are read than for others: a third ask for years that nobody new has. */
+const FOR_NEW = 60;
 const READ_AT_ONCE = 8;
 const FRESH_DAYS = 30;
 /** Read once more, by everything they said, before I judge them. */
@@ -207,7 +209,7 @@ async function lookOnce(want, root, step, { script = runIn(lookDir(root), root),
     stage(root, 'choose', { found: found.length });
     step(`Choosing the best of ${found.length} ${found.length === 1 ? 'job' : 'jobs'}`);
     const said = factsOf(loadMeeting(root)); // what they said while I searched counts too
-    const chosen = found.length ? await pick(found, { work: wishesFor(setup.want.tracks, said), wanted: said.told.companies.map(({ words }) => `"${words}"`).join('\n'), avoid: said.rules.join('\n'), ...where, working: setup.want.working, years: facts.years, doctorate: facts.doctorate }) : [];
+    const chosen = found.length ? await pick(found, { work: wishesFor(setup.want.tracks, said), wanted: said.told.companies.map(({ words }) => `"${words}"`).join('\n'), avoid: said.rules.join('\n'), ...where, working: setup.want.working, years: facts.years, doctorate: facts.doctorate }, { limit: (facts.years ?? FEW_YEARS) < FEW_YEARS ? FOR_NEW : A_LOOK }) : [];
     if (moved()) return;
     // The rest stay on the list, for the full search to read, with the copies in other cities: a scan never finds one again that it has seen.
     writeWhole(list, pipelineOf([...chosen, ...waiting.filter((job) => !chosen.includes(job))]));
@@ -223,12 +225,12 @@ async function lookOnce(want, root, step, { script = runIn(lookDir(root), root),
     // Some that I read for the wish before this one can stand further down the list, and the page counts those too.
     stage(root, 'read', { chosen: Math.max(count, left + [...reads.values()].filter(({ state }) => state === 'read').length) });
     step(`Reading ${count} ${count === 1 ? 'post' : 'posts'}`);
-    if (left) await script('agent/read-jobs.mjs', ['--picked', '--parallel', String(READ_AT_ONCE), '--spare', String(spare), '--limit', String(left)]).catch((err) => { throw limitIn(err); });
+    if (left) await script('agent/read-jobs.mjs', ['--picked', ...(facts.years === null ? [] : ['--by-years']), '--parallel', String(READ_AT_ONCE), '--spare', String(spare), '--limit', String(left)]).catch((err) => { throw limitIn(err); });
     return ranked(dir, facts.years).filter(canBeFirst);
   };
   let top = await read(Math.min(READ_FIRST, picked));
   if (moved()) return;
-  if (top.length < ENOUGH_GOOD && picked > READ_FIRST) top = await read(picked);
+  if (top.length < ENOUGH_GOOD && picked > READ_FIRST) top = await read(Math.min(A_LOOK, picked));
 
   stage(root, 'research');
   step('Reading about the employer of the best one');
