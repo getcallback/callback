@@ -8,6 +8,15 @@ const coming = new Set<Promise<void>>();
 /** Resolves once every page asked for so far is on the screen. */
 export const landed = () => Promise.all(coming);
 
+/** Several parts of a page can ask for it in one moment. A second refresh in a row under an address that only the history knows (`?wrote`) makes Next load the whole page anew, and a step to another page is lost with it. */
+let asked = false;
+function once(read: () => void) {
+  if (asked) return;
+  asked = true;
+  queueMicrotask(() => { asked = false; });
+  read();
+}
+
 /** Next's router, which also tells `landed` what it was asked for. */
 export function useRouter() {
   const router = useNextRouter();
@@ -25,6 +34,6 @@ export function useRouter() {
       void page.then(() => coming.delete(page));
       start(move);
     };
-    return { ...router, refresh: () => go(() => router.refresh()), push: (href: string) => go(() => router.push(href)), replace: (href: string) => go(() => router.replace(href)) };
+    return { ...router, refresh: () => go(() => once(() => router.refresh())), push: (href: string) => go(() => router.push(href)), replace: (href: string) => go(() => router.replace(href)) };
   }, [router, start]);
 }

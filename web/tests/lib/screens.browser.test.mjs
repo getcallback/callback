@@ -1409,6 +1409,26 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await page.close();
   });
 
+  await t.test("what a company wrote about the application that is open leads to its answer, also while that page loads what has begun", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    let begun = false;
+    await page.route("**/api/work", async (route) => {
+      if (route.request().method() === "POST") { begun = true; return route.fulfill({ json: {} }); }
+      const json = await (await route.fetch()).json();
+      if (begun) json.work.push({ id: "reply--5", kind: "reply", subject: "5", label: "Kestrel Maps: read what they wrote", status: "running", step: null, addedAt: new Date().toISOString(), startedAt: new Date().toISOString(), error: null });
+      return route.fulfill({ json });
+    });
+    await page.goto(new URL("/applications/5", url).href, { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: "Paste what a company wrote" }).click();
+    await page.getByRole("textbox", { name: /^What they wrote/ }).fill("Hi,\n\nWe would like to invite you to an interview on Tuesday 5 January at 3 pm.\n\nBest regards,\nAnita\nKestrel Maps");
+    await page.getByRole("button", { name: "Tell me what it means" }).click();
+    await page.getByText("I am reading what they wrote.").waitFor();
+    await page.waitForTimeout(1_500);
+    assert.match(page.url(), /\/applications\/5#next$/);
+    assert.equal(await page.getByRole("button", { name: "Tell me what it means" }).isVisible(), false, "the box is closed, and the answer comes in its place");
+    await page.close();
+  });
+
   await t.test("one press of the key for undo takes back what was typed at once, and not one letter", async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await page.goto(new URL("/applications/call", url).href, { waitUntil: "networkidle" });
