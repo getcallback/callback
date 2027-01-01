@@ -14,10 +14,11 @@ const { makeDemo } = await import('../../agent/demo.mjs');
 await makeDemo(root, { pdfs: false });
 const { addWork, listWork, runQueue, watchWork, WITHOUT } = await import('../../agent/work.mjs');
 const { can, doWork } = await import('../../agent/tasks.mjs');
-const { loadApplications } = await import('../../agent/applications.mjs');
-const { loadJobs } = await import('../../agent/jobs.mjs');
+const { applicationsNow, loadApplications } = await import('../../agent/applications.mjs');
+const { loadJobs, viewOf } = await import('../../agent/jobs.mjs');
 const { allKits, loadKit, saveKit, writeWhole } = await import('../../agent/kits.mjs');
-const { answerQuestion, loadAsked } = await import('../../agent/questions.mjs');
+const { answerQuestion, loadAsked, openQuestions } = await import('../../agent/questions.mjs');
+const { todayNow } = await import('../../agent/today.mjs');
 const { keepAlert } = await import('../../agent/alert.mjs');
 const { askInTalk } = await import('../../agent/talk.mjs');
 const { startPlan } = await import('../../agent/interview.mjs');
@@ -270,4 +271,27 @@ test('for a post that names no employer I look nobody up, and what I ask Claude 
     else assert.ok(told.length && told.every(({ prompt }) => prompt.includes('an employer that the post does not name')), `${kind}: ${told.map(({ prompt }) => prompt.slice(0, 300))}`);
   }
   assert.deepEqual(web, ['pay'], 'what such a job pays can be found without a name');
+});
+
+test('a job that Today put first and that my study then lowered is said, with the reason, and its question waits for no other', async (t) => {
+  quick(t);
+  const claude = standIn(t);
+  const all = () => loadJobs(root, { years: 5 }).map((job) => ({ ...job, view: viewOf(job) }));
+  const study = async (company) => {
+    claude.now('answers', [
+      { what_they_do: [{ fact: 'A made-up company.', source: 'https://example.com', figures: [] }], legal_name: [], stage: [], india: [], ai_work: [], pay: [], interviews: [], good_signs: [], warnings: [], role_seen_elsewhere: [] },
+      { ...quill.evaluation, needs: [], dealbreakers: [], where: { quote: null, permission_quote: null, countries: [], permission: null }, fit: { work: 4, skills: 2, level: 2, place: 4, company: 3 }, fit_why: { work: 'w', skills: 'Your CV shows no Rust.', level: 'l', place: 'p', company: 'c' }, decision: 'Consider', verdict: 'It asks for a lot of Rust.', ask_you: `Have you written Rust for ${company}?`, pay: { stated: null, market: 'None.', found: null, more: null }, closes_on: null, try_first: null },
+    ]);
+    addWork({ kind: 'prepare', subject: idOf(company), label: `${company}: application`, input: { auto: true } }, root);
+    await runQueue(doWork, root, { idleMs: 1 });
+    const { result } = listWork(root).find((item) => item.kind === 'prepare' && item.subject === idOf(company));
+    return [result, openQuestions({ applications: await applicationsNow(), jobs: all() }, root).find((q) => q.kind === 'study' && q.company === company)?.now];
+  };
+  const { next } = todayNow({ applications: [], jobs: all().filter(({ company }) => company === 'Mosslight') }, root, { visit: true });
+  assert.equal(next.title, 'Mosslight looks right for you.');
+  const [shown, asks] = await study('Mosslight');
+  assert.match(shown.why ?? 'nothing said', /^Your CV shows no Rust\. I gave this 4\.0 when I had read only the post, and I give it [23]\.\d after I studied it\.$/);
+  assert.deepEqual([shown.stopped, asks], [true, true]);
+  const [other, later] = await study('Hollis Voice');
+  assert.deepEqual([other.stopped, other.why, later], [true, undefined, false], 'one they have not seen on Today is no news');
 });

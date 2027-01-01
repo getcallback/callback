@@ -85,7 +85,7 @@ export default async function TodayPage() {
   const { days, later } = byDay<Row & { kind: string }>([
     ...waiting.map((item) => ({ key: item.kind + item.href, kind: item.kind, title: item.company, href: item.href, button: item.button, ...(ABOUT_NO_COMPANY[item.kind] ? { sign: ABOUT_NO_COMPANY[item.kind] } : { tile: item.company }), about: item.about, day: item.day,
       closing: item.closing && item.day ? "Last day to apply" : item.closing })),
-    ...(signed || pause ? [] : newsIn(works)).map(({ key, say, href, label }) => ({ key, kind: "news", title: say, href, button: label, sign: "done" as const, day: "now" })),
+    ...(signed || pause ? [] : newsIn(works)).map(({ key, say, why, href, label }) => ({ key, kind: "news", title: say, about: why, href, button: label, sign: "done" as const, day: "now" })),
     ...(broke.length > STOPPED_AT_MOST ? [{ key: "stopped", kind: "stopped", title: `${broke.length} things stopped`, href: "/activity", button: "See why", sign: "stopped" as const, day: "now" }]
       : broke.map((item) => ({ key: item.id, kind: "stopped", title: nameOf(item), about: "This stopped", href: "/activity", button: "See why", sign: "stopped" as const, day: "now" }))),
   ], today, step.day === today || step.day === "now");

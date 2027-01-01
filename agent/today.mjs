@@ -391,6 +391,8 @@ export function visited(root = getCallbackRoot(), { day = localToday(), onToday 
 
 /** The day each job was first in the list on this page. */
 const shownSince = (root) => readJson(path.join(root, 'data', VISIT))?.jobs ?? {};
+/** Did they read on Today that this job is a good one? */
+export const wasOnToday = ({ ids }, root = getCallbackRoot()) => ids.some((id) => shownSince(root)[id]);
 const hadTheirWeek = (root, day) => new Set(Object.entries(shownSince(root)).filter(([, from]) => daysFrom(from, day) >= JOB_STANDS).map(([id]) => id));
 function keepShown(root, day, list, jobs) {
   const since = shownSince(root);
@@ -569,7 +571,8 @@ export function todayNow({ applications, jobs, schedule = null }, root = getCall
   const pause = signed ? null : pauseNow(root, day);
   const screen = screenNow({ applications, jobs, looks, daily: schedule?.can ?? true, now, stood: hadTheirWeek(root, day), friend: signed || pause ? null : friendNow(root, day, { visit }) }, root);
   const { from: since, to: back, until } = lastAway(readJson(path.join(root, 'data', VISIT)), day) ?? {};
-  if (visit) keepShown(root, day, screen.list, jobs);
+  const onTop = jobs.find(({ id }) => screen.next.href === `/jobs?job=${id}`);
+  if (visit) keepShown(root, day, [...screen.list, ...(onTop ? [{ job: onTop }] : [])], jobs);
   const aside = visit && !pause ? putAsideSince(root, day, applications) : null;
   const permit = permitDay(readProfile(root).location, { today: day, company: signed?.company });
   const pace = permitPace(permit?.offer, { today: day, good: onePerCompany(jobs.filter((job) => job.view === 'best' && job.visa)).length, sent: applications.filter((a) => /^(applied|interview|offer)$/.test(a.stage) && a.applied > plus(day, -7)).length });

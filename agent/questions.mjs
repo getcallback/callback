@@ -56,7 +56,7 @@ import { strangers, uncheckedWanted, wantedCompanies } from './wanted.mjs';
 import { lookingFor, missedTitle, newNames, newSkips, skippedOver } from './wishes.mjs';
 import { everythingTold, knownOf, theirWords } from './told.mjs';
 import { addFact, changeLine, changeTitles, changeYou, digest, dropLine, endJob, keepNotice, NOT_SENT, NOTICE, noticeSaid, onCvs, onForms, ontoCv, printAgain, reword, setClient, setDates, setLinkedIn, setProfile, setRules, YOU_FILES } from './their-files.mjs';
-import { addWork } from './work.mjs';
+import { addWork, listWork } from './work.mjs';
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const MONTH = '(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)(?:uary|ruary|ch|il|e|y|ust|t|tember|ober|ember)?\\b';
@@ -386,7 +386,11 @@ const KINDS = {
   /** What decides whether a job is worth their time, for one I wrote up and for one I would skip as it stands. It is asked on the page of that job too. */
   study: {
     weight: 72,
-    from: ({ applications, closes, root }) => applications.filter((a) => !a.after).flatMap((a) => studyAsks(a, root).map((q) => ({ ...q, now: a.stage === 'ready', by: closes(a) }))),
+    // One that Today had called a good job, and that my study lowered, is news today. So is what could raise it again.
+    from({ applications, closes, root }) {
+      const lowered = new Set(listWork(root).filter(({ kind, result }) => kind === 'prepare' && result?.why).map(({ subject }) => subject));
+      return applications.filter((a) => !a.after).flatMap((a) => studyAsks(a, root).map((q) => ({ ...q, now: a.stage === 'ready' || lowered.has(a.job_id), by: closes(a) })));
+    },
     async keep({ ask, job, company }, { value }, root) {
       const line = `- ${inTheirWords([{ ask, words: value, on: localToday() }])}`;
       addFact(root, line);
