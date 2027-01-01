@@ -157,7 +157,7 @@ const plain = (source) => source.replace(/^export\s*\{[^}]*\}/gm, '').replace(/^
  *   `skipped`: I had to stop before it. `mixed`: not right, and only because the same things come in another order.
  * `spareMs`: how long a page stays open for the next run, for someone who tries, changes a line and tries again.
  */
-export async function runCases({ language, code, solution = null, any_order = false, cases }, { eachMs = 5_000, allMs = 120_000, spareMs = 0 } = {}) {
+export async function runCases({ language, code, solution = null, any_order = false, cases }, { bootMs = BOOT_MS, eachMs = 5_000, allMs = 120_000, spareMs = 0 } = {}) {
   const python = !/Script$/.test(language);
   const opened = takePage(python);
   opened.catch(() => {}); // said below, where it is waited for
@@ -179,7 +179,7 @@ export async function runCases({ language, code, solution = null, any_order = fa
       return TOO_MUCH;
     })();
     const late = new Promise((resolve) => { setTimeout(resolve, allMs, 'All the tests together took too long.').unref(); });
-    const error = await Promise.race([page.evaluate(runInPage, { job, bootMs: BOOT_MS, eachMs }).catch(() => crashed), crashed, quiet, late]);
+    const error = await Promise.race([page.evaluate(runInPage, { job, bootMs, eachMs }).catch(() => crashed), crashed, quiet, late]);
     if (error) results[results.length] = { ok: false, error }; // the one it was on
     const all = cases.map((_, i) => results[i] ?? { ok: false, skipped: true });
     for (const [i, { error, broken = error }] of all.entries()) if (/^RangeError: Maximum call stack/.test(broken)) all[i] = await inPage(context, job, i, 2 * eachMs) ?? all[i];
