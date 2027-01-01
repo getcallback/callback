@@ -501,8 +501,13 @@ export function unprovenVerbs({ line = '', sourceLine = '', added = [] }, own) {
   if (!from || (!next && !tookPart && taken) || saysMore(partOf ? line.split(/[,;]\s/)[0] : line, from)) return added;
   // "62% to 90% exact match" may be a range. Another line of theirs about the same work, their approved CV included, can say that it went from one to the other.
   const way = direction(plain(line), from) ?? own.filter((other) => !NOT_ALONE.test(withoutUsers(plain(other))) && sharedWords(line, other, added) >= 2).map((other) => direction(plain(line), plain(other))).find(Boolean);
-  const duty = from.match(/^[-*\s]*(?:responsible for|in charge of|handled) ([^.;:]+)/)?.[1] ?? '';
-  const named = (verb) => [...duty.matchAll(/(\p{L}{5,}(?:ment|tion|sion|ance|ing))(?= of\b| and\b|,)/gu)].some(([, word]) => word.slice(0, 5) === verb.slice(0, 5));
+  // "Responsible for development of the booking app" says that they developed it, and so does "Development of the booking app" at the start of a line. "Support in the development of" it does not.
+  const duty = from.match(/^[-*\s]*(?:(?:was )?(?:responsible for|in charge of)|handled) ([^.;:]+)/)?.[1] ?? from.match(/^[-*\s]*((?:(?!(?:in|on|for|with|to|of|from|by|at)\b)[\p{L}/-]+(?:,? and |, | & | ))*?(?:\p{L}{3,}(?:ment|tion|sion|ance|ing)|design) of\b[^.;:]*)/u)?.[1] ?? '';
+  // What was developed has to be in the new line, because tests for the booking app are not the app, and so has the kind: backend development of the shop is not the shop.
+  const named = (verb) => [...duty.matchAll(/(?:^((?:(?!(?:in|on|for|with|to|of|from|by|at|and|or)\b|\p{L}+ing\b)[\p{L}/-]+ |end to end )*)|(?:,? and |, | & )(?:the )?)(?=((?:\p{L}{5,}(?:ment|tion|sion|ance|ing)|design)(?: of\b| and\b| &|,).*))/gu)].some(([, kind = '', rest]) => {
+    const what = rest.match(/ of (.+?)(?= (?:in|on|for|that|which|with|using|to|of|and|from|by)\b|[.,;:(]|$)/u)?.[1].trim().split(' ').at(-1) ?? '';
+    return rest.slice(0, 5) === verb.slice(0, 5) && plain(line).includes(what.replace(/s$/, '')) && (Boolean(way) || kind.split(' ').every((word) => /^(?:|the|end|to|new|full|complete|entire|whole|overall)$/.test(word) || plain(line).includes(word)));
+  });
   // "From weekly releases to daily ones" has no numbers. In their own words it did move, and which way is not for me to say.
   const moved = plain(line).match(/\bfrom [^,;:]{3,80}? to [^\s,;:(]+(?: [^\s,;:(]+)?/)?.[0];
   // "The exercise done with the SRE team", or held with them, is their "exercise with the SRE team".

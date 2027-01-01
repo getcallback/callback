@@ -52,6 +52,9 @@ const UNDATED = new Set(['successfactors']);
 
 const countries = new Intl.DisplayNames(['en'], { type: 'region' });
 
+/** Personio's rows can name a company by the address of its board: "bonify.jobs.personio.com". @param {string | null} name */
+export const companyName = (name) => name?.trim().replace(/\.jobs\.personio\.(?:de|com)$/i, '');
+
 /** "Koramangala" with the country code IN reads "Koramangala, India", which the place filter can judge. @param {string} place @param {string | null} code */
 function placeOf(place, code) {
   const country = /^[A-Z]{2}$/.test(code ?? '') ? countries.of(/** @type {string} */ (code)) : '';
@@ -127,7 +130,7 @@ export default {
         const [name, place] = await Promise.all([group.columns(['title', 'company']), group.columns(['location', 'country_iso'])]);
         /** @param {number} i @param {boolean} remote */
         const jobAt = (i, remote) => ({
-          title: name.title[i]?.trim(), company: name.company[i]?.trim(), ...(times[i] !== null && { postedAt: times[i] }),
+          title: name.title[i]?.trim(), company: companyName(name.company[i]), ...(times[i] !== null && { postedAt: times[i] }),
           location: placeOf(place.location[i]?.trim() ?? '', place.country_iso[i]) || (remote ? 'Remote' : ''),
           ...(remote ? { workplaceType: /** @type {const} */ ('remote') } : {}),
         });

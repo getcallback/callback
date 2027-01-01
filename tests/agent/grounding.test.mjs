@@ -61,6 +61,10 @@ test('what is not in the sources is named, so the model can fix it', () => {
   assert.match(inventedNumber({ x: '7 people' }, 'since 2017, 0.7'), /number 7/);
   assert.equal(inventedNumber({ x: '1,200,000 users' }, '1.2 million users'), null);
   assert.match(inventedNumber({ x: '500,000 users' }, 'a team of 5'), /number 500,000/);
+  // A letter in German writes 210.000. An English source keeps its point.
+  assert.equal(inventedNumber({ x: '210.000 Nutzer, 4,1 s und 1.200 Testfälle' }, '210,000 users, 4.1 s, 1,200 test cases'), null);
+  assert.match(inventedNumber({ x: '310.000 Nutzer' }, '210,000 users'), /number 310\.000/);
+  assert.match(inventedNumber({ x: '1250 s' }, 'p99 of 1.250 s'), /number 1250/);
   assert.match(unknownSource([{ fact: 'a', source: 'https://a.example/x' }], ['https://a.example']), /not one of the addresses/);
   assert.equal(unknownSource([{ fact: 'a', source: 'https://a.example' }], ['https://a.example']), null);
   assert.match(inventedQuote(['we love Rust'], 'We use Go'), /not in the post/);

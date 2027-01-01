@@ -25,6 +25,8 @@ export const plainDigits = (text) => String(text).replace(/(?!\d)\p{Nd}/gu, (dig
 export const NUMBER = String.raw`(?<![\d.,])\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?![\d.,]*\d)|\d[\d,.]*\d|\d`;
 export const numbers = (text) => String(text).match(new RegExp(NUMBER, 'g')) ?? [];
 export const plainNumber = (n) => (/\d\.\d{3}[.,]\d/.test(n) ? n.replaceAll('.', '').replace(',', '.') : n).replace(/^(\d+),(\d{1,2})$/, '$1.$2').replace(/[,\s]/g, '').replace(/^0+(?=\d)/, '');
+/** A letter in German says "210.000 Nutzer" of 210,000 users. The source keeps its point: "1.250 s" is no 1250. */
+const bothWays = (n) => (/^\d{1,3}(?:\.\d{3})+$/.test(n) ? [n, n.replaceAll('.', '')] : [n]);
 /** "12k tickets" is 12,000 of them, whichever way it is written. */
 const thousands = (text) => String(text).replace(/(?<![\p{L}\d.,])(\d+(?:\.\d+)?)\s?k\b/giu, (_, n) => String(Math.round(Number(n) * 1000)));
 /** The numbers and letters of a permit are its name: "H-1B" is no 1 billion. */
@@ -47,7 +49,7 @@ function unbacked(words, numbered, amounts) {
   const sums = moneyIn(text).filter((one) => !one.bare);
   const wrong = sums.filter((one) => one.unit && !backed(one, amounts));
   const rest = sums.reduceRight((left, one) => (wrong.includes(one) || backed(one, amounts) ? left.slice(0, one.at) + left.slice(one.at).replace(one.said, ' ') : left), text);
-  return [...wrong.map(({ said }) => said), ...claimed(rest).filter(({ n, also }) => !numbered.has(plainNumber(n)) && !numbered.has(plainNumber(also))).map(({ n }) => n)];
+  return [...wrong.map(({ said }) => said), ...claimed(rest).filter(({ n, also }) => ![...bothWays(n), also].some((one) => numbered.has(plainNumber(one)))).map(({ n }) => n)];
 }
 
 /** A text without the days that were given, however it writes them: "3 October 2025" backs no other 3. */
