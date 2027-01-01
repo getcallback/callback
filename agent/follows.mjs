@@ -14,7 +14,7 @@ import { applicationsNow } from './applications.mjs';
 import { isCopyDue, weeklyCopy } from './backup.mjs';
 import { draftsWait, gmailWaits } from './gmail.mjs';
 import { listSessions, planAhead, resumeSession } from './interview.mjs';
-import { asOneStep, readJson, readText, seeKit, writeWhole } from './kits.mjs';
+import { asOneStep, comesClose, readJson, readText, seeKit, writeWhole } from './kits.mjs';
 import { isMissed, schedule, startMissed } from './morning.mjs';
 import { filedAs } from './outcome.mjs';
 import { prepareBest, roomToPrepare } from './prepare-best.mjs';
@@ -31,6 +31,8 @@ const MINUTE_MS = 60_000;
 /** They can still be telling me more. */
 const QUIET_MS = 10 * MINUTE_MS;
 const LIVE = /^(queued|running|waiting)$/;
+/** A post from before that is often closed. */
+const CLOSE_DAYS = 14;
 const SEARCHES = /^(morning|look|find|read|first|again|shortlist)$/;
 
 /**
@@ -95,6 +97,14 @@ const RULES = [
       if (!sent.length || !roomToPrepare(applications, root) || !schedule(root).installed) return [];
       // Counted again for each, because the one before it may have taken the last place. Without a place it stays owed.
       return sent.map(({ row }) => ({ about: row, why: 'sent', run: () => Boolean(roomToPrepare(applications, root)) && prepareBest({ limit: 1, root, start: () => {} }) }));
+    },
+  },
+  { // They have nothing to send and nothing is out, so the closest I studied lately is better than nothing. The first look does the same.
+    name: 'closest', searching: true,
+    owed({ applications, root, today }) {
+      if (applications.some(({ stage }) => /^(ready|applied|interview|offer)$/.test(stage)) || listWork(root).some(({ kind, status }) => LIVE.test(status) && (kind === 'prepare' || SEARCHES.test(kind))) || !roomToPrepare(applications, root)) return [];
+      const near = applications.filter(({ n, stage, doubt, date, job_id: id }) => stage === 'looked' && !doubt && id && date >= plus(today, -CLOSE_DAYS) && seeKit(n, root)?.evaluation && comesClose(seeKit(n, root)));
+      return near.sort((a, b) => b.score - a.score).slice(0, 1).map(({ row, company, job_id: id }) => ({ about: row, why: 'nothing else to send', work: { kind: 'prepare', subject: id, label: `${company}: application`, input: { closest: true } } }));
     },
   },
   { // The emails they saved in their folder.

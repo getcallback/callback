@@ -333,6 +333,8 @@ const GROUPS = [
   { id: "closed", title: "Closed", rests: "closed" },
 ];
 
+/** Written although it only comes close. One above the line has a question of its own. @param {Application} entry */
+const isClose = ({ near, score }) => Boolean(near) && score !== null && score < WORTH_APPLYING;
 /** @param {Application} entry */
 function groupOf(entry) {
   const { stage, score, doubt, found, late, after, wrote, yours } = entry;
@@ -341,6 +343,7 @@ function groupOf(entry) {
   if (wrote || inPlay(entry)) return yours ? "yours" : "theirs";
   if (entry.no_answer) return "silent";
   if (after) return "behind";
+  if (isClose(entry)) return "ready";
   if (stage === "looked" && ((doubt && !found && !late) || (score !== null && score < WORTH_APPLYING))) return "weak";
   if (doubt && !found && (entry.skip || (score !== null && score < WORTH_APPLYING))) return "weak";
   return doubt ? "doubt" : stage;
@@ -407,6 +410,7 @@ export function rowOf(entry, today, work = null) {
   if (stage === "looked" && work) return work === "failed" ? { ...say("I stopped halfway"), act: "Try again" } : say(work === "waiting" ? "It waits for Claude" : "I am getting it ready");
   if (entry.untrue === "stopped") return { ...say(null), act: next };
   if (stage === "looked") return say(found ?? next);
+  if (isClose(entry)) return say("It comes close");
   if (doubt) return say(found ?? (groupOf(entry) === "weak" ? null : question));
   return say(yours ? unanswered ? `${plural(unanswered, "question")} for you` : null : next);
 }

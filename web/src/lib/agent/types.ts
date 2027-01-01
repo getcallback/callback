@@ -168,6 +168,8 @@ export type Application = {
   check: boolean;
   /** It scores well and I see a real chance of a no: what I think of it, in a sentence or two. */
   maybe?: string | null;
+  /** Written although it only comes close. */
+  near?: boolean;
   /** A line on its CV is not true: I am writing it again, or I could not. */
   untrue: "writing" | "stopped" | null;
   /** What the study found against the employer or the opening. */

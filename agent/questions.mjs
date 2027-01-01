@@ -18,7 +18,7 @@ import { inTheirWords, isDay, longDate, NO_REASON_YET, RIGHTS, tidyLink } from '
 import { newestFirst } from '../engine/cv-experience-order.mjs';
 import { extractSkills } from '../engine/skill-extract.mjs';
 import { knownSkillsText } from '../engine/upskill.mjs';
-import { FIRST, loadApplications, openOffers, writesFirst } from './applications.mjs';
+import { closestOf, FIRST, loadApplications, openOffers, writesFirst } from './applications.mjs';
 import { searchSettings } from './boards.mjs';
 import { leaveNote, shortName, waitingFriends } from './circle.mjs';
 import { allResearch, avoidCompany, companyNamed, loadCompanies, loadNameBook, stopAvoiding } from './companies.mjs';
@@ -469,7 +469,7 @@ const KINDS = {
   /** I prepared or studied it, and something speaks against it. Theirs to weigh. */
   doubt: {
     weight: 70,
-    from: ({ applications, closes, root }) => applications.filter((a) => (a.scam ? !a.wrote : a.doubt && !a.late && !a.after && (a.stage === 'ready' || (a.stage === 'looked' && a.found && a.score >= WORTH_APPLYING)))).flatMap((a) => {
+    from: ({ applications, closes, root }) => applications.filter((a) => (a.scam ? !a.wrote : a.doubt && a !== closestOf(applications) && !a.late && !a.after && (a.stage === 'ready' || (a.stage === 'looked' && a.found && a.score >= WORTH_APPLYING)))).flatMap((a) => {
       const kit = seeKit(a.n, root) ?? {};
       const { evaluation } = kit;
       if (a.scam) return [{
@@ -484,7 +484,7 @@ const KINDS = {
       if (open && !(ready && a.closing)) return [];
       return [{
         id: `doubt:${a.n}`, now: ready, by: closes(a), company: a.company, href: `/applications/${a.n}`, link: 'Read what I found',
-        what: `Do you still want ${a.title} at ${a.company}?`, why: a.found ?? (open ? `${a.closing}, and one thing is still open: ${a.question ?? evaluation?.verdict ?? 'its page says what.'}` : `I would skip this one. ${evaluation?.verdict?.replace(/^Skip (?:it|this(?: one)?)\.\s*/, '') ?? ''}`.trim()),
+        what: `Do you still want ${a.title} at ${a.company}?`, why: a.found ?? (open ? `${a.closing}, and one thing is still open: ${a.question ?? evaluation?.verdict ?? 'its page says what.'}` : a.near ? `It comes close, and it is no clear yes. ${evaluation.verdict}` : `I would skip this one. ${evaluation?.verdict?.replace(/^Skip (?:it|this(?: one)?)\.\s*/, '') ?? ''}`.trim()),
         choices: [{ value: 'skip', say: 'Not for me', best: !open }, { value: 'send', say: ready ? 'Keep it, I will send it' : 'Get it ready', best: open }], otherwise: 'It stays unsent, and I close it when the job closes.',
         done: { send: ready ? 'It is with the ones ready to send.' : 'I am getting it ready now.', skip: 'It is with the closed ones now.' }, to: { n: a.n, job: a.job_id, company: a.company, ready },
       }];
