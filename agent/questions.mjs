@@ -22,6 +22,7 @@ import { closestOf, FIRST, loadApplications, openOffers, writesFirst } from './a
 import { searchSettings } from './boards.mjs';
 import { leaveNote, shortName, waitingFriends } from './circle.mjs';
 import { allResearch, avoidCompany, companyNamed, loadCompanies, loadNameBook, stopAvoiding } from './companies.mjs';
+import { STUDIED } from './claims.mjs';
 import { clock } from '../web/src/lib/applications.mjs';
 import { lastDay } from '../web/src/lib/interviews/words.mjs';
 import { NEW_LEADER, newThere, whenWords } from '../web/src/lib/new-there.mjs';
@@ -200,6 +201,16 @@ function forItsCv({ needs = [], keywords = [] } = {}, ask, words) {
   const asked = extractSkills([...needs.map(({ need }) => need), ...keywords].join('\n'));
   return !/^\W*(?:no|not|never|none)\b/i.test(words) && [...extractSkills(`${ask}\n${words}`)].some((skill) => asked.has(skill));
 }
+/** A clear yes that a degree is finished, so "final year" in their history is out of date. Anything that is still to come, in my question or in their words, is no yes. */
+export const degreeDone = (ask, words) => STUDIED.test(ask) && /\b(?:finished|completed|graduated|passed|cleared|awarded)\b/i.test(`${ask}\n${words}`) && /^\W*(?:yes|yeah|yep|ya|done|finished|completed|graduated|i(?:['’]ve| have)? (?:finished|completed|graduated|passed))\b/i.test(words)
+  && !/\b(?:will|shall|expect\w*|still|left|except|but|until|next|await\w*|waiting|(?<!\bno )pending)\b/i.test(`${ask}\n${words}`);
+const STILL_THERE = '(?:final|last)[- ]year(?: student)?|expected|anticipated|pursuing|ongoing';
+const UNTIL_NOW = new RegExp(`\\s*\\((?:${STILL_THERE})\\)|(?:,\\s*|(?<=\\d)\\s+|(?<=\\|)\\s*)(?:${STILL_THERE})(?=\\s*(?:[),.|*]|$))|\\b(?:expected|anticipated):?\\s+(?=(?:\\p{L}+\\.?\\s+)?\\d{4})`, 'giu');
+/** The one degree in their history that is still going on there, without those words. Null when there is none, or more than one. */
+export function degreeEnded(cv) {
+  const going = cv.split('\n').map((from) => ({ from, to: STUDIED.test(from) ? from.replace(UNTIL_NOW, '') : from })).filter(({ from, to }) => from !== to);
+  return going.length === 1 ? going[0] : null;
+}
 const KEEP_OUT = 'Claims To Keep Out';
 
 const WHY = 'Your Exit Narrative';
@@ -369,15 +380,18 @@ const KINDS = {
   study: {
     weight: 72,
     from: ({ applications, closes, root }) => applications.filter((a) => !a.after).flatMap((a) => studyAsks(a, root).map((q) => ({ ...q, now: a.stage === 'ready', by: closes(a) }))),
-    keep({ ask, job, company }, { value }, root) {
+    async keep({ ask, job, company }, { value }, root) {
       const line = `- ${inTheirWords([{ ask, words: value, on: localToday() }])}`;
       addFact(root, line);
       const { n } = loadApplications(root).find((a) => a.job_id === job) ?? {};
+      const ended = degreeDone(ask, value) ? degreeEnded(readText(path.join(root, 'cv.md'))) : null;
+      if (ended) await changeLine(root, ended.from, ended.to);
       if (n && forItsCv(loadKit(n, root)?.evaluation, ask, value)) ontoCv(root, n, (told) => [...told, { about: ask, words: value, fact: line }], false);
       addWork({ kind: 'evaluate', subject: job, label: `${company}: what I think of it` }, root);
-      return { line };
+      return { line, ended };
     },
-    back({ job, company }, { line }, root) {
+    async back({ job, company }, { line, ended }, root) {
+      if (ended) await changeLine(root, ended.to, ended.from);
       writeWhole(digest(root), dropLine(readText(digest(root)), line));
       const { n } = loadApplications(root).find((a) => a.job_id === job) ?? {};
       if (n) ontoCv(root, n, (told) => withoutFact(told, line));

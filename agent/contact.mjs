@@ -100,13 +100,16 @@ function outdated(root, only = null) {
 /** The letter, and the one from before a rewrite, which they can bring back. */
 const lettersWith = (line) => ({ letter, letter_permit: was, letter_before: before }) => ({ ...(letter && { letter: letterWithPermit(letter, line, was) }), letter_permit: line, ...(before?.letter && { letter_before: { ...before, letter: letterWithPermit(before.letter, line, was) } }) });
 
+/** The applications whose CV Claude writes at this moment. That page is printed again when it is through, or two would change it at once. */
+export const writing = new Set();
+
 export const countOutdated = (root = getCallbackRoot()) => outdated(root).length;
 
 /** Print them again with the details as they are now. Changes made while this runs are picked up too. One that cannot be printed again is marked, so the old page goes on no form. */
 export async function refreshCvs(step, root = getCallbackRoot(), only = null) {
   const failed = new Map();
   let done = 0;
-  for (let next; (next = outdated(root, only).filter(({ files, letter }) => letter || !failed.has(files.json))).length;) {
+  for (let next; (next = outdated(root, only).filter(({ n, files, letter }) => (only || !writing.has(n)) && (letter || !failed.has(files.json)))).length;) {
     const [{ n, files, was: before, cv, name, most, letter, untrue }] = next;
     step(`Putting your new details on your CVs, ${next.length} to go`);
     // First, and whether or not the page still fits: what the letter says of it is no longer true.

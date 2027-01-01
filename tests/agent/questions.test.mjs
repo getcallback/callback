@@ -16,7 +16,7 @@ const { loadYaml } = await import('../../engine/lib/yaml-document.mjs');
 const { buildTitleFilter } = await import('../../engine/title-keywords.mjs');
 const { idOf, keepAsk } = await import('../../agent/network.mjs');
 const { history, houseRules, profileSections, readProfile } = await import('../../agent/person.mjs');
-const { answerQuestion, applicationQuestion, choose, dayNamed, keepMeeting, linesToAsk, openQuestions, putRight, questionsNow, studyQuestion, takeBack, told, toldOnForm } = await import('../../agent/questions.mjs');
+const { answerQuestion, applicationQuestion, choose, dayNamed, degreeDone, degreeEnded, keepMeeting, linesToAsk, openQuestions, putRight, questionsNow, studyQuestion, takeBack, told, toldOnForm } = await import('../../agent/questions.mjs');
 const { followByHand, formsFollow } = await import('../../agent/their-files.mjs');
 const { unsaid } = await import('../../agent/unsaid.mjs');
 const { bringBack, setStatus } = await import('../../agent/status.mjs');
@@ -219,6 +219,19 @@ test('every kind of question can be answered and taken back, and changes the rea
     const { applications, jobs } = await now();
     const skipped = applications.map((a) => (a.n === ready.n ? { ...a, stage: 'looked', score: 3.3, doubt: true } : a));
     assert.equal(openQuestions({ applications: skipped, jobs }, root).find((q) => q.kind === 'study')?.what, what, 'one I would skip is asked about too, because the answer can save it');
+    const degree = 'Have you finished your B.Tech with no pending backlogs?';
+    saveKit(ready.n, { evaluation: { ...evaluation, ask_you: degree } }, root);
+    const { id: last } = await show('study:have-you-finished');
+    const before = file('cv.md');
+    writeFileSync(path.join(root, 'cv.md'), `${before.trimEnd()}\n\n## Further studies\n\n- B.Tech in Design, Harbour College (2022 - 2026, final year), CGPA 7.1\n`);
+    await answerQuestion(last, { value: '', words: 'Yes, in June' }, root);
+    assert.match(file('cv.md'), /Harbour College \(2022 - 2026\), CGPA 7\.1/, 'their history says it too, so every later CV does');
+    await takeBack(last, root);
+    assert.match(file('cv.md'), /2022 - 2026, final year\)/);
+    writeFileSync(path.join(root, 'cv.md'), before);
+    assert.deepEqual(['**B.Sc. Physics**, State University (Expected May 2026)', '- B.E. in IT (pursuing), 2022 - 2026', '| B.Tech | 2022 - 2026 | Final year |', '- Won the college quiz in my final year', '- Final year project at college: a CNN model'].map((line) => degreeEnded(line)?.to ?? null),
+      ['**B.Sc. Physics**, State University (May 2026)', '- B.E. in IT, 2022 - 2026', '| B.Tech | 2022 - 2026 | |', null, null]);
+    assert.deepEqual([[degree, 'yes'], [degree, 'Finished in June 2026'], ['Will you have finished your degree by June?', 'Yes'], [degree, 'Yes, I will in May'], [degree, 'yes but one backlog is left'], [degree, 'One semester to go'], ['Have you finished the React course?', 'Yes']].map((said) => degreeDone(...said)), [true, true, false, false, false, false, false]);
     saveKit(ready.n, { evaluation }, root);
   });
 
