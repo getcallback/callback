@@ -25,12 +25,12 @@ import { run, slug, today } from './evaluate.mjs';
 import { asChange, changesIn, sameChange, MOVES, scaleOf, secondsIn, stillInvented, wrongFigures } from './figures.mjs';
 import { fullWords } from './full-words.mjs';
 import { fuller, otherWays, printed, swapLine, worthMore } from './cv-lines.mjs';
-import { ownSummary, sectionOrder, withDates, withMarks, yearsOn } from './grow.mjs';
+import { ownSummary, schoolExams, sectionOrder, withDates, withMarks, yearsOn } from './grow.mjs';
 import { candidateOwnWords, voiceIssues, voiceTellMessage } from '../engine/cv-voice.mjs';
 import { CARRIES, CO_WORK, droppedCredit, flat, foreignName, historyLines, historyParts, inHistory, inOnePart, inventedLink, isTheirTool, isTheirTrade, leakedPay, ledNobody, namesOnly, newNames, newWording, opensAsDuty, problems, sameCount, saysMore, sentences, sharedWords, standsIn, unknownName, unlinked, yearsGiven, yearsIn } from './grounding.mjs';
 import { pagePicture } from './page-picture.mjs';
 import { openPrinter, printPdf } from './printer.mjs';
-import { approvedCv, hidePrivatePay, houseRules, isBreak, isIntern, mayHaveLeft, neverSay, pagesOf, paperFor, privatePay, profileSections, readProfile } from './person.mjs';
+import { approvedCv, hidePrivatePay, houseRules, isBreak, isIntern, mayHaveLeft, neverSay, pagesOf, paperFor, privatePay, profileSections, readProfile, yearsOfExperience } from './person.mjs';
 import { knownOf, theirWords, toldElsewhere } from './told.mjs';
 import { trackOf } from './rounds.mjs';
 import { list, shape } from './schema.mjs';
@@ -346,8 +346,11 @@ export function withoutLines(written, words, approved) {
 }
 
 const lostJobs = (payload, approved) => (approved.experience.some((job) => !isBreak(job) && job.bullets.length) && payload.experience.every(isBreak) ? 'the page has none of their jobs. Under experience, give the jobs in their history their lines.' : null);
-/** What they read when the summary of their history is not on the page. */
-const noSummary = ({ payload, data }, own) => (!payload.summary && ownSummary(own) && !data.left_out.some(({ what }) => /summary/i.test(what)) ? [{ what: 'Your summary', why: 'The top of the page already says what you do. Ask for it back, and it goes there.' }] : []);
+/** What they read when the summary of their history, or the exams of their school, are not on the page. */
+const notOn = ({ payload, data }, own, exams) => [
+  ...(!payload.summary && ownSummary(own) && !data.left_out.some(({ what }) => /summary/i.test(what)) ? [{ what: 'Your summary', why: 'The top of the page already says what you do. Ask for it back, and it goes there.' }] : []),
+  ...(exams.some(({ title }) => [...(payload.education ?? []).map((one) => one.title), ...data.left_out.map(({ what }) => what)].some((said) => said.includes(title))) || !exams.length ? [] : [{ what: `Your school exams: ${exams.map(({ title }) => title).join(', ')}`, why: 'Your degree and your years of work say more. Ask for them back, and they go there.' }]),
+];
 
 /** Why no page came of it, and the one thing they can do. `words`: what the last draft was refused for. */
 export const whyNoCv = (wrong, words) => (/allowed maximum is/.test(wrong) ? 'I could not fit your work on the page. Take out an older job or a project on the You page, then try again.'
@@ -840,8 +843,9 @@ export async function writeCv({ number, job, post, evaluation, step = () => {}, 
   const own = readFileSync(path.join(getCallbackRoot(), 'cv.md'), 'utf8');
   const known = knownOf();
   const facts = theirWords(known);
+  const exams = schoolExams(kept.education, yearsOfExperience(), post);
   // A page that is only changed stays on the paper it is on: what fits on one can run over on the other.
-  const approved = { ...withDates(kept, own), ...(kept.education && { education: withMarks(kept.education, known) }), page_format: now ? now.page_format : paperFor(evaluation.where), candidate: { ...kept.candidate, location: placeFor(kept.candidate.location, evaluation.where) } };
+  const approved = { ...withDates(kept, own), ...(kept.education && { education: withMarks(now ? kept.education : kept.education.filter((one) => !exams.includes(one)), known) }), page_format: now ? now.page_format : paperFor(evaluation.where), candidate: { ...kept.candidate, location: placeFor(kept.candidate.location, evaluation.where) } };
   if (!approved.candidate.email) throw theirs(onlyThey('No email address found'));
   const pages = pagesOf();
   const rules = writerRules();
@@ -942,7 +946,7 @@ export async function writeCv({ number, job, post, evaluation, step = () => {}, 
     if (!stillWanted()) return null;
     const files = cvFiles(number, job.company, approved.candidate.name);
     await publishCv(draft, files);
-    return { ...relative(files), fill: built.fill, polish: built.polish, asks: sameNeeds(built.data.asks, asks, built.payload), left_out: withLinks([...noSummary(built, own), ...built.data.left_out.filter(({ what }) => !ownPermit(what)).map(({ what, why }) => ({ what, why }))], built.links_out), ...(built.data.not_done?.length && { not_done: built.data.not_done }), new_wording: built.fresh, untrue: untrueOn(built.payload) }; // said while the page was being made
+    return { ...relative(files), fill: built.fill, polish: built.polish, asks: sameNeeds(built.data.asks, asks, built.payload), left_out: withLinks([...notOn(built, own, exams), ...built.data.left_out.filter(({ what }) => !ownPermit(what)).map(({ what, why }) => ({ what, why }))], built.links_out), ...(built.data.not_done?.length && { not_done: built.data.not_done }), new_wording: built.fresh, untrue: untrueOn(built.payload) }; // said while the page was being made
   } finally {
     draft.clear();
   }

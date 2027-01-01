@@ -688,6 +688,16 @@ test('after the last try a line I cannot prove comes off the page, and without a
   writeFileSync(path.join(root, 'cv.md'), own.replace('## Work Experience', '## Summary\n\nResearch assistant who built the search. I explain hard things in plain words.\n\n## Work Experience'));
   const fine = { ...draft(lines[1]), experience: roles.map((job) => ({ job: `${job.role}, ${job.company}`, bullets: job.bullets })) };
   assert.match((await write(fine)).left_out[0].why, /Ask for it back/);
+  // The exams of their school give their room to their work, and they read that, and can ask for them.
+  const config = path.join(root, 'config', 'profile.yml');
+  const history = readFileSync(path.join(root, 'cv.md'), 'utf8');
+  writeFileSync(path.join(root, 'cv.md'), history.replace('(2020)\n', '(2020)\n- Class XII, Example School (2017)\n'));
+  writeFileSync(path.join(root, 'data', 'cv-approved.json'), JSON.stringify({ ...cv, education: [...cv.education, { title: 'Class XII', org: 'Example School', year: '2017' }] }));
+  const schooled = async (years) => { writeFileSync(config, JSON.stringify({ candidate: { full_name: 'Tara Quill', years_of_experience: years } })); const { html, left_out } = await write(fine); return [readFileSync(path.join(root, html), 'utf8').includes('Class XII'), left_out.some(({ what }) => what === 'Your school exams: Class XII')]; };
+  assert.deepEqual([await schooled(5), await schooled(1)], [[false, true], [true, false]]);
+  rmSync(config);
+  writeFileSync(path.join(root, 'cv.md'), history);
+  writeFileSync(path.join(root, 'data', 'cv-approved.json'), JSON.stringify(cv));
   // A half-empty page is asked for again when strong proof was left out for room, and not for a detail that would only fill it.
   const again = async (for_room) => { let wrong; await writeCv({ number: '7', job: { title: 'Engineer', company: 'Lumen Labs' }, post: 'Search', evaluation: {}, stillWanted: () => false, ask: async ({ check }) => { wrong = await check({ ...fine, left_out: [{ what: 'The two days with the log', why: 'A story for the interview', for_room, weak: false }] }, 0); } }); return wrong; };
   assert.equal(await again(false), null);
