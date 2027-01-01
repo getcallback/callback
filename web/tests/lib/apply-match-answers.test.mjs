@@ -2,7 +2,7 @@
 // Run from web/: node --test tests/lib/apply-match-answers.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { answeredBefore, copyList, fillValues, fitted, hasTheirName, matchByMeaning, matchFields, renewed, rightToWork, stillAsked, unwritten, withWritten, isOwnPage } from "../../src/lib/apply/match-answers.mjs";
+import { answeredBefore, canStayEmpty, copyList, fillValues, fitted, hasTheirName, matchByMeaning, matchFields, renewed, rightToWork, stillAsked, unwritten, withWritten, isOwnPage } from "../../src/lib/apply/match-answers.mjs";
 import { phoneParts } from "../../src/lib/apply/phone.mjs";
 
 const profile = {
@@ -571,4 +571,7 @@ test("Nom beside Prénom(s) is the last name, and the 0 in brackets is no part o
 test("an empty box for a page of theirs is told from a question", () => {
   assert.deepEqual(["LinkedIn Profile", "Website", "Portfolio URL", "GitHub", "Personal website (URL)"].filter((label) => !isOwnPage(label)), []);
   assert.deepEqual(["What did you build on GitHub?", "LinkedIn profile of your manager", "How did you hear about our website?", "X years of Python"].filter(isOwnPage), []);
+  const [open, needed] = [false, true].map((required) => (/** @type {string} */ label) => canStayEmpty({ label, required }));
+  assert.deepEqual(["Middle Name", "Preferred first name", "Suffix", "LinkedIn Profile"].filter((label) => !open(label) || needed(label)), [], "nobody is asked for a middle name while the form does not ask for it");
+  assert.deepEqual(["First Name", "Name of your manager", "Second language", "What suffix do you use in Python?"].filter(open), []);
 });

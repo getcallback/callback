@@ -129,7 +129,7 @@ function withContact(cv, root) {
   const told = email === SAMPLE_EMAIL ? {} : { name, email, phone, location: profile.candidate && !has.location ? homeTold(root, profile) : null };
   const missing = Object.keys(told).filter((field) => told[field] && !has[field]);
   const candidate = { ...has, ...Object.fromEntries(missing.map((field) => [field, String(told[field])])) };
-  return { ...cv, candidate: { ...candidate, ...(candidate.phone && { phone: spacedPhone(String(candidate.phone)) }) } };
+  return { ...cv, candidate: { ...candidate, ...(candidate.phone && { phone: spacedPhone(String(candidate.phone), profile.location?.country) }) } };
 }
 /** Time away from work has a dated row between the jobs, and is no job: nobody held that title or worked there. */
 export const isBreak = ({ role }) => /^career break$/i.test(role);

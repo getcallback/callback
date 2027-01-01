@@ -175,6 +175,8 @@ test('one more fact about a line joins that line, in the history and on the page
   assert.deepEqual(onPage(page, cv, now).education.map(({ title, description }) => [title, description]), [['BE computer engineering', 'CGPA 7.4'], ['12th, 78%', '']]);
   const commas = cv.replace('College (2026)', 'College, 2022 - 2026');
   const older = { ...page, education: [{ title: 'BE computer engineering', org: 'Vidarbha College, 2022 - 2026', year: '', description: '' }, page.education[1]] };
+  const award = (line) => { const [{ title, year }] = firstCv(`# CV -- A\n\n## Work Experience\n\n### Kite\n\n**Engineer**\n2020 - Present\n\n- Wrote tests\n\n## Awards\n\n- ${line}\n`).awards; return [title, year]; };
+  assert.deepEqual(['Received Star Performer award in 2024', 'Awarded the kite prize, 2023', 'Won the Harbour Hackathon 2022', 'Awarded by the city in 2021'].map(award), [['Star Performer award', '2024'], ['Kite prize', '2023'], ['Won the Harbour Hackathon 2022', undefined], ['Awarded by the city', '2021']]);
   const [talk, page2023] = ['# CV -- A\n\n## Work Experience\n\n### Kite\n\n**Engineer**\n2020 - Present\n\n- Wrote tests\n\n## Awards\n\n- Best paper (2023)\n', (cv) => ({ ...firstCv(cv), awards: [{ title: 'Best paper (2023)', org: '' }] })];
   assert.deepEqual(onPage(page2023(talk), talk, talk.replace('2023', '2022')).awards.map(({ title, year }) => [title, year]), [['Best paper', '2022']], 'an award from a page that had its year in brackets follows');
   assert.deepEqual(onPage(older, commas, commas.replace('2022', '2021')).education, [{ title: 'BE computer engineering', org: 'Vidarbha College', year: '2021 - 2026', description: '' }, page.education[1]], 'a page from before I read such dates follows too');

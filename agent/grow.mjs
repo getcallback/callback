@@ -472,9 +472,9 @@ export function hardened(entry, theirs) {
 }
 
 /** Words that make someone the one in charge, or the only one. They have to come from the person. */
-const IN_CHARGE = [['led', /\bled\b(?! to\b)|\blead(?:ing|s)?\b(?! to\b)|\bheaded\b/i], ['managed', /\bmanag(?:ed|es|ing)\b/i], ['owned', /\bown(?:ed|s|ing)\b/i], ['architected', /\barchitect(?:ed|s|ing)?\b/i], ['drove', /\bdr(?:ove|iven|iving)\b|\bspearhead/i], ['founded', /\bfound(?:ed|er|ing)\b/i], ['alone', /\bsingle-?handed|\bsolely\b|\balone\b|\bby myself\b/i]];
+const IN_CHARGE = [['led', /\bled\b(?! to\b)|\blead(?:ing|s)?\b(?! to\b)|\bheaded\b/i], ['managed', /\bmanag(?:ed|es|ing)\b/i], ['owned', /\bown(?:ed|s|ing)\b/i, /(?<!\bnot )\b(?:responsible for|in charge of)\b/i], ['architected', /\barchitect(?:ed|s|ing)?\b/i], ['drove', /\bdr(?:ove|iven|iving)\b|\bspearhead/i], ['founded', /\bfound(?:ed|er|ing)\b/i], ['alone', /\bsingle-?handed|\bsolely\b|\balone\b|\bby myself\b/i]];
 /** The line claims a part in the work that they never said they had. */
-const promoted = (entry, theirs) => { const [word] = IN_CHARGE.find(([, re]) => re.test(entry) && !re.test(theirs)) ?? []; return word ? `"${entry}" says they ${word === 'alone' ? 'did it alone' : `${word} it`}, and they never said so. Use the verb they used.` : null; };
+const promoted = (entry, theirs) => { const [word] = IN_CHARGE.find(([, re, same = re]) => re.test(entry) && !re.test(theirs) && !same.test(theirs)) ?? []; return word ? `"${entry}" says they ${word === 'alone' ? 'did it alone' : `${word} it`}, and they never said so. Use the verb they used.` : null; };
 
 export const figures = (line) => inDigits(line).replace(/(?<=\d),(?=\d{2,3}\b)/g, '').match(/\d+(?:\.\d+)?/g) ?? [];
 /** What a line says and other words lost: a figure, or the name of a tool. */
@@ -705,9 +705,10 @@ export const ownSummary = (cv) => { const words = topOf(partsOf(cv)); return isT
 
 /** What they made outside a job stands with their projects on the page, whatever its section is called. */
 const MADE = /project|experiment|case.?stud|open.?source/i;
-/** "Talk about Kafka in small teams, 2023." is a title with its year at the right, like every date on the page. */
+/** "Talk about Kafka in small teams, 2023." is a title with its year at the right, like every date on the page. "Received Star award in 2024" is the Star award. "Won" stays, because it says what the name of a contest does not. */
 function datedAtEnd(line) {
-  const words = line.replace(/(?<=\p{L}{4}|\d|[)"'\u201D\u2019])\.$/u, ''); // "Kite Inc." keeps its own
+  const words = line.replace(/(?<=\p{L}{4}|\d|[)"'\u201D\u2019])\.$/u, '') // "Kite Inc." keeps its own
+    .replace(/^(?:received|awarded) (?:the |an? )?(?!(?:by|to|for|from)\b)([\p{L}\d])/iu, (_, first) => first.toUpperCase()).replace(/ in (?=(?:19|20)\d\d$)/, ', ');
   const [, title = words, inside, after] = words.match(/^(.*[^\s\d(,])(?:\s*\(((?:\p{L}{3,9}\.? )?(?:19|20)\d\d)\)|(?:,| [|\u2013\u2014-])\s*((?:\p{L}{3,9}\.? )?(?:19|20)\d\d))$/u) ?? [];
   return { title, ...((inside ?? after) && { year: inside ?? after }) };
 }
