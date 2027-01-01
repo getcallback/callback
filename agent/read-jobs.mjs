@@ -471,7 +471,7 @@ export const factsIn = (text, job) => ({ signs: postSigns(text, job), says_poste
 export const FEW_YEARS = 3;
 const TOO_FAR = 3;
 const FOR_BEGINNERS = /\b(?:junior|jr|freshers?|graduates?|trainees?|interns?|internship|apprentice|entry[- ]level|campus)\b/i;
-const OPEN_TO_THEM = /\b(?:freshers?|entry[- ]level|(?:recent|new|fresh) graduates?|no (?:prior |previous |work )?experience)\b|\b(?:up to|(?:less|fewer|more) than|under|below|max(?:imum)?(?: of)?) \d+ (?:years?|yrs?)\b/i;
+const OPEN_TO_THEM = /\b(?:freshers?|entry[- ]level|(?:recent|new|fresh) graduates?|no (?:prior |previous |work )?experience)\b|\b(?:up to|(?:less|fewer|no more|not more) than|under|below|max(?:imum)?(?: of)?) \d+ (?:years?|yrs?)\b/i;
 /** "3+ years", "2-4 yrs" and "5 to 8 years". A company that is older than fifteen speaks of itself. */
 const YEARS_ASKED = /(?<![\d.,$₹€£-])(\d|1[0-5])(?:\.\d)?\s*(?:\+|plus)?\s*(?:(?:-|–|—|to)\s*\d{1,2}\s*\+?)?\s*(?:years?|yrs?)\b/gi;
 /**

@@ -179,9 +179,9 @@ test('a post that cannot be read gives its place to the next one that was chosen
 
 test('somebody new to the work has no place taken by a post that asks for years they cannot have', async (t) => {
   const far = (text, title = 'Software Engineer', years = 0, doctorate = null) => tooFarOff(text, title, { years, doctorate });
-  const said = ['3+ years of experience with React', 'Experience: 5 - 8 yrs', 'You bring 4 to 6 years of hands-on experience.', 'Minimum of 10 years’ experience'];
-  assert.deepEqual(said.map((text) => far(text)), [3, 5, 4, 10]);
-  const read = ['0-3 years of experience', '2+ years of experience', '5+ years of experience in Java, or 1 year of experience in Go', 'We have paid fair wages for 9 years.', '25 years of experience in retail', 'We want somebody who likes to learn.', 'For people with up to 4 years of experience.', '3+ years of experience. Recent graduates are welcome too.'];
+  const said = ['3+ years of experience with React', 'Experience: 5 - 8 yrs', 'You bring 4 to 6 years of hands-on experience.', 'Minimum of 10 years’ experience', 'More than 6 years of experience'];
+  assert.deepEqual(said.map((text) => far(text)), [3, 5, 4, 10, 6]);
+  const read = ['0-3 years of experience', '2+ years of experience', '5+ years of experience in Java, or 1 year of experience in Go', 'We have paid fair wages for 9 years.', '25 years of experience in retail', 'We want somebody who likes to learn.', 'For people with up to 4 years of experience.', 'Not more than 3 years of experience.', '3+ years of experience. Recent graduates are welcome too.'];
   assert.deepEqual(read.map((text) => far(text)), read.map(() => null), 'in doubt Claude reads it');
   assert.deepEqual([far(said[0], 'Junior Engineer'), far(said[0], 'Graduate Trainee'), far(said[1], 'Engineer', 2), far(said[1], 'Engineer', 3), far(said[1], 'Engineer', null), far(said[0], 'Engineer', 0, 4)], [null, null, 5, null, null, null], 'a title for beginners, more years than a beginner has, years I do not know, and years of a doctorate');
 
