@@ -255,7 +255,8 @@ export function factsOf(m) {
   const aboutPay = answers.pay?.skipped || !answers.pay?.read?.goal ? '' : answers.pay.said ?? '';
   const payWords = moneyIn(aboutPay, homeCurrency(base)).filter((one) => one.sign || one.unit).length > ['goal', 'floor', 'current'].filter((key) => answers.pay?.read?.[key]).length ? aboutPay : '';
   // How long they need, or from when they can start. Their own words come before what the CV says.
-  const when = first('start', (a) => a.left || typeof a.notice === 'number' || a.start) ?? { start: intro?.start, notice: intro?.notice, left: !intro?.employer && Boolean(answers['next:leaving']?.picked?.includes(ENDED)) };
+  const ended = Boolean(answers['next:leaving']?.picked?.includes(ENDED)); // a CV can still name that job as the one of today, and its notice
+  const when = first('start', (a) => a.left || typeof a.notice === 'number' || a.start) ?? { start: intro?.start, notice: ended && intro?.employer ? null : intro?.notice, left: ended };
   const left = Boolean(when.left) || when.notice === 0; // no job to leave, so no notice either
   return {
     contact, country, years: details.years ?? intro?.years ?? null, doctorate: intro?.doctorate ?? null,
@@ -732,7 +733,8 @@ export async function writeSetup(root, m, want) {
   const guessed = plainlyFree(m.intro, want.country) && !m.intro.permit && !m.answers?.[`permit:${want.country}`];
   // `work_in`: every country they would work in. Their cities alone do not say it, and a permit is only there once they answered.
   const { start } = m.answers ?? {};
-  const left = m.intro?.employer && start && !start.skipped && (start.picked.includes(LEFT) || hasLeft(start.said));
+  const ended = want.notice === 0 && m.answers?.['next:leaving']?.picked?.includes(ENDED);
+  const left = m.intro?.employer && (ended || (start && !start.skipped && (start.picked.includes(LEFT) || hasLeft(start.said))));
   const fields = [['location', 'work_in', Object.keys(want.permits)], ...(market ? [['language', 'modes_dir', market]] : []), ...Object.entries(permits).map(([name, value]) => ['location', name, value]), ...(guessed ? [['location', 'permit_guessed', true]] : []), ...(wouldMove(m.source ?? '') ? [['location', 'willing_to_relocate', true]] : []), ...(want.permitEnds ? [['location', 'permit_ends', want.permitEnds]] : []), ...(want.doctorate !== null ? [['candidate', 'doctoral_years', want.doctorate]] : []), ...(want.start ? [['cover_letter', 'start_from', want.start]] : []), ...(left ? [['cover_letter', 'left_company', m.intro.employer]] : [])];
   writeWhole(file, fields.reduce((made, [section, name, value]) => setField(made, section, name, value), text));
 }

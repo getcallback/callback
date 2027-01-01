@@ -138,6 +138,8 @@ export const isOpen = ({ turn, answer, passed, known }) => Boolean(turn) && !ans
 const and = new Intl.ListFormat('en', { type: 'conjunction' });
 const NUMBERS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
 const word = (n) => NUMBERS[n] ?? String(n);
+/** The last three months, newest first. One that has only just begun is not among them. */
+const lastMonths = (now = new Date()) => [0, 1, 2].map((back) => new Date(now.getFullYear(), now.getMonth() - back - (now.getDate() < 8 ? 1 : 0), 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }));
 const few = (names, most = 2) => and.format([...new Set(names)].length > most ? [...[...new Set(names)].slice(0, most), `${[...new Set(names)].length - most} more`] : [...new Set(names)]);
 /** C, C++ and C# are three skills, and two long lines can start alike. */
 export const slug = (text) => {
@@ -341,7 +343,7 @@ const KINDS = {
       const own = job && goesOn(job.dates) && jobsOf(readText(path.join(root, 'cv.md'))).find(({ company, role, dates }) => company === job.company && role === job.role && goesOn(dates));
       return own ? [{
         id: `left:${slug(`${own.role} ${own.company}`)}`, now: true, by: null, company: own.company, href: '/you', what: `Your CV says that you still work at ${own.company}. What was your last month there?`,
-        why: 'You told me that you have left, and employers check these dates.', choices: [{ value: 'left', say: 'Skip the month' }, { value: 'still', say: 'I still work there' }], words: { label: 'The month, such as October 2026', type: 'text' },
+        why: 'You told me that you have left, and employers check these dates.', choices: [...lastMonths().filter((month) => endedIn(own.dates, month)).map((month) => ({ value: month, say: month })), { value: 'left', say: 'Skip the month' }, { value: 'still', say: 'I still work there' }], words: { label: 'Another month', type: 'text' },
         otherwise: 'The dates on your CV go on saying that you work there.', done: { still: 'Your CV stays as it is.', left: 'The dates on your CV go on saying that you work there. You can still give me the month under You.', other: 'It is on your CV now, and on every new one. The ones you have not sent are printed again.' }, to: { company: own.company, role: own.role, was: own.dates },
       }] : [];
     },
@@ -1364,10 +1366,13 @@ const firstOpen = (asked, root, day) => (asked.length ? whileShowing(root, (stat
 /** The question the study of one job has for them, for that job's own page. Null when there is none, or they have answered it. */
 export const studyQuestion = (application, root = getCallbackRoot(), day = localToday()) => firstOpen(studyAsks(application, root), root, day);
 
+const leftAsks = (root) => KINDS.left.from({ root }).map((q) => ({ kind: 'left', weight: KINDS.left.weight, ...q }));
 /** The one question for the page of an application. A job that has ended goes first, for as long as this CV can still go out with the wrong date. */
 export const applicationQuestion = (application, root = getCallbackRoot(), day = localToday()) => firstOpen([
-  ...(NOT_SENT.test(application.stage) && !application.after ? KINDS.left.from({ root }).map((q) => ({ kind: 'left', weight: KINDS.left.weight, ...q })) : []), ...studyAsks(application, root),
+  ...(NOT_SENT.test(application.stage) && !application.after ? leftAsks(root) : []), ...studyAsks(application, root),
 ], root, day);
+/** The same for the page that waits for the first application, which opens the form as well. */
+export const leftQuestion = (root = getCallbackRoot(), day = localToday()) => firstOpen(leftAsks(root), root, day);
 
 /** The screen shows curly quotes, and a form's own option may have straight ones. */
 const straight = (text) => String(text).replace(/[‘’]/g, "'").replace(/[“”]/g, '"');

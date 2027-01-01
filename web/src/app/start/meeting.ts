@@ -1,7 +1,7 @@
 import "server-only";
 import type { First, Look, Meeting, View } from "@/components/start/types";
 import { openOn, payWords, permitSaid } from "@/components/job-list/job-row";
-import { agent, kits, readApplications, readJobs, work } from "@/lib/agent/server";
+import { agent, kits, questions, readApplications, readJobs, work } from "@/lib/agent/server";
 import type { AgentJob } from "@/lib/agent/types";
 import { WORTH_APPLYING } from "@/lib/applications.mjs";
 import { callbackRoot } from "@/lib/callback";
@@ -16,7 +16,7 @@ type MeetingModule = {
   setDoor(door: Record<string, unknown>, root: string): Promise<void>;
   setMore(given: { profile?: { file: string; text: string } | null; github?: string; ai?: string }, root: string): Promise<void>;
   putRight(answers: { words: string; asked: string }[], root: string): Promise<string[]>;
-  viewMeeting(root: string): Omit<Meeting, "look" | "first" | "nothing" | "wider" | "told"> & { first: { id: string | null; ready: boolean; unfinished?: boolean } | null } | Exclude<View, Meeting>;
+  viewMeeting(root: string): Omit<Meeting, "look" | "first" | "nothing" | "wider" | "told" | "left"> & { first: { id: string | null; ready: boolean; unfinished?: boolean } | null } | Exclude<View, Meeting>;
   loadMeeting(root: string): Saved | null;
   resumeMeeting(root: string): Promise<void>;
   change(edit: (saved: Saved | null) => Partial<Saved> | null, root: string): Promise<Saved>;
@@ -45,6 +45,7 @@ export async function readMeeting(): Promise<View> {
   const none = Boolean(view.first) && !first?.ready && !first?.unfinished;
   return {
     ...view, told: view.file === TOLD, look: viewLook(root), nothing: Boolean(view.first) && !first, first, wider: none ? widerPlaces(root) : null,
+    left: view.moment === "job" ? typeset((await questions()).leftQuestion(root)) : null,
     intro: view.intro && { text: typeset(view.intro.text), proof: typeset(view.intro.proof), unsure: typeset(view.intro.unsure), again: view.intro.again },
     // An option's value and what they typed stay as they are: they are sent back and compared.
     questions: view.questions.map((q) => ({ ...q, name: typeset(q.name), ask: typeset(q.ask), why: typeset(q.why), words: typeset(q.words), options: q.options.map((o) => ({ ...o, name: typeset(o.name) })) })),

@@ -16,7 +16,7 @@ const { loadYaml } = await import('../../engine/lib/yaml-document.mjs');
 const { buildTitleFilter } = await import('../../engine/title-keywords.mjs');
 const { idOf, keepAsk } = await import('../../agent/network.mjs');
 const { history, houseRules, profileSections, readProfile } = await import('../../agent/person.mjs');
-const { answerQuestion, applicationQuestion, choose, dayNamed, degreeDone, degreeEnded, keepMeeting, linesToAsk, openQuestions, putRight, questionsNow, studyQuestion, takeBack, told, toldOnForm } = await import('../../agent/questions.mjs');
+const { answerQuestion, applicationQuestion, leftQuestion, choose, dayNamed, degreeDone, degreeEnded, keepMeeting, linesToAsk, openQuestions, putRight, questionsNow, studyQuestion, takeBack, told, toldOnForm } = await import('../../agent/questions.mjs');
 const { followByHand, formsFollow } = await import('../../agent/their-files.mjs');
 const { unsaid } = await import('../../agent/unsaid.mjs');
 const { bringBack, setStatus } = await import('../../agent/status.mjs');
@@ -435,6 +435,9 @@ test('every kind of question can be answered and taken back, and changes the rea
     assert.equal(what, `Your CV says that you still work at ${company}. What was your last month there?`);
     const onPage = async (more = {}) => applicationQuestion({ ...(await now()).applications.find((a) => a.n === written), ...more }, root)?.id ?? null;
     assert.deepEqual([await onPage(), await onPage({ stage: 'sent' })], [id, null], 'the page of an application asks it too, for as long as the CV has not gone out');
+    assert.equal(leftQuestion(root).id, id, 'and the page that waits for the first application');
+    const months = leftQuestion(root).choices.slice(0, -2).map(({ value }) => value);
+    assert.deepEqual([months.length, months.every((month) => /^\p{Lu}\p{L}+ \d{4}$/u.test(month)), new Set(months).size], [3, true, 3], 'the last three months can be tapped');
     for (const words of ['2026', 'Oct or Nov 2026', 'March 2199', 'May 1999']) await assert.rejects(answerQuestion(id, { value: '', words }, root), /Write the month and the year/, words);
     for (const value of ['still', 'left']) {
       await answerQuestion(id, { value }, root);
