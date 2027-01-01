@@ -110,6 +110,9 @@ const spokenIn = (line) => line.split(/\s*[;,|]\s*(?![^(]*\))/).reduce((all, wor
   return [...all, { name, level: levels.find(Boolean) ?? '' }];
 }, []);
 
+/** "Example Services Ltd (client: a bank)" is employed by Example Services Ltd, and a form asks for the employer. */
+const withoutClient = (company) => company.replace(/\s*\((?:end )?client\b[^)]*\)$/i, '');
+
 /**
  * What a form asks about their past, from the CV that goes with it, so both say the same.
  * @param {object} cv the page as `cvFiles().json` keeps it
@@ -123,7 +126,7 @@ export function pastOf(cv, profile = {}) {
   const items = ({ items: all }) => (Array.isArray(all) ? all : all.split(' | ')).map(plain).filter(Boolean);
   const tells = (name) => /languages?$/i.test(name ?? '');
   return {
-    jobs: experience.filter((job) => !isBreak(job)).map(({ role, company, location, dates, context, bullets = [] }, i) => ({ title: plain(role), company: plain(company), place: plain(location ?? ''), ...spanOf(dates ?? ''), ...(goesOn(dates ?? '') && isOver(plain(company), i) && { now: false, left: true }), did: [context, ...bullets.map((line) => `- ${line}`)].filter(Boolean).map(plain) })),
+    jobs: experience.filter((job) => !isBreak(job)).map(({ role, company, location, dates, context, bullets = [] }, i) => ({ title: plain(role), company: withoutClient(plain(company)), place: plain(location ?? ''), ...spanOf(dates ?? ''), ...(goesOn(dates ?? '') && isOver(plain(company), i) && { now: false, left: true }), did: [context, ...bullets.map((line) => `- ${line}`)].filter(Boolean).map(plain) })),
     schools: education.map(({ title, org, year, description }) => {
       const { from, ...span } = spanOf(String(year ?? ''));
       // One year alone is the one they finished in.

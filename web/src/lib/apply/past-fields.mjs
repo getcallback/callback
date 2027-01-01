@@ -111,10 +111,14 @@ const HIGHEST = /^(?:what (?:is|s) )?(?:your |the )?highest (?:(?:level|degree) 
 /** In a survey about who they are, "Decline to self-identify" stands beside the degrees, and that is theirs to answer. */
 const SURVEY = /\b(?:decline|(?:prefer|rather|choose) not|self[- ]?identify)\b/i;
 const LEVELS = [/\b(?:ph\.? ?d|doctor)/i, /\b(?:master|m\.? ?(?:tech|sc|eng|e|com|ca|ba|a|s)\b)/i, /\b(?:bachelor|b\.? ?(?:tech|sc|eng|e|com|ca|ba|a|s)\b)/i];
+/** A school exam from before any degree, as in "HSC", "Class XII" and "10th Standard". Most CVs from India name them beside the degree. */
+const SCHOOL_EXAM = /^(?:(?:cbse|icse|isc)\W+(?=\S))?(?:(?:h\.?s|s\.?s|s\.?s\.?l|aiss|ais|ics|is)\.?[ce]{1,2}\.?|puc|(?:(?:class|std\.?|standard|grade) )?(?:xii|x|12(?:th)?|10(?:th)?)(?: (?:class|std\.?|standard|grade|board))?|(?:higher |senior |upper )?secondary(?: (?:school|education|certificate|examination))*|intermediate|matric(?:ulation)?|high school(?: diploma)?)(?=$|\W)/i;
 const levelOf = (text) => LEVELS.findIndex((level) => level.test(text));
 /** The school of their highest degree, among those they finished. Null when a degree is of a kind I cannot place beside another. @param {Past["schools"]} schools */
 function highest(schools, today = new Date()) {
-  const held = schools.filter(({ degree, now, to }) => degree && !now && !(to && new Date(to.year, (to.month ?? 1) - 1) > today));
+  const ended = schools.filter(({ degree, now, to }) => degree && !now && !(to && new Date(to.year, (to.month ?? 1) - 1) > today));
+  const degrees = ended.filter(({ degree }) => levelOf(degree) >= 0 || !SCHOOL_EXAM.test(degree));
+  const held = degrees.length ? degrees : ended;
   return held.length < 2 ? held[0] : held.some(({ degree }) => levelOf(degree) < 0) ? null : held.sort((a, b) => levelOf(a.degree) - levelOf(b.degree))[0];
 }
 

@@ -50,6 +50,9 @@ test("their highest degree is one they finished, and of a kind I can place", () 
   assert.deepEqual(answered(bachelor, school("M.Tech")), ["M.Tech", "Master’s degree", "M.Tech School"]);
   assert.deepEqual(answered(school("MBA", { now: true }), school("PhD", { to: { year: 2999, month: null } }), bachelor), ["BSc", "Bachelor’s degree", "Example Institute"], "one they are still at is not held");
   assert.deepEqual(answered(bachelor, school("Diploma in Design")), [], "nobody can say which is higher");
+  const exams = ["HSC", "S.S.C.", "Class XII (CBSE)", "10th", "12th Standard", "Higher Secondary Certificate", "Intermediate, MPC", "AISSCE"].map((exam) => school(exam));
+  assert.deepEqual(answered(...exams, bachelor), ["BSc", "Bachelor’s degree", "Example Institute"], "a school exam is below every degree");
+  assert.deepEqual([answered(bachelor, school("Secondary Education, Diploma for Teachers")).length, answered(...exams)], [3, []]);
   assert.deepEqual(said(fields("College/ University Name")), [undefined], "which one, the form does not say");
   const survey = { label: "What is your highest level of education completed?", type: "radio", options: ["BSc or BA", "Advanced degree", "Decline to self-identify"] };
   assert.deepEqual(said(fields(survey, { ...survey, options: survey.options.slice(0, 2) })), [undefined, "BSc or BA"], "a survey about who they are stays theirs");
