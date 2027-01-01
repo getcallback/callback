@@ -37,13 +37,15 @@ const ASKS_YEARS = [
   /(?<!\b(?:last|past|previous|next|for|in|within|every) )\b\d+ ?\+? ?(?:or more |plus )?(?:years?|yrs?) (?:of (?!age\b)|in |with |using |as |\w+ing )/,
   /\bhave you\b.*\bfor (?:[a-z]+ ){0,3}\d+ ?\+? ?(?:years?|yrs?)\b/,
 ];
+/** "Total experience", with no word about years. */
+const TOTAL = /^\W*(?:total|overall)(?: (?:work|professional))? (?:experience|exp)\W*$/i;
 const LIVED = /\b(?:liv(?:e|ed|ing)|resid\w*|address)\b/;
 /** The words that ask for all their years. Any other word, such as "Kubernetes" or "relevant", asks about a part of them, and there all their years are a false number. */
 const ALL_YEARS = "how many much long number no of total overall altogether combined all in years year yrs yr yoe experience exp work working worked been professional professionally what s is are your the a do you have had so far to date currently please enter state provide specify mention indicate select choose required optional numbers digits";
 /** The words that ask whether they would move, and nothing else: no help with it, no cost, no "unwilling", no day. */
 const MOVE_WORDS = "are is am i m would will can could do you be your willing open able happy ok okay prepared ready comfortable consider considering to for with within in a the this our role position job relocate relocating relocation relocated and or currently based located live living yes no please select interested flexible willingness opportunity work location office";
 const WOULD_THEY_MOVE = /\b(?:willing|open|able|happy|ok|okay|prepared|ready|comfortable|consider|considering|interested|flexible|willingness)\b|\b(?:can|could|will|would) you (?:be )?relocat|^\W*relocat(?:e|ion)\W*$/i;
-const asksYears = (q, options) => (ASKS_YEARS.some((way) => way.test(q)) && !LIVED.test(q)) || (/\b(?:experience|exp)\b/.test(q) && options.some((option) => /\d.*\b(?:years?|yrs?)\b/i.test(option)));
+const asksYears = (q, options) => TOTAL.test(q) || (ASKS_YEARS.some((way) => way.test(q)) && !LIVED.test(q)) || (/\b(?:experience|exp)\b/.test(q) && options.some((option) => /\d.*\b(?:years?|yrs?)\b/i.test(option)));
 
 /**
  * @param {{ type?: string, label?: string, options?: string[] } | null | undefined} field
@@ -233,7 +235,7 @@ export function statedAnswer(category, field, profile) {
     if (asRecord(doc.candidate).doctoral_years) return null;
     const years = String(raw).trim();
     if (!/^\d+(\.\d+)?$/.test(years)) return null;
-    if (!field.options?.length) return years;
+    if (!field.options?.length) return TOTAL.test(field.label ?? "") && field.type !== "number" ? `${years} ${years === "1" ? "year" : "years"}` : years;
     // With "3-5" and "5-8" in the list, 5 years fit both, and only they know which.
     const fits = field.options.filter((option) => holdsYears(option, Number(years)));
     return fits.length === 1 ? fits[0] : null;

@@ -427,6 +427,8 @@ const YEARS_ASKED = [
   ["Years of experience (required)", [], "5"],
   ["Overall work experience (in years)", [], "5"],
   ["Work experience in years", [], "5"],
+  ["Total Experience*", [], "5 years"],
+  ["Total work experience", ["0-2 years", "3-5 years"], "3-5 years"],
   ["Total YOE", [], "5"],
   ["How many years of experience do you have?", [], "5"],
   ["How many years of experience do you have in total?", [], "5"],
@@ -495,7 +497,7 @@ test("a form gets all their years only where it asks for all of them", () => {
 });
 
 test("a question about other years is no question about their experience", () => {
-  for (const label of ["How many years have you lived at your current address?", "Where do you see yourself in 5 years?", "Are you at least 18 years of age?", "What did you build in the last 2 years?", "Year of graduation", "Tell us about your experience over the past 3 years", "Have you applied here in the last 2 years?"]) {
+  for (const label of ["How many years have you lived at your current address?", "Where do you see yourself in 5 years?", "Are you at least 18 years of age?", "What did you build in the last 2 years?", "Year of graduation", "Total experience with Java", "Tell us about your experience over the past 3 years", "Have you applied here in the last 2 years?"]) {
     assert.doesNotMatch(String(classifyApplyQuestion({ type: "text", label })), /^years/, label);
   }
 });
