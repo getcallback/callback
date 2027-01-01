@@ -10,7 +10,7 @@ import { whenBack } from "./when-back.mjs";
 /** Below this I say to skip it. */
 export const WORTH_APPLYING = 4;
 /** A little under it I say that it comes close (`NEAR_MISS` in agent/score.mjs). */
-const COMES_CLOSE = 3.5;
+export const COMES_CLOSE = 3.5;
 /** @param {number} n @param {string} one */
 const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 

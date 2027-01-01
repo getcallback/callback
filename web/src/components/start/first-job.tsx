@@ -166,7 +166,7 @@ function Job({ first, look, wider, ask, asked, act, onNo }: { first: First; look
   const getReady = async () => { const wrong = await askAgent("prepare", id, `${company}: application`); if (!wrong) await act({}); return wrong; };
   const start = useCommand(asks && !saving && { id: "prepare", title: "Get my application ready", main: true, run: () => press(getReady) });
   const keys = useCommand(good && !saving && { id: "pass", title: "Not for me", key: "mod+backspace", run: () => press(onNo) });
-  const elsewhere = others.count > 0 ? <Link href={`/jobs?view=${others.view}`} className={buttonVariants({ variant: good || wider ? "ghost" : "primary" })}>See {others.view === "best" ? some(others.count, "other good job", "other good jobs") : `${others.count} more that ${others.count === 1 ? "comes" : "come"} close`}</Link> : !good && !wider && <Link href="/you#want" className={buttonVariants()}>Change what I look for</Link>;
+  const elsewhere = others.count > 0 ? <Link href={others.view === "best" ? "/jobs?view=best" : "/jobs"} className={buttonVariants({ variant: good || wider ? "ghost" : "primary" })}>See {others.view === "best" ? some(others.count, "other good job", "other good jobs") : `${others.count} more that ${others.count === 1 ? "comes" : "come"} close`}</Link> : !good && !wider && <Link href="/you#want" className={buttonVariants()}>Change what I look for</Link>;
   if (!good) return (
     <>
       <Title>{next ? "No other good job yet" : "Nothing fits you well yet"}</Title>

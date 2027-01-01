@@ -1,9 +1,9 @@
 import "server-only";
 import type { First, Look, Meeting, View } from "@/components/start/types";
-import { openOn, payWords, permitSaid } from "@/components/job-list/job-row";
+import { comesClose, payWords, permitSaid } from "@/components/job-list/job-row";
 import { agent, kits, questions, readApplications, readJobs, work } from "@/lib/agent/server";
 import type { AgentJob } from "@/lib/agent/types";
-import { WORTH_APPLYING } from "@/lib/applications.mjs";
+import { COMES_CLOSE, WORTH_APPLYING } from "@/lib/applications.mjs";
 import { callbackRoot } from "@/lib/callback";
 import { typeset } from "@/lib/typeset.mjs";
 import { waitWords } from "@/lib/when-back.mjs";
@@ -68,11 +68,13 @@ async function firstJob(id: string, saved: { ready: boolean; unfinished?: boolea
   // They said no to it, so the best of the others stands here, and it comes back when they take that back. Nothing is written for the next one until they ask.
   const next = chosen?.view === "passed";
   const good = (entry: AgentJob) => entry.view === "best" && entry.trust.verdict === "verified" && !entry.later;
-  const job = next ? jobs.find(good) ?? jobs.find((entry) => entry.view === openOn(jobs)) : chosen;
+  const isBest = ({ view }: AgentJob) => view === "best";
+  const isClose = ({ view, quality: { aside } }: AgentJob) => comesClose({ view, aside });
+  const job = next ? jobs.find(good) ?? jobs.find(isBest) ?? jobs.find(isClose) : chosen;
   if (!job) return null;
   const { ready: made, unfinished: cutOff = false } = next ? { ready: false, unfinished: good(job) } : saved;
   const others = jobs.filter((entry) => entry !== job);
-  const view = openOn(others);
+  const [best, near] = [others.filter(isBest), others.filter((entry) => isClose(entry) && (entry.score ?? 0) >= COMES_CLOSE)];
   const n = job.tracked?.report ?? null;
   const { loadKit, holdsUp, studyDoubt } = await kits();
   const kit = n ? loadKit(n, callbackRoot()) : null;
@@ -94,7 +96,7 @@ async function firstJob(id: string, saved: { ready: boolean; unfinished?: boolea
   return {
     weak: kit?.cv?.review?.advance === "no", letter: kit?.letter != null, letter_unasked: kit?.letter_unasked ? (kit.letter ? "kept" : "none") : null, answers: kit?.answers?.length ?? 0, yours: kit?.answers?.filter((a) => a.needs_you && !a.answer).length ?? 0, stopped,
     doing: item?.status === "running" || item?.status === "queued" ? item.step ?? "Starting" : null,
-    others: { view, count: others.filter((entry) => entry.view === view).length },
+    others: best.length ? { view: "best", count: best.length } : { view: "close", count: near.length },
     id: job.id, sent: job.view === "applied", next, wanted, whyNot: (await agent<{ likelyReasons(job: AgentJob): string[] }>("habits")).likelyReasons(job), ready, close, form, unfinished: unfinished && !ready, n, url: job.url, study: study ? { checked: study.checked, legitimacy: study.legitimacy } : null, company: job.company, title: job.title, place: job.place, pay: payWords(job), permit: job.visa && permitSaid(job.read?.permit), why: job.read?.top_reason ?? null, worry: against ?? job.read?.top_worry ?? null,
     cv: kit?.cv ? `/api/applications/${n}/file?picture&at=${encodeURIComponent(kit.at)}` : null,
   };

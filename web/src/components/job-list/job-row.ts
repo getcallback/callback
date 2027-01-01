@@ -66,8 +66,8 @@ export const listOf = (view: JobView): List | null => (view === "applied" ? null
 /** The list an address asks for, by its own name or by the name of a part of the last one. */
 export const listIn = (view: string | null): List | null => (/^(rest|best|later|stretch|passed)$/.test(view ?? "") ? view as List : REST.some(([id]) => id === view) ? "rest" : null);
 
-/** With no good job, the screen opens on the closest there is. */
-export const openOn = (rows: Pick<JobRow, "view">[]) => (["best", "stretch", "weak"] as const).find((view) => rows.some((row) => row.view === view)) ?? "best";
+/** What can stand first while there is no good job, the best score before the others: one that asks for more years is no closer than one with a higher score. Nothing else may speak against it, such as pay under their lowest. */
+export const comesClose = ({ view, aside }: Pick<JobRow, "view" | "aside">) => /^(stretch|weak)$/.test(view) && !aside;
 
 /** How many jobs they are asked to look at first, and how many more may stand under them before those become a list of their own. */
 const FEW = 5;
@@ -88,16 +88,17 @@ export function firstOf<Row extends Pick<JobRow, "company" | "skip">>(rows: Row[
 const ASK_AT_MOST = 3;
 /** What the page can show: the few to look at first, and each list behind them. */
 export type Show = "first" | "more" | "new" | Exclude<List, "best">;
-/** Every job that has not gone out, on its list. The best ones, or the closest there are, (`lead`), are on the first page, and on no other list as well. */
-export function arrange(rows: JobRow[], lead = openOn(rows)) {
-  const best = rows.filter((row) => row.view === lead);
-  const first = firstOf(best);
+/** Every job that has not gone out, on its list. The good ones are on the first page. Without one (`good`) the few that come closest are. What stands there is on no other list as well: `apart` has those that would be on one. */
+export function arrange(rows: JobRow[], good = rows.some((row) => row.view === "best")) {
+  const best = rows.filter((row) => row.view === "best");
+  const first = firstOf(good ? best : rows.filter(comesClose).sort((a, b) => (b.score ?? 0) - (a.score ?? 0)));
   const others = best.filter((row) => !first.includes(row));
   const short = others.length <= FEW;
-  const ask = firstOf(rows.filter((row) => row.asks && row.view !== "later" && row.view !== lead)).slice(0, ASK_AT_MOST);
-  const on = (list: List) => rows.filter((row) => row.view !== lead && listOf(row.view) === list && !ask.includes(row));
+  const ask = firstOf(rows.filter((row) => row.asks && !/^(best|later)$/.test(row.view) && !first.includes(row))).slice(0, ASK_AT_MOST);
+  const apart = [...first, ...ask].filter((row) => row.view !== "best");
+  const on = (list: List) => rows.filter((row) => listOf(row.view) === list && !apart.includes(row));
   const [back, aside] = [true, false].map((soon) => rows.filter((row) => row.view === "later" && row.back === soon));
-  return { back, few: first, ask, under: short ? others : [], lists: { first: [...back, ...first, ...ask, ...(short ? others : [])], more: short ? [] : others, later: [...back, ...aside.filter((row) => row.home !== "closed"), ...aside.filter((row) => row.home === "closed")], new: best.filter((row) => row.isNew), stretch: on("stretch"), passed: on("passed"), rest: on("rest") } satisfies Record<Show, JobRow[]> };
+  return { back, few: first, ask, apart, under: short ? others : [], lists: { first: [...back, ...first, ...ask, ...(short ? others : [])], more: short ? [] : others, later: [...back, ...aside.filter((row) => row.home !== "closed"), ...aside.filter((row) => row.home === "closed")], new: best.filter((row) => row.isNew), stretch: on("stretch"), passed: on("passed"), rest: on("rest") } satisfies Record<Show, JobRow[]> };
 }
 
 /** The rows of the last list under their headings. Only the weaker matches show a score, so they stay in its order. The others start with the newest. */
@@ -120,8 +121,8 @@ export function countOf(rows: Pick<JobRow, "view">[]): Jobs["counts"] {
 /** Does a job with a higher score stand under one with a lower? They would wonder, so the list says why. */
 export const byMoreThanScore = (rows: Pick<JobRow, "score">[]) => rows.some(({ score }, i) => i > 0 && (score ?? 0) > (rows[i - 1].score ?? 0));
 
-/** How many of one view stand on its own list, also while only the start of it is here. The ones to ask somebody about first (`ask`) are on the first page instead. */
-export const lengthIn = (counts: Jobs["counts"], view: JobView, ask: Pick<JobRow, "view">[]) => (counts[view] ?? 0) - ask.filter((row) => row.view === view).length;
+/** How many of one view stand on its own list, also while only the start of it is here. Those on the first page (`apart`) do not. */
+export const lengthIn = (counts: Jobs["counts"], view: JobView, apart: Pick<JobRow, "view">[]) => (counts[view] ?? 0) - apart.filter((row) => row.view === view).length;
 
 /** What the first page of thousands of jobs has to bring: the start of every view, in its own order, and the job the address asks for. */
 export function startOf(rows: JobRow[], asked = ""): Jobs {

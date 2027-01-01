@@ -95,7 +95,7 @@ export default async function TodayPage() {
   const send = ready - [step, ...days.flatMap(({ rows, more }) => [...rows, ...more])].filter(isReady).length;
   const can = waitsWords({ send, read: kind === "ready" ? 0 : jobs.length, write: later.filter(isMessage).length, others: later.filter((row) => !isReady(row)).map(({ title }) => title) });
   // The Jobs page opens on the good ones, or on the closest when there is none.
-  const all = kind === "ready" ? { href: "/applications", words: ready > list.length ? `See all ${ready}` : null } : kind === "new" && fresh > list.length && fresh < open ? { href: "/jobs?place=new", words: `See all ${fresh} new jobs` } : kind === "near" ? { href: "/jobs?view=weak", words: "See the rest" } : { href: "/jobs", words: open > list.length ? `See all ${open} ${open === 1 ? "job" : "jobs"}` : null };
+  const all = kind === "ready" ? { href: "/applications", words: ready > list.length ? `See all ${ready}` : null } : kind === "new" && fresh > list.length && fresh < open ? { href: "/jobs?place=new", words: `See all ${fresh} new jobs` } : kind === "near" ? { href: "/jobs", words: "See the rest" } : { href: "/jobs", words: open > list.length ? `See all ${open} ${open === 1 ? "job" : "jobs"}` : null };
   return (
     <div className="page-edge page-top pb-24">
       <KeepPlace />
