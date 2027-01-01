@@ -27,8 +27,11 @@ const LINK = /^(?:an?|the|and|or|but|in|on|at|for|to|from|by|with|without|across
 const ALONE = `(?!-| of\\b)(?= ?(?:$|[^\\s\\p{L}\\p{N}]|(?:${LINK.source.slice(1, -1)}|when|because|compared|thanks|last|this|year|month|overall|worldwide|\\p{L}+ly)\\b))`;
 const FOLD = new RegExp(`\\b(${FOLDS.join('|')}|several|many)[ -]?fold(?:(?= (?:(?:${CHANGE}|${MOVE}|gain|jump|boost|decline)|[\\p{L}-]+ (?:increase|reduction|improvement|growth|decrease))\\b)|(?<!\\b(?:is|are|was|were|be|been) \\S+)${ALONE})`, 'giu');
 const step = (words) => new RegExp(`(?<=\\bby (?:(?:nearly|almost|about|around|roughly|over|under|at least|up to|(?:more|less) than) )?)${words}${ALONE}|\\b${words}(?= (?:${CHANGE})\\b)`, 'giu');
+/** "Team Size: 9", "9-member team" and "a team of 9 people" are one fact. */
+const sameTeam = (text) => text.replace(/\b(?:team (?:size|strength)|size of (?:the |my |our )?team|(?:no\.?|number) of team members|team members(?=\s*[:–—-]))(?: (?:is|was|of)|\s*[:–—-])?\s*(\d+)\b(?: (?:members|people|persons)\b)?/gi, 'a team of $1')
+  .replace(/\b(\d+)[- ](?:member|person|people) team\b/gi, 'team of $1').replace(/\b(teams? of \d+) (?:members|people|persons)\b/gi, '$1');
 /** The same text with every number in figures. "≈" stands before a part or a multiple said in words, and "≳" before a word that only says "many". */
-const spelled = (text) => inDigits(unlinked(text).replaceAll('**', '').replace(/\b((?:19|20)\d\d)-\d\d-\d\d\b/g, '$1').replace(/\bsub-(?=\d)/gi, 'under ').replace(/\breqs?\/s(?:ec)?\b|\brps\b/gi, 'requests/s')
+const spelled = (text) => inDigits(sameTeam(unlinked(text).replaceAll('**', '')).replace(/\b((?:19|20)\d\d)-\d\d-\d\d\b/g, '$1').replace(/\bsub-(?=\d)/gi, 'under ').replace(/\breqs?\/s(?:ec)?\b|\brps\b/gi, 'requests/s')
   .replace(/\b(tens|hundreds) of thousands\b(?: of\b)?/gi, (_, many) => (/^t/i.test(many) ? '≳20000' : '≳200000'))
   .replace(/\b(dozens|hundreds|thousands|millions|billions)\b(?: of\b)?/gi, (_, many) => `≳${MANY[many.toLowerCase()]}`)
   .replace(/\bone\b(?![ -](?:hundred|thousand|million|billion|lakh|crore|dozen|third|quarter|second|minute|hour|day|week|month|year)s?\b)/gi, 'a')

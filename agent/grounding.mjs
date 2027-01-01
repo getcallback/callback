@@ -112,6 +112,8 @@ export const sentences = (text) => String(text).split(SENTENCE_END).filter(Boole
 
 /** "I want to make it fast for a person over 60" says what they would do, with the company's own figure. It claims nothing they did, have or run. */
 const WISH = /\bI\s+(?:(?:also|really|still|just)\s+)?(?:want|would|will|hope|aim|plan|intend|look forward|am (?:applying|looking|keen|ready)|can)\b/;
+/** "I want to grow on that side of the product, building the Kafka flows behind your agents" names their tool, and claims no time with it. "I can build", "bring" and "keep working with" do. */
+const wishesToLearn = (sentence) => /\bI (?:(?:also|really) )?(?:want|hope|would like|would love) to\b/.test(sentence) && onlyAWish(sentence) && !/\b(?:can|bring|use|apply|keep|continue|again|deepen|more|further|experience|skills?|knowledge|background|expertise)\b/i.test(sentence);
 const onlyAWish = (sentence) => WISH.test(sentence) && !saysTheyDid(sentence) && !/\b(?:[Mm]y|[Mm]ine|[Ww]e|[Oo]ur|I (?:have|had|am (?:running|leading|building)|run|lead|built|own))\b/.test(sentence.replace(WISH, ' '));
 
 const CLAUSE = /[;:]\s+|,\s+(?=(?:and|but|so|because|while|where|which|who|I)\b)|\s+(?=(?:and|but|so|because|while)\s+(?:I|you|we|they|the|your|my)\b)/;
@@ -483,10 +485,10 @@ export const withoutGaps = (text) => String(text).replace(/\[[^\]\n]*\]/g, '[]')
 export function toCheck(draft, own, given = null) {
   const text = withoutGaps(draft);
   const all = `${own}\n${given ?? ''}`;
-  const [numbered, skills, seen] = [knownNumbers(own), extractSkills(own), flat(all)];
+  const [numbered, skills, seen, theirs] = [knownNumbers(own), extractSkills(own), flat(all), extractSkills(given ?? '')];
   const about = (given === null ? [text] : sentences(text).filter(speaksOfThem)).map((words) => words.replace(/\bat \p{L}+ in the (?:morning|afternoon|evening)\b|\bGit(?= (?:repo|repository|link)\b)/giu, ' ')); // a repo they send is no skill they claim
   const told = about.flatMap((sentence) => [
-    ...[...extractSkills(sentence)].filter((skill) => !skills.has(skill) && !(skill === 'Node.js' && usesNode(own))),
+    ...[...extractSkills(sentence)].filter((skill) => !skills.has(skill) && !(theirs.has(skill) && wishesToLearn(sentence)) && !(skill === 'Node.js' && usesNode(own))),
     ...newNames(sentence, all).filter((word) => !I_AM.test(word) && !DAY.test(word) && !extractSkills(word).size),
     ...(inDigits(given === null ? sentence : partsOf(sentence).join(', ')).match(/\d[\d,.]*(?:%|\s+\p{L}+)?/gu) ?? []).filter((said) => !sentence.includes(said) && !/^1\b|^\d (?:thirds|quarters|fifths)$/.test(said) && !numbered.has(plainNumber(numbers(said)[0])) && !(/^\d+ months?$/.test(said) && new RegExp(`\\b${Number.parseInt(said, 10) * 30} days\\b`).test(own))), // "one of" counts nothing, a part is for `changeCheck`, and two months are 60 days
   ]);

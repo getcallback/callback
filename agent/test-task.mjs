@@ -41,7 +41,7 @@ export async function addTest(n, test, root = getCallbackRoot()) {
   const wentIn = parseAssessments(readText(path.join(root, 'data', 'assessments.tsv'))).rows.some((row) => row.submittedAt && Number(row.reportNum) === Number(n) && row.subject.toLowerCase().startsWith(same.toLowerCase()));
   const subject = (before && !before.sent && before.subject) || (wentIn ? `${same} (${localToday()})` : same);
   await log(root, 'add', '--kind', 'take-home', '--company', company, '--platform', 'From the company', '--subject', subject, '--report', String(Number(n)),
-    ...(test.starts ? ['--deadline', test.starts] : []), ...(test.hand_in ? ['--deliverable', test.hand_in] : []));
+    ...(test.starts ? ['--deadline', test.starts] : []), ...(test.hand_in && test.hand_in !== 'online' ? ['--deliverable', test.hand_in] : []));
   return saveKit(n, { test: { ...test, subject, plan: null, sent: null }, no_test: null }, root);
 }
 

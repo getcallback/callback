@@ -174,7 +174,7 @@ export const callWords = (day, time, there) => `${dayWords(day)}${time ? ` at ${
 export const answerWords = ({ answer_by: by, answer_at: at }, today = new Date()) => `${lastDay(by ?? "", today)}${at ? `, at ${clock(at)} their time` : ""}`;
 
 /** What to do about a test that is past its deadline. */
-export const LATE_TEST = "If you still want this job, ask them today if you can still send it.";
+export const LATE_TEST = "If you still want this job, ask them today for a little more time.";
 
 /**
  * What I say of an offer once they have written back, the same on Today and on its page. Null while they have not.
@@ -234,7 +234,7 @@ export const hintUnder = ({ note, needs_you: theirs, from_last: last, answer }, 
 export const passedWords = ({ on, what }, today = new Date(), told = false) => ({
   talk: `${told ? "That day has passed." : `They wanted to talk to you ${onDay(on, today)}.`} If you talked, save it. If not, ask them for a new day.`,
   times: `The last time they offered was ${onDay(on, today)}. Ask them for new ones.`,
-  test: `${told ? "That day has passed." : `Their test was due ${onDay(on, today)}.`} If you sent it, save this. If not, ask them today if you can still send it.`,
+  test: `${told ? "That day has passed." : `Their test was due ${onDay(on, today)}.`} If you did it, save this. If not, ask them today for a little more time.`,
 })[what];
 
 /**

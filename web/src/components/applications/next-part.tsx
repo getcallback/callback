@@ -227,7 +227,7 @@ export function NextPart({ application, kit, people, practice, planned, saving, 
   /** One way back at a time, because two green bars with Undo leave them guessing which is which. What went out is the last, and what they promised goes with it. */
   const did = [
     now?.purpose === "new_time" && <Done key="absent" title="You said that they did not come." path={`/api/applications/${n}`} method="PATCH" body={{ no_show: false }} />,
-    kit?.test?.sent === today() && <Done key="test" title="You sent the test in." path={`/api/applications/${n}/test`} />,
+    kit?.test?.sent === today() && <Done key="test" title={kit.test.hand_in === "online" ? "You did the test." : "You sent the test in."} path={`/api/applications/${n}/test`} />,
     !refused && kit?.no_test === today() && <Done key="no-test" title="You said no to the test." path={`/api/applications/${n}/test`} method="PATCH" body={{ declined: false }} />,
     ...(kit?.promised ?? []).filter(({ done }) => done === today()).map(({ what }) => <Done key={what} title={`Done: ${what}`} path={`/api/applications/${n}`} method="PATCH" body={{ promised: what, done: false }} />),
     !now && !answer && lastToday(application) && <SentToday key="sent" application={application} />,

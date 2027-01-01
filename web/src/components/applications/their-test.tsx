@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "@/lib/use-router";
 import { askAgent, useWorkItem } from "@/components/job-list/use-work";
 import { Points } from "@/components/interviews/pane";
@@ -79,9 +80,10 @@ export function TestPart({ application, kit, test, main, beside }: { application
   const longer = useOpener(moving);
   const brief = briefOf(kit);
   const missing = test.check?.requirements.some((one) => one.state === "missing") ?? false;
-  const check = <CheckTest n={n} company={company} test={test} brief={brief} main={main && missing} plan={test.plan && <Plan plan={test.plan} />} />;
+  const online = test.hand_in === "online"; // on a test site, so nothing is sent and there is nothing of theirs for me to read
+  const check = !online && <CheckTest n={n} company={company} test={test} brief={brief} main={main && missing} plan={test.plan && <Plan plan={test.plan} />} />;
   // The next thing to do: plan it, have it checked, put in what is missing, then say it went.
-  const next = missing ? "again" : test.check ? "send" : !test.plan ? "plan" : aiRule(brief)?.bans ? "send" : "check";
+  const next = missing ? "again" : test.check ? "send" : !test.plan ? "plan" : online ? "practise" : aiRule(brief)?.bans ? "send" : "check";
   const look = (what: typeof next) => (main && next === what ? "primary" : "secondary");
   const band = (
       <Band title={dated ? `The test from ${company} is ${application.test!.hours_left! < 0 ? "" : "due "}${due}.` : `${company} sent you a test.`} why={(application.test?.hours_left ?? 0) < 0 ? `${LATE_TEST} ${test.what}` : test.what}>
@@ -89,7 +91,8 @@ export function TestPart({ application, kit, test, main, beside }: { application
         {moving ? <Longer n={n} day={test.on} onDone={() => setMoving(false)} /> : <div className="flex flex-wrap items-center gap-2">
           {!test.plan && <Button variant={look("plan")} disabled={busy} onClick={plan}>{busy ? "Planning it" : "Plan it with me"}</Button>}
           {next === "check" && <a href="#check" className={buttonVariants({ variant: look("check") })}>Check my finished work</a>}
-          <Button variant={look("send")} onClick={sent}>I sent it</Button>
+          {online && <Link href={`/interviews?application=${n}&round=test`} className={buttonVariants({ variant: look("practise") })}>Practise for it</Link>}
+          <Button variant={look("send")} onClick={sent}>{online ? "I did it" : "I sent it"}</Button>
           <Button ref={longer} variant="ghost" onClick={() => setMoving(true)}>{dated ? "They gave me more time" : "Set the day"}</Button>
           <NoTest n={n} />
         </div>}
@@ -99,8 +102,8 @@ export function TestPart({ application, kit, test, main, beside }: { application
     <div className="space-y-10">
       {beside ? <div className="space-y-6">{band}{beside}</div> : band}
       {test.check && check}
-      {test.plan && !test.check && <Plan plan={test.plan} />}
-      {!test.check && <div className="max-w-reading">{check}</div>}
+      {test.plan && !test.check && <Plan plan={test.plan} online={online} />}
+      {check && !test.check && <div className="max-w-reading">{check}</div>}
     </div>
   );
 }
@@ -120,7 +123,7 @@ export function TestReply({ application, kit, people, writing }: { application: 
 }
 
 /** What wins it, the hours it takes, and what to ask, explain and leave out. */
-function Plan({ plan }: { plan: NonNullable<NonNullable<Kit["test"]>["plan"]> }) {
+function Plan({ plan, online = false }: { plan: NonNullable<NonNullable<Kit["test"]>["plan"]>; online?: boolean }) {
   return (
     <div className="max-w-reading space-y-10">
       {plan.ask_first.length > 0 && <div><Points title="Ask them before you start" items={plan.ask_first} /><Copy text={plan.ask_first.join("\n")} what="the questions" /></div>}
@@ -130,7 +133,7 @@ function Plan({ plan }: { plan: NonNullable<NonNullable<Kit["test"]>["plan"]> })
         <ol role="list" className="rows">{plan.steps.map((step) => <li key={step.do} className="flex items-baseline justify-between gap-6"><span>{step.do}</span><span className="shrink-0 text-sm tabular-nums text-quiet">{hours(step.minutes)}</span></li>)}</ol>
         <p className="mt-1 max-w-none text-right text-sm text-quiet">{hours(plan.steps.reduce((sum, step) => sum + step.minutes, 0))} in all</p>
       </section>
-      {plan.explain.length > 0 && <Points title="Explain in your notes" items={plan.explain} />}
+      {plan.explain.length > 0 && <Points title={online ? "What they may ask you about it later" : "Explain in your notes"} items={plan.explain} />}
       {plan.leave_out.length > 0 && <Points title="Do not spend time on" items={plan.leave_out} />}
     </div>
   );

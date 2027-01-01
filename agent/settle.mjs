@@ -109,7 +109,7 @@ const DEPENDS = /\b(?:subject to|conditional|contingent|conditions?|depends?|pro
 export const onACheck = (offer) => String(offer ?? '').split(/(?<=[.!?])\s+(?=\p{Lu})|\n+/u).some((line) => A_CHECK.test(line) && DEPENDS.test(line));
 
 /** What the company asked for beside their answer when it sent the offer, such as payslips. The answer itself they have had. */
-const askedWithOffer = ({ replies = [] }) => (replies.find(({ kind, scam, call }) => kind === 'offer' && !scam && !call)?.asks ?? []).filter((ask) => !/\b(?:decision|decide|accept (?:the|this|or)|if you accept|your acceptance|whether|your answer|signed (?:copy|offer|letter)|check that)\b/i.test(ask));
+const askedWithOffer = ({ replies = [] }) => (replies.find(({ kind, scam, call }) => kind === 'offer' && !scam && !call)?.asks ?? []).filter((ask) => !/\b(?:decision|decide|accept (?:the|this|or)|if you accept|your acceptance|whether|your answer|(?:reply|respond|answer)\b[^.]{0,15}\boffer|signed (?:copy|offer|letter)|check that)\b/i.test(ask));
 
 /** Days between today and the day they can resign: to agree on a start, and for a check that is still open. */
 const TO_AGREE = 7;
@@ -361,7 +361,7 @@ const AFTERWARDS = /\b(?:after|leav\w*|owns?|pay\w*)\b/i;
 /** What the company showed them, one numbered note each: their interviews first, then the offer they signed and the study of the job. */
 function notesOnThem(kit, sessions) {
   const heard = sessions.flatMap(({ round, date, debrief }) => {
-    const from = `Your ${round !== 'full' && ROUNDS[round] ? `${ROUNDS[round].name.toLowerCase().replace(/^your /, '')} interview` : 'interview'} on ${dayOf(date)}`;
+    const from = `Your ${round !== 'full' && ROUNDS[round] ? `${ROUNDS[round].name.toLowerCase().replace(/^your /, '')} interview`.replace(/(call|interview) interview$/, '$1') : 'interview'} on ${dayOf(date)}`;
     return [
       ...(debrief.they_care_about ?? []).map(({ what, quote }) => ({ from, note: what, quote })),
       ...(debrief.about_them ?? []).map(({ sign, quote }) => ({ from, note: sign, quote })),
@@ -401,6 +401,6 @@ export async function planFirstDays(n, { root = getCallbackRoot(), ask = askClau
     },
   });
   const plan = JSON.parse(plainPauses(JSON.stringify(made)));
-  const told = notes.some(({ from }) => from.startsWith('Your ') && from.includes('interview'));
+  const told = notes.some(({ from }) => from.startsWith('Your ') && from !== 'Your offer');
   return { ...plan, at: new Date().toISOString(), from_interviews: told, parts: plan.parts.map((part) => ({ ...part, steps: part.steps.map(({ do: what, from }) => ({ do: what, from: from ? notes[from - 1] : null })) })) };
 }

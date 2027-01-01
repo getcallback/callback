@@ -144,6 +144,16 @@ test('two lengths of time in one line each stay with their own words', () => {
   assert.deepEqual([says('over 8 weeks, against 1 week before'), says('over 1 week, against 8 weeks before'), says('over 1 week')], [false, true, true]);
 });
 
+test('"Team Size: 9" under a project is a team of 9, and 9 of nothing else', () => {
+  const says = (own, line) => { const { wrong, unsure } = wrongFigures([line], `## Experience\n\n- Claims Connect\n- ${own}\n- Built REST services in Java`); return wrong ? 'wrong' : unsure.length ? 'unsure' : 'true'; };
+  for (const own of ['Team Size: 9', 'Team size - 9 members', 'Team strength: 9', 'No. of team members: 9', '9 member team', 'Worked in a team of 9']) {
+    for (const line of ['Built REST services as one of a team of 9', 'Built REST services in a 9-member team', 'Built REST services in a team of 9 people']) assert.equal(says(own, line), 'true', `${own} / ${line}`);
+    assert.equal(says(own, 'Built REST services for 9 clients'), 'wrong', own);
+    assert.notEqual(says(own, 'Built REST services in a team of 12'), 'true', own);
+  }
+  assert.notEqual(says('Trained team members 3 times', 'Built REST services in a team of 3'), 'true');
+});
+
 test('the size of a team is not the number of those who use what it made', () => {
   const own = '# CV\n\n- **Mensa** (University Project) -- A web app where 340 students say if they will eat, around 280 on a weekday. We were 3 people in the team, and I made the backend';
   const open = (size) => wrongFigures([`Mensa: Made the backend in a team of ${size}, for a web app where 340 students say if they will eat, around 280 on a weekday`], own).unsure.length;

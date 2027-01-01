@@ -1859,6 +1859,11 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await page.reload({ waitUntil: "networkidle" });
     assert.deepEqual(await seen("in writing?"), [1, 1, 1, 0]);
     await page.getByRole("heading", { name: "Your reply about the test" }).waitFor({ state: "detached", timeout: 2_000 });
+    const asked = async () => [await page.getByRole("button", { name: "I sent it", exact: true }).count(), await page.getByRole("button", { name: "I did it", exact: true }).count(), await page.getByRole("heading", { name: "Check your work before you send it" }).count()];
+    assert.deepEqual(await asked(), [2, 0, 1], "the letter and the test");
+    putIn("Quillstack", { test: { ...JSON.parse(fs.readFileSync(kitOf("Quillstack"), "utf8")).test, hand_in: "online" } });
+    await page.reload({ waitUntil: "networkidle" });
+    assert.deepEqual(await asked(), [1, 1, 0], "on a test site nothing is sent, and I have nothing to check");
     await page.close();
   });
 

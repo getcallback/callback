@@ -33,6 +33,20 @@ test('an offer is read with the rules of their country, and the reply never give
   assert.doesNotMatch(asked.schema.required.join(), /pay/, 'the pay is taken apart once, by the step whose sums code does');
 });
 
+test('what they noted after a talk there is in the offer reading, without what is for them alone', async () => {
+  let asked;
+  const read = (reply) => readOffer({ company: 'Lumen Labs', title: 'Engineer', offer: 'You work from our Pune office 5 days a week.', talks: 'After the talk on Monday 4 January: 3 days in the office, i said ok. They give 1 lakh for moving. I would take 36 lakh.',
+    ask: async (given) => { asked = given.prompt; const data = { summary: 'x', clauses: [], promised: [], reply, settle: [], questions_for_them: [], lawyer_questions: [] }; return { ...data, wrong: given.check(data) }; } });
+  const { wrong, doubts } = await read('We spoke about 3 days a week in the office, and about ₹1 lakh for moving. Can you put both in the letter?');
+  assert.deepEqual([wrong, doubts], [null, []]);
+  assert.match(asked, /<their_notes>[\s\S]*3 days in the office, i said ok[\s\S]*<\/their_notes>/);
+  assert.doesNotMatch(asked, /36 lakh/);
+  assert.match((await read('I would take 36 lakh.')).wrong, /private pay/);
+  const less = async (reply) => { let wrong; await readOffer({ company: 'Lumen Labs', title: 'Engineer', offer: 'Fixed pay is 45 LPA.', asks: { words: '₹55 lakh fixed a year', low: 5_500_000, currency: 'INR' }, talks: 'The budget is 48 to 56 lakh. I would also take 50 lakh, i did not say that.', ask: async ({ check }) => { const data = { summary: 'x', clauses: [], promised: [], reply, settle: [], questions_for_them: [], lawyer_questions: [] }; wrong = check(data); return data; } }); return wrong; };
+  assert.equal(await less('You named a budget of ₹48 to 56 lakh. Can you do ₹55 lakh fixed?'), null);
+  assert.match(await less('Can you do ₹50 lakh fixed?'), /₹50 lakh/, 'what they would take stays with them');
+});
+
 test('an offer from where they work now speaks of no notice and no first day', async () => {
   let asked;
   await readOffer({ company: 'Kitebird Labs', title: 'Engineer', offer: 'Fixed pay is 60 LPA from 1 February.', keeps: true, ask: async (given) => { asked = given.prompt; return { reply: 'Thank you.' }; } });

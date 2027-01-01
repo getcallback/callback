@@ -108,6 +108,15 @@ test('a time changed into their own keeps the one the company wrote, only when t
   assert.match(interviewCalendar({ n: '1', company: 'Saltmarsh', title: 'AI Engineer', interview }).replace(/\r\n /g, ''), /DTSTART:20270107T103000Z.*DESCRIPTION:10:30 in London\r/s, 'the hour there, and not "your time", which is another one on a trip');
 });
 
+test('a stretch of time, as most recruiters write it, is a few starts to pick from', async () => {
+  const invited = async (words, times, minutes = null) => (await read(words, { kind: 'interview', meaning: 'They want to talk.', quote: words.split('.')[0], answer: true, interview: { date: null, time: null, zone: null, minutes, round: 'recruiter', with: [], times } })).interview.times.map(({ on, at }) => `${on.slice(8)} ${at}`);
+  assert.deepEqual(await invited('Are you free for 20 minutes tomorrow between 3 PM and 5 PM?', [{ date: '2027-01-03', time: '15:00', until: '17:00' }], 20), ['03 15:00', '03 15:30', '03 16:00', '03 16:30']);
+  assert.deepEqual(await invited('Could we talk for an hour on Monday from 10 to 12?', [{ date: '2027-01-04', time: '10:00', until: '12:00' }], 60), ['04 10:00', '04 10:30', '04 11:00'], 'the talk has to fit in');
+  assert.deepEqual(await invited('Is Monday from 3 to 4 PM good for an hour?', [{ date: '2027-01-04', time: '15:00', until: '16:00' }], 60), ['04 15:00']);
+  const week = await invited('Any day from Monday to Friday between 10 AM and 1 PM works.', ['04', '05', '06', '07', '08'].map((day) => ({ date: `2027-01-${day}`, time: '10:00', until: '13:00' })));
+  assert.deepEqual(week, ['04 10:00', '05 10:00', '06 10:00', '07 10:00', '08 10:00'], 'never more buttons than somebody reads');
+});
+
 test('they offer three times, one press picks one, and it stands in the answer in the words of the company', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2027-01-02T09:30Z') });
   const said = 'Hi Tara,\nWe would like to meet you. Could you do Wednesday 6 January at 10:00, Thursday 7 January at 16:30 or Friday 1 January at 9:00, London time?\nImran';
