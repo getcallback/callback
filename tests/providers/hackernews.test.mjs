@@ -277,6 +277,51 @@ try {
   } else {
     fail('hackernews.fetch() should throw when no matching thread found');
   }
+
+  const now = Math.floor(Date.now() / 1000);
+  const story = (id, title, url, more = {}) => ({ id, type: 'job', time: now - 86_400 * (110 - id), title, url, ...more });
+  const stories = {
+    109: story(109, 'Acme (YC S21) Is Hiring a Founding Engineer in SF', 'https://jobs.ashbyhq.com/acme/1'),
+    108: story(108, 'Globex (YC W24) is hiring', 'https://www.ycombinator.com/companies/globex/jobs/1'),
+    107: story(107, 'Initech (YC P25) Is Hiring an Applied Researcher (ML)', ''),
+    106: story(106, 'Hooli (YC X26) Is Hiring Engineers to Build Robots (London, on-site)', 'https://hooli.example/jobs'),
+    105: story(105, 'Umbrella wrote software for its interns', 'https://umbrella.example'),
+    104: story(104, 'Stark (YC S19) Is Hiring Engineers', 'https://stark.example/jobs', { dead: true }),
+    103: null,
+    102: story(102, 'Tyrell (YC W23) Is Hiring Engineers in Healthcare', 'https://tyrell.example/jobs'),
+    101: story(101, 'Cyberdyne (YC W23) Is Hiring in Austin, TX', 'https://cyberdyne.example/jobs'),
+    49: story(49, 'Wayne (YC S20) Is Hiring Engineers', 'https://wayne.example/jobs'),
+  };
+  const asked = [];
+  const startups = (list) => hn.fetch({ name: 'HN', startups: true }, {
+    async fetchJson(url) { asked.push(url); return url.endsWith('/jobstories.json') ? list : stories[url.match(/item\/(\d+)\.json$/)[1]]; },
+  });
+  const posted = await startups(Object.keys(stories).map(Number));
+  const expected = [
+    ['Acme', 'Founding Engineer', 'SF', 'https://jobs.ashbyhq.com/acme/1'],
+    ['Globex', 'Globex (YC W24) is hiring', '', 'https://www.ycombinator.com/companies/globex/jobs/1'],
+    ['Initech', 'Applied Researcher (ML)', '', 'https://news.ycombinator.com/item?id=107'],
+    ['Hooli', 'Engineers', 'London, on-site', 'https://hooli.example/jobs'],
+    ['Tyrell', 'Engineers in Healthcare', '', 'https://tyrell.example/jobs'],
+    ['Cyberdyne', 'Cyberdyne (YC W23) Is Hiring in Austin, TX', 'Austin, TX', 'https://cyberdyne.example/jobs'],
+  ];
+  const got = posted.map((job) => [job.company, job.title, job.location, job.url]);
+  if (JSON.stringify(got) === JSON.stringify(expected) && posted[0].postedAt === stories[109].time * 1000) {
+    pass('hackernews startups: company, title, place and date come from the story, and one that is old, dead or no job is left out');
+  } else {
+    fail(`hackernews startups: ${JSON.stringify(posted)}`);
+  }
+  if (asked.every((url) => url.startsWith('https://hacker-news.firebaseio.com/v0/'))) {
+    pass('hackernews startups: only the API of Hacker News is asked, never the link of a job');
+  } else {
+    fail(`hackernews startups asked ${asked.join(', ')}`);
+  }
+  const broken = await startups({ error: 'no' }).then(() => '', (e) => e.message);
+  if (/expected a list of job stories/.test(broken)) {
+    pass('hackernews startups: an answer that is no list fails loudly');
+  } else {
+    fail(`hackernews startups took an answer that is no list: ${broken}`);
+  }
 } catch (e) {
   fail(`hackernews provider tests crashed: ${e.message}`);
 }

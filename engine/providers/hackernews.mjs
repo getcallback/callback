@@ -2,8 +2,13 @@
 /** @typedef {import('./_types.js').Provider} Provider */
 import { safeEncodeURIComponent } from './_safe-url.mjs';
 import { toEpochMs } from './_dates.mjs';
+import { countryCodeOf, knownCity, namesPlaceOutsideHome } from './_country.mjs';
+import { usStatesOf } from '../lib/location-normalize.mjs';
+import { fetchJsonWithRetry, sleep } from './_http.mjs';
 
 // Hacker News "Ask HN: Who is hiring?", for a `job_boards:` entry with `provider: hackernews`. No sign-in.
+// With `startups: true` it reads the jobs that Y Combinator startups post there instead (startupJobs below).
+//
 // The search names the newest thread, https://hn.algolia.com/api/v1/items/<id> gives it, and each of its `children` is a
 // comment with a job, often "Company | Role | Location | URL" on the first line, but in any form.
 //
@@ -215,11 +220,76 @@ export function resolveLatestThreadId(data) {
   return null;
 }
 
+// The open API of Hacker News (https://github.com/HackerNews/API). `jobstories` has up to 200 ids, and each id is one more request.
+const API = 'https://hacker-news.firebaseio.com/v0';
+const MOST_STORIES = 200;
+const AT_ONCE = 4;
+const PAUSE_MS = 250;
+const MAX_AGE_MS = 60 * 86_400_000;
+
+const OFTEN_NAMED = /\b(?:remote(?:ly)?|hybrid|on-?site|in-(?:person|office)|SF|Bay Area|NYC|US|UK|EU|Europe|Latam)\b/i;
+/** @param {string} text */
+const namesPlace = (text) => OFTEN_NAMED.test(text) || namesPlaceOutsideHome(text, new Set())
+  || text.split(/,|[/&]|\b(?:or|and)\b/).map((part) => part.trim())
+    .some((part) => knownCity(part) || usStatesOf(part).length || (part.length > 2 && countryCodeOf(part))); // ML is Mali, and AI Anguilla
+
+/**
+ * "Acme (YC S21) Is Hiring a Founding Engineer in SF" is the job of a founding engineer at Acme, in SF. Without a role the
+ * title stays whole, so that it is never one that somebody made up.
+ *
+ * @param {string} headline
+ * @returns {{ company: string, title: string, location: string } | null} null when it does not say that a company hires
+ */
+export function parseStartupHeadline(headline) {
+  const text = decodeEntities(headline).replace(/\s+/g, ' ').trim();
+  const [name, ...rest] = text.split(/\s*\([^()]*\bYC\b[^()]*\)\s*|\s+(?=is hiring\b)/i);
+  const company = name.replace(/\s*\(.*$|\s+[–—-]\s.*$/, '');
+  const said = rest.join(' ');
+  if (!company || !said) return null;
+  let title = said.replace(/^.*?\b(?:hiring|looking for|seeks|seeking|needs)\b/i, '').replace(/^[\s:–—-]*(?:for\s+)?(?:(?:an?|the|our)\s+)?/i, '')
+    .replace(/(?:^|\s)to\s[^()[\]]*?(?=(?:\s*[([][^()[\]]+[)\]])?$)/i, ''); // what the work is for: "a Growth Lead to test new channels"
+  const places = [];
+  title = title.replace(/\s*[([]([^()[\]]+)[)\]]$/, (all, inside) => (namesPlace(inside) ? (places.push(inside), '') : all));
+  title = title.replace(/(?:^|\s+)in\s+(?:the\s+)?(\p{Lu}(?:(?!\sin\s)[^()[\]–—])*)$/u, (all, place) => (namesPlace(place) ? (places.unshift(place), '') : all)).trim(); // "in Healthcare" is no place
+  return { company, title: title.replace(/^[a-z](?=[a-z]*\b)/, (first) => first.toUpperCase()) || text, location: places.join(', ') };
+}
+
+/** One item of the API as a job, or nothing. @param {any} item */
+function startupJob(item) {
+  if (item?.type !== 'job' || item.dead || item.deleted || typeof item.title !== 'string') return [];
+  const parsed = parseStartupHeadline(item.title);
+  if (!parsed) return [];
+  const url = /^https?:\/\//i.test(item.url ?? '') ? item.url : `https://news.ycombinator.com/item?id=${Number(item.id)}`;
+  return [{ ...parsed, url, postedAt: toEpochMs(item.time) }];
+}
+
+/**
+ * Many of these links lead to ycombinator.com or workatastartup.com, which keep software out. Nothing here opens a link, and
+ * the scan leaves such a job out. The open job index has it too, and agent/links.mjs shows it from there for the person to open.
+ * @param {import('./_types.js').Context} ctx
+ */
+async function startupJobs(ctx) {
+  const ids = await fetchJsonWithRetry(ctx, `${API}/jobstories.json`, { redirect: 'error' });
+  if (!Array.isArray(ids)) throw new Error(`hackernews: expected a list of job stories, got: ${ids === null ? 'null' : typeof ids}`);
+  const newest = ids.filter(Number.isInteger).sort((a, b) => b - a).slice(0, MOST_STORIES);
+  const oldest = Date.now() - MAX_AGE_MS;
+  const jobs = [];
+  for (let i = 0; i < newest.length; i += AT_ONCE) {
+    if (i > 0) await sleep(PAUSE_MS, ctx);
+    const items = await Promise.all(newest.slice(i, i + AT_ONCE).map((id) => fetchJsonWithRetry(ctx, `${API}/item/${id}.json`, { redirect: 'error' })));
+    const young = items.filter((item) => (toEpochMs(item?.time) ?? 0) >= oldest);
+    jobs.push(...young.flatMap(startupJob));
+    if (items.some(Boolean) && !young.length) break;
+  }
+  return jobs;
+}
+
 /** @type {Provider} */
 export default {
   id: 'hackernews',
 
   async fetch(entry, ctx) {
+    if (/** @type {any} */ (entry).startups === true) return startupJobs(ctx);
     const searchData = await ctx.fetchJson(SEARCH_URL, { redirect: 'error' });
     const threadId = resolveLatestThreadId(searchData);
     if (!threadId) {

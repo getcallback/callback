@@ -215,6 +215,8 @@ A board for technology jobs in Chile and the rest of Latin America. Its terms le
 ### Hacker News (Who is hiring?)
 
 - Finds the thread of this month with the search of Algolia, and reads the comments at the top level as jobs. "Company | Role | Location | URL" is taken apart. A comment in free words keeps its first line as the title.
+- With `startups: true` it reads the jobs that Y Combinator startups post there instead, from the open API of Hacker News: at most 200, none older than 60 days. Company, title and place come from the headline, as in "Acme (YC S21) Is Hiring a Founding Engineer in SF". A headline without a role stays whole.
+- Such a job often links to ycombinator.com or workatastartup.com, which [keep software out](#refused-by-name). Callback never opens those links, and a search leaves the job out.
 
 ### HiBob
 
@@ -465,7 +467,7 @@ well has `links: false` in the list, and its jobs are never shown.
 | Consider | `consider` | Terms, 1.5 (l): no robot or other automated means without written permission. Read the companies on their own boards. |
 | Instahyre | `instahyre` | Its terms forbid software that crawls or copies the site. |
 | Wellfound | `wellfound` | Its terms forbid automated collection. |
-| Y Combinator | `ycombinator` | The terms of its job pages forbid robots and scraping. Hacker News is open. |
+| Y Combinator | `ycombinator` | The terms of its job pages forbid robots and scraping. Its startups are read from Hacker News and from their own boards. |
 | Welcome to the Jungle | `wttj` | Its terms forbid robots. |
 | Remotive | `remotive` | robots.txt closes /api and its terms forbid automated reading. |
 | TurboHire | `turbohire` | robots.txt closes the whole site. Flipkart, Navi and others use it. |

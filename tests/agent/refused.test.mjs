@@ -16,7 +16,7 @@ test('one list says who keeps software out, by address', async (t) => {
   const says = {
     'https://in.linkedin.com/jobs/view/1': 'LinkedIn', 'https://lnkd.in/abc': 'LinkedIn', 'https://WWW.LINKEDIN.COM./jobs': 'LinkedIn', 'https://linkedin.com.evil.example/1': false, 'https://www.naukri.com/job-1': 'Naukri', 'https://hiringcafe.com/job/1': 'HiringCafe',
     'https://in.indeed.com/viewjob?jk=1': 'Indeed', 'https://www.glassdoor.co.in/Salary/x.htm': 'Glassdoor', 'https://wellfound.com/jobs/1': 'Wellfound', 'https://careers.smartrecruiters.com/Acme/1': 'SmartRecruiters',
-    'https://acme.bamboohr.com/careers/1': 'BambooHR', 'https://micron.eightfold.ai/careers/job/1': 'Micron', 'https://www.ycombinator.com/companies/acme/jobs/1': 'Y Combinator',
+    'https://acme.bamboohr.com/careers/1': 'BambooHR', 'https://micron.eightfold.ai/careers/job/1': 'Micron', 'https://www.ycombinator.com/companies/acme/jobs/1': 'Y Combinator', 'https://www.workatastartup.com/jobs/1': 'Y Combinator', 'https://jobs.a16z.com/jobs/1': 'a16z',
     'https://www.metacareers.com/jobs/1': 'Meta', 'https://ats.rippling.com/acme/jobs/1': 'Rippling', 'https://acme.darwinbox.in/ms/candidatev2/main/careers/jobDetails/a1': 'Darwinbox',
     'https://germantechjobs.de/jobs/acme-1': 'GermanTechJobs and DevITjobs', 'https://devitjobs.uk/jobs/acme-1': 'GermanTechJobs and DevITjobs', 'https://swissdevjobs.ch/rss': 'GermanTechJobs and DevITjobs',
     'https://justjoin.it/job-offer/acme-1': 'JustJoin', 'https://nofluffjobs.com/pl/job/acme-1': 'NoFluffJobs', 'https://acme.notion.site/Careers-1': 'Notion Sites', 'https://www.notion.com/careers': false,
