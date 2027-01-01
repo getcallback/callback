@@ -1,7 +1,7 @@
 /** What the pages about an offer say in words: the month, the shares, what a sum leaves out, and one offer beside another. */
 import { capital } from "./typeset.mjs";
 import { lastDay, longDay } from "./interviews/words.mjs";
-import { money, moneyName, namesPay } from "./money.mjs";
+import { isNewVersion, money, moneyName, namesPay } from "./money.mjs";
 import { dayIn, languageOf, saysIn } from "./their-language.mjs";
 
 /** @typedef {import("./agent/types").OfferFigures} OfferFigures */
@@ -233,6 +233,9 @@ const SAID_NO = /\b(?:can(?:no|['\u2019]?)t|can not|won['\u2019]?t|will not|refu
 export const onThePhone = (kit) => (kit?.replies ?? []).filter(({ call, kept, scam }) => call && kept && !scam).flatMap(({ facts = [] }) => facts).filter(({ says }) => !restIsSame(says))
   .map(({ says, quote = "" }) => (SAID_NO.test(quote) && !SAID_NO.test(says) ? `${says.replace(/\.$/, "")}. Your note: \u201c${quote}\u201d.` : says)).join("\n");
 
+
+/** The newest offer that came as a message and that I have not read as the offer. @param {{ offer?: { at?: string, text?: string } | null, replies?: { at: string, kind: string, text: string, call?: boolean, kept?: string | null, scam?: boolean }[] } | null | undefined} kit */
+export const unreadOffer = (kit) => kit?.replies?.find((reply) => reply.kind === "offer" && !reply.call && !reply.scam && reply.at > (kit.offer?.at ?? "") && isNewVersion(reply.text, kit.offer?.text));
 
 /** Whether the company pays for the notice they do not serve, and where it says so. "Pay in lieu of notice", or a notice that they buy out themselves, is about leaving the new job. @param {Parameters<typeof onThePhone>[0] & { offer?: { text?: string } | null } | null | undefined} kit @returns {"letter" | "phone" | null} */
 export function paysNotice(kit) {

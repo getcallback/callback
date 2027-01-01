@@ -323,7 +323,7 @@ export async function answerReply(n, kit, step, { text: received, call = false, 
   /** They want them, and the offer itself has not come, so there is nothing to read and something to ask for. */
   const ask_letter = reply.kind === 'offer' && !reply.scam && !kit.offer && onlyPromises(reply.text);
   if (reply.kind === 'offer' && !reply.scam && !ask_letter) {
-    // What to write back comes with reading the offer. Once I have read one, only they say that a new version replaces it.
+    // What to write back comes with reading the offer. A new version of one that I have read waits until they saved this message: agent/follows.mjs.
     if (!kit.offer && holdsOffer(reply.text)) addWork({ kind: 'offer', subject: String(Number(n)), label: `${kit.company}: read the offer`, input: { offer: reply.text, promised: onThePhone(kit) } });
     return;
   }

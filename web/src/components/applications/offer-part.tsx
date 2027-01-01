@@ -16,9 +16,9 @@ import { cn } from "@/lib/cn";
 import { addressFor, offerTurn, offerWait, toWhom, unnamed, YES_REPLY } from "@/lib/applications.mjs";
 import { MAX_CV_SOURCE_CHARS, TOO_LONG } from "@/lib/cv/upload.mjs";
 import { isNear, longDay } from "@/lib/interviews/words.mjs";
-import { asChanged, isNewVersion, money, moneyName, partsOf } from "@/lib/money.mjs";
+import { asChanged, money, moneyName, partsOf } from "@/lib/money.mjs";
 import { mailLink } from "@/lib/mail-link.mjs";
-import { againstNow, askAboutShares, askedIn, askTime, dayOff, isToSign, leftOut, monthly, notSalary, notYet, officeOnce, phoneWords, restIsSame, sayAloud, sayNo, sayYes, settledOnPhone, sharesCount, weekAfter, onThePhone, paysNotice } from "@/lib/offers.mjs";
+import { againstNow, askAboutShares, askedIn, askTime, dayOff, isToSign, leftOut, monthly, notSalary, notYet, officeOnce, phoneWords, restIsSame, sayAloud, sayNo, sayYes, settledOnPhone, sharesCount, weekAfter, onThePhone, paysNotice, unreadOffer } from "@/lib/offers.mjs";
 import { asMessage, languageOf, saysIn } from "@/lib/their-language.mjs";
 import { useCommand } from "@/lib/use-command";
 import { useDraft } from "@/lib/use-draft";
@@ -45,7 +45,7 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
   const [again, setAgain] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   // The newest offer they pasted as a message, when I have not read it as the offer.
-  const pasted = kit?.replies?.find((reply) => reply.kind === "offer" && !reply.call && reply.at > (offer?.at ?? "") && isNewVersion(reply.text, offer?.text))?.text;
+  const pasted = unreadOffer(kit)?.text;
   const [text, setText] = useDraft(`offer-${n}`, work?.status, offer ? "" : pasted);
   // What they said on the phone, from the notes of those calls, is what the paper is held against.
   const [noted, pays] = [onThePhone(kit), paysNotice(kit)];
@@ -204,8 +204,8 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
   ];
   return (
     <div className="space-y-10">
-      {unread && <Note kind="problem" title="I could not read the new version of their offer." action={<Button size="sm" variant="secondary" onClick={() => setAgain(true)}>Try again</Button>}>{unread}</Note>}
-      {pasted && !unread && <Note title={unnamed(`${company} has changed the offer since.`)} action={<Button size="sm" variant="secondary" onClick={() => newVersion(asChanged(pasted, offer.text))}>Read the new version</Button>}>What follows is still about the version before.</Note>}
+      {unread && <Note kind="problem" title="I could not read the new version of their offer." action={<Button size="sm" variant="secondary" onClick={() => (pasted && !text.trim() ? newVersion(asChanged(pasted, offer.text)) : setAgain(true))}>Try again</Button>}>{unread}</Note>}
+      {pasted && !unread && <Note title={unnamed(`${company} has changed the offer since.`)} action={work?.status !== "waiting" && <Button size="sm" variant="secondary" onClick={() => newVersion(asChanged(pasted, offer.text))}>Read the new version</Button>}>{work?.status === "waiting" && "I read the new version first. "}What follows is still about the version before.</Note>}
       <Band title={turn.title} why={askForLetter ? "What they said on the phone is not in their letter yet. Ask for the new letter before you say yes." : turn.why || (asking && !soon && inReply.length > 0 ? notYet(settle.length) : "")}>
         <div>
           {phone && <p className="text-pretty text-2xl font-semibold tabular-nums">On the phone: {phoneWords(phone)}.</p>}

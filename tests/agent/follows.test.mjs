@@ -130,6 +130,27 @@ test('one that they sent makes room for the next best job, only when their morni
   assert.equal(room(0), 3, 'one that its study said no to gives its place to the next');
 });
 
+test('a company that changes its offer is read again once they saved its message, and only then', async () => {
+  const [{ n }] = loadApplications(root).filter(({ status }) => /^offer$/i.test(status));
+  const offer = { at: '2027-01-04T10:00:00.000Z', text: 'We offer you the role of engineer. Fixed pay is ₹85,00,000 a year, with a joining bonus of ₹5,00,000. Your first day is 1 March 2027.', promised: [], package: { currency: 'INR', total: null, lines: [], variable: null, once: [], stock: null, start_on: null, answer_by: null, notice: null, probation: null, bond: null } };
+  const at = '2027-01-05T10:00:00.000Z';
+  const wrote = (text, more = {}) => saveKit(n, { offer, replies: [{ at, kind: 'offer', text, kept: at, ...more }] }, root);
+  const said = async () => { await again(); return begun('offer'); };
+  wrote('We can raise the fixed pay to ₹92,00,000 a year.', { kept: null });
+  assert.deepEqual(await said(), [], 'they may still say that I read it wrong');
+  wrote('We can raise the fixed pay to ₹92,00,000 a year.', { scam: true });
+  assert.deepEqual(await said(), []);
+  wrote('We hold the offer until Friday.');
+  assert.deepEqual(await said(), [], 'nothing in it is new');
+  wrote('We can raise the fixed pay to ₹92,00,000 a year.');
+  assert.deepEqual(await said(), [n]);
+  const given = listWork(root).find(({ kind }) => kind === 'offer').input.offer;
+  assert.ok(given.startsWith('We can raise') && given.endsWith(offer.text), 'the rest of the offer still holds');
+  through('failed');
+  assert.deepEqual(await said(), [], 'one try by itself, and then it is theirs to press');
+  saveKit(n, { offer: undefined, replies: [] }, root);
+});
+
 test('messages are written the day before, and not when one is there', () => {
   const due = (n, on, over) => ({ n, company: `Co ${n}`, drafted: false, message: { purpose: 'follow_up', on }, ...over });
   assert.deepEqual(dueMessages([due('1', '2026-01-02'), due('2', '2026-01-03'), due('3', '2026-01-01', { drafted: true }), due('4', '2026-01-01', { message: { purpose: 'reply', on: '2026-01-01' } }), due('5', '2026-01-01', { message: { stop: 'Enough.' } }), due('8', '2026-01-01', { owes: true }), { n: '6', message: null }, { n: '7', company: 'Sol', message: null, meets: true, drafted: false }], '2026-01-02').map(({ n }) => n), ['1', '7']);
