@@ -524,7 +524,7 @@ const WORK = {
     if (!pages || Date.now() - Date.parse(pages.at) > PAGES_HOLD_MS) {
       step('Checking careers pages');
       await followWanted().catch((err) => console.error('The companies they want were not added:', err.message));
-      const { stdout } = await script('agent/sources.mjs', [], countIn(/(\d+)\/(\d+) sources done/g, (done, all) => `Checked ${done} of ${all} careers pages`, step));
+      const { stdout } = await script('agent/sources.mjs', [], countIn(/(\d+)\/(\d+) sources done/g, (done, all) => (done === all ? `Checked all ${all} careers pages. I am sorting what I found` : `Checked ${done} of ${all} careers pages`), step));
       pages = { at: new Date().toISOString(), warnings: stdout.trim().split('\n').slice(0, -1) }; // the last line counts the new jobs
     }
     step('Reading the new jobs', { pages });
