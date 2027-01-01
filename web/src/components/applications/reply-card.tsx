@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { askAgent, useWorkItem } from "@/components/job-list/use-work";
+import { askAgent, refresh, useWorkItem } from "@/components/job-list/use-work";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
@@ -131,6 +131,7 @@ export function ReplyCard({ n, company, keeps, reply, passed, clash, times, stat
     if (!moved || wrong) return;
     if (calendar && !picked) window.location.assign(`/api/applications/${n}/calendar`);
     if (set || start || reply.hear_by || moves) onKept(Boolean(moves));
+    await refresh(); // a new version of their offer is being read by now
     onDone();
   };
   const router = useRouter();

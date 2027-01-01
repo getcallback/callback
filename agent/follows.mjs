@@ -26,6 +26,8 @@ import { plus } from './timeline.mjs';
 import { isAway, pauseNow } from './today.mjs';
 import { weighDue } from './weigh.mjs';
 import { addWork, listWork, restingSince, startWorker, workDir } from './work.mjs';
+import { asChanged } from '../web/src/lib/money.mjs';
+import { onThePhone, unreadOffer } from '../web/src/lib/offers.mjs';
 
 const MINUTE_MS = 60_000;
 /** They can still be telling me more. */
@@ -61,6 +63,14 @@ const RULES = [
       const why = weighDue(applications, root);
       return why ? [{ why, work: { kind: 'weigh', subject: 'offers', label: 'Your offers beside each other' } }] : [];
     },
+  },
+  { // A company wrote what it changes in its offer, and they saved that message. Until I have read it, the page is about the version before.
+    name: 'offer',
+    owed: ({ applications, root }) => applications.filter(({ status }) => /^offer$/i.test(status)).flatMap(({ n, company }) => {
+      const kit = seeKit(n, root);
+      const reply = kit?.offer && unreadOffer(kit);
+      return reply?.kept ? [{ about: n, why: reply.at, work: { kind: 'offer', subject: n, label: `${company}: read the new version of the offer`, input: { offer: asChanged(reply.text, kit.offer.text), promised: onThePhone(kit) } } }] : [];
+    }),
   },
   { // They may ask what you want to earn on the first call, so the figure is there before it.
     name: 'pay',

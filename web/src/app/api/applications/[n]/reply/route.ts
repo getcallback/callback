@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { agent } from "@/lib/agent/server";
+import { agent, lookNow } from "@/lib/agent/server";
 import { callbackRoot } from "@/lib/callback";
 import { isDay } from "@/lib/you/start.mjs";
 import { readJsonObject } from "@/lib/json-body";
@@ -19,6 +19,7 @@ export async function POST(req: Request, { params }: Params) {
   try {
     const { keepReply, undoReply } = await agent<ReplyModule>("reply");
     await (body.undo === true ? undoReply(n, body.at, callbackRoot()) : keepReply(n, body.at, { date: date as string | null, time: time as string | null, none: body.none === true, start: body.start === true, hear_by: hear_by as string | null, answer_by: answer_by as string | null }, callbackRoot()));
+    await lookNow(); // a new version of their offer is read at once
   } catch (err) {
     return NextResponse.json({ error: err instanceof Error ? err.message : "That did not save. Try again." }, { status: 409 });
   }
