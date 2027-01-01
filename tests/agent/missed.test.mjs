@@ -71,7 +71,7 @@ test('each reason is one line, with the change that helps', async (t) => {
   assert.equal(await whyMissed({ ...JOB, title: 'Tailor', added: false }, root), null, 'one I found myself needs no reason');
   assert.equal(await whyMissed({ ...JOB, title: 'Tailor', avoided: true }, root), null, 'its page says that they avoid it');
   saveRead({ ...JOB, state: 'read', left_out: 'It leads people, and you want to build' }, root);
-  assert.deepEqual(await whyMissed({ ...JOB, title: 'Tailor' }, root), { says: 'I had this job, and left it out by its title alone: It leads people, and you want to build.' });
+  assert.deepEqual(await whyMissed({ ...JOB, title: 'Tailor' }, root), { says: 'I had this job, and left it out: It leads people, and you want to build.' });
   writeWhole(path.join(root, 'portals.yml'), 'title_filter: [broken');
   assert.equal(await whyMissed({ ...JOB, id: 'two', title: 'Tailor' }, root), null, 'a search I cannot read explains nothing');
 });

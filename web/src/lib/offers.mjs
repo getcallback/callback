@@ -195,8 +195,11 @@ const SAME_POINT = [/\b(?:joining|sign(?:ing)?-?on|signing) bonus\b/i, /\bprobat
 export const settledOnPhone = (phone) => (/** @type {{ what: string }} */ { what }) => Boolean(phone?.terms.some(({ id }) => SETTLED[id].test(what)) || SAME_POINT.some((point) => point.test(what) && phone?.also?.some((said) => point.test(said))));
 
 const OFFICE_DAYS = /\bdays?\b.*\b(?:office|on-?site|home|remote(?:ly)?)\b|\b(?:office|on-?site|home|remote)\b.*\bdays?\b/i;
-/** What I held against the call, what the letter says twice and what I read can all name the days in the office. The first one says it. @template {{ what: string }} T @param {T[]} points @returns {T[]} */
-export const officeOnce = (points) => { const first = points.find(({ what }) => OFFICE_DAYS.test(what)); return points.filter((point) => point === first || !OFFICE_DAYS.test(point.what)); };
+const FIXED = /\bfixed\b/i;
+/** @param {string} one @param {string} other */
+const sameFixed = (one, other) => FIXED.test(one) && FIXED.test(other) && moneyIn(one).some(({ low }) => moneyIn(other).some((too) => too.low === low));
+/** What I held against the call, what the letter says twice and what I read can all name the days in the office, or the same fixed pay. The first one says it. @template {{ what: string }} T @param {T[]} points @returns {T[]} */
+export const eachOnce = (points) => points.filter(({ what }, at) => !points.slice(0, at).some((before) => (OFFICE_DAYS.test(what) && OFFICE_DAYS.test(before.what)) || sameFixed(what, before.what)));
 
 const SAID_MOST = 3;
 /** "2. Joining date." stands over a point of the reply, and nobody says it aloud. */
@@ -207,10 +210,13 @@ const REPEATS = /\btold\b|\b(?:you|they|offer|letter) (?:said|mentioned|wrote|sa
 const EARNS = /\bI (?:now |currently )?(?:earn|make|get)\b|\bcurrently\b|\bmy (?:current|present)\b/i;
 const A_DAY = /\b\d{1,2}(?:st|nd|rd|th)? (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)|\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \d{1,2}\b/;
 const THAT_DAY = /\bthat (?:day|date)\b|\b(?:after|before|by|from|on|until) that\b/i;
+/** "Could you send me two documents?" names them only in the list under it. */
+const PAPERS = /^(.*\bsend\b[^.?!\n]*\b(?:two|three|four|[2-4]) [a-z]+)\?\s*\n\s*(1[.)][\s\S]*)/im;
 /** What to say on the phone, in the words of the reply that is written already: the pay first, then what they ask for, and that they want it in writing. @param {string} reply @param {OnPhone} [phone] what they said there last @returns {string[]} */
 export function sayAloud(reply, phone) {
   const last = "Could you put that in a new letter for me?";
   if (phone?.terms.length) return [`On our last call you said ${inTheirYes(phone.terms).replace("as my first day", "as the first day")}.`, "Is that still right?", last];
+  const papers = reply.match(PAPERS);
   const lines = reply.split(/\n+/).slice(1).map((line) => line.trim().replace(/^(?:\d+[.)]|[-•*])\s*/, "").replace(/^(?!(?:if|when|falls|wenn)\b)[^.:?!,]{2,40}:\s+/i, "")).filter(Boolean).map((line) => capital(line).split(SENTENCES))
     .map((line) => line.slice(line.length > 1 && HEADING.test(line[0]) ? 1 : 0).filter((one) => !(EARNS.test(one) && namesPay(one))))
     // The last line asks for the letter, so "add it and send me the letter" is only "add it" here.
@@ -229,9 +235,10 @@ export function sayAloud(reply, phone) {
     // Nor does "after that day", or another start with no day in it: then the sentence that names the day is enough.
     const no_day = !A_DAY.test(one) && (THAT_DAY.test(one) || START.test(one));
     const before = no_day ? all.slice(Math.max(0, all.findLastIndex((other) => A_DAY.test(other)))) : all;
+    if (papers && `${papers[1]}?`.endsWith(one)) return `${one.slice(0, -1)}: ${and.format([...papers[2].matchAll(/^\s*\d[.)]\s*([^,.:;\n]+)/gm)].map(([, name]) => name[0].toLowerCase() + name.slice(1)))}?`;
     return ((no_day && before.some((other) => A_DAY.test(other))) || THAT_DAY.test(one) || /^.{0,40}\b(?:this|(?<!\b(?:confirm|say|so|write) )that|it|them|these|those)\b/i.test(one)) && !before.some((other) => words.includes(other)) ? [...before, one].join(" ") : one;
   });
-  return !words.length ? [] : languageOf(reply) === "en" ? [...whole, last] : whole;
+  return !words.length ? [] : languageOf(reply) === "en" && !(papers && words.length === 1) ? [...whole, last] : whole;
 }
 
 /** The same day a week later, to ask for when nothing else says how long they need. @param {string} day */

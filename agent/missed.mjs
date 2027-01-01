@@ -45,7 +45,7 @@ export async function whyMissed(job, root = getCallbackRoot()) {
     return again ? { says: `I had this job already. I ${read ? 'read' : 'found'} it ${onDay(foundAt)}.` } : null;
   }
   const left = loadReads(root).get(job.id)?.left_out;
-  if (left) return { says: `I had this job, and left it out by its title alone: ${ended(left)}` };
+  if (left) return { says: `I had this job, and left it out: ${ended(left)}` };
   const portals = searchSettings(root);
   if (job.avoided || !portals.title_filter) return null; // the page says that they avoid it, and a search I cannot read explains nothing
 

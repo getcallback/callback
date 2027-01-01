@@ -18,7 +18,7 @@ import { MAX_CV_SOURCE_CHARS, TOO_LONG } from "@/lib/cv/upload.mjs";
 import { isNear, longDay } from "@/lib/interviews/words.mjs";
 import { asChanged, money, moneyName, partsOf, tidyPay } from "@/lib/money.mjs";
 import { mailLink } from "@/lib/mail-link.mjs";
-import { againstNow, askAboutShares, askedIn, askTime, dayOff, isToSign, leftOut, monthly, notSalary, notYet, officeOnce, overLimit, payFor, phoneWords, restIsSame, sayAloud, sayNo, sayYes, settledOnPhone, sharesCount, weekAfter, onThePhone, paysNotice, unreadOffer } from "@/lib/offers.mjs";
+import { againstNow, askAboutShares, askedIn, askTime, dayOff, isToSign, leftOut, monthly, notSalary, notYet, eachOnce, overLimit, payFor, phoneWords, restIsSame, sayAloud, sayNo, sayYes, settledOnPhone, sharesCount, weekAfter, onThePhone, paysNotice, unreadOffer } from "@/lib/offers.mjs";
 import { asMessage, languageOf, saysIn } from "@/lib/their-language.mjs";
 import { useCommand } from "@/lib/use-command";
 import { useDraft } from "@/lib/use-draft";
@@ -137,7 +137,7 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
   /** What I read in it, which my reply asks for, and what the code finds, which the reply is never told of. */
   const reply = offer.lever?.reply ?? offer.reply;
   const spokenOf = settledOnPhone(phone);
-  const found: Point[] = officeOnce([
+  const found: Point[] = eachOnce([
     ...offer.promised.filter((item) => item.state !== "in the offer" && !restIsSame(item.promise)).map((item) => ({ what: item.promise, why: item.note, state: item.state === "missing" ? "Not written" : "Written differently" })),
     ...(offer.disagree ?? []).map(({ about, says, quote, against, other }) => ({ what: about, why: says, state: against === "post" ? "Not as in the post" : "Says two things", quotes: [["The offer", quote], [against === "post" ? "The post" : "And also", other]] as [string, string][] })),
     ...(offer.week ? [{ what: "How many days are in the office?", why: `${offer.week.from} ${offer.week.office} days in the office, and ${offer.week.home_from} ${offer.week.home} days at home. Both cannot be right, so my reply asks which it is.` }] : []),

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { againstNow, apart, askAboutShares, askedIn, askTime, dayOff, isToSign, leftOut, noticeOf, notSalary, notYet, officeOnce, offerRows, phoneWords, restIsSame, sayAloud, sayNo, sayYes, settledOnPhone, weekAfter, onLeaving, overLimit, payFor, paysNotice } from "../../src/lib/offers.mjs";
+import { againstNow, apart, askAboutShares, askedIn, askTime, dayOff, isToSign, leftOut, noticeOf, notSalary, notYet, eachOnce, offerRows, phoneWords, restIsSame, sayAloud, sayNo, sayYes, settledOnPhone, weekAfter, onLeaving, overLimit, payFor, paysNotice } from "../../src/lib/offers.mjs";
 import { asMessage } from "../../src/lib/their-language.mjs";
 
 const figures = (over) => ({ currency: "INR", total: null, paid: 4e6, fixed: 4e6, variable: null, stock: null, whole: 4e6, sure: 4e6, unsure: 0, missing: 0, kept: [], month: null, variable_terms: null, once: [], stock_terms: null, start_on: null, answer_by: null, notice: null, probation: null, bond: null, place: null, leaving: null, terms: { compete: null, on_call: null, own_work: null }, ...over });
@@ -108,6 +108,12 @@ test("the lines for the phone name the pay they ask for and the day, and no head
   assert.deepEqual(sayAloud("Hi Rohan,\n\nI was told that the fixed pay would be ₹55 lakh. Can the letter say that I work in Pune?\n\nTara")[0], "Can the letter say that I work in Pune?", "what they said before is no wish");
 });
 
+test("papers that the reply asks for in a list are named in the one sentence on the phone", () => {
+  const list = "Could you please send me two documents?\n\n1. The revised offer letter, with all the changes in it:\n- fixed pay of ₹19,25,000\n- work from the Pune office 3 days a week\n\n2. A copy of the service agreement, so that I can read it before I sign.\n\nRegards,\nTara";
+  assert.deepEqual(sayAloud(`Hi Rohan,\n\nThank you for the changes. ${list}`), ["Could you please send me two documents: the revised offer letter and a copy of the service agreement?"]);
+  assert.deepEqual(sayAloud(`Hi Rohan,\n\nCan the letter say that I work in Pune?\n\n${list}`).at(0), "Can the letter say that I work in Pune?", "and another wish stays");
+});
+
 test("a company that pays for the notice up to a limit is never said to pay for all of it", () => {
   const most = (text) => { const pays = paysNotice({ offer: { text } }); return pays && pays.most; };
   assert.equal(most("We will reimburse your notice buyout."), null);
@@ -203,7 +209,9 @@ test("the words of an offer on leaving before the first day are those on notice,
   assert.deepEqual(onLeaving([clauses[1]], figures({})), [], "nothing is said when the offer says nothing");
 });
 
-test("the days in the office are asked about once, by the first point that names them", () => {
+test("the days in the office and one fixed pay are asked about once, by the first point that names them", () => {
   const all = ["Days in the office: 3 a week", "How many days are in the office?", "2 office days", "The office in Pune", "Notice of 60 days"].map((what) => ({ what }));
-  assert.deepEqual(officeOnce(all).map(({ what }) => what), ["Days in the office: 3 a week", "The office in Pune", "Notice of 60 days"]);
+  assert.deepEqual(eachOnce(all).map(({ what }) => what), ["Days in the office: 3 a week", "The office in Pune", "Notice of 60 days"]);
+  const pay = ["₹20 lakh fixed “should be possible”, from a budget of ₹18 to 22 lakh", "Fixed pay of ₹20 lakh", "Fixed pay of ₹24 lakh a year", "Joining bonus of ₹20 lakh"].map((what) => ({ what }));
+  assert.deepEqual(eachOnce(pay), [pay[0], pay[2], pay[3]], "another figure is another point");
 });
