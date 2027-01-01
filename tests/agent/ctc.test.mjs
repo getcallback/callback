@@ -192,6 +192,8 @@ test('a new version of an offer says what is better, what is worse, what is new 
   assert.equal(changes[1].why, '28 January. It was 25 January, so that is 3 days later.');
   assert.equal(offerChanges(second, first).find(({ what }) => what === 'Fixed pay, a year').state, 'Worse');
   assert.deepEqual(offerChanges(second, second).filter(({ state }) => state !== 'Still missing'), [], 'the same version changes nothing');
+  const noNotice = (text) => offerChanges({ ...second, package: { ...second.package, notice: null } }, { ...second, text, package: { ...second.package, notice: null } }).some(({ what, state }) => what === 'Your notice to leave them' && state === 'Still missing');
+  assert.deepEqual([noNotice(second.text), noNotice(`${second.text} Your employment is at will.`)], [true, false], 'at will means that there is no notice');
   const monthly = (amount) => version('', { currency: 'EUR', salaries_a_year: 13, lines: [line('fixed', amount, 'in fixed', 'month')] });
   assert.equal(offerChanges(monthly(5_800), monthly(6_100))[0].why, '€79,300. It was €75,400, so that is €3,900 more.', 'all 13 salaries');
   const matched = (pay, match) => version(`${pay} ${match}`, { lines: [quoted(pay, `${pay}`), { ...line('benefit', null, 'on top'), quote: match }] }, [['Pension', match]]);
