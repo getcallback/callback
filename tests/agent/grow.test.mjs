@@ -631,3 +631,8 @@ test('every job of two sections with one name is read, and a line that goes on b
   assert.deepEqual(experience.map(({ role, bullets }) => [role, bullets]), [['Senior Engineer', ['Runs Python services']], ['Engineer', ['Wrote tests']], ['Intern', ['Moved the shops to one till', 'Sold it']]]);
   assert.deepEqual([projects[0].description, skills[0].items], ['A small thing that flies', 'Go | Rust']);
 });
+
+test('the first CV shows one phone when the old one names two', () => {
+  const cv = '# CV -- Asha Example\n\n**Phone:** +91 90000 00001 / 90000 00002\n\n## Work Experience\n\n### Kite\n\n**Engineer**\n2020 - Present\n\n- Wrote tests\n';
+  assert.equal(firstCv(cv).candidate.phone, '+91 90000 00001');
+});

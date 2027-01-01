@@ -10,7 +10,7 @@ import { getCallbackRoot, getProfilePath } from '../engine/path-resolver.mjs';
 import { extractSkills } from '../engine/skill-extract.mjs';
 import { orderOf } from '../web/src/lib/cv-page/paper.mjs';
 import { LINKS_BELOW } from '../web/src/lib/pdf-text.mjs';
-import { contactFrom, inDigits, isNew, spacedPhone, tidyLink } from '../web/src/lib/you/start.mjs';
+import { contactFrom, inDigits, isNew, onePhone, spacedPhone, tidyLink } from '../web/src/lib/you/start.mjs';
 import { aggregateGaps, knownSkillsText } from '../engine/upskill.mjs';
 import { parsePeriod } from '../engine/cv-experience-order.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
@@ -731,7 +731,7 @@ export function firstCv(cv) {
   return {
     lang: 'en', page_format: 'a4',
     candidate: {
-      name, title: isTitle(summary) ? summary : jobs.find((job) => !isIntern(job))?.role ?? plain(bullets(/education/i)[0]?.split(',')[0] ?? ''), phone: spacedPhone(contact('Phone') ?? ''), email: contact('Email') ?? '', location: contact('Location') ?? '',
+      name, title: isTitle(summary) ? summary : jobs.find((job) => !isIntern(job))?.role ?? plain(bullets(/education/i)[0]?.split(',')[0] ?? ''), phone: spacedPhone(onePhone(contact('Phone') ?? '')), email: contact('Email') ?? '', location: contact('Location') ?? '',
       ...Object.fromEntries(['LinkedIn', 'GitHub', 'Portfolio'].flatMap((label) => (contact(label) ? [[label.toLowerCase(), site(contact(label), label.toLowerCase())]] : []))),
     },
     sections: { experience: jobs.some((job) => !isIntern(job)) ? 'Professional Experience' : 'Experience', projects: 'Projects', education: 'Education', skills: 'Skills', ...(awards.length ? { awards: awards.join(', ') } : {}) },
