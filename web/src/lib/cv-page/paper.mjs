@@ -150,9 +150,12 @@ const PERMIT = ' data-fact="It comes from what you told me about working in this
 const has = (value) => value !== undefined && value !== null;
 const address = (url) => (/^(https?|mailto|tel):/i.test(url) ? url : /^[a-z][a-z0-9+.-]*:/i.test(url) ? "" : `https://${url}`);
 const link = (url, text, more = "") => (address(url) ? `<a href="${escape(address(url))}"${more}>${text}</a>` : `<span${more}>${text}</span>`);
-/** A small part of a line, when it is there. `was`: what a save asks for when they emptied it. A place stands in brackets, which are not part of its words. */
+/** A small part of a line, when it is there. `was`: what a save asks for when they emptied it. A place stands in brackets, which are not part of its words, and after a comma when `before` ends in brackets itself: "IIT (BHU), Varanasi". */
 const part = (css, value, path, was) => (value || was ? ` <span class="${css}"${line(path)}>${toHtml(value)}</span>` : "");
-const place = (css, value, path) => (value ? ` <span class="${css}">(<span class="place"${line(path)}>${toHtml(value)}</span>)</span>` : "");
+const place = (css, value, path, before) => {
+  const [open, close] = before?.trim().endsWith(")") ? [`<span class="${css}">, `, ""] : [` <span class="${css}">(`, ")"];
+  return value ? `${open}<span class="place"${line(path)}>${toHtml(value)}</span>${close}</span>` : "";
+};
 
 function contact({ phone, email, linkedin, github, portfolio, location, permit }) {
   const at = (field) => line(`candidate.${field}`);
@@ -165,7 +168,7 @@ const bulletsOf = ({ bullets = [] }, at) => bullets.map((bullet, n) => `<li${ite
 const LISTS = {
   experience: (job, at) => `<div class="job"${item(at)}>
   <div class="job-header">
-    <div class="job-heading"><span class="job-role"${line(`${at}.role`)}>${toHtml(job.role)}</span> <span class="job-company"${line(`${at}.company`)}>${toHtml(job.company)}</span>${place("job-location", job.location, `${at}.location`)}</div>
+    <div class="job-heading"><span class="job-role"${line(`${at}.role`)}>${toHtml(job.role)}</span> <span class="job-company"${line(`${at}.company`)}>${toHtml(job.company)}</span>${place("job-location", job.location, `${at}.location`, job.company)}</div>
     <div class="job-period"${line(`${at}.dates`)}>${toHtml(job.dates || job.period)}</div>
   </div>
   ${has(job.context) && job.context !== "" ? `<div class="job-context"${line(`${at}.context`)}>${toHtml(job.context)}</div>` : ""}
@@ -186,7 +189,7 @@ const LISTS = {
 </div>`,
   education: (school, at) => `<div class="edu-item"${item(at)}>
   <div class="edu-header">
-    <div class="edu-title"><span class="school"${line(`${at}.title`)}>${toHtml(school.title)}</span>${part("edu-org", school.org, `${at}.org`, school.was?.org)}${place("edu-location", school.location, `${at}.location`)}</div>
+    <div class="edu-title"><span class="school"${line(`${at}.title`)}>${toHtml(school.title)}</span>${part("edu-org", school.org, `${at}.org`, school.was?.org)}${place("edu-location", school.location, `${at}.location`, school.org || school.title)}</div>
     <div class="edu-year"${line(`${at}.year`)}>${toHtml(school.year)}</div>
   </div>
   ${school.description ? `<div class="edu-desc"${line(`${at}.description`)}>${toHtml(school.description)}</div>` : ""}
