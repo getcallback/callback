@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { brokeOff, firstsWords, isAt, isLook, nameOf, newsIn, resultOf, stoppedFor, waitsToLook, worthSaying } from "../../src/lib/work-result.mjs";
+import { brokeOff, firstsWords, isAt, isLook, isMaking, nameOf, newsIn, resultOf, stoppedFor, waitsToLook, worthSaying } from "../../src/lib/work-result.mjs";
 
 const now = Date.parse("2026-12-24T12:00Z");
 const done = (kind, over = {}) => ({ id: `${kind}--x`, kind, subject: "7", label: "Lumen Labs: work", status: "done", endedAt: "2026-12-24T10:00:00Z", ...over });
@@ -37,6 +37,10 @@ test("I am looking for jobs while a look waits or runs, and not once it is done"
 
 test("they have opened it once they are on its page", () => {
   assert.equal(isAt("/jobs?job=abc", "/jobs", new URLSearchParams("job=abc&place=new")), true);
+test("the day is not over while an application is being made, also while it waits for Claude", () => {
+  assert.deepEqual([["prepare", "running"], ["prepare", "waiting"], ["letter", "queued"], ["prepare", "done"], ["find", "running"]].map(([kind, status]) => isMaking({ kind, status })), [true, true, true, false, false]);
+});
+
   assert.equal(isAt("/jobs?job=abc", "/jobs", new URLSearchParams("job=other")), false);
   assert.equal(isAt("/applications/7", "/applications", new URLSearchParams()), false);
   assert.equal(isAt("/settings#emails", "/settings", new URLSearchParams()), true, "a part of a page is on that page");

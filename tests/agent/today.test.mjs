@@ -132,6 +132,17 @@ test('one I doubt is a question, so Today never says send it', () => {
   assert.deepEqual([next.title, next.button, waiting, ready], ['Nothing needs you today.', null, [], 0]);
 });
 
+test('the one that comes closest is called so only while nothing scores higher, and never when they asked for it themselves', () => {
+  const near = application({ job_id: 'n', score: 3.7, doubt: true, near: true, next: 'Read what I would check first' });
+  const other = (view, score) => ({ ...job, id: 'o', ids: ['o'], view, score });
+  const says = (jobs, input) => { const { title, why } = today({ jobs, applications: [near], work: input === undefined ? [] : [{ kind: 'prepare', subject: 'n', status: 'done', input }] }).next; return [title, /no job I studied fits you better/.test(why), /You asked for it/.test(why)]; };
+  const closest = ['Lumen Labs comes closest so far.', true, false];
+  assert.deepEqual(says([]), closest);
+  assert.deepEqual(says([other('weak', 3.5), other('fake', 4.8), other('closed', 4.8), { ...other('weak', 3.7), id: 'n', ids: ['n'] }], { auto: true, closest: true }), closest, 'one that is over is no better one');
+  for (const [view, score] of [['best', 4.2], ['stretch', 4], ['weak', 3.9], ['later', 4.4]]) assert.deepEqual(says([other(view, score)], { auto: true }), ['Lumen Labs comes close.', false, false], view);
+  assert.deepEqual(says([other('best', 4.2)], null), ['Your application to Lumen Labs is ready.', false, true]);
+});
+
 test('a quiet day says so, and only promises to look when it will', () => {
   const applications = [application({ stage: 'applied', status: 'Applied', yours: false, due: null })];
   const old = { ...job, foundAt: '2026-01-01T01:00' };

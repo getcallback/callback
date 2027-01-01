@@ -51,6 +51,8 @@ export const stoppedFor = (step, broke) => (step.kind === "looked" ? broke.find(
 /** Am I looking for new jobs with this? @param {Pick<Item, "kind" | "status">} item */
 const LOOKS = /^(morning|find|read|look|first)$/;
 export const isLook = ({ kind, status }) => LOOKS.test(kind) && /^(queued|running)$/.test(status);
+/** An application, or a part of one, that is not there yet. @param {Pick<Item, "kind" | "status">} item */
+export const isMaking = ({ kind, status }) => /^(prepare|cv|letter)$/.test(kind) && /^(queued|running|waiting)$/.test(status);
 /** One that goes on by itself once Claude or the internet is back. */
 export const waitsToLook = ({ kind, status }) => LOOKS.test(kind) && status === "waiting";
 
