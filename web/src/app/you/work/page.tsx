@@ -34,18 +34,18 @@ export default async function WorkPage() {
   const stories = loadStories(callbackRoot());
   const open = questions.filter(({ state }) => state === "open").length;
   return (
-    <Page back={{ href: "/you", label: "You" }} title="Your work" intro="Everything you have done. I choose from it for every CV, letter and interview answer.">
+    <Page narrow back={{ href: "/you", label: "You" }} title="Your work" intro="I choose from this for every CV, letter and answer.">
       <div className="max-w-reading">
         <KeepPlace />
-        {unread ? <Note kind="problem" inText className="mb-10" title={cv === null ? "I cannot read the file with your work." : "I cannot read some letters in the file with your work."}>{cv === null ? <>It is there, and this computer does not let me open it. I changed nothing in it.</> : <>It was not saved as UTF-8, so I show it here and change nothing in it, or those letters would be lost. Open it in the program you wrote it with, save it as UTF-8, and reload this page.</>} <span className="block text-ink wrap-anywhere">{fromHome(inRoot("cv.md"))}</span></Note>
+        {unread ? <Note kind="problem" inText className="mb-10" title={cv === null ? "I cannot read the file with your work." : "I cannot read some letters in the file with your work."}>{cv === null ? <>This computer does not let me open it. I changed nothing in it.</> : <>It was not saved as UTF-8, so I change nothing in it. Save it as UTF-8 in the program you wrote it with, then reload this page.</>} <span className="block text-ink wrap-anywhere">{fromHome(inRoot("cv.md"))}</span></Note>
           : <YourWork initial={found} hasGithub={Boolean(contactFrom(cv ?? "").github)} folders={usualFolders()} open={open} />}
-        <section aria-labelledby="all" className="border-t border-line pt-10">
+        <section aria-labelledby="all" className="mt-10">
           <h2 id="all" className="mb-3 text-lg font-semibold">What I have</h2>
-          {!parts.length && !unread && <p className="mb-6 text-quiet">There is nothing here yet. Tell me about your last job in the box above.</p>}
+          {!parts.length && !unread && <p className="mb-6 text-quiet">Nothing here yet. Tell me about your last job above.</p>}
           <History parts={parts} shut={unread} waits={!unread && found.entries.length + found.stories.length > 0} />
           <Fold id="stories" title={<h3>Stories for interviews</h3>} side={stories.length || "None yet"}>
-            {stories.length < ENOUGH_STORIES && <p className="text-sm text-quiet">Interviewers ask about a failure, a disagreement, a hard choice and more, so {ENOUGH_STORIES} stories are a good number to have ready. Tell me one in the box above, or <Link href="/you/talk" className="link">talk about your work</Link>.</p>}
-            <ul role="list" className="rows mt-1">
+            {stories.length < ENOUGH_STORIES && <p className="text-sm text-quiet">{ENOUGH_STORIES} is a good number: a failure, a disagreement, a hard choice and more. Tell me one above, or <Link href="/you/talk" className="link">talk about your work</Link>.</p>}
+            <ul role="list" className="rows">
               {stories.map(({ title, theme }) => (
                 <li key={title} className="group flex items-baseline justify-between gap-6">
                   <div className="min-w-0"><p className="font-medium wrap-anywhere">{title}</p><p className="text-sm text-quiet">{theme}</p></div>

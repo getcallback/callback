@@ -115,7 +115,7 @@ function Asking({ session, round, languages, error, deleted, act, unsent }: { se
   // It ends the round without the words in the box, so with words there the one way on is to send them.
   const [writing, setWriting] = useState(false);
   const canFinish = (straight ? turns.some((turn) => turn.answer !== null) : turns.some((turn) => turn.feedback)) && !deleted;
-  const finish = canFinish && !writing && !(last && current?.feedback && !waiting) && <Button size="sm" variant="ghost" className="-mr-3" onClick={() => act({ do: "debrief" })}>Finish and see how I did</Button>;
+  const finish = canFinish && !writing && !(last && current?.feedback && !waiting) && <Button size="sm" variant="ghost" className="-mr-3" onClick={() => act({ do: "debrief" })}>Finish</Button>;
   // Code is read, so only a round of talking is asked out loud.
   const voice = useVoice();
   const gone = turns.reduce((sum, turn) => sum + (turn.spent ?? 0), 0) + (current?.answer === null ? spent : 0);
@@ -130,11 +130,11 @@ function Asking({ session, round, languages, error, deleted, act, unsent }: { se
   const before = past.length > 0 && (
     <section>
       <h2 className="text-sm font-semibold">Questions so far</h2>
-      <ol role="list" className="mt-1 divide-y divide-line">{byQuestion(waiting ? turns : past).map((tries, i) => <Question key={i} number={i + 1} tries={tries} />)}</ol>
+      <ol role="list" className="lines">{byQuestion(waiting ? turns : past).map((tries, i) => <Question key={i} number={i + 1} tries={tries} />)}</ol>
     </section>
   );
   // The button they pressed can be far below it.
-  const wrong = error && <div ref={showHere}><Note kind="problem" title={error} action={deleted && <Link href={placeOf(session)} className={buttonVariants({ variant: "secondary", size: "sm" })}>Back to Interviews</Link>}>{writing && !deleted && !error.includes("What you wrote") && "What you wrote is kept, and is here when you come back."}</Note></div>;
+  const wrong = error && <div ref={showHere}><Note kind="problem" title={error} action={deleted && <Link href={placeOf(session)} className={buttonVariants({ variant: "secondary", size: "sm" })}>Back to Interviews</Link>}>{writing && !deleted && !error.includes("What you wrote") && "What you wrote is kept."}</Note></div>;
   return (
     <Room session={session} round={round} facts={facts} finish={finish}>
       {/* Nothing more comes to a deleted one. Only words they have not sent yet stay in reach. */}
@@ -270,9 +270,9 @@ function Current({ turn, past, round, languages, spent, onSent, session, act, la
   const skip = () => act({ do: last && past.some((entry) => entry.feedback) ? "debrief" : "next" });
   const task = <>
     {wrong}
-    <h2 id={question} className={turn.question.length > (round.code ? 90 : 200) && !hidden ? "whitespace-pre-line text-pretty text-lg leading-relaxed" : "text-xl font-semibold @reading:text-2xl"}>{hidden ? voice.speaking ? "Listen to the question." : asked ? "Your turn. Take your time." : "Your question is ready." : <Coded text={turn.question} />}</h2>
+    <h2 id={question} className={turn.question.length > (round.code ? 90 : 200) && !hidden ? "whitespace-pre-line text-pretty text-lg leading-relaxed" : "text-xl font-semibold @reading:text-2xl"}>{hidden ? voice.speaking ? "Listen to the question." : asked ? "Your turn." : "Your question is ready." : <Coded text={turn.question} />}</h2>
     <p id={again} className="sr-only">Press Alt and Q, or Option and Q on a Mac, to hear the question again.{aloud && " Escape stops the voice."}</p>
-    {turn.again && open && <p className="text-sm text-quiet">Second try. Use what you just read, in your own words.</p>}
+    {turn.again && open && <p className="text-sm text-quiet">Second try, in your own words.</p>}
     {turn.by && <p className="text-sm text-quiet">I ask this as: {turn.by}.</p>}
     {turn.real && !hidden && <WhereFrom real={turn.real} />}
     {problem && round.code && (
@@ -285,7 +285,7 @@ function Current({ turn, past, round, languages, spent, onSent, session, act, la
     {screen && !(round.starts && !problem && open && code) && <CodeLines label="On the screen" text={screen} />}
     {!round.code && open && <Aloud voice={{ ...voice, say: ask }} question={{ words: turn.question, asked, seen: !hidden, onShow: () => setSeen(true) }} />}
     {open && <AnswerBox
-      label={round.code ? "What you say as you work" : "Your answer"} describedBy={hidden ? again : `${question} ${again}`} placeholder={round.code && !turn.follow_up ? "Say your approach and what it costs, as you would out loud." : "Answer as you would in the interview."} value={text} onChange={(words) => { if (!heard.writing.current) hush(); write(words); }} dictation={dictation} onSend={answer}
+      label={round.code ? "What you say as you work" : "Your answer"} describedBy={hidden ? again : `${question} ${again}`} placeholder={round.code && !turn.follow_up ? "Your approach, and what it costs" : "Answer as you would in the interview."} value={text} onChange={(words) => { if (!heard.writing.current) hush(); write(words); }} dictation={dictation} onSend={answer}
       note={past.length === 0} className={round.code ? "min-h-24" : undefined}
     />}
   </>;
@@ -310,7 +310,7 @@ function Current({ turn, past, round, languages, spent, onSent, session, act, la
           <Main id="send" title={sending ? "Sending" : session.straight && last ? "Send answer and finish" : "Send answer"} off={!ready} run={answer} />
           <Speak dictation={dictation} more={Boolean(text.trim())} />
         </> : !feedback ? problems.feedback && !working.feedback ? <Main id="next" title="Go on without it" run={skip} /> : <Main id="next" title="Next question" off /> : <>
-          {last ? <Main id="finish" title="Finish and see how I did" run={() => act({ do: "debrief" })} /> : <Main id="next" title="Next question" run={() => act({ do: "next" })} />}
+          {last ? <Main id="finish" title="Finish" run={() => act({ do: "debrief" })} /> : <Main id="next" title="Next question" run={() => act({ do: "next" })} />}
           <Button variant="secondary" onClick={() => act({ do: "again" })}>Answer it again</Button>
           {last && <Button variant="ghost" onClick={() => act({ do: "next" })}>One more question</Button>}
         </>}

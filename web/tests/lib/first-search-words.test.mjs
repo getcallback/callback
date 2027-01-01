@@ -11,22 +11,22 @@ test("the line about the first search never says I am looking once it has stoppe
 
 test("when I stop, that my work is saved is said once", () => {
   assert.equal(kept("What I found so far", { limit: false, message: "It stopped before the end. What I finished is saved, so try again." }), null);
-  assert.equal(kept("What I found so far", { limit: false, message: "Claude stopped before it finished. Try again." }), "What I found so far is saved, and I continue from there.");
+  assert.equal(kept("What I found so far", { limit: false, message: "Claude stopped before it finished. Try again." }), "What I found so far is saved.");
   assert.equal(kept("What I have so far", { limit: false, final: true, message: "The post is gone." }), "What I have so far is saved.");
 });
 
 test("while they answer, the first search is one calm line, and the waiting screen says what I am on", () => {
   const look = { stage: "search", found: 604, chosen: 16, read: 0, good: 0, best: [], boards: { done: 12, all: 41, seen: 5210, mb: 46 }, now: null, quiet: 0, preparing: [], stopped: null };
   const now = { company: "Lumen Labs", title: "Speech Scientist" };
-  assert.equal(progress(look), "I have started looking. I am going through employers’ own job boards.");
-  assert.equal(progress({ ...look, stage: "read", read: 9, good: 2, now }), "I have started looking. I have read 9 posts so far, and 2 look worth your time.");
-  assert.equal(progress({ ...look, stage: "read", now }), "I have started looking. I found 604 jobs that fit by title and place, and I am reading the best of them.", "a zero is no progress");
-  assert.equal(progress({ ...look, stage: "found", found: 0 }), "I have started looking. I found no job yet that fits by title and place. I look further when you are done here.");
-  assert.match(doing(look), /checked 12 of 41 job boards, with 5,210 jobs of every kind.*46 MB of it is here/);
-  assert.match(doing({ ...look, boards: { ...look.boards, seen: 0 } }), /checked 12 of 41 job boards\. The biggest/, "no jobs yet is nothing to tell");
-  assert.match(doing({ ...look, boards: { ...look.boards, done: 41 } }), /41 of 41 .* Now I am picking out the ones that fit/);
+  assert.equal(progress(look), "I have started looking for jobs.");
+  assert.equal(progress({ ...look, stage: "read", read: 9, good: 2, now }), "I have read 9 posts so far, and 2 look worth your time.");
+  assert.equal(progress({ ...look, stage: "read", now }), "I found 604 jobs that may fit, and I am reading the best.", "a zero is no progress");
+  assert.equal(progress({ ...look, stage: "found", found: 0 }), "I found no job yet that fits. I look further when you are done here.");
+  assert.match(doing(look), /checked 12 of 41 job boards\. 46 MB of the biggest job board is here/);
+  assert.equal(doing({ ...look, boards: { ...look.boards, done: 0 } }), "46 MB of the biggest job board is here.", "no board yet is nothing to tell");
+  assert.match(doing({ ...look, boards: { ...look.boards, done: 41 } }), /41 of 41 .* Now I pick the jobs that fit/);
   assert.equal(doing({ ...look, stage: "read", now }), "I am reading Speech Scientist at Lumen Labs now.");
-  assert.equal(doing({ ...look, stage: "research", read: 16, good: 2, now }), "I am reading what the web says about Lumen Labs.");
+  assert.equal(doing({ ...look, stage: "research", read: 16, good: 2, now }), "I am reading about Lumen Labs.");
   assert.deepEqual([0, 19, 45, 60, 80].map((quiet) => doing({ ...look, stage: "choose", quiet })), ["", "", "This one takes longer: 40 seconds so far.", "This one takes longer: 1 minute so far.", "This one takes longer: 1 minute and 20 seconds so far."]);
 });
 

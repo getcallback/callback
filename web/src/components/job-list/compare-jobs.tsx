@@ -45,7 +45,7 @@ export function CompareJobs({ jobs, among, onChange, onPick }: { jobs: JobRow[];
         {problem ? <Note className="mt-6" kind="problem" title={problem} action={<Button size="sm" variant="secondary" onClick={() => setTries((n) => n + 1)}>Try again</Button>} />
           : !rows.length && !same.length ? <Skeleton className="late mt-6 h-64 w-full" />
           : (
-            <table role="table" className="mt-4 w-full table-fixed text-left text-sm @max-sentence:block">
+            <div className="frame mt-4"><table role="table" className="w-full table-fixed text-left text-sm @max-sentence:block">
               <thead role="rowgroup" className="@max-sentence:block"><tr role="row" className="border-b border-line align-top @max-sentence:block @max-sentence:pb-2">
                 <td className="w-1/6 @max-sentence:hidden" />
                 {jobs.map(({ id, company, title }) => (
@@ -57,7 +57,7 @@ export function CompareJobs({ jobs, among, onChange, onPick }: { jobs: JobRow[];
               </tr></thead>
               <tbody role="rowgroup" className="@max-sentence:block">
                 {[...rows, ...same.map(({ name, cells: [cell] }) => ({ name, cells: [{ ...cell, notes: [...cell.notes, ids.length === 2 ? "The same in both" : "The same in all three"] }] }))].map(({ name, cells }) => (
-                  <tr key={name} role="row" className="border-b border-line align-baseline @max-sentence:block @max-sentence:py-4">
+                  <tr key={name} role="row" className="border-b border-line align-baseline last:border-b-0 @max-sentence:block @max-sentence:py-4">
                     <th role="rowheader" scope="row" className="py-3 pr-6 font-normal text-quiet @max-sentence:block @max-sentence:py-0 @max-sentence:font-semibold @max-sentence:text-ink">{name}</th>
                     {cells.map(({ main, notes }, i) => (
                       <td key={ids[i]} role="cell" colSpan={cells.length === 1 ? ids.length : undefined} className="py-3 pr-6 text-pretty last:pr-0 @max-sentence:block @max-sentence:pb-0 @max-sentence:pr-0 @max-sentence:pt-2">
@@ -68,7 +68,7 @@ export function CompareJobs({ jobs, among, onChange, onPick }: { jobs: JobRow[];
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           )}
       </div></div>
     </article>

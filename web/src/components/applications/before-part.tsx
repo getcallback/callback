@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { useAhead } from "@/components/apply/use-apply";
-import { SwitchAccount } from "@/components/settings/claude";
+import { BackToClaude } from "@/components/settings/claude";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ClientNote, Note } from "@/components/ui/note";
 import { showPart } from "@/components/ui/to-part";
@@ -63,7 +63,7 @@ export function BeforePart({ application, kit, ready, mine, known, client, step,
     : toWrite && !client && act === "form" ? <>{inside ? "First write to" : "Then write to"} {toWrite.name}{toWrite.role === "lead" ? ", who leads the team" : toWrite.role === "recruiter" ? ", who may hire for this" : ""}. <a href="#note" className="link">Your message is ready</a>.</>
     : inside ? <>I write the note to {inside.name} when you ask.</> : null;
   return (
-    <div className="panel bg-canvas">
+    <div className="panel">
       <div role="status">
         <h2 className="text-balance text-xl font-semibold @reading:text-2xl">{unnamed(title)}</h2>
         <p className="mt-3 text-pretty text-quiet">{why}{act === "form" && unanswered > 0 && <> <a href="#answers" className="link">{unanswered === 1 ? "1 question is" : `${unanswered} questions are`} for you.</a></>}</p>
@@ -74,7 +74,7 @@ export function BeforePart({ application, kit, ready, mine, known, client, step,
         {main}
         {ready && form}
         {ask && <span className="px-3"><Copy text={ask} label="Copy the question" /></span>}
-        {away && !ready && <SwitchAccount />}
+        {away && !ready && <BackToClaude />}
         {act === "post" && !ready && !working && prepare}
         {quietly && <Button variant="ghost" disabled={saving} aria-keyshortcuts={leave} onClick={onSkip}>Not for me</Button>}
       </div>

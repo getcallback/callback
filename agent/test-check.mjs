@@ -36,7 +36,7 @@ async function gather(names, open) {
   const [read, left] = [[], []];
   let room = MOST;
   for (const name of names.filter((one) => !MADE.test(one)).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))) {
-    if (SECRET.test(name)) { left.push({ name, why: 'It can hold a key, so I did not open it. Make sure that it does not go out with your work.' }); continue; }
+    if (SECRET.test(name)) { left.push({ name, why: 'It can hold a key, so I did not open it. Do not send it with your work.' }); continue; }
     if (room < 500) { left.push({ name, why: 'There was no room left for it.' }); continue; }
     const words = PAPER.test(name) ? '\0' : await open(name);
     if (words === null || words.includes('\0')) { left.push({ name, why: words ? 'I read only plain text. If it answers part of the task, paste what it says.' : 'It is too large to open.' }); continue; }
@@ -135,7 +135,7 @@ const THEY_DO = /\b(?:I|we)\b(?:['’]ll| will| can| would)?(?: (?:also|then|hap
 export const demands = (brief) => brief.split(/\n+/).flatMap((line) => (/^\s*(?:[-*•]|\d+[.)])\s/.test(line) ? [line.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, '')] : sentences(line).filter((one) => /\b(?:must|should|needs? to|have to|required?|please|include|submit|send|provide|explain|describe|at (?:most|least)|no more than|do not|only)\b/i.test(one.replace(THEY_DO, ''))))).map((line) => line.trim()).filter((line) => /\w+\W+\w+/.test(line));
 const unjudged = (brief, requirements) => demands(brief).filter((line) => !requirements.some(({ quote }) => flat(line).includes(flat(quote)) || flat(quote).includes(flat(line))));
 
-export const NO_AI = 'They do not want AI on this, so I have not opened your work. What I say about it would be the help they ruled out.';
+export const NO_AI = 'They do not want AI on this, so I have not opened your work.';
 
 /**
  * @param {{ company: string, title: string, brief: string, ai: 'allowed' | 'unsaid' | 'banned', given: string, limits?: string }} input `ai`: what the person says the company allows. Their own words decide when nobody has said otherwise. `limits`: where they may work, and what I told them about it

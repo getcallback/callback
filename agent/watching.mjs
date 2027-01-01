@@ -116,7 +116,7 @@ export const changeList = (root, change, { resize = false } = {}) => withPipelin
   const after = change(before);
   if (after === before) return;
   const size = sizes(after);
-  if (size === null || (!resize && size !== sizes(before))) throw new Error('I could not change your list without damaging it, so it is as it was: open portals.yml in your Callback folder and change it there by hand.');
+  if (size === null || (!resize && size !== sizes(before))) throw new Error('I could not change your list safely, so it is as it was. Change portals.yml in your Callback folder by hand.');
   replaceUserFile(portalsFile(root), after);
 });
 
@@ -198,7 +198,7 @@ export async function watchCompanies(companies, root = getCallbackRoot()) {
     const { fresh } = dedupeAgainstPortals(companies.filter(({ url }) => url).map(({ name, url }) => ({ name, careers_url: url })), portalEntriesForDedupe(doc));
     const more = [...fresh.map(renderPortalEntry), ...companies.flatMap(({ entries }) => entries ?? []).map(renderEmployer)];
     const after = insertIntoTrackedCompanies(before, more);
-    if (!splicedCorrectly(after, (doc.tracked_companies?.length ?? 0) + more.length)) throw new Error("I could not add them without damaging your list, so I left it as it was.");
+    if (!splicedCorrectly(after, (doc.tracked_companies?.length ?? 0) + more.length)) throw new Error("I could not add them safely, so your list is as it was.");
     return after;
   }, { resize: true });
 }

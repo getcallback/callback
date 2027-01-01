@@ -426,7 +426,7 @@ test('a CV without an email takes the one they told me, and says what is missing
   writeFileSync(path.join(root, 'cv.md'), `# CV -- Tara Quill\n\n## Work Experience\n\n### Kitebird Labs -- Pune\n\n**Engineer**\n2021 - Now\n\n${lines.map((line) => `- ${line}`).join('\n')}\n\n## Education\n\n- BSc Physics, Example College (2020)\n\n## Skills\n\n- Python, SQL\n`);
   writeFileSync(path.join(root, 'data', 'cv-approved.json'), JSON.stringify(cv));
   const files = Object.fromEntries(['json', 'html', 'pdf'].map((kind) => [kind, path.join(root, `cv.${kind}`)]));
-  assert.match((await buildCv(cv, files)).needs, /^Your CV has no email address, .* Add it on the You page/);
+  assert.match((await buildCv(cv, files)).needs, /^Your CV has no email address\. Add it on the You page/);
   // A job without a company, a title or its dates is theirs to complete. Of two gaps, the dates are asked for first.
   const asked = async (...jobs) => (await buildCv({ ...cv, experience: jobs.map((job) => ({ ...cv.experience[0], ...job })) }, files)).needs;
   assert.equal(await asked({ dates: ' ' }), 'I cannot finish your CV before I know when you were at Kitebird Labs. Tell me on Today, then try again.');
@@ -687,7 +687,7 @@ test('after the last try a line I cannot prove comes off the page, and without a
   const own = readFileSync(path.join(root, 'cv.md'), 'utf8');
   writeFileSync(path.join(root, 'cv.md'), own.replace('## Work Experience', '## Summary\n\nResearch assistant who built the search. I explain hard things in plain words.\n\n## Work Experience'));
   const fine = { ...draft(lines[1]), experience: roles.map((job) => ({ job: `${job.role}, ${job.company}`, bullets: job.bullets })) };
-  assert.match((await write(fine)).left_out[0].why, /Ask for it back/);
+  assert.match((await write(fine)).left_out[0].why, /already says what you do/);
   // The exams of their school give their room to their work, and they read that, and can ask for them.
   const config = path.join(root, 'config', 'profile.yml');
   const history = readFileSync(path.join(root, 'cv.md'), 'utf8');

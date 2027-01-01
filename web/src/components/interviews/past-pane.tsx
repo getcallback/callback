@@ -51,7 +51,7 @@ function Unfinished({ session, name, onGone }: { session: Practice; name: string
     >
       {/* The button that brought it can be far below. */}
       {problem && <div ref={showHere}><Note kind="problem" title={problem} /></div>}
-      <p className="text-lg">{answered.length ? "Your answers are saved. Continue to answer more, or to see how you did so far." : "The first question waits for your answer."}</p>
+      <p className="text-lg">{answered.length ? "Your answers are saved." : "The first question waits for your answer."}</p>
       {answered.length > 0 && (
         <ol role="list" className="rows">
           {byQuestion(answered).map((tries, i) => {

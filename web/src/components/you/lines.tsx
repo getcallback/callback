@@ -47,8 +47,8 @@ export function Lines({ entries, talk = false, found = false, quiet = false, onA
   const none = async () => { if (!await put([])) return; const left = await onNone(); if (left !== null && left !== false) settle(); };
   return (
     <>
-      <p>{found ? "I keep a line under Your work, and use it in every CV for a job that asks for it." : "Nothing goes on your CV until you add it."} Change any word, and deselect a line that no employer should read.</p>
-      <ol role="list" className="rows mt-1">{drafts.map((draft, i) => <Line key={i} draft={draft} proposed={entries[i].entry} onEdit={(change) => edit(entries[i].entry, change)} />)}</ol>
+      <p>{found ? "I keep these under Your work and use them where a job asks for it." : "Nothing goes on your CV until you add it."} Change any word, or deselect a line.</p>
+      <ol role="list" className="rows">{drafts.map((draft, i) => <Line key={i} draft={draft} proposed={entries[i].entry} onEdit={(change) => edit(entries[i].entry, change)} />)}</ol>
       {children}
       {problem && <Note kind="problem" title={problem} className="mt-4" />}
       <div className="mt-6 flex flex-wrap gap-2">
@@ -90,8 +90,7 @@ const listed = (titles: string[]) => (titles.length > 3 ? `${titles.length} line
 /** What came of their press. */
 export const AddedNote = ({ added: { added, kept, cvs } }: { added: Added }) => (
   <Note kind="good" className="mb-4" title={added.length ? `On your CV now: ${listed(added)}.` : kept.length ? `Under Your work now: ${listed(kept)}.` : "Your CV already says that, so I added nothing."} action={<Link href="/you/cv" className="min-h-8 link text-sm">{added.length ? "See it on your CV" : "Open your CV"}</Link>}>
-    {added.length > 0 && <p>Every CV I write from now on starts from it.{kept.length > 0 && ` I keep ${listed(kept)} under Your work, and use it where a job asks for it.`}</p>}
-    {!added.length && kept.length > 0 && <p>I use {kept.length === 1 ? "it" : "each one"} in the CVs I write for a job that asks for it.</p>}
+    {kept.length > 0 && <p>{added.length > 0 ? `I keep ${listed(kept)} under Your work and use` : "I use"} {kept.length === 1 ? "it" : "them"} where a job asks for it.</p>}
     {added.length + kept.length > 0 && cvs !== null && <p>{cvs ? <><Link href="/you/work" className="link">{cvs === 1 ? "A CV you have not sent yet" : `${cvs} CVs you have not sent yet`}</Link> could use it too.</> : "The CVs I have already written stay as they are."}</p>}
   </Note>
 );

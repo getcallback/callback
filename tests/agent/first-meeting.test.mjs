@@ -149,7 +149,7 @@ test('nobody goes on with a CV that lacks what they corrected without knowing it
 
   const waits = await corrected({ limit: true, message: 'Claude is away.', at: new Date().toISOString() });
   assert.deepEqual([viewMeeting(waits).behind, stopped(loadMeeting(waits))], [{ working: false, problem: loadMeeting(waits).problems.copy }, ['copy']]);
-  await assert.rejects(go(waits), /have not put what you corrected/);
+  await assert.rejects(go(waits), /correction is not in your CV yet/);
   await writeCv(CV.replace('Cut scrap', 'Led the work that cut scrap'), waits);
   await copy(waits, async ({ prompt }) => ({ markdown: prompt.match(/<cv>\n([\s\S]*?)\n<\/cv>/)[1].replace('12%', '21%'), check: [] }));
   assert.equal(viewMeeting(waits).behind, null);
@@ -164,7 +164,7 @@ test('nobody goes on with a CV that lacks what they corrected without knowing it
   assert.match(cv(byHand), /scrap by 21%/);
 
   const without = await corrected(refused);
-  await assert.rejects(go(without), /have not put what you corrected/);
+  await assert.rejects(go(without), /correction is not in your CV yet/);
   await go(without, true);
   assert.match(cv(without), /scrap by 12%/, 'their own choice');
 });
@@ -361,8 +361,8 @@ test('one page of taps for everybody: what they said already is not on it, and w
   const row = (id) => viewMeeting(root).questions.find((q) => q.id === `next:${id}`);
   assert.deepEqual(['level', 'size', 'matters', 'companies'].map((id) => [row(id).page.title, row(id).suggested, row(id).answered]), Array(4).fill(['Your next job', [], false]), 'nothing is chosen for them');
   const [few, , many] = row('size').options.map(({ about }) => about);
-  assert.match(few, /work is yours.*often lower.*can close/, 'what a size costs stands beside what it brings');
-  assert.match(many, /often higher.*decided already.*smaller/);
+  assert.match(few, /work is yours.*often lower/, 'what a size costs stands beside what it brings');
+  assert.match(many, /often higher.*smaller/);
   for (const [id, value] of [['work', 'ai'], ['where', 'remote']]) await saveAnswer({ id, picked: [value] }, root);
   await next(root, { level: ['A step up'], size: ['Up to 50 people', '50 to 1,000 people'], matters: ['Learning', 'The people', 'Pay'], companies: 'Zerodha. I would go there for 30.' });
   assert.equal(row('matters').words, 'Learning and the people', 'two at most');
@@ -711,7 +711,7 @@ test('remote from the country they want to move to is not remote from home, and 
   await understood(root, 'where', { remote: true, remote_from: ['Portugal'], cities: ['Lisbon'], countries: ['Portugal'] });
   assert.deepEqual([row('where').words, row('where').picked], ['Remote from Portugal, or Lisbon', ['city:Lisbon', 'remote:Portugal']]);
   assert.deepEqual([row('permit:India'), row('permit:Portugal').answered], [undefined, false]);
-  assert.deepEqual([row('pay').options.map(({ name }) => name), row('pay').hint], [['€30,000', '€40,000', '€50,000'], 'My own guess for work and experience like yours in Portugal.']);
+  assert.deepEqual([row('pay').options.map(({ name }) => name), row('pay').hint], [['€30,000', '€40,000', '€50,000'], 'My guess for your work and experience in Portugal.']);
   for (const id of ['permit:Portugal', 'own1', 'pay', 'never', 'start']) await saveAnswer({ id, skipped: true }, root);
   await settle({ start: () => {} }, root);
   const file = (name) => readFileSync(path.join(root, name), 'utf8');
@@ -773,7 +773,7 @@ test('a figure for fixed pay keeps the word, and one for a whole package does no
   await saveAnswer({ id: 'pay', said: '18 LPA' }, root);
   assert.match(why(), /^You said ₹18 lakh\. .*₹30 lakh fixed or more, so you may be asking for too little/, 'somebody who asks for less than my lowest guess hears it');
   await saveAnswer({ id: 'pay', said: '60 LPA' }, root);
-  assert.match(why(), /^You said ₹60 lakh\. .*₹30 lakh fixed to ₹40 lakh fixed, so many jobs may pay less than you ask for\. Your number stays\./, 'and so does somebody who asks for far more than my highest');
+  assert.match(why(), /^You said ₹60 lakh\. .*₹30 lakh fixed to ₹40 lakh fixed, so many jobs may pay less\./, 'and so does somebody who asks for far more than my highest');
 });
 
 test('a limit on office days, said with their pay in one breath, reaches the plan, the rules and the profile', async (t) => {
@@ -885,7 +885,7 @@ test('more work they say yes to in a second question comes on top of what they t
 test('the search cannot start without a country, so that question cannot be skipped', async (t) => {
   const root = await meeting(t, { intro: { ...intro, country: null, city: null, cities: [] } });
   await assert.rejects(saveAnswer({ id: 'where', skipped: true }, root), /cannot start looking/);
-  const asks = (one) => /write which country you live in\. Then I start to look/.test(viewMeeting(one).questions.find(({ id }) => id === 'where').why);
+  const asks = (one) => /write which country you live in\. Each search downloads/.test(viewMeeting(one).questions.find(({ id }) => id === 'where').why);
   assert.deepEqual([asks(root), asks(await meeting(t))], [true, false], 'so it asks for the country, and only when the CV does not say it');
 });
 
@@ -982,7 +982,7 @@ test('a street stays off the CV and the forms, and what they said about their CV
   const address = CV.replace('Pune, India', '7 Sample Lane, Pune 411001, India');
   const root = await meeting(t, { source: `${address}\nOpen to relocate`, cv: { markdown: address, check: ['One thing'] }, fixes: [{ words: 'Laid off in April, the whole team closed. I earned 28 LPA there.' }] });
   await copy(root, async () => ({ markdown: address, check: ['One thing'] }));
-  assert.deepEqual([viewMeeting(root).intro.unsure, viewMeeting(root).cv.street], [['One thing'], 'Your CV gives your street. I will take it out and write only “Pune, India”, because an employer needs no more before an offer.']);
+  assert.deepEqual([viewMeeting(root).intro.unsure, viewMeeting(root).cv.street], [['One thing'], 'I leave out your street and write only “Pune, India”.']);
   await saveAnswer({ id: 'work', picked: ['ai'] }, root);
   await saveAnswer({ id: 'where', picked: ['remote'] }, root);
   await settle({ start: () => {} }, root);
@@ -1048,7 +1048,7 @@ test('beside my figures the box asks for another amount, and "what is normal?" g
   const root = await meeting(t, { intro: { ...intro, pay: [3_500_000, 4_500_000, 6_000_000] } });
   const pay = viewMeeting(root).questions.find(({ id }) => id === 'pay');
   assert.deepEqual([pay.box, pay.options.length > 0], ['Another amount', true]);
-  assert.match(pay.hint, /guess for work and experience like yours in India/);
+  assert.match(pay.hint, /guess for your work and experience in India/);
   const back = (ask) => ({ ...NOTHING, follow_up: { ask, options: ['₹35 lakh fixed'] } });
   const known = 'Pay: my own rough estimate is ₹35 lakh fixed, ₹45 lakh fixed, ₹60 lakh fixed a year.';
   assert.equal(checkAnswer(back('My estimate is ₹35 lakh to ₹60 lakh fixed. Which should I ask for?'), 'what is normal?', 'India', { known }), null);

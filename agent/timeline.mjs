@@ -230,24 +230,24 @@ export function nextMessage({ status, entry, kit, offer = null, today, post = ()
   const { sent, word, owes } = standing(kit, entry);
   const last = sent.at(-1)?.date ?? null;
   const there = countriesOf(kit);
-  if (kit?.out_since && /^(applied|responded|assessment|interview|offer)$/.test(at)) return sent.some(({ date, notes }) => date >= kit.out_since && GOODBYE.test(notes)) ? { stop: 'You told them you are no longer applying.', out: true } : { purpose: 'withdraw', on: kit.out_since, why: 'You are no longer applying, and they may be holding a place for you.' };
+  if (kit?.out_since && /^(applied|responded|assessment|interview|offer)$/.test(at)) return sent.some(({ date, notes }) => date >= kit.out_since && GOODBYE.test(notes)) ? { stop: 'You told them you are no longer applying.', out: true } : { purpose: 'withdraw', on: kit.out_since, why: 'They may be holding a place for you.' };
   // A thank-you sent before the day they promised does not settle the promise, though the engine drops its own date for it.
   const asks = kit?.hear_by && (entry?.nextOverride ?? (last && last <= kit.hear_by ? workingDayAfter(kit.hear_by, there) : null));
-  const promise = asks ? { purpose: 'chase', on: asks, why: `They said they would write by ${dayWords(kit.hear_by)}. If they have not, you can send a short note.` } : null;
+  const promise = asks ? { purpose: 'chase', on: asks, why: `They said they would write by ${dayWords(kit.hear_by)}. If they have not, send a short note.` } : null;
   // What they owe this company goes first, and two notes never go to one company on the same day.
   const since = offer && !(offer.by < today) ? kit.sooner.on : null;
   const told = since && sent.some(({ date, notes }) => date >= since && SOONER.test(notes));
   // On a working day, unless their offer has run out by then.
   const working = last && onWorkingDay(plus(last, 1), there);
   const sooner = since && !told
-    ? { purpose: 'sooner', on: !(last >= since) ? since : working < (offer.by ?? '9') ? working : plus(last, 1), ...(offer.by && { by: offer.by }), why: `${offer.by ? `You have to answer your offer by ${dayWords(offer.by)}` : 'You have an offer'}, and they can only be faster if they know.` } : null;
+    ? { purpose: 'sooner', on: !(last >= since) ? since : working < (offer.by ?? '9') ? working : plus(last, 1), ...(offer.by && { by: offer.by }), why: `${offer.by ? `You have to answer your offer by ${dayWords(offer.by)}` : 'You have an offer'}.` } : null;
   const missed = /^(assessment|interview)$/.test(at) ? noShow(kit) : null;
-  if (missed && !sentSince(sent, missed).length && today < plus(dayOf(missed.at), 7)) return { purpose: 'new_time', on: dayOf(missed.at), why: 'Nobody came, and that can have many reasons. If there is no word from them in your mail, ask kindly for a new time.' };
+  if (missed && !sentSince(sent, missed).length && today < plus(dayOf(missed.at), 7)) return { purpose: 'new_time', on: dayOf(missed.at), why: 'Nobody came. If there is no word from them in your mail, ask for a new time.' };
   if (at === 'applied') {
     if (sooner ?? promise) return sooner ?? promise;
     if (entry?.nextFollowupDate && wantsNoNotes(post())) return { stop: 'Their post asks people not to write to them, so wait for their answer.' };
-    if (entry?.nextFollowupDate) return { purpose: 'follow_up', on: onWorkingDay(entry.nextFollowupDate, there), why: sent.length ? 'This is the second and last one. After it, stop there.' : 'If an answer comes, it mostly comes within two weeks. A short note with something new may help.' };
-    return sent.length ? { stop: `You have written ${sent.length === 1 ? 'once' : sent.length === 2 ? 'twice' : `${sent.length} times`} with no answer. Stop there. Once they have been silent for a month I put it under “No answer”, and it comes back if they write.` } : null;
+    if (entry?.nextFollowupDate) return { purpose: 'follow_up', on: onWorkingDay(entry.nextFollowupDate, there), why: sent.length ? 'This is the second and last one.' : 'A short note with something new may help.' };
+    return sent.length ? { stop: `You have written ${sent.length === 1 ? 'once' : sent.length === 2 ? 'twice' : `${sent.length} times`} with no answer. Stop there. After a month I put it under “No answer”.` } : null;
   }
   // What they wrote last starts the count again: a week for them to act on it, then the engine's days, and an end.
   const heard = word ? wroteOn(word) : null;
@@ -261,7 +261,7 @@ export function nextMessage({ status, entry, kit, offer = null, today, post = ()
     return sooner ?? promise ?? ask(heard, sentSince(sent, word), 'If they do not answer, ask for news.');
   }
   const week = last && plus(last, 7);
-  const askTest = () => ask(kit.test.sent, sent.filter(({ date }) => date > kit.test.sent), 'A week is long enough to read a test. Ask what they thought.', week);
+  const askTest = () => ask(kit.test.sent, sent.filter(({ date }) => date > kit.test.sent), 'Ask what they thought of your test.', week);
   if (at === 'assessment') return sooner ?? (kit?.test?.sent ? promise ?? (entry?.nextFollowupDate ? askTest() : null) : null);
   if (at === 'interview') {
     const day = kit?.interview_on;

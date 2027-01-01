@@ -72,7 +72,7 @@ export function Finder({ place, hasGithub, folders, open, reading, act, onRead }
     <div ref={here} tabIndex={-1} className="max-w-reading focus-visible:outline-none!">
       {at === "folder" && !list && (
         <form onSubmit={(event) => { event.preventDefault(); if (folder.trim()) void look("folder", folder); }}>
-          <p className="mb-3 text-sm text-quiet">It can hold repositories, papers, reports, certificates and old CVs. I read only what you select.</p>
+          <p className="mb-3 text-sm text-quiet">Repositories, papers, reports, certificates or old CVs. I read only what you select.</p>
           {folders.length > 0 && <div className="mb-4 flex flex-wrap gap-2">{folders.map((one) => <Button key={one} variant="secondary" disabled={busy} title={one} onClick={() => look("folder", one)}>{nameOf(one)}</Button>)}</div>}
           <div className="flex flex-wrap items-end gap-2">
             <Field label={folders.length ? "Or another folder or file" : "Which folder or file?"} className="min-w-0 max-w-field flex-1 basis-64"><Input autoFocus={!folders.length} value={folder} onChange={(event) => setFolder(event.target.value)} placeholder="~/Documents/papers" autoCapitalize="none" spellCheck={false} /></Field>
@@ -80,7 +80,7 @@ export function Finder({ place, hasGithub, folders, open, reading, act, onRead }
           </div>
         </form>
       )}
-      <p role="status" className="mt-3 text-sm text-quiet empty:hidden">{busy ? at === "folder" ? "I am looking at the names of what is in it. I open nothing yet." : list === "none" ? "I am comparing your CV with your public GitHub. This takes less than a minute. Keep this page open." : "I am looking at which repositories you changed. This takes about ten seconds." : ""}</p>
+      <p role="status" className="mt-3 text-sm text-quiet empty:hidden">{busy ? at === "folder" ? "Looking at the names in it. I open nothing yet." : list === "none" ? "Comparing your CV with your public GitHub. Keep this page open." : "Looking for the repositories you changed." : ""}</p>
       {problem && <Note kind="problem" title={problem} className="mt-4" />}
       {list === "none" && (
         <>

@@ -56,7 +56,7 @@ export function Answers({ question: { id, choices, words, what, quote }, size, k
               ))}
             </ul>
           </fieldset>
-          <Button type="submit" variant="secondary" disabled={saving || !open.pick.some(({ on }) => on)}>{saving ? "Saving" : "Write it for me to send"}</Button>
+          <Button type="submit" variant="secondary" disabled={saving || !open.pick.some(({ on }) => on)}>{saving ? "Saving" : "Write it"}</Button>
           <Button variant="ghost" onClick={() => setOpen(null)}>Back</Button>
         </form>
       ) : open ? (
@@ -125,9 +125,9 @@ export function Lines({ question: { what, why, otherwise, lines = [] }, heading:
   };
   return (
     <>
-      <Heading className="text-pretty font-medium">{open ? what : "Thank you. This is what your CV says now."}</Heading>
+      <Heading className="text-pretty font-medium">{open ? what : "Your CV says this now."}</Heading>
       {open && <p className="mt-1 text-pretty text-sm text-quiet">{why}</p>}
-      <ul role="list" className="divide-y divide-line">
+      <ul role="list" className="lines">
         {lines.map((line) => <OneLine key={line.id} line={line} answer={answers[line.id] ?? null} now={last === line.id} keep={keep} onAnswer={(answer) => answered(line.id, answer)} onWriting={onWriting} />)}
       </ul>
       {open && <p className="text-xs text-quiet">Without an answer: {otherwise}</p>}
@@ -155,8 +155,8 @@ function Row({ question, answer, onBegin, onChange }: { question: Asked; answer:
       ) : (
         <>
           {question.quote && <p className="mt-2 border-l-2 border-line pl-4 text-pretty">{question.quote}</p>}
-          <p className={cn("mb-3 text-pretty text-sm text-quiet", question.quote ? "mt-2" : "mt-1")}>{question.why}{question.link && <> <Link href={question.href} className="link">{question.link}</Link></>}</p>
-          <Answers question={question} onAnswer={onChange} />
+          {(question.why || question.link) && <p className={cn("text-pretty text-sm text-quiet", question.quote ? "mt-2" : "mt-1")}>{question.why}{question.link && <> <Link href={question.href} className="link">{question.link}</Link></>}</p>}
+          <div className="mt-3"><Answers question={question} onAnswer={onChange} /></div>
           <p className="mt-3 text-xs text-quiet">Without an answer: {question.otherwise}</p>
         </>
       )}
@@ -190,7 +190,7 @@ export function Questions({ questions, onToday, className }: { questions: Asked[
       ))}
     </ul>
   );
-  return onToday ? <Part name={title} date={more && `${more} after it`} words>{list}</Part> : (
+  return onToday ? <Part name={title} date={more} words alone>{list}</Part> : (
     <section aria-labelledby="questions" className={className}>
       <h2 id="questions" className="text-lg font-semibold">{title}</h2>
       {list}

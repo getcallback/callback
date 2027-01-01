@@ -62,7 +62,7 @@ function startCallback(passed) {
 }
 
 /** What a person sees when Callback does not come up. The window on a Mac shows it too. */
-export const stoppedPage = () => `<!doctype html><meta charset="utf-8"><title>Callback</title><style>:root{color-scheme:light dark}body{font:17px/1.5 system-ui;max-width:34rem;margin:20vh auto;padding:0 1rem}code{user-select:all;overflow-wrap:anywhere}</style><h1>Callback did not start</h1><p>Your files are safe. Paste this line into ${TERMINAL}. It finds out what is wrong and repairs it:</p><p><code>${installLine().replaceAll('&', '&amp;').replaceAll('<', '&lt;')}</code></p>`;
+export const stoppedPage = () => `<!doctype html><meta charset="utf-8"><title>Callback</title><style>:root{color-scheme:light dark}body{font:17px/1.5 system-ui;max-width:34rem;margin:20vh auto;padding:0 1rem}code{user-select:all;overflow-wrap:anywhere}</style><h1>Callback did not start</h1><p>Your files are safe. To repair it, paste this line into ${TERMINAL}:</p><p><code>${installLine().replaceAll('&', '&amp;').replaceAll('<', '&lt;')}</code></p>`;
 
 async function main() {
   const args = process.argv.slice(2);

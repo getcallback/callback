@@ -104,8 +104,8 @@ const ADD: Record<Exclude<View, "applications">, { id: string; title: string }> 
 const NONE: Record<View, string> = {
   practise: "", // there are always rounds to practise
   applications: "The ones with no interview yet show here.",
-  past: "Rounds you practise and interviews you had show here, with what to work on.",
-  stories: "When you tell a good one in a practice, I offer to keep it here.",
+  past: "Your practice and your interviews show here.",
+  stories: "Stories you keep from a practice show here.",
 };
 
 const line = ({ company, title, sub, side }: Row) => (
@@ -170,9 +170,9 @@ export function InterviewsScreen(data: InterviewsData) {
         beside: <Filter aria-label="Kind of work" value={rounds.track} onChange={(event) => router.replace(`/interviews?track=${event.target.value}`)} className="-my-2">{Object.entries(tracks).map(([id, { name }]) => <option key={id} value={id}>{name}</option>)}</Filter>,
         more: !all && <Button variant="ghost" size="sm" className="mt-1" onClick={showAll}>Show {rounds.others.length - 1} more rounds</Button>,
       } : part))}
-      head={!add ? <ListHead title={OTHERS} about="Practise for one of these, with questions from its post and your CV." back={{ href: to({ view: "practise" }), label: "Interviews" }} /> : <>
+      head={!add ? <ListHead title={OTHERS} about="Pick one to practise for." back={{ href: to({ view: "practise" }), label: "Interviews" }} /> : <>
         <h1 className="text-2xl font-semibold finger:min-h-11 finger:content-center in-data-[window=mac]:sr-only">Interviews</h1>
-        <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2">
+        <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2 in-data-[window=mac]:mt-0">
           <Tabs label="Show" value={view} options={VIEWS} onChange={(id) => change({ ...NOTHING, view: id, ...(id === "past" && about && { job: about }) })} />
           <a href={to(adding)} aria-current={chosen === add.id ? "true" : undefined} onClick={(event) => { if (event.metaKey || event.ctrlKey || event.shiftKey) return; event.preventDefault(); change({ ...NOTHING, ...adding }); }} className={buttonVariants({ variant: "secondary", size: "sm", className: "aria-current:bg-fill-strong" })}>{add.title}</a>
         </div>
@@ -186,12 +186,12 @@ export function InterviewsScreen(data: InterviewsData) {
       {round && <RoundPane key={round.id} round={round} past={past} jobs={jobs} problem={problem} onStart={start} onPick={pick} />}
       {kind === "job" && <JobPane key={value} n={value} round={address.get("round")} jobs={jobs} past={past.filter((entry) => entry.n === value)} tracks={tracks} problem={problem} onStart={start} onDebrief={() => change({ ...NOTHING, open: "real", job: value })} />}
       {kind === "past" && <PastPane key={value} id={value} name={past.find((entry) => entry.id === value)?.title ?? null} jobs={jobs} onGone={() => reopen({ view: "past" })} />}
-      {chosen === "wrote" && <Pane title="Paste what a company wrote" facts={<span className="letters">When they invite you to an interview, I keep the day and plan your practice.</span>}><PasteReply applications={data.applications} main asked /></Pane>}
+      {chosen === "wrote" && <Pane title="Paste what a company wrote" facts={<span className="letters">I keep the day and plan your practice.</span>}><PasteReply applications={data.applications} main asked /></Pane>}
       {chosen === "real" && <RealForm rounds={every} jobs={jobs} job={address.get("job")} />}
       {story && <StoryPane key={story.title} story={story} round={every.find((r) => r.id === "behaviour")!} problem={problem} onStart={() => start("behaviour", null, { story: story.title })} onMoved={(title) => reopen(title ? { story: title } : { view: "stories" })} />}
       {chosen === "plan" && <PlanFilePane plan={plan} />}
       {chosen === "exercise" && exercise && <ExercisePane exercise={exercise} problem={problem} onStart={() => once(async () => setProblem(await startExercise(router, exercise)))} />}
-      {lost && <p className="grid h-full max-w-none place-items-center px-5 text-sm text-quiet @max-two/page:py-10">{view === "past" ? "This one is not in your list any more. It has been deleted." : "This story is not in your list any more. It has been renamed or deleted."}</p>}
+      {lost && <p className="grid h-full max-w-none place-items-center px-5 text-sm text-quiet @max-two/page:py-10">{view === "past" ? "This one was deleted." : "This story was renamed or deleted."}</p>}
     </PickList>
   );
 }

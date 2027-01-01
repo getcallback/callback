@@ -60,11 +60,11 @@ export function RoundsPart({ target, rounds, tracks, past, fold, onStart, onChan
     <Part title="The rounds I expect" fold={fold}>
       <p className="text-sm text-quiet">{FROM[main]}</p>
       <ol role="list" className="rows">{rounds.likely.map(row)}</ol>
-      <FoldRow title="Other rounds you can practise"><ul role="list" className="rows">{rounds.others.map(row)}</ul></FoldRow>
+      <FoldRow title="Other rounds"><ul role="list" className="rows">{rounds.others.map(row)}</ul></FoldRow>
       {!target.told_rounds && !rounds.likely.some((round) => round.held) && (
         <FoldRow title="What to ask on the first call">
           <ul role="list" className="rows text-sm">{FIRST_CALL.map((question) => <li key={question}>{question}</li>)}</ul>
-          <p className="mt-2 text-sm text-quiet">Then tell me what they said, and I prepare you for those rounds.</p>
+          <p className="mt-2 text-sm text-quiet">Then tell me what they said.</p>
         </FoldRow>
       )}
       {telling
@@ -106,7 +106,7 @@ function Tell({ words: { text, from, write, drop }, told, track: before, tracks,
   const save = async (began = from) => { if (await onSave({ track, told_rounds: text, from: began })) { drop(); onClose(); } };
   return (
     <form className="mt-3 space-y-4" onKeyDown={(event) => { if (event.key === "Escape") onClose(); }} onSubmit={(event) => { event.preventDefault(); void save(); }}>
-      <Field label={unnamed(`What ${company} told you about the rounds`)} hint="Paste their message or list them. I will go by this. Leave it empty to go back to my guess.">
+      <Field label={unnamed(`What ${company} told you about the rounds`)} hint="Paste their message or list them. Leave it empty to go back to my guess.">
         <Textarea autoFocus value={text} onChange={(event) => write(event.target.value)} className="field-sizing-content" />
       </Field>
       <Field label="Kind of work" className="max-w-field"><Select value={track} onChange={(event) => setTrack(event.target.value)}>{Object.entries(tracks).map(([id, { name }]) => <option key={id} value={id}>{name}</option>)}</Select></Field>

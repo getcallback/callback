@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useRouter } from "@/lib/use-router";
 import { askAgent } from "@/components/job-list/use-work";
-import { SwitchAccount } from "@/components/settings/claude";
+import { BackToClaude } from "@/components/settings/claude";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
@@ -50,11 +50,11 @@ export function PeoplePart({ application: { n, company, stage, person: now }, ki
   return (
     <div className="max-w-reading space-y-6">
       {says && <p className="text-pretty [overflow-wrap:anywhere]">Their post says whom to write to: “{says}”</p>}
-      <p className="text-pretty text-sm text-quiet">{rows.length ? `Write to one person at a time${/^(ready|looked)$/.test(stage) ? ", on the day you apply or just before" : ""}. If nobody answers in three days, write to the next one.` : !named ? <>The post does not name the employer, so there is nobody I can look for. If you know who it is, <a href="#add-job" className="link">add the job again</a>: paste the text of the post, with the name of the company above it.</> : looked ? `I looked ${onDay(new Date(looked).toLocaleDateString("en-CA"))} and found nobody ${says ? "else " : ""}I am sure of. A wrong name would cost you more than none.` : "I look for who leads this team and who hires for it, and I write a short note to them."}</p>
+      <p className="text-pretty text-sm text-quiet">{rows.length ? `Write to one person at a time${/^(ready|looked)$/.test(stage) ? ", on the day you apply or just before" : ""}. If nobody answers in three days, write to the next one.` : !named ? <>The post does not name the employer. If you know who it is, <a href="#add-job" className="link">add the job again</a> with the name above the text of the post.</> : looked ? `I looked ${onDay(new Date(looked).toLocaleDateString("en-CA"))} and found nobody ${says ? "else " : ""}I am sure of.` : "I look for who leads this team and who hires for it."}</p>
       <SmallFirst name={n} first={kit?.evaluation?.try_first} did={kit?.did_first} save={async (did_first) => { const wrong = await send(`/api/applications/${n}`, "PATCH", { did_first }); if (!wrong) router.refresh(); return wrong; }} />
       {rows.length > 0 && <ul role="list" className="rows">{rows.slice(0, shown).map((person, i) => <Row key={person.name} id={i === next ? "note" : undefined} n={n} company={company} person={person} small={small} did={kit?.did_first?.at} busy={busy} writing={busy && (work?.input?.name ? same(String(work.input.name))(person) : work?.step?.endsWith(person.name) ?? false)} onAsk={ask} />)}</ul>}
       {busy && <p data-said data-wait className="at-work text-sm text-quiet">{work?.step ?? "I start on this in a moment"}. <Takes seconds={60} /></p>}
-      {work?.status === "waiting" && <Note title={work.error ?? "Your Claude plan is used up."} action={<SwitchAccount />}>I continue with this {whenBack(work.error)}.</Note>}
+      {work?.status === "waiting" && <Note title={work.error ?? "Your Claude plan is used up."} action={<BackToClaude />}>I continue with this {whenBack(work.error)}.</Note>}
       {failed && !busy && <Note kind="problem" title={failed} />}
       <div className={rows.length ? "-ml-3 flex flex-wrap gap-x-2" : "empty:hidden"}>
         {rows.length > shown && <Button variant="ghost" size="sm" onClick={() => setShown(rows.length)}>Show all {rows.length}</Button>}
@@ -63,7 +63,7 @@ export function PeoplePart({ application: { n, company, stage, person: now }, ki
       {named && !known.length && (
         <section className="text-sm">
           <h3 className="text-lg font-semibold">Somebody who could refer you</h3>
-          <p className="mt-1 text-pretty text-quiet">{connected ? "None of your connections works there." : <>Do you know somebody there? <Link href="/you#people" className="link">Add your LinkedIn connections</Link> once, and I check every company for you.</>}{past.length > 0 && " People who worked or studied where you did often answer too. These open LinkedIn’s own search:"}</p>
+          <p className="mt-1 text-pretty text-quiet">{connected ? "None of your connections works there." : <><Link href="/you#people" className="link">Add your LinkedIn connections</Link>, and I tell you who works there.</>}{past.length > 0 && " Search LinkedIn for people from where you worked or studied:"}</p>
           {past.length > 0 && <ul role="list" className="mt-2">{past.map((place) => <li key={place}><a href={search(`"${place}" "${company}"`)} target="_blank" rel="noreferrer" className="link-alone">People there from {place}</a></li>)}</ul>}
         </section>
       )}
@@ -121,7 +121,7 @@ function Row({ id, n, company, person, small, did, busy, writing, onAsk }: { id?
   return (
     <li id={id} className="scroll-mt-6">
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2 text-sm">
-        <span className="min-w-0 flex-1 basis-40">
+        <span className="min-w-0 flex-1 basis-64">
           <span className="font-medium">{name}</span>
           <span className="block">{[title, ROLES[role ?? ""]].filter(Boolean).join(". ")}</span>
           {why && <span className="mt-1 block text-pretty text-quiet">{why}{/* for them alone: said to that leader it would sound like advice */}{fresh && " New leaders sometimes change their team, so a note may reach them at a good time."}</span>}

@@ -32,7 +32,7 @@ function Rights({ row, busy, onPick }: { row: VisaAnswer; busy: boolean; onPick:
 function Ends({ row, busy, onSave }: { row: VisaAnswer; busy: boolean; onSave: (day: string) => void }) {
   return (
     <form className="mt-4 flex max-w-field flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); onSave(String(new FormData(event.currentTarget).get("ends"))); }}>
-      <Field label="If your permit ends on a set day, which one?" hint="I show it on Today, and compare it with the days a company names." className="w-full"><Input type="date" name="ends" defaultValue={row.ends} /></Field>
+      <Field label="Last day of your permit, if it has one" hint="I show it on Today." className="w-full"><Input type="date" name="ends" defaultValue={row.ends} /></Field>
       <Button type="submit" size="sm" variant="secondary" disabled={busy}>Save the day</Button>
       {row.ends && <Button size="sm" variant="ghost" disabled={busy} onClick={() => onSave("")}>It has no last day</Button>}
     </form>
@@ -79,8 +79,8 @@ export function VisaFacts({ visas: loaded }: { visas: VisaAnswer[] }) {
             </li>
           ))}
         </ul>
-        {visas.some(({ needs }) => needs) && <p className="mt-4 text-sm text-quiet">I am not a lawyer. What you may do, and from which day, is a question for an immigration lawyer or the office that gives the permit.</p>}
-        <p role="status" className="text-sm">{saved && <span className="mt-2 block"><span className="font-medium text-good">Saved.</span> I go by this from now on. {alsoSays(saved)}</span>}</p>
+        {visas.some(({ needs }) => needs) && <p className="mt-4 text-sm text-quiet">I am not a lawyer. Ask one, or the office that gives the permit, what you may do and from which day.</p>}
+        <p role="status" className="text-sm">{saved && <span className="mt-2 block"><span className="font-medium text-good">Saved.</span> {alsoSays(saved)}</span>}</p>
         {problem && <p role="alert" className="mt-1 text-sm font-medium text-problem">{problem}</p>}
       </dd>
     </div>

@@ -43,8 +43,8 @@ test('an employer they named that I cannot check is said once, with its own jobs
   const asks = (root, applications = []) => openQuestions({ applications, jobs: [] }, root).filter(({ kind }) => kind === 'dream').map(({ what, why, choices: [first] }) => [what, why, first.href]);
   const root = folder(t, 'Swiggy or Groww');
   assert.deepEqual(asks(root), [
-    ['I cannot check the jobs at Swiggy. Will you look there yourself?', `You would like to work there. ${shut.reason}`, shut.careers],
-    ['Shall I look for jobs at Groww?', `You would like to work there. ${empty.reason}`, '/companies?company=Groww&look'],
+    ['I cannot check the jobs at Swiggy. Will you look there yourself?', shut.reason, shut.careers],
+    ['Shall I look for jobs at Groww?', empty.reason, '/companies?company=Groww&look'],
   ].sort((a, b) => all.findIndex(({ name }) => a[0].includes(name)) - all.findIndex(({ name }) => b[0].includes(name))));
   assert.deepEqual(asks(root, [{ n: '1', company: 'Swiggy', stage: 'applied' }]).length, 1, 'they are in touch there already');
   assert.deepEqual(asks(root, [{ n: '1', company: 'Sol', stage: 'offer' }]), [], 'an offer comes first');

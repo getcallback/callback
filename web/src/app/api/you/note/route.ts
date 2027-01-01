@@ -41,7 +41,7 @@ function wrongPay(key: "goal" | "floor" | "happy" | "current", value: string, no
   const [ask, least] = [key === "goal" ? value : now.goal, key === "floor" ? value : now.floor];
   const [most, lowest] = [read(ask), read(least)];
   if (own || !most?.low || !lowest?.low || most.currency !== lowest.currency || most.high >= lowest.low) return null;
-  return key === "goal" ? `That is less than the lowest you would take, ${least}. Change that one first.` : `That is more than you ask for, ${ask}. Change that one first.`;
+  return key === "goal" ? `That is less than your lowest pay, ${least}. Change that one first.` : `That is more than you ask for, ${ask}. Change that one first.`;
 }
 
 /** Save the titles or the places they want, and change what the search looks for with them. The search goes first: when it is busy, nothing is saved, and they can try the same again. */

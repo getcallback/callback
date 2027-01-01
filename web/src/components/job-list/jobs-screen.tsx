@@ -31,9 +31,9 @@ import { askAgent, useAdding, useLooking, usePreparing, useWork } from "./use-wo
 
 /** The lists behind the first page, in the order their lines stand there. */
 const LISTS: { id: Exclude<Show, "first">; label: string; about: string }[] = [
-  { id: "new", label: "New jobs", about: "Good matches I found in the last day." },
+  { id: "new", label: "New jobs", about: "Found in the last day." },
   { id: "more", label: "More good matches", about: "4.0 or more, and open when I last looked." },
-  { id: "later", label: "Kept for later", about: "Jobs to decide on later. One that closes soon is back on top." },
+  { id: "later", label: "Kept for later", about: "One that closes soon is on top." },
   { id: "stretch", label: "Harder to get", about: "Good jobs that ask for more years than you have." },
   { id: "passed", label: "Not for me", about: "Jobs you said no to, and jobs that break your limits." },
   { id: "rest", label: "The rest", about: "Weak matches, likely fakes, closed jobs and pages I could not read." },
@@ -304,7 +304,7 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed, a
     };
   }) : view === "first" ? [
     { id: "soon", name: soon.length === 1 ? "You kept this one, and it closes soon" : "You kept these, and they close soon", rows: soon },
-    { id: "first", beside: canCompare && <Button id="compare" variant="ghost" size="sm" className="-my-1 -mr-3 ml-auto aria-pressed:bg-fill-strong aria-pressed:text-ink" aria-pressed={compares} onClick={compares ? () => pick(null) : toCompare}>Compare</Button>, name: good ? `Look at ${few.length === 1 ? "this one" : "these"} first` : rows.some((row) => row.view === "later" && row.home === "best") ? "These come closest after those you kept" : "No good match yet. These come closest.", rows: few, more: good && byMoreThanScore([...few, ...under]) && <p className="px-3 pt-2 text-pretty text-sm text-quiet">This is the order in which I would apply, so a lower score can come first.</p> },
+    { id: "first", beside: canCompare && <Button id="compare" variant="ghost" size="sm" className="-my-1 -mr-3 ml-auto aria-pressed:bg-fill-strong aria-pressed:text-ink" aria-pressed={compares} onClick={compares ? () => pick(null) : toCompare}>Compare</Button>, name: good ? `Look at ${few.length === 1 ? "this one" : "these"} first` : rows.some((row) => row.view === "later" && row.home === "best") ? "These come closest after those you kept" : "No good match yet. These come closest.", rows: few, more: good && byMoreThanScore([...few, ...under]) && <p className="px-3 pt-2 text-pretty text-sm text-quiet">In the order I would apply.</p> },
     { id: "ask", name: "You know somebody there, so ask first", rows: ask },
     { id: "more", name: LISTS[1].label, count: under.length, rows: under },
   ] : [{ id: view, rows: shown }];
@@ -354,7 +354,7 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed, a
       </ListHead>}
       empty={!rows.length ? (
         <Empty title={looking ? "I am reading the first posts now." : waits ? "Your first jobs are not here yet." : "No jobs yet."} action={<Link href={looking || waits ? "/activity" : "/you#want"} className={buttonVariants({ variant: looking || waits ? "secondary" : "primary" })}>{looking || waits ? "See how far I am" : "Change what I look for"}</Link>}>
-          {looking ? "They show up here as I read them." : waits ? "My look for them is not finished. They show up here as I read them." : "Add a place or a kind of work, and I find more."}
+          {looking || waits ? "They show up here as I read them." : "Add a place or a kind of work, and I find more."}
         </Empty>
       ) : !whole ? !short && <p className="text-sm text-quiet">I am going through all of them.</p> : <>
         <p className="font-semibold">{query ? `Not found in ${list ? label : place === "any" ? "any of your lists" : `${place === "remote" ? "remote jobs" : place}`}.` : place !== "any" ? `No ${list ? "job" : "good match"} ${place === "remote" ? "is remote" : `in ${place}`}.` : view === "new" ? "Nothing new in the last day." : list ? "Nothing here now." : "No good match now."}</p>
@@ -379,7 +379,7 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed, a
       {(picked || gone || compares) && <h1 className="sr-only @two/page:hidden">Jobs</h1>}
       {compares && <CompareJobs jobs={beside.slice(0, COMPARED_AT_MOST)} among={few} onChange={(ids) => compare(ids.join(","))} onPick={(id) => pick(id, true)} />}
       {chosen && <JobDetail key={chosen.id} row={chosen} country={country} onPass={(row, done, why) => put(row, "passed", done, { why })} onKeep={(row, done) => put(row, "later", done)} onApplied={applied} unsaved={unsaved?.id === chosen.id ? unsaved.why : null} onNext={next ? () => pick(next.id) : null} onward={onward} back={back?.id === chosen.id && chosen.view !== "passed" ? label : null} onSay={say} before={said} saved={stays ? note : null} said={last?.entry?.at} />}
-      {gone && <div className="page-edge page-top"><Note title="This job is no longer on your list." action={<a href="#add-job" className={buttonVariants({ variant: "secondary", size: "sm" })}>Add it again</a>}>Pick another one from the list. If its post is still up, you can add it again.</Note></div>}
+      {gone && <div className="page-edge page-top"><Note title="This job is no longer on your list." action={<a href="#add-job" className={buttonVariants({ variant: "secondary", size: "sm" })}>Add it again</a>} /></div>}
     </PickList>
   );
 }

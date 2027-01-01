@@ -54,10 +54,10 @@ export function Backup({ at, folder, shown, mine, copies, weekly }: { at: string
 
   return (
     <div className="max-w-reading">
-      <p>Your CVs, applications and notes are saved only on this computer, in <span className="font-medium break-words">{mine}</span>. Once a week I copy them to <span className="font-medium break-words">{weekly.shown}</span>, where I keep the newest four copies.{weekly.at && ` The last one is from ${midSentence(when(weekly.at))}.`}</p>
+      <p>Everything is saved only on this computer, in <span className="font-medium break-words">{mine}</span>. I copy it once a week to <span className="font-medium break-words">{weekly.shown}</span> and keep the newest four.{weekly.at && ` The last one is from ${midSentence(when(weekly.at))}.`}</p>
       {weekly.failed && <Note kind="problem" inText title="This week’s copy did not work." className="mt-3">{weekly.failed}</Note>}
-      <p className="mt-2">The button makes one now, in <span className="font-medium break-words">{shown}</span>. That one stays until you delete it.</p>
-      {others.length > 0 && <p className="mt-2">{others.length === 1 ? `The copy from ${midSentence(when(others[0].at))} may have things that are not here, so I leave it as it is and save this one beside it.` : `${others.length} other copies may have things that are not here, so I leave them as they are and save this one beside them.`}</p>}
+      <p className="mt-2">A copy you save yourself goes to <span className="font-medium break-words">{shown}</span> and stays until you delete it.</p>
+      {others.length > 0 && <p className="mt-2">{others.length === 1 ? `The copy from ${midSentence(when(others[0].at))} may have things that are not here, so I leave it as it is.` : `${others.length} other copies may have things that are not here, so I leave them as they are.`}</p>}
       <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
         <Button variant="secondary" disabled={Boolean(live)} onClick={() => save()}>{isLive(saving) ? "Copying" : "Save a copy"}</Button>
         <p role="status" className={!live && asked === "copy" && saving?.status === "done" ? "text-sm font-medium text-good" : "text-sm text-quiet"}>
@@ -70,7 +70,7 @@ export function Backup({ at, folder, shown, mine, copies, weekly }: { at: string
       <p className="mt-3 text-sm text-quiet">A copy has other people&rsquo;s contact details in it, and it keeps files you delete here later.</p>
       {copies.length > 0 && !live && (
         <>
-          <p className="mt-2 text-sm text-quiet">Keep one on another disk too. On a new computer, put its folder in the same place and I will offer to bring it back.</p>
+          <p className="mt-2 text-sm text-quiet">Keep one on another disk too. On a new computer, put its folder in the same place and I offer to bring it back.</p>
           <div className="mt-1 flex flex-wrap gap-x-6 text-sm">
             {copy && <Press type="button" className={link} onClick={() => compare("leave out", copy.folder)}>Leave out what I deleted</Press>}
             {copies.map((one) => <Press key={one.folder} type="button" className={link} onClick={() => compare("bring back", one.folder)}>Bring things back from {copies.length > 1 ? midSentence(when(one.at)) : "the copy"}</Press>)}
@@ -86,12 +86,12 @@ export function Backup({ at, folder, shown, mine, copies, weekly }: { at: string
 function Choice({ to, missing, changed, onCancel, onFresh, onRestore }: Compared & Pick<Asked, "to"> & { onCancel: () => void; onFresh: () => void; onRestore: (replace: boolean) => void }) {
   const [title, says, buttons] = to === "leave out"
     ? missing ? [`The copy has ${files(missing)} you no longer have here.`, `I will make a fresh copy without ${missing === 1 ? "it. After that it is" : "them. After that they are"} gone for good.`, <Button key="fresh" size="sm" variant="secondary" onClick={onFresh}>Make a fresh copy</Button>]
-      : ["There is nothing to leave out.", "Everything in the copy is still here too.", null]
+      : ["There is nothing to leave out.", null, null]
     : missing || changed ? [
       [missing && `${files(missing)} in the copy ${missing === 1 ? "is not" : "are not"} here.`, changed && `${files(changed)} ${changed === 1 ? "is" : "are"} different here.`].filter(Boolean).join(" "),
       [missing && "I can bring back what is missing. That includes anything you deleted on purpose.", changed && "Putting the copy’s version over what is different loses what you have now, and that cannot be undone."].filter(Boolean).join(" "),
       <>{missing > 0 && <Button key="missing" size="sm" variant="secondary" onClick={() => onRestore(false)}>Bring back what is missing</Button>}{changed > 0 && <Button key="all" size="sm" variant="secondary" onClick={() => onRestore(true)}>Use the copy for everything</Button>}</>,
-    ] : ["Everything in the copy is here already.", "Nothing is missing, and nothing is different.", null];
+    ] : ["Everything in the copy is here already.", null, null];
   return (
     <Note className="mt-3" title={title as string}>
       {says}
@@ -113,7 +113,7 @@ export function BringBack({ copies }: { copies: Copy[] }) {
   const many = copies.length > 1;
   return (
     <Note className="mb-6" kind={wrong ? "problem" : "good"} title={wrong ?? (many ? `I found ${copies.length} copies of your things.` : `I found a copy of your things from ${midSentence(when(last.at))}.`)}>
-      I can bring back your CV, applications and notes as they were then, and you can skip these steps. Files you deleted may come back too.{!many && last.missed > 0 && ` I could not copy ${files(last.missed)} that day, so ${last.missed === 1 ? "it" : "they"} may be missing or older.`}{many && " The other copies stay where they are, and you can bring things back from them later in Settings."}
+      I can bring back your CV, applications and notes, and you skip these steps. Files you deleted may come back too.{!many && last.missed > 0 && ` I could not copy ${files(last.missed)} that day, so ${last.missed === 1 ? "it" : "they"} may be missing or older.`}{many && " You can bring things back from the other copies later, in Settings."}
       {copies.map((one, i) => (
         <span key={one.folder} className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1">
           <Button variant={i ? "secondary" : "primary"} disabled={busy} aria-describedby={many ? `copy-${i}` : undefined} onClick={async () => setProblem(await restore(one.folder))}>{busy ? "Bringing it back" : "Bring it back"}</Button>

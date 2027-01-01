@@ -25,11 +25,11 @@ export default async function ApplyPage({ params }: Props) {
   const back = (label: string) => <Link href={`/applications/${n}`} className={buttonVariants({ variant: "primary" })}>{label}</Link>;
   if (["applied", "interview", "offer"].includes(application.stage)) return <Header application={application} heading="You have applied for this one" text="I will not fill in the form twice.">{back("See the application")}</Header>;
   const kit = (await kits()).loadKit(n, callbackRoot());
-  if (!kit?.cv) return <Header application={application} heading="This one is not ready yet" text="I write your CV, letter and answers first. Then I can fill in the form.">{back("See the application")}</Header>;
+  if (!kit?.cv) return <Header application={application} heading="This one is not ready yet" text="I write your CV, letter and answers first.">{back("See the application")}</Header>;
   const kept = await whyKept(n);
   // The one reason that is put right somewhere else.
   const settings = kept?.includes("Settings page") && <Link href="/settings#update" className={buttonVariants()}>Open Settings</Link>;
-  if (kept !== null) return <Header application={application} heading="Your CV cannot go out yet" text={`Everything is written, but I could not bring your CV up to date. ${kept}`}>{settings || back("See the application")}</Header>;
+  if (kept !== null) return <Header application={application} heading="Your CV cannot go out yet" text={`I could not bring your CV up to date. ${kept}`}>{settings || back("See the application")}</Header>;
   const { loadPost } = await agent<{ loadPost(id: string, root: string): string | null }>("job-reads");
   return <ApplyScreen application={application} says={kit.job_id ? whereToWrite(loadPost(kit.job_id, callbackRoot())) : null} />;
 }

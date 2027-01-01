@@ -119,19 +119,19 @@ const personalOf = ({ intro, plan }) => [
 const planOf = (m) => (m.plan && (m.plan.for === wishOf(m) || Object.keys(m.answers ?? {}).some(isPersonal)) ? m.plan : null);
 
 /** What everybody is asked of their next job, on one page of taps and without Claude. What they leave open is not kept. */
-const NEXT = { id: 'next', title: 'Your next job', why: 'Tap what you know. The rest can stay open.' };
+const NEXT = { id: 'next', title: 'Your next job', why: 'Tap what you know.' };
 /** What each size often brings and what it costs, always one beside the other. */
-const SIZE_MEANS = ['More of the work is yours. Pay is often lower, and the company can close.', 'Some of both.', 'Pay is often higher, and most things are decided already. Your part is smaller.'];
+const SIZE_MEANS = ['More of the work is yours. Pay is often lower.', 'Some of both.', 'Pay is often higher. Your part is smaller.'];
 const [SIZES, MATTERS] = [['Up to 50 people', '50 to 1,000 people', 'More than 1,000 people'], ['Pay', 'Learning', 'The people', 'Hours and family', 'The product', 'A safe job']];
 function nextOf({ intro, details }) {
   const worked = intro?.jobs?.length || intro?.employer; // nobody leaves a first job to find it
   const first = !intro?.jobs?.length && isNew({ years: details?.years ?? intro?.years ?? null });
   const levels = first ? [['A job at once', 'A job'], ['An internship that can become a job'], ['Either a job at once or an internship that can become one', 'Either']] : [['A step up'], ['The same level'], ['Either a step up or the same level', 'Either']];
   return [
-    ...(worked ? [{ id: 'next:leaving', kind: 'leaving', name: 'Why you look', ask: 'What makes you look now?', hint: 'An employer sees this only in what you read and send yourself.', many: true, box: 'In your own words', options: (intro.employer ? Object.keys(WHY_NOW).filter((one) => one !== BACK_AT_WORK) : [...new Set([ENDED, BACK_AT_WORK, ...Object.keys(WHY_NOW)])]).map((one) => pick(one)) }] : []), // without a job now, what is likely stands first
+    ...(worked ? [{ id: 'next:leaving', kind: 'leaving', name: 'Why you look', ask: 'What makes you look now?', hint: 'Employers see it only in what you send.', many: true, box: 'In your own words', options: (intro.employer ? Object.keys(WHY_NOW).filter((one) => one !== BACK_AT_WORK) : [...new Set([ENDED, BACK_AT_WORK, ...Object.keys(WHY_NOW)])]).map((one) => pick(one)) }] : []), // without a job now, what is likely stands first
     { id: 'next:level', kind: 'level', name: 'Level', ask: first ? 'A job, or an internship first?' : 'A step up, or the same level?', options: levels.map(([value, name]) => pick(value, name)) },
     { id: 'next:size', kind: 'size', name: 'Company size', ask: 'How big may the company be?', many: true, options: SIZES.map((size, i) => pick(size, i ? size.replace(' people', '') : size, SIZE_MEANS[i])) },
-    { id: 'next:matters', kind: 'trade', name: 'Matters most', ask: 'What matters most to you?', hint: 'Choose two. When a job cannot give you everything, these count first.', many: true, most: 2, options: MATTERS.map((one) => pick(one)) },
+    { id: 'next:matters', kind: 'trade', name: 'Matters most', ask: 'What matters most to you?', hint: 'Choose two.', many: true, most: 2, options: MATTERS.map((one) => pick(one)) },
     { id: 'next:companies', kind: 'companies', name: 'Companies', ask: DREAM_ASKED, box: 'Its name, or what it makes', options: [] },
   ];
 }
@@ -277,7 +277,7 @@ function payPicks(guesses, lowest, country) {
   const currency = homeCurrency(country);
   // A guess in money I have no name for would stand there as dollars.
   const over = (moneyOf(country) ? guesses : []).filter((amount) => !lowest || (lowest.currency === currency && amount >= lowest.low));
-  return over.length || !lowest ? { options: over.map((amount) => pick(payGuess(amount, country))), hint: !over.length ? '' : `My own guess for work and experience like yours${country ? ` in ${placeName(country)}` : ''}.` }
+  return over.length || !lowest ? { options: over.map((amount) => pick(payGuess(amount, country))), hint: !over.length ? '' : `My guess for your work and experience${country ? ` in ${placeName(country)}` : ''}.` }
     : { options: shares(lowest, [1.1, 1.2, 1.3]).map((words) => pick(words)), hint: 'A little above the lowest you would take.' };
 }
 
@@ -320,23 +320,23 @@ export function questionsOf(m) {
     { id: 'work', name: 'Work', many: true, ask: 'What work should I look for?', why: `I ticked what I see in ${m.file === TOLD ? TOLD : 'your CV'}.`, box: 'Something else, or more exactly',
       options: [...(intro.own ? [pick(`own:${intro.own.role}`, intro.own.role)] : []), ...[...TRACKS].sort((a, b) => rank(nearest, a.id) - rank(nearest, b.id)).map((t) => pick(t.id, t.name, t.about))],
       suggested: [...(intro.own ? [`own:${intro.own.role}`] : []), ...intro.tracks.slice(0, intro.own ? 1 : 2)], needed: !intro.tracks.length && !intro.own },
-    ...(asksUsed(m) && used.all.length ? [{ id: 'used', name: 'What you use', many: true, ask: 'Which of these have you used?', why: `${used.theirs.length ? 'I ticked what you told me. ' : ''}Employers look for these words. Tick only what you could talk about.`, box: 'Something else', options: [...new Set([...used.all, ...(answers.used?.picked ?? [])])].map((tool) => pick(tool)), suggested: used.theirs, needed: false }] : []),
-    { id: 'where', name: 'Where', many: true, ask: 'Where do you want to work?', why: `${abroad ? `${whoSaid(m, abroad.quote)} “${abroad.quote}”, so I ticked that. ` : ''}${home && home === intro.country && intro.lives_there === false ? `I take it that you live in ${[intro.city, placeName(home)].filter(Boolean).join(', ')}. If not, write where. ` : ''}Pick all you would say yes to${home ? '' : ', and write which country you live in'}. Then I start to look, and each search downloads about 110 MB.`, box: home ? 'Another place, or more exactly' : 'The country you live in, and any other place',
+    ...(asksUsed(m) && used.all.length ? [{ id: 'used', name: 'What you use', many: true, ask: 'Which of these have you used?', why: `${used.theirs.length ? 'I ticked what you told me. ' : ''}Tick only what you could talk about.`, box: 'Something else', options: [...new Set([...used.all, ...(answers.used?.picked ?? [])])].map((tool) => pick(tool)), suggested: used.theirs, needed: false }] : []),
+    { id: 'where', name: 'Where', many: true, ask: 'Where do you want to work?', why: `${abroad ? `${whoSaid(m, abroad.quote)} “${abroad.quote}”. ` : ''}${home && home === intro.country && intro.lives_there === false ? `I take it that you live in ${[intro.city, placeName(home)].filter(Boolean).join(', ')}. If not, write where. ` : ''}Pick all you would say yes to${home ? '' : ', and write which country you live in'}. Each search downloads about 110 MB.`, box: home ? 'Another place, or more exactly' : 'The country you live in, and any other place',
       options: [...goals, ...[...new Set([abroad?.country, ...facts.from, home])].filter((name) => name !== undefined).map((name) => pick(remoteTick(name, home), name ? `Remote, from ${placeName(name)}` : 'Remote')), ...cities.map((city) => pick(`city:${city}`, placeName(city))).filter(({ value }) => !goals.some((goal) => goal.value === value)), ...(home && !cities.includes(home) ? [anywhere(home)] : [])],
       suggested: abroad ? [`city:${abroad.country}`] : ['remote', ...(intro.city ? [`city:${intro.city}`] : [])], needed: !home },
     ...Object.keys(facts.permits).map((country) => {
       const right = rightIn(intro, country);
       return { id: `permit:${country}`, page: PERMITS, row: capital(placeName(country)), name: 'Work permit', ask: `Do you need a work permit in ${placeName(country)}?`, box: '', options: RIGHTS.map(({ id, name }) => pick(id, name)), suggested: right ? [right] : [], needed: false,
         why: `${PERMITS.why} ${rightHint(country)}`.trim(), hint: rightHint(country),
-        ...(country === home && { day: { value: answers[`permit:${home}`]?.ends ?? facts.dayTold?.on ?? '', hint: facts.dayTold ? `${whoSaid(m, facts.dayTold.quote)} “${facts.dayTold.quote}”. Change the day if I have it wrong.` : 'Leave it empty if it has none. I tell you in time what has to happen before that day.' } }) };
+        ...(country === home && { day: { value: answers[`permit:${home}`]?.ends ?? facts.dayTold?.on ?? '', hint: facts.dayTold ? `${whoSaid(m, facts.dayTold.quote)} “${facts.dayTold.quote}”.` : 'Leave it empty if you have none, or if it has no end.' } }) };
     }),
-    { id: 'pay', name: 'Pay', ask: 'What pay should I ask for?', why: `For a year, before tax.${base === 'India' ? ' Fixed pay is the part without bonus or stock.' : ''} I write this when an application asks what you expect.`, box: guesses.options.length ? 'Another amount' : example,
+    { id: 'pay', name: 'Pay', ask: 'What pay should I ask for?', why: 'For a year, before tax. I write this when an application asks.', box: guesses.options.length ? 'Another amount' : example,
       ...guesses, suggested: [], needed: false, guessed, base },
     // Asked on the same page as the pay. Only when their two figures do not agree, or in a meeting from before, is it a page of its own.
-    { id: 'lowest', within: 'pay', name: 'Lowest', ask: 'What is the lowest you would take?', why: crossed ? `You said ${facts.floor} before, and that is more than the pay you want me to ask for.` : said ? `You said ${facts.goal}. ${said} Go back if you want to change it. ${LOWEST_WHY.replace('less.', 'less than the lowest.')}` : LOWEST_WHY, box: goal ? 'Another number' : example, options: lowestPicks(goal, answers.lowest?.picked?.[0]), suggested: [], needed: false },
-    { id: 'never', name: 'Never', many: true, optional: true, ask: 'Which jobs should I never show you?', why: intro.employer ? `I ticked ${intro.employer}, because it is the newest job on your CV.` : '', box: 'Anything else you do not want',
+    { id: 'lowest', within: 'pay', name: 'Lowest', ask: 'What is the lowest you would take?', why: crossed ? `You said ${facts.floor} before, which is more than the pay I ask for.` : said ? `You said ${facts.goal}. ${said} ${LOWEST_WHY.replace('less.', 'less than the lowest.')}` : LOWEST_WHY, box: goal ? 'Another number' : example, options: lowestPicks(goal, answers.lowest?.picked?.[0]), suggested: [], needed: false },
+    { id: 'never', name: 'Never', many: true, optional: true, ask: 'Which jobs should I never show you?', why: intro.employer ? `I ticked ${intro.employer}, your newest job.` : '', box: 'Anything else you do not want',
       options: [...(intro.employer ? [pick(`avoid:${intro.employer}`, `Jobs at ${intro.employer}`)] : []), ...limitsFor(m, home).map((rule) => pick(rule, capital(ruledOut(rule))))], suggested: intro.employer ? [`avoid:${intro.employer}`] : [], needed: false },
-    ...(intro.employer ? [{ ...start, why: `Counted from the day you sign. If you still work at ${intro.employer}, that is your notice period.`, options: [pick(LEFT, `I have already left ${intro.employer}`), ...STARTS.map(inDays)] }] : []),
+    ...(intro.employer ? [{ ...start, why: 'Counted from the day you sign, with your notice period.', options: [pick(LEFT, `I have already left ${intro.employer}`), ...STARTS.map(inDays)] }] : []),
     ...[...nextOf(m), ...(intro.employer ? [] : [{ ...start, options: STARTS.filter((days) => days !== 60).map(inDays) }])].map(({ kind: _, ...row }) => ({ box: '', ...row, why: '', page: NEXT, suggested: [], needed: false })),
     ...personal.map(({ id, name, ask, why, options, many }) => ({ id, name, ask, why, box: 'In your own words', options: options.map((o) => pick(o)), ...(many && { many }), suggested: [], needed: false })),
   ];
@@ -358,7 +358,7 @@ const limitsFor = (m, home) => [...rulesFor(home), ...(planOf(m)?.limits ?? []),
 /** They told me about themselves, and it named no list of skills. */
 const asksUsed = ({ file, cv, answers }) => file === TOLD && Boolean(answers?.used || (cv && !/^## Skills/m.test(cv.markdown)));
 
-const PERMITS = { id: 'permits', title: 'Do you need a work permit in these countries?', why: 'Forms ask this. A citizen or a permanent resident needs none.' };
+const PERMITS = { id: 'permits', title: 'Do you need a work permit in these countries?', why: 'A citizen or a permanent resident needs none.' };
 /** Will I ask about a permit? As far as their CV can tell. */
 const asksPermit = (intro) => rightIn(intro, intro.abroad?.country ?? intro.country) === null;
 /** So many questions are enough for most people. What everybody is asked comes first, and what is left goes to the personal ones: two at most, and one at least. */
@@ -470,7 +470,7 @@ function withAnswer(m, { id, skipped = false, from, asked, ...given }) {
   const question = questionsOf(m).find((q) => q.id === id);
   // `now`: the page looks again.
   if (!question) throw Object.assign(new Error('I do not need that answer any more, so I did not keep it.'), { now: null });
-  if (asked !== undefined && asked !== typeset(question.ask)) throw Object.assign(new Error('I changed this question while you were answering. Your words are still here. Read it once more, then press the button again.'), { now: null });
+  if (asked !== undefined && asked !== typeset(question.ask)) throw Object.assign(new Error('I changed this question while you were answering. Read it again, then press the button.'), { now: null });
   let { picked = [], said = '' } = given;
   // A year of two or of five figures is a slip of the hand. Without a word from me they would think that I know the day.
   if (question.day && !skipped && given.ends && !(isDay(given.ends) && given.ends > '2000')) throw new Error('I need the whole day your permit ends: day, month and a year of four figures.');
@@ -479,7 +479,7 @@ function withAnswer(m, { id, skipped = false, from, asked, ...given }) {
   const before = m.answers[id];
   if (from !== undefined && (before?.at ?? null) !== from && JSON.stringify([before?.picked, before?.said, before?.ends]) !== JSON.stringify([picked, said, ends])) {
     const now = rowWords(m, id);
-    throw Object.assign(new Error(`You answered this somewhere else too: “${now}”. I kept that one. To have the answer you gave here instead, press the button again.`), { now });
+    throw Object.assign(new Error(`You answered this somewhere else too: “${now}”. I kept that one. Press the button again to use the answer you gave here.`), { now });
   }
   if (id.startsWith('start') && noSuchDay(said)) throw new Error(noSuchDay(said));
   if (id === 'start' && namesPay(said)) throw new Error('That reads like pay. Write when you can start, such as “in 2 months” or “June 2027”.');
@@ -617,13 +617,13 @@ export async function putRight(answers, root = getCallbackRoot()) {
 }
 
 /** What they are told when I leave their street out. */
-const withoutStreet = (m, { contact }) => (['', contact.location].includes(contactFrom(m.cv.markdown).location) ? null : `Your CV gives your street. I will take it out and write only “${contact.location}”, because an employer needs no more before an offer.`);
+const withoutStreet = (m, { contact }) => (['', contact.location].includes(contactFrom(m.cv.markdown).location) ? null : `I leave out your street and write only “${contact.location}”.`);
 
 /* What else they gave me to read: their LinkedIn page, their GitHub, and what another AI knows about them. All of it is a lead, and none of it counts before they tick it. */
 
 /** The question that each kind of lead answers. `done`, work they did, is the one that goes into their CV. */
 export const LEAD_FOR = Object.freeze({ work: 'work', where: 'where', pay: 'pay', lowest: 'lowest', never: 'never', start: 'start', leaving: 'next:leaving', level: 'next:level', size: 'next:size', matters: 'next:matters', companies: 'next:companies' });
-const LEADS = { id: 'leads', title: 'I read more about you', why: 'Tick what is right, and I ask you less. What you leave stays out.' };
+const LEADS = { id: 'leads', title: 'I read more about you', why: 'Tick what is right. The rest stays out.' };
 /** "45 LPA" alone could also be what they earn now. */
 const PAY_LEAD = { pay: ', as what you want to earn', lowest: ', as the least you would take' };
 /** Where each of them comes from, in the order they stand on the page. */
@@ -758,12 +758,12 @@ export async function settle({ start = startWorker, without = false } = {}, root
   const said = loadMeeting(root);
   if (!said?.cv || !said.agreed) throw new Error('Give me your CV first.');
   if (said.done) return said;
-  if (isBehind(said) && !without) throw Object.assign(new Error('I have not put what you corrected into your CV yet.'), { now: null }); // `now`: the page looks again
+  if (isBehind(said) && !without) throw Object.assign(new Error('Your correction is not in your CV yet.'), { now: null }); // `now`: the page looks again
   const m = { ...said, cv: { ...said.cv, markdown: theirCv(said) } };
   const { want, error } = wantOf(m);
   if (!want) throw new Error(error);
   const undated = jobsOn(m).find(({ dates }) => !dates);
-  if (undated) throw new Error(`Tell me when you were at ${undated.company}. Employers look for that first, so I cannot write a CV without it.`);
+  if (undated) throw new Error(`Tell me when you were at ${undated.company}. I cannot write a CV without it.`);
   await clearDoor(root, m);
   const names = !existsSync(path.join(root, 'portals.yml')); // their search has every name I know, so I never offer them (the question `names`)
   await writeSetup(root, m, want);
@@ -809,7 +809,7 @@ export async function setDoor({ kind, company, title, on = null, time = null, ro
   }
   if (kind === 'job' && !url && !text) throw new Error('Give me its link, or paste the whole post.');
   const refuses = !text && url && refusesSoftware(url);
-  if (refuses) throw new Error(`${refuses} does not let software read its pages. Open the post yourself, copy all of it and paste the text here.`);
+  if (refuses) throw new Error(`${refuses} does not let software read its pages. Copy the whole post and paste it here.`);
   if (text) {
     const checked = (await import('../engine/capture-jd.mjs')).validatePastedText(text);
     if (!checked.ok) throw new Error(checked.error.replaceAll('posting', 'post'));

@@ -17,5 +17,5 @@ export function Avoid({ names }: { names: string[] }) {
     }
     return null;
   };
-  return <Fact names says="Companies to avoid" value={avoided} hint="One on each line. Put a name with a comma in it in quotes, like “Smith, Jones and Reed”. I never show you a job from these." missing="None yet." save={save} />;
+  return <Fact names says="Companies to avoid" value={avoided} hint="One on each line. Put a name with a comma in quotes, like “Smith, Jones and Reed”." missing="None yet." save={save} />;
 }

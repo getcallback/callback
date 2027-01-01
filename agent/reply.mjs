@@ -261,7 +261,7 @@ export async function readReply({ company, title, status, received, call = false
   const elsewhere = call && !scam && data.elsewhere && !sameCompany(data.elsewhere, company) ? data.elsewhere : null;
   if (elsewhere) Object.assign(data, {
     ...Object.fromEntries(['interview', 'test', 'hear_by', 'answer_by', 'start_on', 'permit_by', 'ended', 'told_pay', 'signed'].map((part) => [part, null])), kind: 'other', facts: [], asks: [], against: [], declined: false,
-    meaning: `You talked about a job at ${elsewhere}, so I changed nothing here. Your notes can go there as they are, and the job gets its own page.`,
+    meaning: `You talked about a job at ${elsewhere}, so I changed nothing here.`,
   });
   // "By Friday" is a day only when it can be no other one.
   const known = kit?.offer?.package?.answer_by ?? null;

@@ -103,7 +103,7 @@ test('what is kept of a text is how it is written, and nothing of what it is abo
   for (const top of ['Von: Priya Raman', '*De :* Priya Raman', 'Da: Priya Raman', 'Am Mo., 7. Dez. 2026 um 10:12 Uhr schrieb Priya Raman <priya@oakline.example>:', 'Le lun. 7 déc. 2026 à 10:12, Priya Raman a écrit :', '-----Ursprüngliche Nachricht-----']) assert.deepEqual(waysOf(`${own}\n\n${top}${theirs}`), waysOf(EMAIL), top);
   const chinese = waysOf('我们上周关闭了里斯本的办公室。大家都很努力，也很难过！\n如果你正在招聘工程师，请给我写信。我可以介绍几位很好的同事，他们下个月就可以开始工作。我们一起工作了五年，我很了解他们。');
   assert.match(chinese.join(' '), /^Sentences have about \d+ words, .*Paragraphs have about 3 sentences\..*An exclamation mark is fine/, 'also without a space between words');
-  for (const little of ['', 'Hi Priya,\n\nThanks!', EMAIL.split('\n').slice(-1)[0], 'word '.repeat(60)]) assert.throws(() => waysOf(little), /too little to learn from/);
+  for (const little of ['', 'Hi Priya,\n\nThanks!', EMAIL.split('\n').slice(-1)[0], 'word '.repeat(60)]) assert.throws(() => waysOf(little), /Paste at least \d+ words/);
 });
 
 test('once an application is ready I ask for a text of theirs, and keep only how they write', async () => {
@@ -125,7 +125,7 @@ test('once an application is ready I ask for a text of theirs, and keep only how
 
   await answerQuestion('voice', { value: 'no' }, folder);
   assert.deepEqual([waiting(), /^They have not shown/.test(voice(folder))], [false, true], 'skipped, and not asked again');
-  await assert.rejects(answerQuestion('voice', { value: 'text', words: 'Hi Priya, thanks!' }, folder), /too little/);
+  await assert.rejects(answerQuestion('voice', { value: 'text', words: 'Hi Priya, thanks!' }, folder), /Paste at least \d+ words/);
   await assert.rejects(answerQuestion('voice', { value: 'text', words: '  ' }, folder), /Write something first/);
   await answerQuestion('voice', { value: 'text', words: EMAIL }, folder);
   assert.match(voice(folder), /^# How I write\n\nCounted .*Sentences have about 9 words.* It ends with "Cheers"\./);

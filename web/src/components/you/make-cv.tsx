@@ -19,7 +19,7 @@ export function MakeCv() {
   };
   return (
     <div className="max-w-field">
-      <p className="text-sm text-quiet">Every CV for a job starts from one page you have checked. I can lay it out from your CV.</p>
+      <p className="text-sm text-quiet">Every CV I write starts from one page that you approve.</p>
       <Button variant="secondary" className="mt-4" onClick={make} disabled={busy}>{busy ? "Laying it out" : "Lay out my CV"}</Button>
       {problem && <p role="alert" className="mt-2 text-sm font-medium text-problem"><Said>{problem}</Said></p>}
     </div>

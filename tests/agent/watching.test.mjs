@@ -108,7 +108,7 @@ test('a fix that would damage the list is not saved, and one of two with the sam
   const byHand = PORTALS.replace('moved-old\n', 'moved-old\n    notes: Met their recruiter at a fair,\n      she said to write in May\n');
   writeFileSync(path.join(root, 'portals.yml'), byHand);
   broken(moved);
-  await assert.rejects(fixBoards(['Moved'], root), /^Error: I could not change your list without damaging it, so it is as it was: .*by hand\.$/);
+  await assert.rejects(fixBoards(['Moved'], root), /^Error: I could not change your list safely, so it is as it was\. .*by hand\.$/);
   assert.deepEqual([portals(), loadBoardCheck(root).broken.length], [byHand, 1], 'nothing is saved, and it stays on the list of what is wrong');
 
   const twice = PORTALS.replace('Quiet Board', 'Slow');

@@ -59,7 +59,7 @@ test('one very low mark keeps a job out of the good matches, however good the re
 test('a company the post says nothing about gets no mark, and the other parts share its weight', () => {
   const read = { fit: { work: 5, skills: 4, place: 5, level: 4, company: null }, dealbreakers: [], pay_below_floor: false };
   assert.equal(fitScore(read), 4.6);
-  assert.deepEqual(scoreParts({ score: 4.6, read }, {}).parts.at(-1), { name: 'The company', word: 'not known yet', says: 'The post does not show what it is like. Check what it makes, who pays for it, and what people who work there say.' });
+  assert.deepEqual(scoreParts({ score: 4.6, read }, {}).parts.at(-1), { name: 'The company', word: 'not known yet', says: 'The post does not show what it is like.' });
   assert.throws(() => fitScore({ ...read, fit: { ...read.fit, skills: null } }), /skills/, 'only the company can be missing');
   const fit_why = { work: 'w', skills: 's', level: 'l', place: 'p', company: 'People who work there warn about it.' };
   assert.equal(scoreChange({ ...read, score: 4.6 }, { score: 4.3, fit: { ...read.fit, company: 1.5 }, dealbreakers: [], fit_why }).why, fit_why.company, 'the study rates it, and that is what moved');
@@ -73,7 +73,7 @@ test('a changed score names what moved it, and the same score says nothing', () 
   const why = (over) => scoreChange(post, study(over)).why;
   assert.equal(scoreChange(post, { ...post }), null);
   assert.equal(scoreChange(post, null), null, 'not studied yet');
-  assert.equal(scoreChange(post, study()).words, 'I gave this 4.6 when I had read only the post, and I give it 4.1 after I studied it.');
+  assert.equal(scoreChange(post, study()).words, 'I gave this 4.6 from the post alone, and 4.1 after I studied it.');
   assert.equal(why({ fit: { ...fit(4.6), skills: 2, place: 4 } }), fit_why.skills);
   assert.equal(why({ score: 4.7, fit: { ...fit(4.6), work: 5, company: 4 } }), `The work counts for more now. ${fit_why.work}`, 'a part that rose says so first, because its sentence can still name what is missing');
   assert.equal(scoreChange({ ...post, pay_below_floor: true }, study({ score: 4.9 })).why, null, 'no part rose');

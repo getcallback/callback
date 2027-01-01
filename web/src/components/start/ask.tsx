@@ -21,7 +21,7 @@ const picksIn = (draft: string): string[] | null => { try { const all: unknown =
 export const hasDay = (q: Question, picked?: string) => Boolean(q.day && picked && picked !== "free");
 /** The last day of a permit. Half a day reads as an empty box, and that would mean that it has no end, so `half` says it. */
 export const LastDay = ({ q, box, value, half, onDay }: { q: Question; box: React.Ref<HTMLInputElement>; value: string; half: boolean; onDay: (day: string) => void }) => (
-  <Field label="If the permit you have now ends on a set day, which one?" hint={q.day!.hint} error={half ? "I need the whole day: day, month and year." : undefined} className="max-w-field"><Input ref={box} type="date" max="9999-12-31" value={value} onChange={(event) => onDay(event.target.value)} /></Field>
+  <Field label="When does your current permit end?" hint={q.day!.hint} error={half ? "I need the whole day: day, month and year." : undefined} className="max-w-field"><Input ref={box} type="date" max="9999-12-31" value={value} onChange={(event) => onDay(event.target.value)} /></Field>
 );
 
 /** An answer that is one tap away. A box in front means more than one can be picked. */
@@ -148,7 +148,7 @@ export function Ask({ q, lowest, busy, button, alone, notes, onAnswer, onSkip, c
           <h2 id="lowest" className="text-lg font-semibold">{lowest!.ask}</h2>
           <p className="mb-4 mt-1 text-pretty text-sm text-quiet">{LOWEST_WHY}</p>
           {under.length > 0 && <div role="group" aria-labelledby="lowest" className="mb-4 grid gap-2 @sentence:grid-cols-2">{under.map((option) => <Choice key={option.value} on={leastPicked.includes(option.value)} disabled={busy} className="w-full" onClick={() => tapLeast(option.value)}>{option.name}</Choice>)}</div>}
-          {least.length > 0 && !leastPicked.length && goal && <p data-said className="mb-4 text-pretty text-sm text-quiet">You gave {least[0]} before, and that is more than this pay. Which one is right now?</p>}
+          {least.length > 0 && !leastPicked.length && goal && <p data-said className="mb-4 text-pretty text-sm text-quiet">You gave {least[0]} before, which is more than this pay.</p>}
           <Line ref={leastBox} aria-label={under.length ? `${lowest!.ask} In your own words` : lowest!.ask} placeholder={under.length ? "Another number" : "The number"} value={leastSaid} readOnly={busy} onChange={(event) => { setLeastSaid(event.target.value); if (event.target.value.trim()) setLeast([]); }} onSend={() => give()} />
         </section>
       )}

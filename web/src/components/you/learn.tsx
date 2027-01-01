@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { askAgent, useNewer, useWorkItem } from "@/components/job-list/use-work";
-import { SwitchAccount } from "@/components/settings/claude";
+import { BackToClaude } from "@/components/settings/claude";
 import { Button } from "@/components/ui/button";
 import { Fit } from "@/components/ui/fit";
 import { Note } from "@/components/ui/note";
@@ -33,12 +33,12 @@ export function Learn({ at, gaps: { gaps, jobs }, plan }: { at: string; gaps: Ga
   return (
     <div className="max-w-reading">
       <p>{[asked && `The ${count(jobs)} that fit you ask for ${one ? "this" : "these"} most`, gaps.some((gap) => gap.no) && `${asked ? "a" : "A"} company named ${one ? "it" : "them"} when it said no`].filter(Boolean).join(", or ")}. Nothing on your CV shows {one ? "it" : "them"} in use yet.</p>
-      <div className="mt-3 divide-y divide-line border-b border-line">
+      <div className="lines">
         {gaps.map((gap, i) => <Skill key={gap.skill} gap={gap} advice={adviceFor(gap)} open={planned && i === 0} />)}
       </div>
-      {failed && !busy && <Note kind="problem" title={failed} className="mt-4" action={work?.status === "waiting" && <SwitchAccount />} />}
-      {busy ? <p data-said data-wait className="at-work mt-4 text-sm text-quiet">{work?.step ?? "Starting"}. This takes a few minutes, and you can leave the page.</p>
-        : planned ? <p className="mt-4 text-sm text-quiet">{gaps.some((gap) => adviceFor(gap)?.course) ? `I opened each course on ${longDay(plan!.at)} to check that it is there.` : "I found no free course I could open."} <Press type="button" onClick={look} className="link">Look again</Press></p>
+      {failed && !busy && <Note kind="problem" title={failed} className="mt-4" action={work?.status === "waiting" && <BackToClaude />} />}
+      {busy ? <p data-said data-wait className="at-work mt-4 text-sm text-quiet">{work?.step ?? "Starting"}. It continues if you leave.</p>
+        : planned ? <p className="mt-4 text-sm text-quiet">{gaps.some((gap) => adviceFor(gap)?.course) ? `I checked each course on ${longDay(plan!.at)}.` : "I found no free course I could open."} <Press type="button" onClick={look} className="link">Look again</Press></p>
           : <Button variant="secondary" className="mt-4" onClick={look}>Find a free course and a project for each</Button>}
     </div>
   );
@@ -48,7 +48,7 @@ function Skill({ gap: { skill, jobs, no }, advice, open }: { gap: Gap; advice?: 
   const [all, setAll] = useState(false);
   const [built, setBuilt] = useState(false);
   const course = advice?.course;
-  const steps: [string, React.ReactNode][] = !advice ? [] : !advice.worth_it ? [["My advice", "Skip this one. Use your time for the others."], ["If they ask about it", advice.proof]] : [
+  const steps: [string, React.ReactNode][] = !advice ? [] : !advice.worth_it ? [["My advice", "Skip this one."], ["If they ask about it", advice.proof]] : [
     ["Learn it", course ? <><a href={course.url} target="_blank" rel="noreferrer" className="link">{course.title} <ArrowUpRight aria-hidden className="inline size-4" /></a> <span className="text-quiet">by {course.by}, free.</span> {course.after}</> : advice.first_step],
     ...(advice.at_work ? [["Try it at work first", `${advice.at_work} Ask for permission before you start, and keep your employer\u2019s data at work.`] as [string, React.ReactNode]] : []),
     [advice.at_work ? "Or build this on your own" : "Build this", advice.project],

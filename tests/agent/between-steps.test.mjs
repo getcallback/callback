@@ -151,7 +151,7 @@ test('a message that was never saved does not speak of its day as if it was stil
   clock(60);
   saveKit(x.n, { replies: [{ at: new Date().toISOString(), kind: 'interview', meaning: 'They want to meet you.', asks: [], interview: { on: on(62), at: '10:00', with: [], notes: [] } }] }, root);
   clock(62);
-  assert.match(await why(), /^I have read it\. See what it means, then save it\.$/);
+  assert.match(await why(), /^See what it means, then save it\.$/);
   clock(63);
   assert.match(await why(), /^They wanted to talk to you yesterday\. If you talked, save it\. If not, ask them for a new day\.$/);
   const [{ at: when }] = loadKit(x.n, root).replies;

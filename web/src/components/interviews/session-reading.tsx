@@ -82,7 +82,7 @@ export function SessionReading({ session, day = null, roundName, thanks = null, 
       <p role="status" className="sr-only">{session.debrief && !working.debrief ? "How you did is on this page now." : ""}</p>
       {working.debrief && !gone && (
         <div data-said data-wait>
-          <p className="at-work text-quiet">{unread ? `Reading your answers, ${all - unread} of ${all} done. This takes about half a minute for each.` : practice ? <>Writing down how you did. <Takes seconds={30} /></> : <>Going through what happened. <Takes seconds={60} /></>} It continues if you leave.</p>
+          <p className="at-work text-quiet">{unread ? `Reading your answers, ${all - unread} of ${all} done.` : practice ? <>Writing down how you did. <Takes seconds={30} /></> : <>Going through what happened. <Takes seconds={60} /></>} It continues if you leave.</p>
           <div className="mt-4 space-y-3"><Skeleton className="h-8 w-full" /><Skeleton className="h-8 w-4/5" /><Skeleton className="h-40 w-full" /></div>
         </div>
       )}
@@ -94,7 +94,7 @@ export function SessionReading({ session, day = null, roundName, thanks = null, 
       {session.kind === "practice" ? (
         <section>
           <Title>Every question</Title>
-          <ol role="list" className="divide-y divide-line">
+          <ol role="list" className="lines">
             {byQuestion(session.turns).map((tries, i) => <Question key={i} number={i + 1} tries={tries} over={Boolean(session.debrief)} />)}
           </ol>
         </section>
@@ -106,7 +106,7 @@ export function SessionReading({ session, day = null, roundName, thanks = null, 
   );
   return (
     <Level value={inList ? "h3" : "h2"}>
-      {inList ? <Beside name={title} head={head}>{body}</Beside> : <article>{head}<div className="page-edge pb-24 pt-6 @reading:pt-10"><div className="max-w-reading space-y-10">{body}</div></div></article>}
+      {inList ? <Beside name={title} head={head}>{body}</Beside> : <article>{head}<div className="page-edge pb-24 pt-6 @reading:pt-10"><div className="mx-auto max-w-reading space-y-10">{body}</div></div></article>}
     </Level>
   );
 }
@@ -121,7 +121,7 @@ function Points({ title, items }: { title: string; items: string[] }) {
 }
 
 /** Words to say, made from their own facts. */
-const Better = ({ title, children }: { title: string; children: string }) => <div className="mt-3 rounded-2xl bg-soft px-5 py-4 text-sm"><p className="font-semibold">{title}</p><p className="mt-1"><WithGaps text={children} /></p></div>;
+const Better = ({ title, children }: { title: string; children: string }) => <div className="mt-3 frame py-4 text-sm"><p className="font-semibold">{title}</p><p className="mt-1"><WithGaps text={children} /></p></div>;
 
 /** `before` is what the debrief of the same round said the last time. `back`: when what a short exercise was about comes back, null once it is over. */
 function PracticeDebriefBody({ debrief: d, before, back }: { debrief: PracticeDebrief; before: Verdict | null; back?: string | null }) {
@@ -131,8 +131,8 @@ function PracticeDebriefBody({ debrief: d, before, back }: { debrief: PracticeDe
     <>
       <div>
         <p className="text-lg leading-relaxed"><strong>{MOVE_ON[d.move_on]}</strong> <Coded text={d.headline} /></p>
-        {before && <p className="mt-3 text-sm">This round last time: {words(before)}. This time: {words(d.move_on)}.</p>}
-        {back !== undefined && <p className="mt-3 text-sm">{!back ? "This has gone well often enough. I will not bring it back." : back <= today() ? "It is time to practise this again." : `I bring this back from ${dayWords(back)}, on a day when nothing is urgent.`}</p>}
+        {before && <p className="mt-3 text-sm">Last time: {words(before)}. This time: {words(d.move_on)}.</p>}
+        {back !== undefined && <p className="mt-3 text-sm">{!back ? "This is done. I will not bring it back." : back <= today() ? "It is time to practise this again." : `I bring this back from ${dayWords(back)}.`}</p>}
       </div>
       {d.say_better && d.say_better.length > 0 && (
         <section>
@@ -193,13 +193,13 @@ function RealDebriefBody({ debrief: d, job, hints }: { debrief: RealDebrief; job
       )}
       <section>
         <Title>What they asked</Title>
-        <ul role="list" className="divide-y divide-line">
+        <ul role="list" className="lines">
           {d.questions.map((q, i) => (
             <li key={i}>
               <FoldRow open={q.went === "gap"} title={q.question} side={WENT[q.went]} className="space-y-3 text-sm">
                 {q.said && <p><strong>You said:</strong> {q.said}</p>}
                 {q.missing && <p><strong>Missing:</strong> {q.missing}</p>}
-                {q.build && <p><strong>You have not done this yet, so build it before next time:</strong> {q.build}</p>}
+                {q.build && <p><strong>Build this before next time:</strong> {q.build}</p>}
                 {q.better && <Better title="Next time">{q.better}</Better>}
               </FoldRow>
             </li>
@@ -241,13 +241,13 @@ function KeepStory({ session, story, from, kept }: { session: string; story: New
   };
   return (
     <section>
-      <Title>{title ? "The story you told" : "You told a story you have not saved"}</Title>
-      <div className="mt-3 rounded-2xl bg-soft px-5 py-4">
+      <Title>{title ? "The story you told" : "You told a new story"}</Title>
+      <div className="mt-3 frame py-4">
         <p className="font-semibold">{story.title}</p>
         <StoryWords story={story} />
       </div>
       {problem && <p role="alert" className="mt-2 text-sm font-medium text-problem">{problem}</p>}
-      <div className="mt-4" role="status">{title ? <p className="text-sm"><span className="font-semibold text-good">Kept in your stories.</span> <Link href={`/interviews?story=${encodeURIComponent(title)}`} className="link">Open it</Link>. If your CV does not say it yet, <Link href="/you/work" className="link">look for what is missing</Link>.</p> : <Button variant="secondary" onClick={keep} disabled={saving}>Keep this story</Button>}</div>
+      <div className="mt-4" role="status">{title ? <p className="text-sm"><span className="font-semibold text-good">Kept in your stories.</span> <Link href={`/interviews?story=${encodeURIComponent(title)}`} className="link">Open it</Link>. If it is not on your CV yet, <Link href="/you/work" className="link">add it</Link>.</p> : <Button variant="secondary" onClick={keep} disabled={saving}>Keep this story</Button>}</div>
     </section>
   );
 }

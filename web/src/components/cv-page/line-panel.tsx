@@ -83,7 +83,7 @@ export function LinePanel({ n, cv, at, writing: typing, checks, onUse, onAdd, on
     <section id="this-line" aria-label="This line" onKeyDown={(event) => { if (event.key === "Escape") onBack(path); }} >
       <h2 ref={heading} tabIndex={-1} className="sr-only">This line</h2>
       {checks.map(({ id, line }) => (
-        <Note key={id} title="Is this true of you?" className="mb-3" action={<Button size="sm" variant="secondary" aria-disabled={Boolean(busy)} onClick={() => !busy && void isTrue(id)}>{busy === `true:${id}` ? "Saving" : "Yes, it is true"}</Button>}>{!holds(line, words) && <span className="mb-1 block text-ink">“{line}”</span>}I put it in new words, and Your work does not say it clearly. If it is not true, change it on the page.</Note>
+        <Note key={id} title="Is this true of you?" className="mb-3" action={<Button size="sm" variant="secondary" aria-disabled={Boolean(busy)} onClick={() => !busy && void isTrue(id)}>{busy === `true:${id}` ? "Saving" : "Yes, it is true"}</Button>}>{!holds(line, words) && <span className="mb-1 block text-ink">“{line}”</span>}Your work does not say it clearly. If it is not true, change it on the page.</Note>
       ))}
       {problem?.path === path && <Note kind="problem" title={problem.text} className="mb-3" />}
       {text.trim() && (<>
@@ -91,7 +91,7 @@ export function LinePanel({ n, cv, at, writing: typing, checks, onUse, onAdd, on
           {HOW.map(([how, label]) => <Button key={how} size="sm" variant="secondary" aria-disabled={Boolean(busy)} onClick={() => void ask(how)}>{busy === how ? "Writing" : label}</Button>)}
         </div>
         {(bare || early || long > 7) && !here && !typing && <p className="mt-3 text-sm text-careful">{[long > 7 && `It has ${long} words. Seven or fewer are read in one look.`, bare && "It has no number.", early && (row.rows > 1 ? "More than half of its second row is empty." : "Nearly half of its row is empty.")].filter(Boolean).join(" ")}</p>}
-        <p role="status" className={cn("text-sm text-quiet", (writing || here?.ways.length === 0) && "mt-3")}>{writing ? "I write a few ways to say it, and check each against Your work. About ten seconds." : here?.ways.length ? <span className="sr-only">{here.ways.length === 1 ? "1 other way" : `${here.ways.length} other ways`} to pick from.</span> : here ? "I found no better way that Your work backs up. If there is more to this work, tell me." : ""}</p>
+        <p role="status" className={cn("text-sm text-quiet", (writing || here?.ways.length === 0) && "mt-3")}>{writing ? "I am writing a few ways to say it." : here?.ways.length ? <span className="sr-only">{here.ways.length === 1 ? "1 other way" : `${here.ways.length} other ways`} to pick from.</span> : here ? "I found no better way that Your work backs up." : ""}</p>
         {here && here.ways.length > 0 && (
           <fieldset className="mt-3">
             <legend className="sr-only">Pick one. It goes on the page at once.</legend>
@@ -117,7 +117,7 @@ function TellMore({ name, label, busy, onTell, onClose }: { name: string; label:
   const tell = async () => { if (words.trim() && await onTell(words.trim())) { setWords(""); onClose(); } };
   return (
     <form onSubmit={(event) => { event.preventDefault(); void tell(); }} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); onClose(); } }} className="mt-4">
-      <Field label={label} hint="How it was before, how many people used it, how you did it. Only what you know. I keep it under Your work.">
+      <Field label={label} hint="How it was before, how many people used it, how you did it. I keep it under Your work.">
         <Textarea required rows={2} autoFocus readOnly={busy === "told"} value={words} onChange={(event) => setWords(event.target.value)} className="field-sizing-content min-h-0 text-sm" />
       </Field>
       <div className="mt-3 flex flex-wrap gap-2">
@@ -135,7 +135,7 @@ export function BareLines({ cv, onPick }: { cv: Cv; onPick: (path: string) => vo
   return (
     <section className="pt-6">
       <h2 className="px-5 text-base font-semibold">Lines without a number</h2>
-      <p className="px-5 text-sm text-quiet">A line with no number is no fault. If you know one, open the line and tell me.</p>
+      <p className="px-5 text-sm text-quiet">If you know one, open the line and tell me.</p>
       <ul role="list" className="mt-1 px-2">
         {bare.slice(0, 5).map(({ path, text }) => <li key={path}><button type="button" onClick={() => onPick(path)} className="row block w-full text-left text-sm"><span className="line-clamp-2">{plain(text)}</span></button></li>)}
       </ul>

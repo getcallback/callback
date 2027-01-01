@@ -45,7 +45,7 @@ export function AskDoor({ kind, door, rounds, busy, error, act, onNext, onBack }
     <Room>
       <form className="flex flex-1 flex-col" onSubmit={(event) => { event.preventDefault(); void save(); }}>
         <Title className="text-3xl">{kind === "job" ? "Which job do you want?" : "Tell me about the interview"}</Title>
-        <p className="mt-3 text-pretty text-lg text-quiet">{kind === "job" ? "I read it first, and it is the one I write your CV and letter for." : "I prepare you for it as soon as I have read your CV. Everything else can wait."}</p>
+        <p className="mt-3 text-pretty text-lg text-quiet">{kind === "job" ? "I write your CV and letter for it first." : "Once I have read your CV, we prepare for it."}</p>
         {kind === "job" ? <div className="mt-6">{postBox}</div> : (
           <div className="mt-6 space-y-5">
             <div className="grid gap-4 @sentence:grid-cols-2">
@@ -61,10 +61,10 @@ export function AskDoor({ kind, door, rounds, busy, error, act, onNext, onBack }
               {picks && <Input type="date" autoFocus={other} aria-label="The day of the interview" min={now} value={on} onChange={(event) => setOn(event.target.value)} className="mt-3 max-w-field" />}
             </fieldset>
             <div className="grid gap-4 @sentence:grid-cols-2">
-              <Field label="At what time?" hint="If you know it."><Input type="time" value={time} onChange={(event) => setTime(event.target.value)} /></Field>
-              <Field label="Which round?" hint="I work out the likely one if you do not know."><Select value={round} onChange={(event) => setRound(event.target.value)}><option value="">I do not know</option>{rounds.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</Select></Field>
+              <Field label="Time (optional)"><Input type="time" value={time} onChange={(event) => setTime(event.target.value)} /></Field>
+              <Field label="Which round?"><Select value={round} onChange={(event) => setRound(event.target.value)}><option value="">I do not know</option>{rounds.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</Select></Field>
             </div>
-            <Field label="The job post, if you have it" hint="With it I find out how they interview and what they ask.">{postBox}</Field>
+            <Field label="The job post (optional)" hint="It tells me what they may ask.">{postBox}</Field>
           </div>
         )}
         {error && <InView key={error} className="mt-4"><Note kind="problem" title={error} /></InView>}
@@ -94,8 +94,7 @@ export function AtDoor({ door, busy, act, onRest }: { door: Door; busy: boolean;
   return (
     <>
       <Title className="text-3xl">Your interview with {door.company} {ahead ? "is" : "was"} {onDay(door.on!)}{door.time && ` at ${atWords(door.time)}`}</Title>
-      {door.n ? <p className="mt-3 text-pretty text-lg text-quiet">{ahead ? "It comes first. What you look for next can wait until it is over." : "Now tell me what you look for next, and I start looking."}</p>
-        : <Note kind="problem" title={door.problem!} className="mt-4" action={<Button size="sm" variant="secondary" disabled={busy} onClick={() => void act({ do: "retry" })}>Try again</Button>}>I could not set it up yet.</Note>}
+      {!door.n && <Note kind="problem" title={door.problem!} className="mt-4" action={<Button size="sm" variant="secondary" disabled={busy} onClick={() => void act({ do: "retry" })}>Try again</Button>}>I could not set it up yet.</Note>}
       <Foot>
         {door.n && <Link href={href} aria-keyshortcuts={main === "prepare" ? keys : undefined} className={buttonVariants({ variant: main === "prepare" ? "primary" : "ghost", className: main === "prepare" ? undefined : "order-last" })}>{ahead ? "Prepare for it" : "Tell me how it went"}</Link>}
         <Button variant={main === "rest" ? "primary" : "ghost"} aria-keyshortcuts={main === "rest" ? keys : undefined} disabled={busy} onClick={onRest}>Tell me what you look for</Button>

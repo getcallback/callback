@@ -15,7 +15,7 @@ export default async function ProfilesPage() {
   const at = new Date().toISOString();
   const { profileSites } = await agent<{ profileSites(root: string): Profiles | null }>("profiles");
   return (
-    <Page back={{ href: "/you", label: "You" }} title="Your profiles" intro="Written from your CV, for you to paste in. I never open these sites for you.">
+    <Page narrow back={{ href: "/you", label: "You" }} title="Your profiles" intro="Written from your CV, for you to paste in. I never open these sites.">
       <ProfilesScreen at={at} profiles={profileSites(callbackRoot())} hasCv={fs.existsSync(inRoot("data/cv-approved.json"))} />
     </Page>
   );

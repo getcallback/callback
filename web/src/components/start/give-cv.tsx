@@ -23,22 +23,17 @@ import { Title } from "./title";
 import type { Door, Meeting } from "./types";
 
 /** What comes back, and who sends it. */
-export const PROMISE = "About ten minutes later I have one real job for you, with a CV written for it, and a letter where they take one. Nothing reaches an employer until you send it.";
+export const PROMISE = "Then I find a job that fits, and write your CV and letter for it. Only you send it.";
 /** What happens once I have their CV. */
-const comesNext = (door: Door | null) => (!door ? `Then I ask you a few questions. ${PROMISE}` : door.kind === "interview" ? `I read it in a minute or two. Then we prepare for your interview with ${door.company}, and everything else can wait.` : "Then I ask you a few questions, and write the CV and letter for the job you came with. Nothing reaches an employer until you send it.");
-const PRIVATE = "It is saved on this computer. Only Claude gets the text, to read it.";
+const comesNext = (door: Door | null) => (!door ? "After a few questions I find a job that fits, and write your CV and letter for it. Only you send it." : door.kind === "interview" ? `Next, we prepare for your interview with ${door.company}.` : "After a few questions I write your CV and letter for the job you want. Only you send it.");
+const PRIVATE = "Saved on this computer. Only Claude gets the text, to read it.";
 
 type Told = { name: string; words: string };
 
 /** An interview that is coming, or a job they want, goes before the search. */
 function Doors({ door, onDoor }: { door: Door | null; onDoor: (kind: DoorKind) => void }) {
   if (door) return <p className="mt-6 flex flex-wrap items-center gap-x-2">{door.kind === "interview" ? `Your interview with ${door.company} is ${onDay(door.on!)}.` : "I have the job you want."} <Press type="button" className="link finger:min-h-11" onClick={() => onDoor(door.kind)}>Change it</Press></p>;
-  return (
-    <div className="mt-8">
-      <p className="text-sm text-quiet">If you already have one of these, I start with it.</p>
-      <div className="mt-3 flex flex-wrap gap-2"><Button variant="secondary" onClick={() => onDoor("interview")}>I have an interview</Button><Button variant="secondary" onClick={() => onDoor("job")}>I have a job I want</Button></div>
-    </div>
-  );
+  return <div className="mt-8 flex flex-wrap gap-2"><Button variant="secondary" onClick={() => onDoor("interview")}>I have an interview</Button><Button variant="secondary" onClick={() => onDoor("job")}>I have a job I want</Button></div>;
 }
 
 /** `back`: the copy of their things that I found, above it all. Bringing that back is then the one green button. */
@@ -89,15 +84,15 @@ export function GiveCv({ through, found, more, extra, act, onExtra, door, onDoor
   const fable = useAccount()?.fable;
   const also = more !== undefined && (
     <More file={more} extra={extra} busy={busy} error={about ? error : null} act={(body) => { setBeside(true); setWrong(null); return act(body); }} onExtra={onExtra}>
-      {fable && !fable.on && <p className="text-pretty text-sm text-quiet">Your Claude plan has a stronger model, Fable. It uses more of your weekly limit, so it is off. <Link href="/settings#claude" className="link">Turn it on in Settings</Link></p>}
+      {fable && !fable.on && <p className="text-pretty text-sm text-quiet">Your Claude plan has a stronger model, Fable. It uses more of your weekly limit. <Link href="/settings#claude" className="link">Turn it on in Settings</Link></p>}
     </More>
   );
-  const keep = onCancel && <Button variant="ghost" disabled={busy} onClick={onCancel}>Keep the one you gave me</Button>;
+  const keep = onCancel && <Button variant="ghost" disabled={busy} onClick={onCancel}>Keep my CV</Button>;
   if (found) {
     return (
       <Room first={back}>
         <Title className="text-3xl">I found your CV</Title>
-        <p className="mt-3 text-pretty text-lg text-quiet">{door ? `I read it. ${comesNext(door)}` : `I read it and ask you a few questions. ${PROMISE}`}</p>
+        <p className="mt-3 text-pretty text-lg text-quiet">{comesNext(door)}</p>
         {through}
         <div><Button className="mt-6" disabled={busy} onClick={onExisting}>{busy ? "Opening it" : "Start with this CV"}</Button></div>
         {onDoor && <Doors door={door} onDoor={onDoor} />}
@@ -112,10 +107,10 @@ export function GiveCv({ through, found, more, extra, act, onExtra, door, onDoor
       <Room first={back} paper={<Desk under={PRIVATE}><Text>{`## ${told.name.trim() || "Your name"}\n\n${told.words.trim()}`}</Text></Desk>}>
         <form className="flex flex-1 flex-col" onSubmit={(event) => { event.preventDefault(); if (ready) hand(`${told.name.trim()}\n\n${told.words.trim()}`, true); }}>
           <Title className="text-3xl">Tell me what you have done</Title>
-          <p id="what-happens" className="mt-3 text-pretty text-lg text-quiet">I write your first CV from it. {door ? comesNext(door) : `Then I ask you a few questions. ${PROMISE}`}</p>
+          <p id="what-happens" className="mt-3 text-pretty text-lg text-quiet">{comesNext(door)}</p>
           <div className="mt-6 space-y-4">
             <Field label="Your name" className="max-w-field"><Input autoFocus autoComplete="name" aria-describedby="what-happens" required value={told.name} readOnly={busy} onChange={(event) => onTold({ ...told, name: event.target.value })} /></Field>
-            <Field label="What have you done so far?" hint="Where you studied or worked, one thing you did there, and what you used. A few lines are enough.">
+            <Field label="Your work and studies" hint="What you did in each place, and what you used.">
               <Textarea required placeholder="I finished a degree in physics in June. For our lab I made a booking app in Python, and the whole department uses it now." value={told.words} readOnly={busy} onChange={(event) => onTold({ ...told, words: event.target.value })} className="field-sizing-content max-h-64 min-h-40 pr-12" />
             </Field>
           </div>
@@ -129,7 +124,7 @@ export function GiveCv({ through, found, more, extra, act, onExtra, door, onDoor
   if (way === "paste") return (
     <Room first={back} paper={<Desk under={PRIVATE}><Text plain>{text}</Text></Desk>}>
       <form className="flex flex-1 flex-col" onSubmit={(event) => { event.preventDefault(); if (text.trim()) hand(text); }}>
-        <Title className="text-3xl">Paste the text of your CV</Title>
+        <Title className="text-3xl">Paste your CV</Title>
         <p className="mt-3 text-pretty text-lg text-quiet">{comesNext(door)}</p>
         <Textarea mic={false} autoFocus aria-label="The text of your CV" placeholder="Paste all of it" value={text} readOnly={busy} onChange={(event) => setText(event.target.value)} className="mt-6 min-h-40 flex-1" />
         {problem}
@@ -170,9 +165,9 @@ export function Reading({ view, act, busy, error, onAnother }: { view: Meeting; 
   const { told } = view;
   const what = told ? "what you told me" : "your CV";
   const steps = [
-    { words: `${told ? "Read" : "Opened"} ${view.file ?? "what you pasted"}: ${view.count.toLocaleString("en-IN")} words`, done: true },
-    { words: told ? (view.copied ? "Made a first CV from it, and checked every number against yours" : "Making a first CV from it") : view.copied ? "Put it into my format, and checked every number against yours" : "Putting your CV into my format", done: view.copied },
-    { words: view.introduced ? "Worked out how I would introduce you" : "Working out how I would introduce you", done: view.introduced },
+    { words: `${told ? "Read" : "Opened"} ${view.file ?? "what you pasted"}`, done: true },
+    { words: told ? (view.copied ? "Wrote your first CV and checked every number" : "Writing your first CV") : view.copied ? "Copied your CV and checked every number" : "Copying your CV", done: view.copied },
+    { words: view.introduced ? "Wrote your introduction" : "Writing your introduction", done: view.introduced },
     ...(view.more ? [{ words: `${view.more.read ? "Read" : "Reading"} what else you gave me`, done: view.more.read }] : []),
     ...(view.door?.kind === "interview" ? [{ words: `${view.door.n ? "Set up" : "Setting up"} your preparation for ${view.door.company}`, done: view.door.n !== null }] : []),
   ];
@@ -181,7 +176,7 @@ export function Reading({ view, act, busy, error, onAnother }: { view: Meeting; 
       <Title>{view.problem?.limit ? "I am waiting for Claude" : view.problem ? `I could not finish reading ${what}` : `I am reading ${what}`}</Title>
       {view.problem ? (
         <>
-          <Note kind={view.problem.limit ? "plain" : "problem"} title={view.problem.message} className="mt-4" action={view.problem.limit && <Button size="sm" variant="secondary" disabled={busy} onClick={() => act({ do: "retry" })}>Try now</Button>}>{view.problem.limit && `${/used up/.test(view.problem.message) ? "You pay nothing more. " : ""}What you gave me is saved, so you can close this page.`}</Note>
+          <Note kind={view.problem.limit ? "plain" : "problem"} title={view.problem.message} className="mt-4" action={view.problem.limit && <Button size="sm" variant="secondary" disabled={busy} onClick={() => act({ do: "retry" })}>Try now</Button>}>{view.problem.limit && `${/used up/.test(view.problem.message) ? "You pay nothing more. " : ""}What you gave me is saved.`}</Note>
           {!view.problem.limit && <div className="mt-4 flex flex-wrap gap-2">
             {view.problem.more ? <Button onClick={() => onAnother("tell")}>Tell me more</Button> : !view.problem.final && <Button disabled={busy} onClick={() => act({ do: "retry" })}>Try again</Button>}
             {!(told && view.problem.more) && <Button variant={view.problem.final ? "primary" : "ghost"} onClick={() => onAnother("file")}>{told ? "Change what I told you" : "Use another file"}</Button>}

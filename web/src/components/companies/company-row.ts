@@ -25,7 +25,7 @@ export type CompanyJob = Pick<AgentJob, "id" | "title" | "place" | "score" | "wo
 export type CompanyDetailData = { company: CompanyRecord; jobs: CompanyJob[]; fake: Pick<CompanyJob, "id" | "title">[]; passed: boolean; people: Person[]; known: Known[]; visa: Omit<Visa, "answer"> | null; research: Research | null; pitch: Pitch | null; watched: boolean; /** The site that keeps me from their job board, when it is on their list. */ closed: string | null; /** Its own jobs page, when I know the company and do not check it. */ unchecked: { reason: string; careers: string; shut: boolean } | null; application: string | null; /** It asked them to meet, so a first note to somebody else there would only cross their own. */ invited: boolean };
 
 /** Why I do not check the jobs of this company. */
-export const keptOut = (company: string, site: string) => `${company.startsWith(site) ? `${company} does not let software read its jobs, so I cannot check them` : `${company} posts its jobs on ${site}, which does not let software in, so I cannot check them`}. Look there yourself.`;
+export const keptOut = (company: string, site: string) => `${company.startsWith(site) ? `${company} does not let software read its jobs` : `${company} posts its jobs on ${site}, which does not let software in`}. Look there yourself.`;
 
 /** What the list needs from a company. The rest is fetched when the company is opened. */
 export type CompanyRow = Pick<CompanyRecord, "name" | "what" | "segment" | "stage" | "fit" | "client" | "hiresHere" | "avoid" | "studied"> & {
@@ -57,9 +57,9 @@ const byName = (a: CompanyRow, b: CompanyRow) => a.name.localeCompare(b.name);
 
 /** The lists behind the first page, in the order their lines stand there. */
 export const LISTS = [
-  { id: "look", label: "May suit you", about: "Companies that suit you, the ones with the best open job first.", has: (c: CompanyRow) => !c.avoid && ((c.fit ?? 0) >= GOOD_FIT || (c.bestJob?.score ?? 0) >= GOOD_FIT), order: byBest },
+  { id: "look", label: "May suit you", about: "The best open job first.", has: (c: CompanyRow) => !c.avoid && ((c.fit ?? 0) >= GOOD_FIT || (c.bestJob?.score ?? 0) >= GOOD_FIT), order: byBest },
   { id: "hiring", label: "Might be hiring", about: "New funding, or a post from someone there. None of these is a confirmed job.", has: (c: CompanyRow) => !c.avoid && Boolean(c.signal), order: (a: CompanyRow, b: CompanyRow) => (b.signal?.date ?? "").localeCompare(a.signal?.date ?? "") },
-  { id: "avoid", label: "Avoid", about: "I skip these when I look for jobs. You can take any of them off.", has: (c: CompanyRow) => Boolean(c.avoid), order: byName },
+  { id: "avoid", label: "Avoid", about: "I skip these when I look for jobs.", has: (c: CompanyRow) => Boolean(c.avoid), order: byName },
   { id: "all", label: "All companies", about: "Every company I know of, A to Z.", has: () => true, order: byName },
 ] as const;
 export type ListId = (typeof LISTS)[number]["id"];

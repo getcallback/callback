@@ -53,7 +53,7 @@ const WRITE = {
   sooner: (a) => [`Ask ${a.company} to answer faster.`, `Your note to ${a.company} is ready.`, 'Asking them to answer faster'],
 };
 const LOOKING = 'I am still looking. ';
-const UNSAVED = 'What they wrote last is not saved yet. Read it first, because it can change the time.';
+const UNSAVED = 'They wrote again, and it can change the time. Read it first.';
 /** Once they have signed, while they take a break, and while I get their first application ready, only what another person is waiting for still counts. */
 const STILL_COUNTS = /^(offer|wrote|test|reply|thank-you|new-time|interview|withdraw)$/;
 /** Claude is away: the plan is used up, or it is signed out. While I only leave the rest of the plan to them, I still do what they ask. */
@@ -83,10 +83,10 @@ function underway(applications, day) {
 
 /** What to say about the people who know their work: whom to write to next, one at a time. `out`: who has their application, on a day with nothing else. */
 function aboutFriend({ is, person }, out) {
-  if (is === 'name') return step('friend', 'Name a few people who have seen your work.', `${out}Of the people somebody referred, 40% got an interview, and of those who applied by themselves, 3%. I write each person a short note, and you send it.`, 'Name them', '/you#people', 'People who have seen your work', 'Name two or three to write to');
+  if (is === 'name') return step('friend', 'Name a few people who have seen your work.', `${out}With a referral, 40% got an interview. Without one, 3%. I write the notes, and you send them.`, 'Name them', '/you#people', 'People who have seen your work', 'Name two or three to write to');
   const { name, through, how, draft } = person;
-  if (is === 'write') return step('friend', `Write to ${name}.`, `${out}${how ? 'They have seen your work' : `${through} gave you their name`}, and you do not need a job in mind to ask them one small thing. I write the note, and you send it.`, 'Write to them', '/you#people', name, how ? 'They have seen your work' : `${through} gave you their name`);
-  return step('friend', `Your ${draft.reminder ? 'reminder' : draft.step === 'look' ? 'note' : 'answer'} to ${shortName(name)} is ready.`, `${out}Read it, and send it yourself when it sounds like you.`, 'Read it and send it', '/you#people', name, draft.reminder ? 'One short reminder' : draft.step === 'look' ? 'A note to somebody who can help' : 'Your answer to what they said');
+  if (is === 'write') return step('friend', `Write to ${name}.`, `${out}${how ? 'They have seen your work' : `${through} gave you their name`}. I write the note, and you send it.`, 'Write to them', '/you#people', name, how ? 'They have seen your work' : `${through} gave you their name`);
+  return step('friend', `Your ${draft.reminder ? 'reminder' : draft.step === 'look' ? 'note' : 'answer'} to ${shortName(name)} is ready.`, `${out}Read it, then send it.`, 'Read it and send it', '/you#people', name, draft.reminder ? 'One short reminder' : draft.step === 'look' ? 'A note to somebody who can help' : 'Your answer to what they said');
 }
 
 /** The last day to apply is today or tomorrow. */
@@ -102,7 +102,7 @@ const nextLook = (looks, now) => `${clock(looks)} ${new Date(now).toTimeString()
 export function today({ applications, jobs, looks = null, daily = true, now = Date.now(), work = [], start = null, practising = new Map(), unanswered = new Set(), practised = new Set(), stood = new Set(), friend = null, leaves = null, held = waitsForClaude(work) }) {
   const first = work.find((item) => item.kind === 'first');
   const underWay = (item) => /^(queued|running|waiting)$/.test(item?.status);
-  const preparing = !underWay(first) ? null : first.status === 'waiting' ? step('first', 'Your first application waits for Claude.', `${first.error} I start on it by myself ${whenBack(first.error)}.`, 'See how it is going', '/start') : step('first', 'I am getting your first application ready.', 'It takes five to ten minutes, sometimes longer. Leave the computer on, and it will be here.', 'See how it is going', '/start');
+  const preparing = !underWay(first) ? null : first.status === 'waiting' ? step('first', 'Your first application waits for Claude.', `${first.error} I start on it by myself ${whenBack(first.error)}.`, 'See how it is going', '/start') : step('first', 'I am getting your first application ready.', 'Leave the computer on until it is here.', 'See how it is going', '/start');
   const mine = new Set(work.filter((item) => item.kind === 'prepare' && underWay(item)).map((item) => item.subject));
   const steps = [];
   const day = localToday(new Date(now));
@@ -134,17 +134,17 @@ export function today({ applications, jobs, looks = null, daily = true, now = Da
     const button = a.next === DO_TEST ? nextStep({ ...a, test: null, offered: Boolean(a.offer), new_letter: Boolean(a.offer?.phone) && !a.offer.phone.asked }) : a.next; // the test has a step of its own
     const opens = talks(a) && !wants(a) ? 'They made you an offer. ' : also(a);
     if (answered(a)) return step('offer', title ?? `You are waiting for ${a.company}.`, `${opens}${answered(a)}${a.offer ? '' : ' When it comes in writing, paste it in.'}`, a.offer ? 'See the offer' : 'Paste the offer', `/applications/${a.n}#offer`, a.company, which(a, wants(a) ? 'Your answer to their offer' : open ? `They want your answer. ${a.waits.since}` : a.waits.since), null, open ? by : null);
-    return step('offer', title ?? `${a.company} made you an offer.`, button === 'Paste the offer' ? `${opens}Paste it in. I will explain it in plain words and tell you what is missing.` : `${opens}${phone ? 'What they said on the phone is not in their letter yet, so ask for a new one before you say yes.' : a.offer ? 'I read it. See what is missing before you answer.' : 'I am going through it now.'}${open ? hearBy(a, 'They want to hear by') : by ? ` They wanted to hear by ${dayWords(by)}, so ask if it still stands.` : ''}`, button, `/applications/${a.n}#offer`, a.company, which(a, open ? `Your answer to their offer${a.answer_at ? `, by ${clock(a.answer_at)} their time` : ''}` : by ? `They wanted your answer by ${dayWords(by)}` : a.title), null, waited(by, talks(a) && a.interview_on));
+    return step('offer', title ?? `${a.company} made you an offer.`, button === 'Paste the offer' ? `${opens}Paste it in, and I tell you what is missing.` : `${opens}${phone ? 'What they said on the phone is not in their letter yet, so ask for a new one before you say yes.' : a.offer ? 'I read it. See what is missing before you answer.' : 'I am going through it now.'}${open ? hearBy(a, 'They want to hear by') : by ? ` They wanted to hear by ${dayWords(by)}, so ask if it still stands.` : ''}`, button, `/applications/${a.n}#offer`, a.company, which(a, open ? `Your answer to their offer${a.answer_at ? `, by ${clock(a.answer_at)} their time` : ''}` : by ? `They wanted your answer by ${dayWords(by)}` : a.title), null, waited(by, talks(a) && a.interview_on));
   };
   const whenDue = ({ hours_left: hours, due }) => (hours < 0 ? due : `due ${due}`);
   /** Under its day, so without it. */
   const hourDue = (test) => whenDue({ ...test, due: test.due?.replace(/(?:today|on .+) at /, 'at ') });
-  const doTest = (a) => step('test', a.test.hours_left === null ? `${a.company} sent you a test.` : `${a.company}'s test is ${whenDue(a.test)}.`, (a.wrote ? UNSAVED : a.test.hours_left < 0 ? LATE_TEST : a.test.what) ?? "Paste what they sent. I will find the deadline and plan it with you.", a.wrote ? a.next : DO_TEST, `/applications/${a.n}#${a.stage === 'offer' ? 'test' : 'next'}`, a.company, which(a, a.test.hours_left === null ? 'A test to do' : `Test ${hourDue(a.test)}`), null, waited(a.test.on));
+  const doTest = (a) => step('test', a.test.hours_left === null ? `${a.company} sent you a test.` : `${a.company}'s test is ${whenDue(a.test)}.`, (a.wrote ? UNSAVED : a.test.hours_left < 0 ? LATE_TEST : a.test.what) ?? "Paste what they sent, and I find the deadline.", a.wrote ? a.next : DO_TEST, `/applications/${a.n}#${a.stage === 'offer' ? 'test' : 'next'}`, a.company, which(a, a.test.hours_left === null ? 'A test to do' : `Test ${hourDue(a.test)}`), null, waited(a.test.on));
   // A test that came after the offer stands beside it, what is due first comes first.
   const withTest = (a) => (!a.test ? [offer(a)] : a.test.later ? [offer(a), doTest(a)] : [doTest(a), offer(a)]);
   steps.push(...offers.filter(hurries).flatMap(withTest));
   const settled = applications.filter((entry) => !entry.wrote);
-  const wrote = applications.filter((entry) => entry.wrote).map((a) => ({ ...(a.stranger && { asked: `stranger:${a.stranger}` }), ...step('wrote', wants(a) ?? talks(a) ?? (a.stranger ? `Somebody says no in the name of ${a.company}.` : a.called ? `You talked with ${a.company}.` : `${a.company} wrote to you.`), a.clash ? `The time they ask for overlaps with ${a.clash.company}. See it before you reply.` : a.against ? 'Something in it goes against what you told me. See it before you reply.' : a.passed ? passedWords(a.passed, new Date(now)) : a.stranger ? 'I do not know the address it came from. Tell me whether it is from them.' : `${also(a)}${a.called ? 'I have read your notes. See what I made of them, then save it.' : 'I have read it. See what it means, then save it.'}${a.answer_by >= day ? hearBy(a, 'They want your answer to the offer by') : ''}`, a.next, `/applications/${a.n}#next`, a.company, a.title, null, wants(a) || talks(a) ? day : 'now') }));
+  const wrote = applications.filter((entry) => entry.wrote).map((a) => ({ ...(a.stranger && { asked: `stranger:${a.stranger}` }), ...step('wrote', wants(a) ?? talks(a) ?? (a.stranger ? `Somebody says no in the name of ${a.company}.` : a.called ? `You talked with ${a.company}.` : `${a.company} wrote to you.`), a.clash ? `The time they ask for overlaps with ${a.clash.company}. See it before you reply.` : a.against ? 'Something in it goes against what you told me. See it before you reply.' : a.passed ? passedWords(a.passed, new Date(now)) : a.stranger ? 'I do not know the address it came from. Is it from them?' : `${also(a)}${a.called ? 'See what I made of your notes, then save it.' : 'See what it means, then save it.'}${a.answer_by >= day ? hearBy(a, 'They want your answer to the offer by') : ''}`, a.next, `/applications/${a.n}#next`, a.company, a.title, null, wants(a) || talks(a) ? day : 'now') }));
   // What they wrote since hides no test that is due by tomorrow.
   const tests = applications.filter((entry) => entry.test && (!entry.wrote || entry.test.soon) && !longPast(entry.test.on, day) && !offers.includes(entry)).sort((x, y) => (x.test.hours_left ?? Infinity) - (y.test.hours_left ?? Infinity));
   const write = (a) => {
@@ -164,9 +164,9 @@ export function today({ applications, jobs, looks = null, daily = true, now = Da
   // A test that is late can still be saved on the next day. After that an offer goes before it.
   const hasty = tests.filter((a) => a.test.soon && !a.test.later && !(a.test.hours_left < -24));
   const talk = (a) => step('interview', a.interview_on >= day ? `${a.company} interviews you ${meets(a)}.` : `You are interviewing with ${a.company}.`, a.clash?.say ?? (a.wrote ? UNSAVED : null) ?? {
-    today: `${practised.has(a.n) ? 'Do the one short exercise from your practice, and read' : 'Read'} the likely questions once more, then rest. After the interview, tell me how it went and I will write your thank-you.`,
-    tomorrow: [practised.has(a.n) ? 'You have practised today. Do the one short exercise from it, then rest.' : `Practise once for ${a.title}, then stop for the day. Sleep helps you pay attention.`, readyWords(a.interview_round, a.interview_on, new Date(now))].filter(Boolean).join(' '),
-  }[a.interview_on < day ? 'today' : when(a.interview_on)] ?? (practising.has(a.n) ? unanswered.has(practising.get(a.n)) ? `Your practice for ${a.title} has begun. Its first question waits for your answer.` : `You stopped in the middle of a practice for ${a.title}. Your answers are saved.` : `I have the questions they are likely to ask for ${a.title}.`), ...(a.clash || a.wrote || when(a.interview_on) === 'today' || (when(a.interview_on) === 'tomorrow' && practised.has(a.n)) ? [a.wrote ? a.next : 'See the interview', `/applications/${a.n}#next`] : practising.has(a.n) ? ['Continue your practice', `/interviews/${practising.get(a.n)}`] : ['Practise', `/interviews?application=${a.n}${a.interview_round ? `&round=${a.interview_round}` : ''}`]), a.company, which(a, a.clash ? a.clash.sent ?? `Overlaps with ${a.clash.company}` : a.interview_on ? hourOf(a) : a.title), null, a.interview_on ? waited(a.interview_on) : null);
+    today: `${practised.has(a.n) ? 'Do the one short exercise from your practice, and read' : 'Read'} the likely questions once more. Afterwards, tell me how it went, and I write your thank-you.`,
+    tomorrow: [practised.has(a.n) ? 'Do the one short exercise from your practice today.' : `Practise once for ${a.title}.`, readyWords(a.interview_round, a.interview_on, new Date(now))].filter(Boolean).join(' '),
+  }[a.interview_on < day ? 'today' : when(a.interview_on)] ?? (practising.has(a.n) ? unanswered.has(practising.get(a.n)) ? `Your practice for ${a.title} has begun.` : `You are in the middle of a practice for ${a.title}.` : `I have the questions they are likely to ask for ${a.title}.`), ...(a.clash || a.wrote || when(a.interview_on) === 'today' || (when(a.interview_on) === 'tomorrow' && practised.has(a.n)) ? [a.wrote ? a.next : 'See the interview', `/applications/${a.n}#next`] : practising.has(a.n) ? ['Continue your practice', `/interviews/${practising.get(a.n)}`] : ['Practise', `/interviews?application=${a.n}${a.interview_round ? `&round=${a.interview_round}` : ''}`]), a.company, which(a, a.clash ? a.clash.sent ?? `Overlaps with ${a.clash.company}` : a.interview_on ? hourOf(a) : a.title), null, a.interview_on ? waited(a.interview_on) : null);
   // A test from the same company stands beside its interview, the nearest of the two first.
   const meet = (a) => (hasty.includes(a) ? [talk(a)] : !tests.includes(a) ? withAnswer(a, talk(a)) : withAnswer(a, ...(a.test.later ? [talk(a), doTest(a)] : [doTest(a), talk(a)])));
   // Mail can wait until tonight. An interview today or tomorrow cannot, also when they wrote since.
@@ -183,7 +183,7 @@ export function today({ applications, jobs, looks = null, daily = true, now = Da
   if (leaves?.last_day <= tomorrow) steps.push(...goodbye);
   const cannotWait = steps.length;
   steps.push(...offers.filter((a) => !hurries(a) && !talks(a) && !answered(a)).flatMap(withTest), ...wrote);
-  for (const a of applications.filter((entry) => meeting(entry) && entry.signed_with && (!entry.wrote || soon(entry)))) steps.push(step('interview', a.interview_on ? `${a.company} interviews you ${meets(a)}.` : `You are interviewing with ${a.company}.`, a.checking ? `${a.signed_with} still checks your background, so going keeps this one open.` : `${chosen({ company: a.signed_with, keeps: a.staying })}. If you do not go, tell them soon, so the time is free for someone else.`, a.next, `/applications/${a.n}#next`, a.company, which(a, a.interview_on ? hourOf(a) : a.title), null, a.interview_on ? waited(a.interview_on) : null));
+  for (const a of applications.filter((entry) => meeting(entry) && entry.signed_with && (!entry.wrote || soon(entry)))) steps.push(step('interview', a.interview_on ? `${a.company} interviews you ${meets(a)}.` : `You are interviewing with ${a.company}.`, a.checking ? `${a.signed_with} still checks your background, so going keeps this one open.` : `${chosen({ company: a.signed_with, keeps: a.staying })}. If you do not go, tell them soon.`, a.next, `/applications/${a.n}#next`, a.company, which(a, a.interview_on ? hourOf(a) : a.title), null, a.interview_on ? waited(a.interview_on) : null));
   const alone = settled.filter((a) => !a.test && !meeting(a) && (a.owes || (a.due && FIRST.test(a.message.purpose) && !lapsed(a, day))));
   // Somebody who waits for them today comes before a talk later in the week.
   steps.push(...alone.map((a) => (a.owes ? answer(a) : write(a))), ...meetings.filter((a) => !pressing.includes(a)).flatMap(meet), ...tests.filter((a) => !hasty.includes(a) && !meetings.includes(a)).flatMap((a) => withAnswer(a, doTest(a))), ...(many ? [] : news.map(write)));
@@ -197,7 +197,7 @@ export function today({ applications, jobs, looks = null, daily = true, now = Da
   if (goodbye.length && leaves.last_day > tomorrow) steps.push(...goodbye);
   // One at a time, and the next comes once this one is sent.
   const { company, title, n, person } = applications.find((entry) => entry.person) ?? {};
-  if (person) steps.push(step('person', `Write to ${person.name} at ${company}.`, `${person.after ? 'The first person has not answered. ' : ''}You applied for ${title}, and a short note to the right person may get it read. ${person.written ? 'I wrote it.' : 'I write it when you ask.'}`, person.written ? 'Read your message and send it' : 'See who it is', `/applications/${n}#follow-up`, company, [`A note to ${person.name}`, person.title].filter(Boolean).join(', ')));
+  if (person) steps.push(step('person', `Write to ${person.name} at ${company}.`, `${person.after ? 'The first person has not answered. ' : ''}You applied for ${title}. ${person.written ? 'I wrote it.' : 'I write it when you ask.'}`, person.written ? 'Read your message and send it' : 'See who it is', `/applications/${n}#follow-up`, company, [`A note to ${person.name}`, person.title].filter(Boolean).join(', ')));
   // One company sees one application at a time, the best of them.
   const written = at('ready').filter((entry) => !entry.after);
   const hopes = written.filter((entry) => !entry.doubt && entry.asked?.wait);
@@ -205,23 +205,23 @@ export function today({ applications, jobs, looks = null, daily = true, now = Da
   const closes = [];
   /** The last day to apply, when it is near enough to say. */
   const closesOn = (a) => (!a.closing || a.late ? null : { 'Closes today': day, 'Closes tomorrow': tomorrow }[a.closing] ?? jobs.find((job) => job.ids.includes(a.job_id))?.read?.closes_on ?? null);
-  for (const a of send) (lastCall(a) ? closes : steps).push(step('ready', a.closing ? `The job at ${a.company} ${a.closing.replace('C', 'c')}.` : a.weak ? `Your application to ${a.company} needs a little more from you.` : `Your application to ${a.company} is ready.`, a.asked?.back ? `${a.asked.name ?? 'The one you wrote to'} answered. Send your reply before you apply for ${a.title}.` : a.weak ? `It is written, but as it is now I think they would say no. See what is missing, or send it as it is.` : `The job is ${a.title}. ${a.write_first ? `${a.write_first.known ? `You know ${a.write_first.name} there, so ask them first.` : `Write to ${a.write_first.name} there first${a.write_first.written ? ', with the note I wrote' : ''}.`} Then check what I wrote, and apply.` : 'Check what I wrote, then apply.'}${a.unanswered ? ` ${count(a.unanswered, 'question is', 'questions are')} for you.` : ''}`, a.next, `/applications/${a.n}${a.asked?.back ? '#follow-up' : a.weak ? '#cv' : ''}`, a.company, a.write_first ? `${a.title}, after a note to ${a.write_first.name}` : a.title, a.closing, closesOn(a)));
+  for (const a of send) (lastCall(a) ? closes : steps).push(step('ready', a.closing ? `The job at ${a.company} ${a.closing.replace('C', 'c')}.` : a.weak ? `Your application to ${a.company} needs a little more from you.` : `Your application to ${a.company} is ready.`, a.asked?.back ? `${a.asked.name ?? 'The one you wrote to'} answered. Send your reply before you apply for ${a.title}.` : a.weak ? `As it is, I think they would say no. See what is missing, or send it.` : `The job is ${a.title}. ${a.write_first ? `${a.write_first.known ? `You know ${a.write_first.name} there, so ask them first.` : `Write to ${a.write_first.name} there first${a.write_first.written ? ', with the note I wrote' : ''}.`} Then check what I wrote, and apply.` : 'Check what I wrote, then apply.'}${a.unanswered ? ` ${count(a.unanswered, 'question is', 'questions are')} for you.` : ''}`, a.next, `/applications/${a.n}${a.asked?.back ? '#follow-up' : a.weak ? '#cv' : ''}`, a.company, a.write_first ? `${a.title}, after a note to ${a.write_first.name}` : a.title, a.closing, closesOn(a)));
   const closest = closestOf(applications);
   // It is here because it came closest only when they did not ask for it, and only while no open job scores higher.
   const wanted = closest && work.some((item) => item.kind === 'prepare' && !item.input?.auto && item.subject === closest.job_id);
   const higher = closest && jobs.some((job) => /^(best|stretch|weak|later)$/.test(job.view) && !job.quality?.aside && job.score > closest.score);
-  const [says, why] = wanted ? [`Your application to ${closest.company} is ready.`, 'You asked for it. It is no clear yes, so read what I found before you send it.']
-    : higher ? [`${closest?.company} comes close.`, 'It is no clear yes, and another job scores higher by now. I wrote your application, and you decide.']
-      : [`${closest?.company} comes closest so far.`, 'It is no clear yes, but no job I studied fits you better yet, so I wrote your application. You decide.'];
+  const [says, why] = wanted ? [`Your application to ${closest.company} is ready.`, 'It is no clear yes. Read what I found before you send it.']
+    : higher ? [`${closest?.company} comes close.`, 'It is no clear yes, and another job scores higher by now. Your application is written.']
+      : [`${closest?.company} comes closest so far.`, 'It is no clear yes, but nothing fits you better yet. Your application is written.'];
   if (closest) steps.push(step('ready', says, `The job is ${closest.title}. ${why}`, 'Read it and decide', `/applications/${closest.n}`, closest.company, closest.title, closest.closing, closesOn(closest)));
   // After its last day a job is gone, so one that closes today or tomorrow comes right after the interviews that cannot wait either.
   steps.splice(cannotWait, 0, ...closes.sort((a, b) => a.closing.localeCompare(b.closing)));
   for (const a of hopes) steps.push(step('asked', `You wrote to ${a.asked.name ?? `someone at ${a.company}`} ${a.asked.when}.`, `Give them until ${a.asked.until}, then apply for ${a.title}. Some companies only count a referral that comes first.`, 'See the application', `/applications/${a.n}`, a.company, a.next, a.closing));
   const all = `To ${and.format(news.map((a) => a.company))}`;
-  if (many) steps.push(step('follow-ups', `${count(news.length, 'follow-up')} ${news.every((a) => a.drafted) ? 'are ready to send' : 'can go out'}.`, `${all}. None of them is urgent.`, 'Go through them', '/applications/messages', count(news.length, 'follow-up'), all));
+  if (many) steps.push(step('follow-ups', `${count(news.length, 'follow-up')} ${news.every((a) => a.drafted) ? 'are ready to send' : 'can go out'}.`, `${all}.`, 'Go through them', '/applications/messages', count(news.length, 'follow-up'), all));
   // Nothing about one CV stands above an offer, also when that one only waits for the company.
   const waits = offers.filter((a) => !hurries(a) && !talks(a) && answered(a)).map(offer);
-  const again = at('looked').filter((entry) => entry.untrue === 'stopped').map((a) => step('looked', `${a.company} needs a new CV.`, `You told me a line on the one for ${a.title} is not true, and the new one is not written yet.`, a.next, `/applications/${a.n}`, a.company, a.title, a.closing));
+  const again = at('looked').filter((entry) => entry.untrue === 'stopped').map((a) => step('looked', `${a.company} needs a new CV.`, `You told me a line on the one for ${a.title} is not true.`, a.next, `/applications/${a.n}`, a.company, a.title, a.closing));
   if (!waits.length) steps.push(...again);
   const good = at('looked').filter((entry) => entry.score >= WORTH_APPLYING && !entry.doubt && !entry.untrue).sort((a, b) => Number(Boolean(a.check)) - Number(Boolean(b.check)));
   const free = good.filter((entry) => !mine.has(entry.job_id));
@@ -245,20 +245,20 @@ export function today({ applications, jobs, looks = null, daily = true, now = Da
   // A new job that fits better comes before one with a real chance of a no.
   for (const a of free.filter((entry) => entry.maybe && !entry.written)) steps.push(step('looked', `${a.company} is worth a try.`, a.maybe, 'Read what I found', `/applications/${a.n}`, a.company, a.title, a.closing, closesOn(a)));
   if (!steps.length && !applications.length && first?.status === 'failed') steps.push(step('first', 'Your first application is not ready yet.', first.error, 'Try again', '/start#again'));
-  if (!steps.length && !applications.length && !jobs.length) steps.push(step('find', "Time to find you some jobs.", "I go through companies' careers pages and job boards, and read the ones that fit you best.", 'Get started', '/start'));
+  if (!steps.length && !applications.length && !jobs.length) steps.push(step('find', "Time to find you some jobs.", "I check careers pages and job boards, and read what fits you.", 'Get started', '/start'));
   const out = underway(applications, day);
   // Months after the last look the list says nothing about what fits them now, and nobody looks unless they ask.
   const newest = jobs.map(({ foundAt }) => foundAt).filter(Boolean).sort().at(-1);
-  if (!steps.length && !best.length && !written.length && !out.turn && !looks && !work.some((item) => /^(find|read)$/.test(item.kind) && underWay(item)) && Date.parse(newest) < now - OLD_AFTER_DAYS * 86_400_000) steps.push(step('find', 'Time to look for new jobs.', `The newest one on your list is from ${longDate(localToday(new Date(newest)))}. Many of them may have closed by now.`, 'Look for new jobs', '/jobs'));
+  if (!steps.length && !best.length && !written.length && !out.turn && !looks && !work.some((item) => /^(find|read)$/.test(item.kind) && underWay(item)) && Date.parse(newest) < now - OLD_AFTER_DAYS * 86_400_000) steps.push(step('find', 'Time to look for new jobs.', `The newest one on your list is from ${longDate(localToday(new Date(newest)))}.`, 'Look for new jobs', '/jobs'));
   // Nothing good, nothing written and nothing sent: a day off would be a dead end. The closest jobs are under this on the page.
   const looking = work.some((item) => /^(find|read)$/.test(item.kind) && underWay(item)) ? LOOKING : looks ? `I look again at ${nextLook(looks, now)}. ` : '';
   const kept = onePerCompany(jobs.filter((job) => job.view === 'later' && job.score >= WORTH_APPLYING)).length;
-  if (!steps.length && !best.length && !written.length && !out.turn) steps.push(kept ? step('quiet', 'No other job fits you well yet.', `${count(kept, 'good job waits', 'good jobs wait')} under Kept for later. ${looking}`.trim(), 'See what you kept', '/jobs?view=later') : step('quiet', 'Nothing fits you well yet.', `${looking}${looking === LOOKING && now - Date.parse(first?.addedAt) < CLOSE_DAYS * 86_400_000 ? 'When a job fits, or comes close, I write your application for it. ' : ''}Add a place or a kind of work, and I have more jobs to look at.`, 'See what I look for', WANT));
+  if (!steps.length && !best.length && !written.length && !out.turn) steps.push(kept ? step('quiet', 'No other job fits you well yet.', `${count(kept, 'good job waits', 'good jobs wait')} under Kept for later. ${looking}`.trim(), 'See what you kept', '/jobs?view=later') : step('quiet', 'Nothing fits you well yet.', `${looking}${looking === LOOKING && now - Date.parse(first?.addedAt) < CLOSE_DAYS * 86_400_000 ? 'When a job fits, or comes close, I write your application for it. ' : ''}Add a place or a kind of work.`, 'See what I look for', WANT));
   // Friends come last, and not at all while a company is talking to them, unless they are new here or the note is written.
   const talking = applications.some((a) => (/^(interview|offer)$/.test(a.stage) || a.test || a.wrote || a.owes) && !wentQuiet(a, day));
   if (friend && (friend.early || friend.is === 'ready' || !talking)) steps.push(aboutFriend(friend, steps.length ? '' : out.turn));
-  if (!steps.length) steps.push(looks ? step('quiet', 'Nothing needs you today.', `${out.all}I look for new jobs again at ${nextLook(looks, now)}, and I will tell you if something needs you.`, null, '/jobs')
-    : daily ? step('quiet', 'Nothing needs you today.', `${out.all}I only look for new jobs when you ask. I can do it every morning instead.`, 'Let me look every morning', '/settings#morning')
+  if (!steps.length) steps.push(looks ? step('quiet', 'Nothing needs you today.', `${out.all}I look for new jobs again at ${nextLook(looks, now)}.`, null, '/jobs')
+    : daily ? step('quiet', 'Nothing needs you today.', `${out.all}I only look for new jobs when you ask.`, 'Let me look every morning', '/settings#morning')
     : step('quiet', 'Nothing needs you today.', `${out.all}I look for new jobs when you ask.`, 'See your jobs', '/jobs'));
   // What is written can go out while I can write nothing. Somebody who waits for them still comes first.
   const waitsForMe = ({ kind, unwritten }) => Boolean(unwritten) && !STILL_COUNTS.test(kind);
@@ -301,18 +301,18 @@ function signedToday(steps, { n, company, keeps, now, stage, start_on: start, re
   const probation = ends && day <= ends && daysFrom(day, ends) <= PROBATION_NEAR;
   const near = stage === 'notice' && last ? { 0: 'today', 1: 'tomorrow' }[daysFrom(day, last)] : null;
   const missing = papers.some((paper) => paper.when === 'old' && !done.includes(paper.id)) ? ` If a paper from ${now.company} is still missing, the list is there too.` : '';
-  const mine = keeps ? about(`${chosen({ company, keeps })}.`, 'I have stopped looking for jobs. Everything I have is kept.', null)
+  const mine = keeps ? about(`${chosen({ company, keeps })}.`, 'I have stopped looking for jobs.', null)
     : stage === 'resign' && late ? about(first.title, `${first.why} Your letters to both are written.`, 'Read the letters')
     : stage === 'resign' && check && !visa ? about(...Object.values(aboutCheck({ company, check_asked, wait }, dayWords)), ...(check_asked ? [] : ['Read the note', '#check']))
     : stage === 'resign' ? about(visa ? `Resign from ${now.company} once your visa is settled.` : !by ? `Resign from ${now.company} once both of you have signed.` : by > day ? `Resign from ${now.company} by ${dayWords(by)}.` : `Resign from ${now.company} today.`, `${wait} Your letter is written.`, 'Read the letter')
-    : stage === 'notice' && last ? about(`Your last day at ${now.company} is ${near ?? dayWords(last)}.`, ...(near === 'today' ? ['Take your papers with you. Here is the list.', 'See the list', '#papers-old']
+    : stage === 'notice' && last ? about(`Your last day at ${now.company} is ${near ?? dayWords(last)}.`, ...(near === 'today' ? ['Take your papers with you.', 'See the list', '#papers-old']
       : late && start <= day ? [`That is after your first day at ${company}, ${dayWords(start)}. If one of the two has changed, tell me.`, 'Change the day']
-        : late ? [`That is after ${company} wants you, ${dayWords(start)}, so agree on one of the two dates now.`, 'Read the letters'] : ['I keep a list of the papers to get before you go.', 'See the list', '#papers-old']))
+        : late ? [`That is after ${company} wants you, ${dayWords(start)}, so agree on one of the two dates now.`, 'Read the letters'] : ['There are papers to get before you go.', 'See the list', '#papers-old']))
       : !start ? about(`You signed with ${company}.`, `Next come your first day and a plan for the first 90 days.${missing}`)
         : start > day ? about(`You start at ${company} on ${dayWords(start)}.`, `${plan ? 'Your plan for the first 90 days is ready to read.' : 'I can write you a plan for the first 90 days before then.'}${missing}`, plan ? 'See the plan' : 'See what comes next')
           : probation ? about(`Your probation at ${company} ends around ${dayWords(ends).replace(/^\S+ /, '')}.`, 'Ask your manager now how they see your first months.')
             : settlingIn ? about(start === day ? `Your first day at ${company} is today.` : `You are at ${company} now.`, plan ? 'Your plan for the first 90 days and the papers from the change are on one page.' : 'The papers from the change are on one page, and I can write you a plan for the first 90 days there.')
-              : about(`You are at ${company} now.`, 'Every three months I ask what you finished, so it is there when you want a raise or a change.', null);
+              : about(`You are at ${company} now.`, 'Every three months I ask what you finished.', null);
   const due = papers.find((paper) => paper.by && (stage === 'notice' || paper.id.startsWith('promise-')) && !done.includes(paper.id) && Math.abs(daysFrom(day, paper.by)) <= LAW_NEAR);
   const law = due ? [due.id.startsWith('promise-') ? about(`${due.what}.`, `You promised ${company} this${due.by < day ? `, and the day was ${dayWords(due.by)}` : due.by === day ? ' for today' : ` by ${dayWords(due.by)}`}.`, 'See the list', '#papers-new', due.by > day ? due.by : day) : about(`${due.what} ${due.by > day ? `by ${dayWords(due.by)}` : due.by === day ? 'today' : 'now'}.`, `${due.by < day ? `The day for it was ${dayWords(due.by)}. ` : ''}${due.why}`, 'See how', `#papers-${due.when}`, due.by > day ? due.by : day)] : [];
   // What others wait for goes first then, but not on the first day itself, and the way to their plan and papers stays under it. An offer whose day has passed is last.
@@ -322,7 +322,7 @@ function signedToday(steps, { n, company, keeps, now, stage, start_on: start, re
 
 /** Today while they take a break: what others wait for, or else one calm line. */
 function onABreak(steps, { until }) {
-  const calm = step('quiet', `You are taking a break until ${dayWords(until)}.`, 'I look for no jobs and ask you nothing until then. An interview, an offer or a test still shows up here.', 'Change it', '/settings#morning');
+  const calm = step('quiet', `You are taking a break until ${dayWords(until)}.`, 'I look for no jobs until then. An interview, an offer or a test still shows up here.', 'Change it', '/settings#morning');
   const [next = calm, ...waiting] = steps.filter((entry) => (STILL_COUNTS.test(entry.kind) || entry.kind === 'promise') && !entry.passed);
   return { next, waiting, list: [], list_is: 'best', ready: 0 };
 }
@@ -495,9 +495,9 @@ export function whileAway({ since, day = localToday(), back = day, until = null,
   return {
     title: `${until ? `You took a break of ${plural(daysFrom(since, until), 'day')}` : `You were away for ${plural(daysFrom(since, back), 'day')}`}.${missed ? '' : ' Nothing is lost.'}`,
     lines: [
-      passed.length && `${passed.length === 1 ? 'One date' : 'These dates'} passed: ${and.format(passed)}. What you can still do is below, and the rest is on Applications.`,
+      passed.length && `${passed.length === 1 ? 'One date' : 'These dates'} passed: ${and.format(passed)}.`,
       owed.length && `${and.format(owed)} still ${owed.length === 1 ? 'waits' : 'wait'} for your reply.`,
-      gone.length && `${and.format(gone)} closed before you sent ${gone.length === 1 ? 'yours' : 'them'}. What I wrote is kept.`,
+      gone.length && `${and.format(gone)} closed before you sent ${gone.length === 1 ? 'yours' : 'them'}.`,
       `${good ? `I found ${plural(good, 'new job')} worth your time` : after(looked) ? 'I found nothing new worth your time' : `I have not looked for new jobs since ${until ? 'it began' : 'you were last here'}`}${ready ? `, ${good ? 'and' : 'but'} got ${ready === good ? (ready === 1 ? 'it' : 'them all') : ready} ready to send` : ''}.`,
       drafts && `${count(drafts, 'message is', 'messages are')} written and waiting for you. None went out.`,
       resting.length && `I stopped asking ${resting.length === 1 ? 'one question' : `${plural(resting.length, 'question')}`}, and continued without the answer.`,
@@ -517,7 +517,7 @@ function putAsideSince(root, day, applications) {
   const names = [...new Set(those.map((a) => a.company))];
   return {
     numbers: those.map((a) => a.n), title: `I moved ${names.length > 3 ? `${those.length} applications` : and.format(names)} to “No answer”.`,
-    why: `A month went by without a word. Many companies never answer, so it says little about you. If ${names.length === 1 ? 'they write' : 'one of them writes'}, paste it here and it comes back.`,
+    why: `A month went by without a word. If ${names.length === 1 ? 'they write' : 'one of them writes'}, paste it here and it comes back.`,
   };
 }
 
@@ -533,7 +533,7 @@ export function stuck({ work, last, looks, on = null, written = false, listed = 
   }
   if (first) return {
     title: first.why,
-    why: `${/used up/.test(first.why) ? 'You pay nothing more. ' : ''}${first.wait ? `${waits(first.wait)} for it, and I continue` : 'I continue'} by myself ${whenBack(first.why)}. ${others.map(({ why, wait }) => `${why} ${wait ? `${waits(wait)} for that. ` : ''}`).join('')}${written ? 'Everything I have written so far is here to read and send.' : ''}`.trim(),
+    why: `${/used up/.test(first.why) ? 'You pay nothing more. ' : ''}${first.wait ? `${waits(first.wait)} for it, and I continue` : 'I continue'} by myself ${whenBack(first.why)}. ${others.map(({ why, wait }) => `${why} ${wait ? `${waits(wait)} for that. ` : ''}`).join('')}${written ? 'What I have written is here to read and send.' : ''}`.trim(),
   };
   const since = last && work.some((item) => /^(morning|find)$/.test(item.kind) && item.status === 'done' && item.endedAt > last.at); // I went on by myself
   const problem = last && !since && now - Date.parse(last.at) < 86_400_000 && last.problems.find((line) => line.startsWith('Finding and reading jobs: '));
@@ -558,7 +558,7 @@ function onlyOneTalk(applications, jobs, { next, waiting, list }, day) {
   const job = ready ? null : list.find((row) => good(row.job))?.job ?? jobs.find(good);
   if (!ready && !job) return null;
   const said = next.company === (ready ?? job.company) || (job && next.href === `/jobs?job=${job.id}`);
-  return { job, says: `Only ${talking[0].company} is talking to you now. Have two or three talks at the same time, so that you can compare.${said ? '' : ` The next to ${ready ? 'send' : 'apply to'} is ${ready ?? job.company}.`}` };
+  return { job, says: `Only ${talking[0].company} is talking to you now.${said ? '' : ` The next to ${ready ? 'send' : 'apply to'} is ${ready ?? job.company}.`}` };
 }
 
 /**
@@ -586,7 +586,7 @@ export function todayNow({ applications, jobs, schedule = null }, root = getCall
   // Behind on the applications that keep their permit, with good jobs on this page, is no day that needs nothing.
   if (screen.next.kind === 'quiet' && !pause && pace?.behind && screen.list.length) Object.assign(screen.next, { kind: 'job', title: 'Choose one job to apply to today.', why: 'Your permit has a last day, so the good ones should go out soon.', button: 'See your jobs' });
   // When nothing fits them, that and the way out of it stay on top. The question has its own place under it.
-  else if (screen.next.kind === 'quiet' && questions.length && screen.next.href !== WANT) Object.assign(screen.next, { title: `${count(questions.length, 'question')} for you. Nothing else needs you today.`, why: 'I continue without the answer if you would rather not say.', button: null });
+  else if (screen.next.kind === 'quiet' && questions.length && screen.next.href !== WANT) Object.assign(screen.next, { title: `${count(questions.length, 'question')} for you. Nothing else needs you today.`, why: '', button: null });
   const one = signed || pause || since || pace || ONLY_LOOKS.test(readProfile(root).narrative?.exit_story ?? '') ? null : onlyOneTalk(applications, jobs, screen, day);
   // The job it names stands under it, also after a week in which they looked past it.
   if (one?.job && !screen.list.some(({ job }) => job.id === one.job.id)) Object.assign(screen, { list: [{ job: one.job, href: `/jobs?job=${one.job.id}`, todo: null }], list_is: 'best' });

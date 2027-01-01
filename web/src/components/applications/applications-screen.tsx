@@ -188,8 +188,8 @@ export function ApplicationsScreen({ applications, weighed, office, preparing, c
         {office && office.count > 0 && (
           <details className="mt-6 text-sm">
             <summary className="font-medium">A list of what you sent, for an unemployment office</summary>
-            <p className="my-3">Many offices ask where you applied. This is what you told me you sent. Your office may want more, so check its own form. If you have not asked for benefit yet, ask early, even when you are not sure you can get it.</p>
-            {office.undated > 0 && <p className="my-3">{office.undated === 1 ? "One more is" : `${office.undated} more are`} not in the list, because I do not know the day you sent {office.undated === 1 ? "it" : "them"}.</p>}
+            <p className="my-3">This is what you told me you sent. Your office may want more, so check its form. If you have not asked for benefit yet, ask early.</p>
+            {office.undated > 0 && <p className="my-3">{office.undated === 1 ? "One more is" : `${office.undated} more are`} not in the list: I do not know the day.</p>}
             <Copy text={office.text} label="Copy the list" />
           </details>
         )}

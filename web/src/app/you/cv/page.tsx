@@ -15,8 +15,8 @@ export default async function YourCvPage() {
   const file = await openCv(null);
   if (file) return <CvScreen file={file} job={null} />;
   return (
-    <Page back={{ href: "/you", label: "You" }} title="Your CV">
-      <Empty title="You have not approved a CV yet." action={<Link href="/you" className={buttonVariants()}>Open You</Link>}>Every CV I write for a job starts from one you approve. It opens here once you have.</Empty>
+    <Page narrow back={{ href: "/you", label: "You" }} title="Your CV">
+      <Empty title="You have not approved a CV yet." action={<Link href="/you" className={buttonVariants()}>Open You</Link>}>Every CV I write starts from one you approve.</Empty>
     </Page>
   );
 }

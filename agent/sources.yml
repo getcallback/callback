@@ -40,8 +40,9 @@ sources:
     read: { provider: stapply }
 
   # Hiring systems of the same index that have jobs in only a few countries, so nobody else downloads them. Left out,
-  # because their terms, read on 2026-12-30, forbid robots or could not be read: taleo, adp, isolved_hire,
-  # applicantpro, onlyfy, dvinci, concludis, varbi.
+  # because their terms, looked for on 2026-12-30, forbid robots or could not be read: taleo, adp, isolved_hire,
+  # applicantpro, onlyfy, dvinci, concludis, varbi. An employer on Taleo, ADP, ApplicantPro or Varbi is read only when
+  # the person adds it: on 2027-01-01 no text found there forbids that, and robots.txt is asked each time.
   - name: 'Open job index: United States'
     for: Openings from one more hiring system of the same index, Paylocity, which mostly smaller employers there use.
     country: United States

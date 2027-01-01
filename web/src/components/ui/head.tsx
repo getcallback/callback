@@ -10,7 +10,7 @@ export function Head({ back, tile, title, titleRef, level: Title = "h1", under, 
 }) {
   const scored = score !== undefined;
   return (
-    <header className={cn("page-edge", Title === "h1" ? "page-top" : "@two/page:pt-10")}><div className={Title === "h1" ? "max-w-page" : "max-w-reading"}>
+    <header className={cn("page-edge", Title === "h1" ? "page-top" : "@two/page:pt-10")}><div className={Title === "h1" ? "mx-auto max-w-reading" : "max-w-reading"}>
       {back && <Back {...back} />}
       <div className="flex items-start gap-4">
         {tile && <Tile name={tile} className="size-11 rounded-xl text-lg @reading:size-14 @reading:rounded-2xl @reading:text-2xl" />}

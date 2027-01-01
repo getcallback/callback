@@ -3,7 +3,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 export default function Loading() {
   return (
-    <IfSlow><div className="page-edge page-top pb-24" aria-label="Loading what I know about you"><div className="max-w-page">
+    <IfSlow><div className="page-edge page-top pb-24" aria-label="Loading what I know about you"><div className="mx-auto max-w-page">
       <Skeleton className="h-8 w-1/12" />
       <Skeleton className="mt-1 h-6 max-w-sentence" />
       <div className="mt-10 grid gap-x-12 gap-y-10 @two/page:grid-cols-ends">

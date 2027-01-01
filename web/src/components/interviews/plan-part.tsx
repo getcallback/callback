@@ -83,7 +83,7 @@ export function PlanPart({ heading, initial, past, others, enough, fold, onStart
 function Days({ plan, past, others, enough, onStart }: { plan: Plan; past: PastRow[]; others: OtherDate[]; enough: boolean; onStart: (round: RoundId) => Promise<void> }) {
   const now = today();
   return (
-    <ol role="list" className="mt-1 divide-y divide-line">
+    <ol role="list" className="lines">
       {plan.days.filter((day) => (enough ? day.date > now : day.date >= now)).map((day, at) => (
         <li key={day.date}>
           <FoldRow open={!at && !enough} title={<><span className="font-semibold">{dayWords(day.date)}.</span> {day.focus}</>}>
@@ -92,7 +92,7 @@ function Days({ plan, past, others, enough, onStart }: { plan: Plan; past: PastR
               {day.tasks.map((task) => (
                 <li key={task.do} className="flex items-baseline gap-3">
                   <span className="w-14 shrink-0 text-quiet">{task.minutes} min</span>
-                  <span className="letters flex-1">{task.do}</span>
+                  <span className="letters">{task.do}</span>
                   {task.round && day.date === now && <TaskState task={task} past={past.filter((entry) => entry.kind === "practice" && entry.round === task.round)} onStart={() => onStart(task.round!)} />}
                 </li>
               ))}
@@ -107,8 +107,8 @@ function Days({ plan, past, others, enough, onStart }: { plan: Plan; past: PastR
 /** `past`: their practices of the round this task is for. */
 function TaskState({ task, past, onStart }: { task: Plan["days"][number]["tasks"][number]; past: PastRow[]; onStart: () => void }) {
   const stopped = past.find((entry) => !entry.ended);
-  const press = "link-alone -my-2 shrink-0";
-  if (past.some((entry) => entry.ended === today())) return <span className="shrink-0 text-quiet">Done</span>;
+  const press = "link-alone -my-2 ml-auto shrink-0";
+  if (past.some((entry) => entry.ended === today())) return <span className="ml-auto shrink-0 text-quiet">Done</span>;
   return stopped ? <Link href={`/interviews/${stopped.id}`} aria-label={`Continue: ${task.do}`} className={press}>Continue</Link>
     : <Press type="button" onClick={onStart} aria-label={`Practise: ${task.do}`} className={press}>Practise</Press>;
 }

@@ -143,9 +143,9 @@ export const thanksOf = ({ message, sent }) => ({ due: message && "purpose" in m
 /** What to do with the hours that are left before an interview, or null while it is further away. Today says the same. @param {string | null} day @param {boolean} practised they have finished a practice for it today */
 export function restWords(day, practised, today = new Date()) {
   const { away } = day ? placed(day, today) : { away: null };
-  if (away === 0) return `The interview is today. ${practised ? "Do the one short exercise from your practice, and read" : "Read"} the likely questions once more, then rest.`;
+  if (away === 0) return `The interview is today. ${practised ? "Do the one short exercise from your practice, and read" : "Read"} the likely questions once more.`;
   if (away !== 1) return null;
-  return practised ? "The interview is tomorrow, and you have practised today. Do the one short exercise from it, then rest." : "The interview is tomorrow. Do this once today, then stop. Sleep helps you pay attention.";
+  return practised ? "The interview is tomorrow. Do only the one short exercise from your practice today." : "The interview is tomorrow. Do this once today.";
 }
 
 /** What to open and what to close before they share their screen and work with their own AI tools, or null for any other round and while it is further away. Today says the same. @param {string | null | undefined} round @param {string | null} day */

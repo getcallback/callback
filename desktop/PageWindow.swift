@@ -4,6 +4,9 @@ import WebKit
 /// What can be done on the page now. web/AGENTS.md says how a page names it.
 struct Command { let id, title, key: String; let main: Bool }
 
+/// As wide as a line of text in it can be read.
+private let settingsWide = 640.0
+
 final class PageWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate, NSToolbarItemValidation, NSMenuItemValidation, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandlerWithReply, WKScriptMessageHandler {
   let web: Web
   private let page: PageView
@@ -66,7 +69,8 @@ final class PageWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
   private func dress(_ window: NSWindow) {
     window.delegate = self
     window.isReleasedWhenClosed = false
-    window.backgroundColor = ground
+    window.backgroundColor = isSettings ? ground : canvas
+    page.isSheet = !isSettings
     let content = NSViewController()
     content.view = page
     if isSettings {
@@ -74,9 +78,9 @@ final class PageWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
       window.contentViewController = content
       window.tabbingMode = .disallowed
       window.isRestorable = false
-      window.contentMinSize = NSSize(width: 720, height: 240)
-      window.contentMaxSize = NSSize(width: 720, height: 1200)
-      window.setContentSize(NSSize(width: 720, height: 640))
+      window.contentMinSize = NSSize(width: settingsWide, height: 240)
+      window.contentMaxSize = NSSize(width: settingsWide, height: 4000)
+      window.setContentSize(NSSize(width: settingsWide, height: 480))
       window.toolbarStyle = .preference
       let bar = NSToolbar(identifier: "settings")
       bar.delegate = self
@@ -87,7 +91,7 @@ final class PageWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
       return
     }
     let side = NSSplitViewItem(sidebarWithViewController: sidebar)
-    side.minimumThickness = 180
+    side.minimumThickness = 200
     side.maximumThickness = 300
     let rest = NSSplitViewItem(viewController: content)
     rest.minimumThickness = 400
@@ -97,10 +101,11 @@ final class PageWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
     let split = NSSplitViewController()
     split.addSplitViewItem(side)
     split.addSplitViewItem(rest)
-    sidebar.view.frame.size.width = 220 // until they choose another width
+    sidebar.view.frame.size.width = 232 // until they choose another width
     window.contentViewController = split
     window.title = "Callback"
     window.toolbarStyle = .unified
+    window.titlebarAppearsTransparent = true // one ground around the sidebar and the page
     let bar = NSToolbar(identifier: "page")
     bar.delegate = self
     bar.displayMode = .iconOnly
@@ -209,7 +214,7 @@ final class PageWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
     case "show": showPaper(nil)
     case "drag": if let paper = body["paper"] as? String { drag(paper) }
     case "part": if let id = body["part"] as? String { turned(to: id, high: body["height"] as? Double) }
-    case "untaken": note("I cannot take a file here.", "Go to the place that asks for it, and give it to me there.")
+    case "untaken": note("I cannot take a file here.", "Drop it where a page asks for it.")
     case "open": if let path = body["path"] as? String { app.bring(path) }
     case "menu": web.under = body["link"] as? String
     case "ask": return ask(body["title"] as? String ?? "", body["text"] as? String ?? "", yes: body["yes"] as? String ?? "OK", danger: body["danger"] as? Bool ?? false) { replyHandler($0, nil) }
@@ -280,10 +285,13 @@ final class PageWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
     window.toolbar?.selectedItemIdentifier = .init(id)
     window.title = part.title
     guard let high else { return }
-    let room = (window.screen?.visibleFrame.height ?? 900) - 120
-    var frame = window.frameRect(forContentRect: NSRect(x: 0, y: 0, width: 720, height: min(max(high * web.pageZoom, 240), room)))
-    frame.origin = NSPoint(x: window.frame.minX, y: window.frame.maxY - frame.height)
-    window.setFrame(frame, display: true, animate: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    let screen = window.screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+    var frame = window.frameRect(forContentRect: NSRect(x: 0, y: 0, width: settingsWide, height: max(high * web.pageZoom, 240)))
+    frame.size.height = min(frame.height, screen.height - 24)
+    // The title stays where it is. Only when the foot would leave the screen does the window move up.
+    frame.origin = NSPoint(x: window.frame.minX, y: max(window.frame.maxY - frame.height, screen.minY + 12))
+    if abs(frame.height - window.frame.height) < 1 { return }
+    window.setFrame(frame, display: true, animate: window.isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
   }
   @objc private func way(_ group: NSToolbarItemGroup) { if group.selectedIndex == 0 { web.goBack() } else { web.goForward() } }
   @objc private func call(_ item: NSToolbarItem) { go(calling.href) }

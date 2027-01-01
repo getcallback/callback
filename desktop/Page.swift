@@ -7,8 +7,10 @@ private func shade(_ light: Int, _ dark: Int) -> NSColor {
     return NSColor(srgbRed: Double(hex >> 16) / 255, green: Double(hex >> 8 & 255) / 255, blue: Double(hex & 255) / 255, alpha: 1)
   }
 }
-/// `--page` and `--accent` of web/src/app/globals.css.
-let ground = shade(0xffffff, 0x1f1f1f)
+/// `--page`, `--canvas`, `--line` and `--accent` of web/src/app/globals.css. The line is drawn over the two.
+let ground = shade(0xffffff, 0x1a1918)
+let canvas = shade(0xf1efec, 0x242220)
+private let line = shade(0xdedbd6, 0x383532)
 let evergreen = shade(0x0f5f47, 0x8fd3b6)
 
 /// The colour of a chosen row on this Mac, or nil when they have several and an app may use its own.
@@ -22,8 +24,8 @@ func hex(_ color: NSColor) -> String { "#" + [color.redComponent, color.greenCom
 
 /// The words come half a second late, because most of the time Callback has answered by then.
 let waiting = """
-<!doctype html><meta charset=utf-8><style>:root{color-scheme:light dark}html{height:100%;background:light-dark(#fff,#1f1f1f);color:light-dark(#1c1c1e,#f2f2f2);font:600 17px -apple-system}
-body{height:100%;margin:0;display:grid;place-content:center;text-align:center;animation:late 0s .5s both}@keyframes late{from{visibility:hidden}}small{display:block;margin-top:8px;font-weight:400;font-size:13px;color:light-dark(#5e5e62,#a9a9ad)}</style>
+<!doctype html><meta charset=utf-8><style>:root{color-scheme:light dark}html{height:100%;background:light-dark(#fff,#1a1918);color:light-dark(#1e1c1a,#f3f0eb);font:500 22px ui-serif}
+body{height:100%;margin:0;display:grid;place-content:center;text-align:center;animation:late 0s .5s both}@keyframes late{from{visibility:hidden}}small{display:block;margin-top:8px;font:13px -apple-system;color:light-dark(#625e59,#aca7a0)}</style>
 <body>Starting Callback<small>The first start after an update takes about a minute.</small>
 """
 /// The line that repairs it. desktop/build.mjs puts it here.
@@ -88,6 +90,9 @@ final class PageView: NSView, NSTextFinderBarContainer {
   var findBarView: NSView? { didSet { oldValue?.removeFromSuperview(); place() } }
   var isFindBarVisible = false { didSet { place() } }
 
+  /// In a window with a sidebar the page is a sheet of its own on the ground of the window. Settings is all page.
+  var isSheet = false { didSet { web.wantsLayer = isSheet; web.layer?.cornerRadius = isSheet ? 16 : 0; web.layer?.cornerCurve = .circular; web.layer?.masksToBounds = isSheet; web.layer?.borderWidth = isSheet ? 1 : 0; needsLayout = true } }
+
   init(_ web: Web) { self.web = web; super.init(frame: web.frame); addSubview(web) }
   required init?(coder: NSCoder) { nil }
 
@@ -102,14 +107,10 @@ final class PageView: NSView, NSTextFinderBarContainer {
     super.layout()
     let (top, left, bar) = (safeAreaInsets.top, safeAreaInsets.left, isFindBarVisible ? findBarView?.frame.height ?? 0 : 0)
     findBarView?.frame = NSRect(x: left, y: bounds.height - top - bar, width: bounds.width - left, height: bar)
-    #if compiler(>=6.2)
-    if #available(macOS 26, *) {
-      // The page goes on under the glass, and lays itself out in what is free.
-      web.frame = bounds
-      web.obscuredContentInsets = NSEdgeInsets(top: top + bar, left: left, bottom: 0, right: 0)
-      return
-    }
-    #endif
-    web.frame = NSRect(x: left, y: 0, width: bounds.width - left, height: bounds.height - top - bar)
+    let edge: CGFloat = isSheet ? 8 : 0
+    let start = left + (left > 0 ? edge / 2 : edge) // the sidebar brings some room of its own
+    web.frame = NSRect(x: start, y: edge, width: bounds.width - start - edge, height: bounds.height - top - bar - edge)
   }
+  override func updateLayer() { effectiveAppearance.performAsCurrentDrawingAppearance { web.layer?.borderColor = line.cgColor } }
+  override var wantsUpdateLayer: Bool { true }
 }

@@ -13,8 +13,8 @@ export function Fit({ score, words, className }: { score: number | null; words?:
 }
 
 const TRUST = {
-  verified: { label: "Verified", means: "I opened its page, it looks like the employer’s own, and I found no warning signs", icon: BadgeCheck, tone: "text-good" },
-  check: { label: "Check first", means: "Something about it needs a look before you spend time on it", icon: HelpCircle, tone: "text-careful" },
+  verified: { label: "Verified", means: "It looks like the employer’s own page, with no warning signs", icon: BadgeCheck, tone: "text-good" },
+  check: { label: "Check first", means: "Something about it needs a look first", icon: HelpCircle, tone: "text-careful" },
   fake: { label: "Likely fake", means: "It shows signs real employers do not", icon: AlertTriangle, tone: "text-problem" },
   closed: { label: "Closed", means: "It was no longer open when I last looked", icon: CircleSlash, tone: "text-quiet" },
 } as const;

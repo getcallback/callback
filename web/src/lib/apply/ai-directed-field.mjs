@@ -73,7 +73,7 @@ const ABOUT_THIS_APPLICATION = [
 ];
 
 /** Why I leave such a question to them. I am an AI myself, so whatever I answered could be untrue over their name. */
-export const AI_IS_THEIRS = "This is about AI, so it is yours to answer. Keep in mind that I am an AI, and that I helped to write this application.";
+export const AI_IS_THEIRS = "This is about AI, so it is yours to answer. I am an AI, and I helped to write this application.";
 
 /**
  * Whether a question, the small text under it or one of its choices is about AI in this application: did you use it, do

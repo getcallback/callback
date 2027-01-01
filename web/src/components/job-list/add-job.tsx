@@ -9,7 +9,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Field, Textarea } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
 import { Press } from "@/components/ui/press";
-import { SwitchAccount } from "@/components/settings/claude";
+import { BackToClaude } from "@/components/settings/claude";
 import { send } from "@/components/you/post";
 import type { ReadySearches } from "@/lib/agent/types";
 import { cn } from "@/lib/cn";
@@ -173,10 +173,10 @@ export function AddJob({ newHere }: { newHere: boolean }) {
         </> : running ? (
           <p className="text-sm text-quiet">You can close this. It shows up in your list when I have read it.</p>
         ) : <>
-          {item?.status === "waiting" && <Note title={item.error!} action={<SwitchAccount />}>I will add this job {whenBack(item.error)}.</Note>}
+          {item?.status === "waiting" && <Note title={item.error!} action={<BackToClaude />}>I will add this job {whenBack(item.error)}.</Note>}
           {problem && <Note kind={second ? "plain" : "problem"} title={second ? "I need the text of this one." : "I could not add this one."}>{problem}</Note>}
           {needsText && <a href={at} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "secondary" })}>See the post <ArrowUpRight aria-hidden className="size-4" /></a>}
-          <Field label={needsText ? "The text of the post" : "Its link, the whole post, or a job alert"} hint={needsText ? "Everything from the title to the end." : "I check that it is real and how well it fits, and get a strong match ready. Of a job alert, paste the whole email or drop its file, and I look for each of its jobs."}>
+          <Field label={needsText ? "The text of the post" : "Its link, the whole post, or a job alert"} hint={needsText ? "Everything from the title to the end." : "For a job alert, paste the whole email or drop its file."}>
             <Textarea mic={false} key={String(needsText)} autoFocus required value={needsText ? words : pasted} onChange={(event) => setPasted(needsText ? `${at}\n${event.target.value}` : event.target.value)} onPaste={(event) => { rich.current = { text: event.clipboardData.getData("text/plain").replace(/\r\n/g, "\n").trim(), html: event.clipboardData.getData("text/html") }; }} onKeyDown={onEnter} rows={needsText ? 8 : 4} className={cn("max-h-64", over && "border-accent")} placeholder={needsText ? undefined : "https://"} />
           </Field>
           <div className="flex flex-wrap items-center gap-2 pt-2">
@@ -202,8 +202,8 @@ function Searches() {
   };
   if (!sites) return <p className="text-sm"><Press type="button" onClick={load} className="link finger:min-h-11">Look on LinkedIn and other sites yourself</Press>{failed && <span role="alert" className="ml-3 font-medium text-problem">That did not load. Try again.</span>}</p>;
   return (
-    <section aria-label="Searches to open yourself" className="space-y-3 border-t border-line pt-4 text-sm">
-      <p className="text-quiet">{sites.length ? "These sites do not let me read them. Open a search and paste a job you like, or give me the job alerts they email you." : "Tell me which jobs you want on the You page, and I will make searches for them here."}</p>
+    <section aria-label="Searches to open yourself" className="frame space-y-3 py-4 text-sm">
+      <p className="text-quiet">{sites.length ? "I may not read these sites. Open a search and paste a job you like, or give me their job alerts." : "Tell me which jobs you want on the You page, and I will make searches for them here."}</p>
       {sites.map(({ site, searches }) => (
         <div key={site} className="grid gap-x-4 gap-y-1 strip:grid-cols-dates">
           <span className="font-medium">{site}</span>

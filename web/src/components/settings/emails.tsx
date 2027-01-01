@@ -58,10 +58,10 @@ export function Emails({ mail, at, mornings }: { mail: MailFolder; at: string; m
   return (
     <div className="space-y-4">
       {folder ? <p>I look in <span className="break-words font-medium">{folder}</span> while Callback runs{mornings && ", and every morning"}.</p>
-        : <p>For Outlook, Apple Mail or any other program. I make a folder, you save job alerts and answers from companies in it, and I read them.</p>}
+        : <p>For Outlook, Apple Mail or any other program. Save job alerts and answers from companies in a folder, and I read them.</p>}
       <p className="text-sm text-quiet">I never change, move or delete a file. Only job alerts and emails about your applications go to Claude.</p>
-      {folder && lost && <Note kind="problem" title="I cannot open this folder now.">If it is on another disk, connect that disk. If you moved it, choose it again. If it is where it was, this computer does not let me look in it: allow that in its privacy settings.</Note>}
-      {folder && tomorrow > 0 && <p className="text-sm">{tomorrow === 1 ? "One more file waits" : `${tomorrow} more files wait`} for tomorrow. I read 25 in a day, so that a full folder does not use up your Claude plan.</p>}
+      {folder && lost && <Note kind="problem" title="I cannot open this folder now.">Connect its disk, or choose it again if you moved it. If it has not moved, let me read it in the privacy settings of this computer.</Note>}
+      {folder && tomorrow > 0 && <p className="text-sm">{tomorrow === 1 ? "One more file waits" : `${tomorrow} more files wait`} for tomorrow. I read 25 a day.</p>}
       {folder && left > 0 && !lost && <Note inText title={left === 1 ? "One file was there already." : `${left} files were there already.`} action={<Button size="sm" variant="secondary" disabled={busy} onClick={() => save({ earlier: true }, "I am reading them.")}>{left === 1 ? "Read it too" : "Read them too"}</Button>}>I read only what you save there from now on.</Note>}
       {!folder && !choosing && <div className="flex flex-wrap gap-2"><Button variant="secondary" disabled={busy} onClick={() => save({ make: true }, "The folder is there, and I look in it now.")}>Make the folder</Button><Button variant="ghost" disabled={busy} onClick={() => setChoosing(true)}>Use one I have</Button></div>}
       {choosing && (
@@ -76,7 +76,7 @@ export function Emails({ mail, at, mornings }: { mail: MailFolder; at: string; m
       {folder && asks.length > 0 && (
         <section aria-labelledby="waiting-emails">
           <h4 id="waiting-emails" className="text-sm font-medium">{asks.length === 1 ? "One waits for you to say what it is" : `${asks.length} wait for you to say what they are`}</h4>
-          <ul role="list" className="mt-1 divide-y divide-line">
+          <ul role="list" className="lines">
             {asks.map((one) => (
               <li key={one.id} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 py-3 text-sm">
                 <About {...one} />
@@ -89,7 +89,7 @@ export function Emails({ mail, at, mornings }: { mail: MailFolder; at: string; m
       {folder && read.length > 0 && (
         <section aria-labelledby="saved-emails">
           <h4 id="saved-emails" className="text-sm font-medium">What I read there last</h4>
-          <ul role="list" className="mt-1 divide-y divide-line">
+          <ul role="list" className="lines">
             {read.map((one) => (
               <li key={one.id} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 py-3 text-sm">
                 <About {...one} />
@@ -102,7 +102,7 @@ export function Emails({ mail, at, mornings }: { mail: MailFolder; at: string; m
       )}
       <details className="text-sm">
         <summary className="font-medium">How to save an email there, and what I read</summary>
-        <p className="pt-1 text-pretty text-quiet">I read each new .eml, .txt, .html and .pdf file there once, and nothing in the folders inside it. Only two things go to Claude to be read: a job alert, and an email from a company where you applied or from somebody who wrote to you about that application before. Everything else stays on this computer until you say what it is.</p>
+        <p className="pt-1 text-pretty text-quiet">I read new .eml, .txt, .html and .pdf files there, but no folders inside it. An email that is no job alert and not about an application stays on this computer until you say what it is.</p>
         <dl className="space-y-2 pt-3">{HOW.map(([name, how]) => <div key={name}><dt className="inline font-medium">{name}: </dt><dd className="inline text-quiet">{how}</dd></div>)}</dl>
       </details>
       {folder && !choosing && <div className="flex flex-wrap gap-2"><Button variant="secondary" disabled={busy} onClick={() => setChoosing(true)}>Choose another folder</Button><Button variant="ghost" disabled={busy} onClick={() => save({ folder: null }, "I look in no folder now.")}>Stop looking there</Button></div>}

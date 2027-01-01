@@ -49,7 +49,7 @@ function stopWords({ code, name }: { code: string; name?: string }, site: string
     case "no-browser": return { title: "I need Google Chrome for this", text: "Install Google Chrome, then try again. I open the form in it.", again: "Try again" };
     case "no-link": case "bad-link": return says ? { title: "Their post gives an address to write to", text: `It says: “${says}” Everything you need is below, ready to copy. When you have sent it, tell me here.` } : { title: "I have no link to their form", text: `Find the job on the company’s careers page. ${byHand}` };
     case "claude": return { title: name!, text: `The post does not open their form by itself, and I need Claude to find it. Open the form again ${whenBack(name)}. ${byHand}`, again: "Try again" };
-    case "profile": return { title: "I cannot read one of your files", text: `Nothing is lost. There is a mistake in ${name}. Open that file in a text editor, correct it, save it, then try again.`, again: "Try again" };
+    case "profile": return { title: "I cannot read one of your files", text: `There is a mistake in ${name}. Open it in a text editor, correct it, then try again.`, again: "Try again" };
     case "untrue": return { title: "Your CV is not ready any more", text: "You put something right after I opened this form, and your CV does not say it yet, so I closed the form with nothing in it." };
     case "closed": return { title: "The form’s window was closed", text: "Your answers are saved. Open the form again to go on.", again: "Open it again" };
     case "unreachable": case "rate-limited": case "server-error": return { title: `${site || "The site"} did not answer`, text: `Check your connection and try again. ${byHand}`, again: "Try again" };
@@ -106,9 +106,9 @@ function Main({ label, busy, onClick }: { label: string; busy: boolean; onClick:
   return <Button disabled={busy} aria-keyshortcuts={keys} onClick={() => void onClick()}>{label}</Button>;
 }
 /** What they can press stands at the same place in every step, and stays in view beside the form or over a long list. */
-const Foot = ({ children }: { children: React.ReactNode }) => <div className="foot flex flex-wrap items-center gap-x-4 gap-y-2">{children}</div>;
+const Foot = ({ children }: { children: React.ReactNode }) => <div className="foot mt-6 flex flex-wrap items-center gap-x-4 gap-y-2">{children}</div>;
 
-const Body = ({ children, className }: { children: React.ReactNode; className?: string }) => <div className={cn("page-edge pb-24 pt-10", className)}><div className="max-w-reading">{children}</div></div>;
+const Body = ({ children, className }: { children: React.ReactNode; className?: string }) => <div className={cn("page-edge pb-24 pt-10", className)}><div className="mx-auto max-w-reading [&>section+details]:mt-10">{children}</div></div>;
 
 const WAITS = "I will attach this one.";
 const ATTACHED = "Attached to the form.";
@@ -119,11 +119,11 @@ const Files = ({ file, more = "" }: { file: string; more?: string }) => <p class
 /** The letter, where the form takes it as a file. */
 function Letter({ n, question: { id, letter, doubts } }: { n: string; question: ApplyQuestion }) {
   return (
-    <Section id={`answer-${id}`} title="Your letter" className="scroll-mt-24">
+    <Section id={`answer-${id}`} title="Your letter" className="scroll-mt-24"><div className="frame py-4">
       <p className={letter === "refused" ? "text-sm font-medium text-problem" : "text-sm text-quiet"}>{letter === "refused" ? REFUSED : letter === "attached" ? ATTACHED : WAITS}</p>
       <Files file={`/api/applications/${n}/file`} more="letter" />
       <Doubts claims={doubts} />
-    </Section>
+    </div></Section>
   );
 }
 
@@ -138,11 +138,11 @@ function Cv({ n, state: { cv, phase, questions } }: { n: string; state: ApplySta
   }[cv.state];
   return (
     <>
-    <Section title="Your CV">
+    <Section title="Your CV"><div className="frame py-4">
       {cv.name && <p className="font-medium [overflow-wrap:anywhere]">{cv.name}</p>}
       {said && <p className={cv.state === "refused" || cv.state === "missing" ? "text-sm font-medium text-problem" : cv.state === "unasked" ? "text-sm font-medium text-careful" : "text-sm text-quiet"}>{said}</p>}
       {cv.state !== "missing" && <Files file={`/api/applications/${n}/file`} />}
-    </Section>
+    </div></Section>
     {phase !== "stopped" && questions.filter((q) => q.letter).map((q) => <Letter key={q.id} n={n} question={q} />)}
     </>
   );
@@ -154,10 +154,10 @@ function ByHand({ title, state, extra = [] }: { title: string; state: ApplyState
   if (!own.length && !notes.length && !extra.length) return null;
   return (
     <Section title={title}>
-      <ul role="list" className="divide-y divide-line">
+      <ul role="list" className="lines">
         {extra.map((q) => <Left key={q.id} question={q} />)}
         {own.map((q) => {
-          const todo = q.why === "unread" ? "Look at the form to see what goes there." : q.by_hand === "file" ? "A file only you have. Attach it in the form." : q.by_hand === "choose" ? `${q.note ? `${q.note} ` : ""}Choose it in the form, because nothing can be typed there.` : "Read it, then answer it yourself in the form.";
+          const todo = q.why === "unread" ? "Look at the form to see what goes there." : q.by_hand === "file" ? "A file only you have. Attach it in the form." : q.by_hand === "choose" ? `${q.note ? `${q.note} ` : ""}Choose it in the form.` : "Answer it in the form.";
           return <Row key={q.id} label={spoken(q.label)} note={`${q.why === "ai_rule" ? `${AI_IS_THEIRS} ` : ""}${todo}${q.required ? "" : " The form does not mark it as needed."}`} />;
         })}
         {notes.map((code) => <Row key={code} label={NOTES[code]} />)}
@@ -224,7 +224,7 @@ export function ApplyScreen({ application, says }: { application: Application; /
   if (!state || at >= 0) {
     return (
       <>
-        <Header application={application} heading={state?.shown ? "I am reading the next page" : "I am getting the form ready"} text={state?.shown ? "Leave the form’s window alone for a moment: its buttons do nothing until I am done. I never press Next or Submit." : "This can take a minute or two. I never press Submit: you do. Some sites save what I type or attach before that."} />
+        <Header application={application} heading={state?.shown ? "I am reading the next page" : "I am getting the form ready"} text={state?.shown ? "Leave the form’s window alone until I am done. I never press Next or Submit." : "I never press Submit. Some sites save what I type or attach before that."} />
         <Body key="wait">
           {alert}
           <Steps className="mt-0" stopped={false} steps={STEPS.slice(state?.shown ? 1 : 0).map(([step, words]) => { const nth = STEPS.findIndex(([one]) => one === step); return { words, done: nth < at ? true : nth === at ? false : null }; })} />
@@ -240,11 +240,11 @@ export function ApplyScreen({ application, says }: { application: Application; /
     const [done, last] = [going.filter(isIn).length, going.findLastIndex(isIn)];
     return (
       <>
-        <Header application={application} heading="I am filling in the form" text={state.shown ? "Leave the form’s window alone for a moment: its buttons do nothing until I am done. I never press Next or Submit." : "I stop before Submit. You press it."} />
+        <Header application={application} heading="I am filling in the form" text={state.shown ? "Leave the form’s window alone until I am done. I never press Next or Submit." : "I stop before Submit. You press it."} />
         <Body key="fill" className="pb-0">
           {alert}
           <Steps className="mt-0 text-sm" stopped={false} steps={going.map((q, nth) => ({ words: <GoesIn question={q} />, done: isIn(q) ? true : nth === last + 1 ? false : null }))} />
-          <div className="foot"><p className="flex min-h-10 items-center text-sm font-medium">{going.length > 0 && `${done} of ${going.length === 1 ? "1 answer is" : `${going.length} answers are`} in. `}You can leave this page.</p></div>
+          <div className="foot mt-6"><p className="flex min-h-10 items-center text-sm font-medium">{going.length > 0 && `${done} of ${going.length === 1 ? "1 answer is" : `${going.length} answers are`} in. `}You can leave this page.</p></div>
         </Body>
       </>
     );
@@ -271,7 +271,7 @@ export function ApplyScreen({ application, says }: { application: Application; /
         <Header application={application} heading={title} text={text}>{!copies && press}</Header>
         <Body key={phase} className={copies ? "pb-0" : undefined}>
           {alert}
-          {copies && <Section title="To copy" intro={`${COPYING} ${state.questions.length ? "What they asked comes first, in the order of the form." : "This is what most forms ask, in the usual order."}`}><CopyList groups={state.copy} /></Section>}
+          {copies && <Section title="To copy" intro={COPYING}><CopyList groups={state.copy} /></Section>}
           <Cv n={n} state={state} />
           {copies && <Foot>{press}</Foot>}
         </Body>
@@ -305,9 +305,9 @@ export function ApplyScreen({ application, says }: { application: Application; /
           {!state.closed && <p className="mb-6 hidden text-sm font-medium finger:@max-two/page:block">Go to your computer: the form is open there.</p>}
           {later && state.unanswered && <Note title="I could not answer every question this time." className="mb-6">{state.unanswered}</Note>}
           <ByHand title="Still for you in the form" state={state} extra={[...todo, ...differs]} />
-          {blank.length > 0 && <Fold title={`${count(blank.length, "question")} you can leave blank`}><ul role="list" className="divide-y divide-line">{blank.map((q) => <Left key={q.id} question={q} />)}</ul></Fold>}
+          {blank.length > 0 && <Fold title={`${count(blank.length, "question")} you can leave blank`}><ul role="list" className="lines">{blank.map((q) => <Left key={q.id} question={q} />)}</ul></Fold>}
           <Cv n={n} state={state} />
-          {inForm.length > 0 && <Fold title={later ? "What I filled in on this page" : "What I filled in"}><ul role="list" className="divide-y divide-line">{inForm.map((q) => <FilledRow key={q.id} question={q} />)}</ul></Fold>}
+          {inForm.length > 0 && <Fold title={later ? "What I filled in on this page" : "What I filled in"}><ul role="list" className="lines">{inForm.map((q) => <FilledRow key={q.id} question={q} />)}</ul></Fold>}
           {state.copy.length > 0 && !state.closed && (byHand
             ? <Section title="To copy" intro={COPYING}><CopyList groups={state.copy} /></Section>
             : <Fold title="Everything to copy" open={more}><p className="mb-4 text-sm text-quiet">{COPYING}</p><CopyList groups={state.copy} /></Fold>)}
@@ -337,16 +337,16 @@ export function ApplyScreen({ application, says }: { application: Application; /
   // What I wrote for this company is what they have not read yet. The rest is the same on every form.
   const mine = questions.filter((q) => !q.yours && q.value && (q.type === "textarea" || q.doubts?.length));
   const rest = questions.filter((q) => !q.yours && !mine.includes(q));
-  const answers = (all: ApplyQuestion[]) => <ul role="list" className="divide-y divide-line">{all.map((q) => <AnswerRow key={q.id} question={q} save={save} />)}</ul>;
+  const answers = (all: ApplyQuestion[]) => <ul role="list" className="lines">{all.map((q) => <AnswerRow key={q.id} question={q} save={save} />)}</ul>;
   return (
     <>
       <Header application={application} heading={open ? `${count(open, "question")} left for you` : "Ready to fill in"}
         text={open ? <>Answer {open === 1 ? "it" : "them"} here, and I type everything into their form. {check}</> : check ? <>{check} Then I type your answers into their form.</> : "Check the answers, and I type them into their form."} />
       {/* What the keyboard reaches stays clear of the strip at the bottom. */}
       <Body key="ready" className="pb-0 [&_:is(a,button,input,select,summary,textarea)]:scroll-mb-40">
-        {state.unanswered && open > 0 && <Note title="I could not answer every question this time." className="mb-6">{state.unanswered} So more of them are for you. I save what you write.</Note>}
+        {state.unanswered && open > 0 && <Note title="I could not answer every question this time." className="mb-6">{state.unanswered}</Note>}
         {mine.length > 0 && <Section title={unnamed(`What I wrote for ${company}`)}>{answers(mine)}</Section>}
-        {needed.length > 0 && <Section title="Only you can answer these" intro="I save what you write with this application."><div className="space-y-6">{needed.map((q) => <QuestionField key={q.id} question={q} save={save} missing={asked > 0 && q.must} />)}</div></Section>}
+        {needed.length > 0 && <Section title="Only you can answer these"><div className="lines">{needed.map((q) => <div key={q.id} className="py-4"><QuestionField question={q} save={save} missing={asked > 0 && q.must} /></div>)}</div></Section>}
         <Cv n={n} state={state} />
         <ByHand title={unnamed(`You do these in ${company}’s form`)} state={state} />
         {rest.length > 0 && <Fold title={count(rest.length, "answer")} side="From your profile and your CV" open={!mine.length && !needed.length}>{answers(rest)}</Fold>}

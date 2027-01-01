@@ -98,7 +98,7 @@ export function dates({ country, today, days, start, resigned = null, agreed = n
 }
 
 /** Said with every letter of resignation, because the offer to stay comes in that same talk. */
-const IF_THEY_ASK = 'They may offer you more to stay. Decide before the talk what you would say, and give no answer in the room.';
+const IF_THEY_ASK = 'They may offer more to stay. Give no answer in the room.';
 
 /** The first line of the reply to the offer, which has the name of whoever sent it. */
 const GREETING = /^(?:hi|hello|dear) [^\n,]{1,60},(?=\s*\n)/i;
@@ -134,11 +134,11 @@ function letters({ country, now, company, name, dates: { last_day: last, gap }, 
   const papers = india ? 'my relieving letter, my experience letter and the full and final settlement' : 'anything else you need from me';
   return [
     late && pays && !resigned && {
-      id: 'start', to: company, name: pays.by === 'phone' ? `Ask ${company} to write down ${pays.most ? 'what' : 'that'} they pay` : `Ask ${company} what happens if you have to stay longer`, subject: 'My notice and my start date', note: 'Send this one before you resign, so you know where you stand if your company says no.',
+      id: 'start', to: company, name: pays.by === 'phone' ? `Ask ${company} to write down ${pays.most ? 'what' : 'that'} they pay` : `Ask ${company} what happens if you have to stay longer`, subject: 'My notice and my start date', note: 'Send this one before you resign.',
       body: `${hi}\n\nI am looking forward to joining on ${fullDay(start)}. My notice where I am now is ${days} days, so I will ask to leave by ${fullDay(free)}.\n\n${pays.by === 'phone' ? `You told me that ${company} pays ${payFor(pays, 'the rest of my notice')}. Could you confirm that in writing?` : `Your letter says that you pay ${payFor(pays, 'the rest of my notice')}. What do you need from me for that?`}\n\nIf they need me for all of it, could I start on ${begin} instead? I resign once I have your answer${check ? ' and the background check is done' : ''}.\n\n${name}`,
     },
     late && !(pays && !resigned) && {
-      id: 'start', to: company, name: `Ask ${company} for a later start`, subject: `My start date`, note: resigned ? 'Send it today, so they know the day you can come.' : `Send this one before you resign, so the new date is agreed first. The day in it leaves you ${spare / 7 === 1 ? 'a week' : 'three weeks'} to ${check ? 'hear about the check and resign' : 'agree and resign'}.`,
+      id: 'start', to: company, name: `Ask ${company} for a later start`, subject: `My start date`, note: resigned ? 'Send it today.' : `Send this one before you resign. The day in it leaves you ${spare / 7 === 1 ? 'a week' : 'three weeks'} to ${check ? 'hear about the check and resign' : 'agree and resign'}.`,
       body: `${hi}\n\nI am looking forward to joining. ${resigned || !days ? `My notice where I am now runs until ${fullDay(last)}` : `My notice where I am now is ${days} days, and I resign once we have agreed on the date${check ? ' and the background check is done' : ''}`}, so I cannot be with you on ${fullDay(start)}.\n\nCould we move my start to ${begin}? I will also ask to leave earlier, and tell you as soon as I know.\n\n${name}`,
     },
     check && !late && {
@@ -147,7 +147,7 @@ function letters({ country, now, company, name, dates: { last_day: last, gap }, 
     },
     !resigned && {
       id: 'resign', to: now.company, name: 'Your resignation', subject: german ? null : `Resignation, ${name}`,
-      note: `${german ? 'Tell your manager in person first, then hand this in. ' : 'Tell your manager in person first, then send this. '}${last ? 'The last day in it counts from today, so copy it on the day you send it. ' : ''}${german ? `Print it and sign it by hand. German law does not accept a resignation by email. It says you resign on time, asks them to confirm the date, and asks for a full reference. ${IF_THEY_ASK}` : `It does not say where you are going or why. You do not owe them either. ${IF_THEY_ASK}`}`,
+      note: `${german ? 'Tell your manager in person first, then hand this in. ' : 'Tell your manager in person first, then send this. '}${last ? 'The last day in it counts from today, so copy it on the day you send it. ' : ''}${german ? `Print it and sign it by hand. German law does not accept a resignation by email. It says you resign on time, asks them to confirm the date, and asks for a full reference. ${IF_THEY_ASK}` : `It does not say where you are going or why. ${IF_THEY_ASK}`}`,
       body: german
         ? `${name}\n[Ihre Adresse]\n\n${now.company}\n[Adresse der Firma]\n\n[Ort], [Datum]\n\nKündigung meines Arbeitsverhältnisses\n\nSehr geehrte Damen und Herren,\n\nhiermit kündige ich mein Arbeitsverhältnis fristgerecht zum ${last ? fullDay(last, 'de-DE') : '[Datum]'}, hilfsweise zum nächstmöglichen Termin.\n\nBitte bestätigen Sie mir den Erhalt dieses Schreibens und das Datum meines letzten Arbeitstags schriftlich. Außerdem bitte ich um ein qualifiziertes Arbeitszeugnis.\n\nVielen Dank für die gute Zusammenarbeit.\n\nMit freundlichen Grüßen\n\n\n${name}`
         : `Hi ${manager},\n\nI am resigning from my role as ${now.role}. ${last ? `Going by my notice period, my last working day is ${fullDay(last)}.` : 'Please tell me what my last working day will be, going by my notice period.'}\n\nI will hand my work over properly before then. Tell me who should take over what, and I will start with that.\n\nCould you ask HR to confirm the date in writing, and to tell me how and when I will get ${papers}?\n\nThank you for your trust${since ? ` since ${since}` : ''}. I learned a lot here, and I am glad that I was part of it.\n\n${name}`,
@@ -221,11 +221,11 @@ export function settling(n, company, root = getCallbackRoot(), today = localToda
       : `Do not resign while a signature${saved.checked_on ? '' : ', a background check'} or ${visa ? 'your' : 'a'} visa is still open.${when.resign_by ? ` If that takes longer${visa ? ` than ${dayOf(when.resign_by)}` : ''}, ask ${company} for a later start.` : ''}`, visa, check, check_asked: asked_on,
     probation_ends: start && months ? monthsOn(start, months) : null,
     papers: [...(kit.promised ?? []).flatMap((one, i) => (one.done ? [] : [{ id: `promise-${i + 1}`, when: 'new', what: one.what.replace(/[.!]$/, ''), why: `You promised ${company} this.`, link: null, ...(one.by && { by: one.by }) }])),
-      ...asked.map((ask, i) => ({ id: `asked-${i + 1}`, when: 'new', what: ask, why: `${company} asked for it with the offer.`, link: null })), ...papersLeftOut(kit.offer).map((name) => ({ id: name, when: 'new', what: `${name} of your offer`, why: `The offer points to it, and I have not seen it. If you do not have it, ask ${whoHires(company)} for it, and keep it with your contract.`, link: null })), ...(now ? rules.papers.filter(({ when: at }) => at !== 'new') : []),
+      ...asked.map((ask, i) => ({ id: `asked-${i + 1}`, when: 'new', what: ask, why: `${company} asked for it with the offer.`, link: null })), ...papersLeftOut(kit.offer).map((name) => ({ id: name, when: 'new', what: `${name} of your offer`, why: `The offer points to it. If you do not have it, ask ${whoHires(company)} for it.`, link: null })), ...(now ? rules.papers.filter(({ when: at }) => at !== 'new') : []),
       // Who has a job to leave reads about the permit beside the day to resign.
-      ...(visa && !now && !begun ? [{ id: 'permit', when: 'new', what: `Your permit to work in ${visa}`, why: `You told me that you need one for a new job. Ask ${company} who applies for it and when, and do not start before you have it.`, link: null }] : []),
+      ...(visa && !now && !begun ? [{ id: 'permit', when: 'new', what: `Your permit to work in ${visa}`, why: `Ask ${company} who applies for it and when. Do not start before you have it.`, link: null }] : []),
       ...(!visa && !now && !begun && there === 'germany' && country === there && permitAtHome(profile.location) ? [{ id: 'permit', when: 'new', what: 'Tell the immigration office about the new job', why: `${BLUE_CARD} With another permit for work, ask it before you start.`, link: { name: 'AufenthG, section 18g', url: 'https://www.gesetze-im-internet.de/aufenthg_2004/__18g.html' } }] : []), ...startingRules(there, country, { company, now, years: null })],
-    careful: now ? [...(visa && there !== country ? [{ what: `You told me that you need a visa to work in ${visa}. Ask ${company} on which day you will have it, and resign after that.`, link: null }] : []), ...rules.careful] : [], checked: rules.checked,
+    careful: now ? [...(visa && there !== country ? [{ what: `You need a visa to work in ${visa}. Ask ${company} on which day you will have it, and resign after that.`, link: null }] : []), ...rules.careful] : [], checked: rules.checked,
     interviews: listSessions(root).filter((session) => session.kind === 'real' && session.job?.n === String(Number(n)) && session.debrief).length,
   };
 }
@@ -259,7 +259,7 @@ export function datesToCheck(n, company, root = getCallbackRoot()) {
     if (!before) return;
     const empty = monthOf(job.period.start) - monthOf(before.period.end) - 1;
     if (empty < -1) job.ask.push(`It begins before ${before.company} ends. If you did both at once, say so on their form.`);
-    else if (empty >= EMPTY_MONTHS && !others.some(({ start, end }) => start.year <= job.period.start.year && end.year >= before.period.end.year)) job.ask.push(`${empty} months lie between ${before.company} and this job. Have one true sentence ready about them.`);
+    else if (empty >= EMPTY_MONTHS && !others.some(({ start, end }) => start.year <= job.period.start.year && end.year >= before.period.end.year)) job.ask.push(`${empty} months lie between ${before.company} and this job. Have a sentence ready about them.`);
   });
   const country = ruleCountry(wherePerson(root).country);
   return {
@@ -383,7 +383,7 @@ function notesOnThem(kit, sessions) {
 export async function planFirstDays(n, { root = getCallbackRoot(), ask = askClaude } = {}) {
   const kit = loadKit(n, root) ?? {};
   const notes = notesOnThem(kit, listSessions(root).filter((session) => session.kind === 'real' && session.job?.n === String(Number(n)) && session.debrief));
-  if (!notes.length) throw new Error('I have nothing on this job yet. Tell me about your interviews, and I will plan from those.');
+  if (!notes.length) throw new Error('I have nothing on this job yet. Tell me about your interviews first.');
   const about = knownOf(root);
   const facts = theirWords(about);
   const prompt = `${kit.title} at ${whoHires(kit.company)}.\n\n<notes>\n${notes.map(({ from, note, quote }, i) => `${i + 1}. [${from}] ${note}${quote ? ` "${quote}"` : ''}`).join('\n')}\n</notes>`;

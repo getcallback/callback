@@ -8,14 +8,16 @@ It is the Mail of a job search: places at the left, a list, and what is open. So
 
 **The work is the picture.** What stands out on a screen is something real: a company's own logo, their CV as a sheet of paper, the letter beside it. The app around it stays almost colourless so those can be seen. Nothing decorates.
 
+**One thing is said out loud.** The one thing a page is about lies on deep green, in the serif the agent speaks in. Everything else on that page is quiet.
+
 ## Colour
 
-The surfaces are true greys, as in macOS, and there is one deep green, Evergreen. Green only ever means real, ready or go, so it covers a few hundredths of a screen. In the dark three greys lie one above the other, each a little lighter: the menu, the page, and what floats over it. What is true of most rows of a list is not said there: a row shows what sets it apart, one thing at most, and the job itself says the rest. Tokens live in `web/src/app/globals.css`. Use the names, never a hex value.
+The surfaces are warm greys, close to paper, and there is one deep green, Evergreen. Green only ever means real, ready or go: it is the ground of the one thing that waits (`panel`), the main button and a link, and nothing else. In the dark the greys lie one above the other, each a little lighter: the menu, the page, a frame on it, and what floats over it. What is true of most rows of a list is not said there: a row shows what sets it apart, one thing at most, and the job itself says the rest. Tokens live in `web/src/app/globals.css`. Use the names, never a hex value.
 
 | Name | For |
 |---|---|
 | `canvas`, `page` | The menu, and the desk that paper lies on; the page you read on |
-| `soft`, `raised` | A quiet panel on the page; a menu or dialog above it |
+| `soft`, `raised` | A frame on the page; a menu or dialog above it |
 | `fill`, `fill-strong` | A field, a quiet button, a row under the pointer; the chosen row |
 | `ink`, `quiet` | Text; less important text |
 | `accent`, `wash` | Links, the chosen filter and Verified where a job is read; the tint behind a chosen filter |
@@ -38,15 +40,16 @@ One small set of sizes, spaces, widths, corners and movements, used the same way
 | Height | 32, 36, 40, 44, 56 | A small button; a row of the menu; a button; a field, and anything pressed on a phone; the bar on a phone |
 | | 96, 160, 256 | A box for a short text, a long one, a page |
 | Width | 24, 36, 44, 59rem (`field`, `sentence`, `reading`, `page`) | A short field; a few lines; what belongs to a text; a whole page. The text itself is never wider than 50 to 75 of its own letters. A paragraph does that by itself, and other words take `letters` |
-| Corner | 3, 6, 10, 12, 16, 22 (`paper`, `sm`, `lg`, `xl`, `2xl`, `3xl`) | Paper; a tick box; a logo or a small button; a button, a field, a row; a quiet panel; a dialog and the largest panel |
+| Corner | 3, 6, 10, 12, 16, 22 (`paper`, `sm`, `lg`, `xl`, `2xl`, `3xl`) | Paper; a tick box; a logo or a small button; a button, a field, a row; a frame, and the page in its window; a dialog and the panel |
 | Movement | 160ms | An answer to a press. Opening a page of news, once: 420ms. Nothing under reduced motion |
 
 The same thing looks the same everywhere, so use the part that is there:
 
 - **A page** has one left edge and one right edge (`page-edge`, `Page`), and its first line starts 32px from the top, 24px on a phone (`page-top`), so titles do not jump from page to page.
-- **A list** is `rows`: 12px above and below, a line between them. A row that opens something is `row`, and has no lines.
-- **What opens** is `Fold` for a part of a page, with its fact at the far end, and a plain `<details>` for anything smaller. The mark at its left comes by itself.
-- **The one thing a page is about** sits on a `panel`. A quieter one is `rounded-2xl bg-soft px-5 py-4`.
+- **What belongs together** lies in one soft frame: `rows` for a list of words, 12px above and below and a line between them, `lines` when the rows bring their own room, `frame` for anything else. Inside another frame only the lines are drawn. A row that opens something is `row`, and has no lines.
+- **What opens** is `Fold` for a part of a page, with its fact at the far end, and a plain `<details>` for anything smaller. Those that follow each other are one frame. The mark at its left comes by itself.
+- **The one thing a page is about** sits on a `panel`, one on a page at most. Buttons, links and fields on it take its colours by themselves, because it gives the names of the colours other values.
+- **A page of one column** stands in the middle of its room (`Page narrow`).
 - **What a page is for** is `foot` when the page is longer than the screen: its button stays at the foot of the screen while they read. The buttons of a job stay at the top, in one line, and on a phone at the foot for as long as there is something to say no to (`Reader`). They are what the person can decide. A way out to read more, such as the post, is a link among the facts above them. In a window that is very low nothing stays.
 - **The way back** is `Back`. It goes where the browser's own Back goes, so a list is as they left it. A job opened from the comparison leads back to that.
 - **A link** inside a sentence is `link`. One that stands by itself is `link-alone`: its words are in the same place, and on a phone it is as big as a finger.
@@ -57,13 +60,13 @@ The same thing looks the same everywhere, so use the part that is there:
 ## Shape
 
 - What sits inside is never rounder than what holds it.
-- One hairline stands between the menu, the list and what is open. The page has no frame of its own.
+- On a Mac the page is a sheet with round corners on the ground of the window, 8px from its edges. In a browser one hairline stands between the menu and the page. One stands between a list and what is open.
 - Depth is a thin ring and a faint shadow (`shadow-ring`). Only menus and dialogs float (`shadow-float`). Only paper looks like paper (`shadow-paper`), and it lies on `canvas`, never on white. A CV sheet appears once its words are drawn.
-- Space separates first, a line second, a box last.
+- Space separates first, a frame holds what belongs together, and a line parts its rows. A frame is never there for its own sake, and never in a grid.
 
 ## Type
 
-The system font: SF Pro on a Mac or an iPhone. Apple's licence keeps its font files out of the app, so never add them. Numbers that line up use `tabular-nums`. The CV has one template and one font, Barlow. Everything inside it can be changed, each size within the limits a reader can still read.
+Two voices, both from the system. What the agent says in large letters, from 24px on, is in its serif: New York on a Mac or an iPhone. Everything that is read, listed or pressed is in its sans serif, SF Pro there. Apple's licence keeps its font files out of the app, so never add them. Numbers that line up use `tabular-nums`. The CV has one template and one font, Barlow. Everything inside it can be changed, each size within the limits a reader can still read.
 
 ## Layout
 
@@ -81,13 +84,13 @@ The system font: SF Pro on a Mac or an iPhone. Apple's licence keeps its font fi
 
 ## In its own window on a Mac
 
-The window draws what every Mac app has: the sidebar, the toolbar, the menu bar and the sheets, with the glass and the signs of the system. The page draws only what lies between them, so it looks like Mail beside Notes, and nothing stands twice.
+The window draws what every Mac app has: the sidebar, the toolbar, the menu bar and the sheets, with the glass and the signs of the system. The page draws only what lies on its sheet, so it is at home beside Mail and Notes, and nothing stands twice.
 
-- **Letters and measures are those of a Mac.** 11 for what is said beside, 13 for a row or a button, 15 to read, 17 and 22 for titles. A small button is 28 high, and the others are 32. All of it is in one place, under `html[data-window="mac"]` in `globals.css`, so a page needs no size of its own for it.
-- **The toolbar says the title and has Back.** A page there keeps its `h1` for a screen reader only (`in-data-[window=mac]:sr-only`), and `Back` hides itself. The title of what is open stays, because the toolbar speaks of the place.
+- **Letters and measures are those of a Mac.** 12 for what is said beside, 13 for a row or a button, 15 to read, 17 and 22 for titles. The sidebar has its large size, 15 on a row of 34, because it stands beside a page that is read at 15. A small button is 28 high, and the others are 32. All of it is in one place, under `html[data-window="mac"]` in `globals.css`, so a page needs no size of its own for it.
+- **The toolbar says the title and has Back.** A page there keeps its `h1` for a screen reader only (`in-data-[window=mac]:sr-only`), and `Back` hides itself. A page that says what happened shows it (`Page news`). The title of what is open stays, because the toolbar speaks of the place.
 - **A chosen row** has the colour that the person chose for their Mac, and is grey behind another window.
 - **What a page can do** is in the menu bar with its key, because every such button is a command (`useCommand`). What it cannot do now is grey there and never hidden.
-- **Settings** is a window of its own under ⌘ and the comma, with its six parts in the toolbar, one at a time, and as high as the part.
+- **Settings** is a window of its own under ⌘ and the comma, with its eight parts in the toolbar, one at a time. It is always as high as the part, also when something opens in it, until it fills the screen.
 - **A CV or a letter is a file.** Space shows it, and it can be shared, printed and dragged into an email.
 - **A question with one way on** is a sheet of the window (`ask`). Escape is always no.
 - **Under the right button** a place of ours opens in a tab or a window, and has no address to copy or share, because that works only on this Mac.
@@ -170,6 +173,8 @@ Gradients, glow, glass, sparkles, emoji. Cards in grids. Big-number boxes. Small
 
 The agent speaks as "I" to "you", like a good agent on the phone: direct, specific, calm.
 
+- Short. A sentence says one thing, and a screen says it once. What they see, can guess, or find out with a press is not explained. How it works inside, how long it takes and why I ask are left out, unless it changes what they do next: money, a day that passes, something that cannot be undone, what leaves their computer.
+- Never down to them. No comfort or praise they did not ask for, no telling them how they feel or what they can manage, and nothing about why they are looking.
 - Every word in full: "I have read it", "it is ready". This holds in what Claude writes too, and in comments and commits. Other people's words stay as they wrote them. When a full form sounds stiff, say it another way: "Time to find you some jobs".
 - Say what happened and what to do: "The job at Lumen Labs closes on Friday. Your CV is ready."
 - A button says what it does, and the result uses the same word.

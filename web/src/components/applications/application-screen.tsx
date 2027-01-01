@@ -33,7 +33,7 @@ import { Sheets, type Sheet } from "./sheets";
 import { PayPart } from "./pay-talk";
 import { Settle } from "./settle";
 import { PutRight, reasonNow, SomethingWrong, takeBack, tell, WhyNot, type Wrong } from "@/components/corrections/wrong";
-import { SwitchAccount } from "@/components/settings/claude";
+import { BackToClaude } from "@/components/settings/claude";
 import { Fold } from "@/components/ui/fold";
 import { OfferPart } from "./offer-part";
 import { InterviewPart } from "./interview-part";
@@ -179,7 +179,7 @@ export function ApplicationScreen({ application, kit, past, connected, people, s
   const sheets: Sheet[] = [
     ...(kit?.cv ? [{ id: "cv", name: "CV", state: before ? toCheck(doubtsOnce(kit.cv.new_wording ?? [])) : undefined, body: <CvPart n={n} kit={kit} cv={kit.cv} jobId={jobId} company={company} open={before} /> }] : []),
     ...(kit?.letter || (before && kit?.letter === "") ? [{ id: "letter", name: "Letter", state: kit.letter ? (kit.letter_unasked ? (before ? "not on their form" : "not sent") : toCheck(doubtsOnce(kit.letter_doubts ?? []))) : kit.letter_unasked ? "not asked for" : "empty", body: <LetterPart n={n} kit={kit} letter={kit.letter} jobId={before ? jobId : null} company={company} locked={rewriting} sent={!before} sources={before ? sources : []} /> }] : []),
-    ...(kit?.answers?.length ? [{ id: "answers", name: "Answers", state: [unanswered && (before ? `${unanswered} for you` : `${unanswered} left blank`), toCheck(kit.answers.flatMap((answer) => doubtsOnce(answer.doubts ?? [])))].filter(Boolean).join(", ") || undefined, body: <AnswersPart n={n} answers={kit.answers} intro={!before ? null : kit.real_questions ? "These are the questions on their form." : kit.form_read ? "This is what their form asks, with what I had written before." : `Their form is not public, so these are the ones ${kit.evaluation?.to_answer?.length ? "in the post, and the ones " : ""}most companies ask. I will read the real ones when we fill it in.`} locked={rewriting} sent={!before} /> }] : []),
+    ...(kit?.answers?.length ? [{ id: "answers", name: "Answers", state: [unanswered && (before ? `${unanswered} for you` : `${unanswered} left blank`), toCheck(kit.answers.flatMap((answer) => doubtsOnce(answer.doubts ?? [])))].filter(Boolean).join(", ") || undefined, body: <AnswersPart n={n} answers={kit.answers} intro={!before ? null : kit.real_questions ? "From their form." : kit.form_read ? "From their form, with what I had written before." : `Their form is not public. These are the questions ${kit.evaluation?.to_answer?.length ? "in the post, and the ones " : ""}most companies ask.`} locked={rewriting} sent={!before} /> }] : []),
   ];
   const papers = <Sheets sheets={sheets} />;
   const plan = kit?.evaluation?.interview;
@@ -217,7 +217,7 @@ export function ApplicationScreen({ application, kit, past, connected, people, s
   const wrote: Part = { id: "messages", name: "Messages", about: pasteName(company), open: notRead, body: (
     <div className="max-w-reading space-y-6">
       {paste !== "top" && <div id="wrote" role="group" aria-label={pasteName(company)} className="scroll-mt-6 space-y-4"><PasteReply n={n} company={company} asked /><p className="text-sm"><Link href={`/applications/call?n=${n}`} className="link-alone">They called me</Link></p></div>}
-      {count > 0 && <ul role="list" className="divide-y divide-line">
+      {count > 0 && <ul role="list" className="lines">
         {[...messages.map((message) => ({ at: message.at, body: <><Written message={message} /><Copy text={message.body} what="what you wrote" /></> })), ...received.map((entry) => ({ at: entry.at, body: <><p className="text-sm text-quiet">{entry.posed ? unnamed(`Somebody else ${entry.call ? "called" : "wrote this"} in the name of ${company}`) : entry.call ? "Your notes of the call" : "They wrote"}</p><p className="mt-2 whitespace-pre-line break-words">{entry.text}</p></> }))].sort((a, b) => b.at.localeCompare(a.at)).map(({ at, body }) => <li key={at} className="py-6">{body}</li>)}
       </ul>}
     </div>
@@ -226,7 +226,7 @@ export function ApplicationScreen({ application, kit, past, connected, people, s
   // After they applied it opens for as long as I speak of a note, and for the day they sent one. Then it is theirs to open.
   const writing = Boolean(application.person) || (known.length > 0 && stillNew(application.applied, since)) || kit?.people?.found.some(({ message }) => message?.sent === today());
   const someone: Part = { id: "follow-up", name: "People", about: toWrite && (before || application.person) ? `The message to ${toWrite.name} is ready` : "Who to write to", open: !before && writing, body: <div className="max-w-reading"><KnownPeople company={company} n={n} known={known} open={Boolean(kit?.people?.found.length)}><PeoplePart application={application} kit={kit} people={people} past={past} connected={connected} known={known} says={whereToWrite(post)} small={small} /></KnownPeople></div> };
-  const naming = references && !out ? <div id="references" className="max-w-reading scroll-mt-6"><p className="text-quiet">{unnamed(`Send this to each of them before you give ${company} their names.`)} Put their own name where the brackets are.</p><p className="my-4 whitespace-pre-line break-words">{references}</p><Copy text={references} what="the note to the people you name" /></div> : null;
+  const naming = references && !out ? <div id="references" className="max-w-reading scroll-mt-6"><p className="text-quiet">{unnamed(`Send this to each of them before you give ${company} their names.`)} Fill in the brackets.</p><p className="my-4 whitespace-pre-line break-words">{references}</p><Copy text={references} what="the note to the people you name" /></div> : null;
   const paperLine: Part = { id: "sent", name: "Papers", about: sheets.map(({ name }, i) => (i ? name.toLowerCase() : name)).join(", "), state: unanswered && status === "Applied" ? `${unanswered} left blank` : undefined, open: sent && unanswered > 0, body: papers };
   const jobLine: Part = { id: "job", name: "The job", about: before && application.score !== null ? `${application.score.toFixed(1)}, ${application.words?.toLowerCase()}` : null, body: job };
   /** What nobody needs any more, or not on the day they decide. */
@@ -267,12 +267,12 @@ export function ApplicationScreen({ application, kit, past, connected, people, s
     <div className="mb-6 space-y-4 empty:hidden">
       {problem && !panel && <div ref={intoView}><Note kind="problem" title={problem} /></div>}
       {!before && client && stage !== "closed" && <ClientNote client={client} />}
-      {news && <Note inText title={news.title}>{news.lines.map((line) => <p key={line}>{line}</p>)}<p>I looked on {longDay(application.post_now!.on)}.{post && " The post as I saved it is still here, under “The job”."}</p></Note>}
+      {news && <Note inText title={news.title}>{news.lines.map((line) => <p key={line}>{line}</p>)}<p>I looked on {longDay(application.post_now!.on)}.{post && " My copy is under “The job”."}</p></Note>}
       {(moved === status || kept) && !sent && (kept || !unread) && !passed && <Note kind="good" title={moved === status ? `Saved. This now says “${statusName(status, keeps)}”.` : "Saved."} action={<Button size="sm" variant="secondary" disabled={saving} onClick={undoStatus}>Undo</Button>} />}
       {moved === null && status === "Rejected" && newest?.by_itself && !kit?.outcome && <Done title={`Saved. This now says “${statusName(status)}”.`} path={`/api/applications/${n}/reply`} method="POST" body={{ at: newest.at, undo: true }}>If I read it wrong, undo it and tell me.</Done>}
       {before && kit?.cv && <EditsLeft n={n} />}
       {before && jobId && kit?.cv && <NotOnPage told={kit.cv.told} letter={Boolean(kit.letter)} jobId={jobId} company={company} />}
-      {stopped && !(panel && away) && !(stage === "offer" && stopped.kind === "offer" && !kit?.offer) && <Note title={stopped.error ?? "Your Claude plan is used up."} action={<SwitchAccount />}>{before && ready ? `I continue ${whenBack(stopped.error)}. You can wait, or send this one now.` : `I continue ${whenBack(stopped.error)}.`}</Note>}
+      {stopped && !(panel && away) && !(stage === "offer" && stopped.kind === "offer" && !kit?.offer) && <Note title={stopped.error ?? "Your Claude plan is used up."} action={<BackToClaude />}>{before && ready ? `I continue ${whenBack(stopped.error)}. You can wait, or send this one now.` : `I continue ${whenBack(stopped.error)}.`}</Note>}
     </div>
   );
 

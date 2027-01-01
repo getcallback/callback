@@ -12,7 +12,7 @@ import { whenBack } from "@/lib/when-back.mjs";
 import { CodeLines } from "./code-box";
 import { FoldRow } from "./pane";
 import { Tests } from "./run-code";
-import { SwitchAccount } from "@/components/settings/claude";
+import { BackToClaude } from "@/components/settings/claude";
 
 export const Grade = ({ feedback }: { feedback: { score: number; works?: string } }) => <span className="whitespace-nowrap">{gradeWords(feedback)}</span>;
 
@@ -70,7 +70,7 @@ export const FeedbackBody = ({ turn }: { turn: Turn }) => turn.feedback && ("wor
 
 /** Where a question comes from: what is said of interviews at this company, or a question that somebody was asked, and the page that says so. */
 export function WhereFrom({ real: { question, company, source, url, built } }: { real: Reported }) {
-  if (!source) return <p className="break-words text-sm text-quiet">I ask this because of what is said about interviews there: &ldquo;{noStop(question)}&rdquo;. <Source href={url} /></p>;
+  if (!source) return <p className="break-words text-sm text-quiet">From what is said about interviews there: &ldquo;{noStop(question)}&rdquo;. <Source href={url} /></p>;
   const says = <a href={url} target="_blank" rel="noreferrer" className="link">{source}</a>;
   return (
     <p className="break-words text-sm text-quiet">
@@ -94,7 +94,7 @@ export function Question({ number, tries, over = false }: { number: number; trie
           <div key={i} className={i ? "space-y-6 border-t border-line pt-6" : "space-y-6"}>
             {tries.length > 1 && <h3 className="text-lg font-semibold">{TRIES[i] ?? `Try ${i + 1}`}</h3>}
             <Said turn={turn} />
-            {turn.feedback ? <><Verdict turn={turn} feedback={turn.feedback} /><FeedbackBody turn={turn} /></> : over && <p className="text-sm text-quiet">I could not finish reading this answer, so it has no feedback.</p>}
+            {turn.feedback ? <><Verdict turn={turn} feedback={turn.feedback} /><FeedbackBody turn={turn} /></> : over && <p className="text-sm text-quiet">I could not finish reading this answer.</p>}
           </div>
         ))}
       </FoldRow>
@@ -129,7 +129,7 @@ function CodeReading({ feedback: f, turn: { code, ran, cannot } }: { feedback: C
               </li>
             ))}
           </ul>
-          <p className="mt-2 text-sm text-quiet">{cannot ? `I tried to run it and could not: ${noStop(cannot)}. So I followed it by hand.` : "I followed your code by hand and did not run it."} I can miss something that way, so run it yourself to be sure.</p>
+          <p className="mt-2 text-sm text-quiet">{cannot ? `I could not run it: ${noStop(cannot)}. I followed it by hand, so I can miss something.` : "I followed it by hand and did not run it, so I can miss something."}</p>
         </Part>
       )}
       <FoldRow title="What a strong answer adds" className="space-y-3">
@@ -140,7 +140,7 @@ function CodeReading({ feedback: f, turn: { code, ran, cannot } }: { feedback: C
       {f.solution && (
         <FoldRow title="See one way to write it">
           <CodeLines label="One way to write it" text={f.solution} from={1} />
-          <p className="mt-2 text-sm text-quiet">{ran ? "It passes the same tests." : "I have not run this one."} You will learn more if you fix yours first.</p>
+          <p className="mt-2 text-sm text-quiet">{ran ? "It passes the same tests." : "I have not run this one."}</p>
         </FoldRow>
       )}
     </div>
@@ -165,8 +165,8 @@ function SpokenReading({ feedback: f }: { feedback: Feedback }) {
       </section>
       {f.stronger && <section>
         <h3 className="text-lg font-semibold">A stronger answer</h3>
-        <div className="mt-3 whitespace-pre-line rounded-2xl bg-soft px-5 py-4"><WithGaps text={f.stronger} /></div>
-        <p className="mt-2 text-sm text-quiet">I wrote it from what you have told me. Change anything that is not true before you say it.{/\[[^\]]+\]/.test(f.stronger) && " The parts in brackets are yours to fill in."}</p>
+        <div className="mt-3 whitespace-pre-line frame py-4"><WithGaps text={f.stronger} /></div>
+        <p className="mt-2 text-sm text-quiet">Change anything that is not true.{/\[[^\]]+\]/.test(f.stronger) && " Fill in the parts in brackets."}</p>
       </section>}
       {f.unbacked && (
         <section>
@@ -189,7 +189,7 @@ export function Stopped({ problem: { limit, error, message: why, final }, what, 
     );
   }
   return (
-    <Note title={error ?? "Your Claude plan was used up."} action={<span className="flex flex-wrap gap-2">{press("Try now")}<SwitchAccount /></span>}>
+    <Note title={error ?? "Your Claude plan was used up."} action={<span className="flex flex-wrap gap-2">{press("Try now")}<BackToClaude /></span>}>
       {safe} I continue by myself {whenBack(error)}.
     </Note>
   );

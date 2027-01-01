@@ -172,6 +172,19 @@ test("the page in the window of the Mac, and its keys", { skip: liveServerSkip("
     await page.close();
   });
 
+  await t.test("Settings says how high its part is, again when something opens in it, and no more than that is there to scroll", async () => {
+    const page = await open("/settings#privacy", { inWindow: true });
+    await page.setViewportSize({ width: 640, height: 300 });
+    const high = () => page.evaluate(() => window.told.findLast((what) => what.do === "part").height);
+    await page.waitForFunction(() => window.told.some((what) => what.do === "part"));
+    const before = await high();
+    await page.locator("#privacy summary").click();
+    await page.waitForFunction((was) => window.told.findLast((what) => what.do === "part").height > was + 200, before);
+    const there = await page.evaluate(() => document.documentElement.scrollHeight);
+    assert.ok(Math.abs(there - (await high())) < 2, `${there} are there, and the window was told ${await high()}`);
+    await page.close();
+  });
+
   await t.test("the menu under the right button knows where a link leads", async () => {
     const page = await open("/jobs", { inWindow: true });
     const under = (href) => page.evaluate((to) => {

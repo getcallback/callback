@@ -45,9 +45,9 @@ function Waiting({ page, onConnected, onCancel }: { page: string; onConnected: (
         <li>On the page that opened, press <span className="font-medium">Connect</span>.</li>
         <li>Choose your Gmail, and say yes to what Google asks.</li>
       </ol>
-      <p data-said className="at-work text-sm">I notice it by myself, and then I begin.</p>
-      {email && <p className="text-sm text-quiet">The page has to show the Claude account that I use, {email}.</p>}
-      {long && <Note title="Nothing has come yet.">If the page shows another Claude account, sign out there and in with this one. If it says Request where Connect should be, the company that pays for this Claude decides, so save emails in a folder for me instead.</Note>}
+      <p data-said className="at-work text-sm">I begin as soon as it is connected.</p>
+      {email && <p className="text-sm text-quiet">Use the Claude account {email} there.</p>}
+      {long && <Note title="Nothing has come yet.">If the page shows another Claude account, sign in with this one. If it says Request instead of Connect, the company that pays for this Claude decides. Save emails in a folder instead.</Note>}
       <div className="flex flex-wrap gap-2">
         <a href={page} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "secondary" })}>Open the page again</a>
         <Button variant="ghost" onClick={onCancel}>Not now</Button>
@@ -85,22 +85,22 @@ export function Gmail({ gmail: { on, away, looked, more, asks, read, connect }, 
   const when = looked && `${dayWords(looked)} at ${clockAt(looked)}`;
   return (
     <div className="space-y-4">
-      {!on ? <p>When a company writes to you, I see it, tell you what it means and write your reply. The reply waits in your Gmail drafts, and you press Send. This is the newest part of Callback, so please read my first drafts with care.</p>
-        : away ? <Note kind="problem" title="I cannot reach your Gmail any more.">Google or Claude ended the connection. Connect it again, and I go on where I stopped.</Note>
-        : <p>I look in your Gmail every two hours while Callback runs, and every morning. My reply to an email waits in your drafts there, and you press Send.</p>}
+      {!on ? <p>When a company writes to you, I tell you what it means and put a reply in your Gmail drafts. This part is new, so read each reply before you send it.</p>
+        : away ? <Note kind="problem" title="I cannot reach your Gmail any more.">Google or Claude ended the connection. Connect it again.</Note>
+        : <p>I look every two hours while Callback runs, and every morning. My replies wait in your Gmail drafts, and you press Send.</p>}
       <ul role="list" className="space-y-1 text-sm text-quiet">
-        <li>I search only for companies where you applied or have an application ready. Every other email stays closed.</li>
-        <li>What these companies wrote goes to Claude to be read, like an email you paste here.</li>
+        <li>I search only for companies where you applied or have an application ready.</li>
+        <li>What these companies wrote goes to Claude.</li>
         <li>I send, move and delete nothing.</li>
       </ul>
       {isNew && (waiting ? <Waiting page={connect} onConnected={begin} onCancel={() => setWaiting(false)} /> : <div className="flex flex-wrap gap-2">{connectIt}{on && <Button variant="ghost" disabled={busy} onClick={() => save({ on: false }, "I look in your Gmail no longer.")}>Stop looking there</Button>}</div>)}
       {problem && <Note kind="problem" title={problem} />}
       <p role="status" className="text-sm empty:hidden">
-        {!on || away ? null : looking ? <span className="at-work">{looked ? "I am looking now." : "I am looking for the first time. That takes about a minute."}</span>
+        {!on || away ? null : looking ? <span className="at-work">I am looking now.</span>
           : work?.status === "waiting" ? "I look as soon as Claude is there again."
-          : when ? <span suppressHydrationWarning>Last look: {when}. {more ? `${more === 1 ? "One more email waits" : `${more} more emails wait`} for my next look, so that a full mailbox does not use up your Claude plan.` : read.length ? "" : "No company where you applied has written to you yet."}</span> : null}
+          : when ? <span suppressHydrationWarning>Last look: {when}. {more ? `${more === 1 ? "One more email waits" : `${more} more emails wait`} for my next look.` : read.length ? "" : "No company where you applied has written to you yet."}</span> : null}
       </p>
-      {on && !away && work?.status === "failed" && <Note kind="problem" title="My last look did not work.">{(work.error ?? "It stopped without saying why.").replace(/ Try again\.$/, "")} I look again by myself, two hours after it.</Note>}
+      {on && !away && work?.status === "failed" && <Note kind="problem" title="My last look did not work.">{(work.error ?? "It stopped without saying why.").replace(/ Try again\.$/, "")} I look again two hours later.</Note>}
       {asks.map(({ id, says, link, choices }) => (
         <section key={id} aria-label={says} className="rounded-2xl bg-page px-5 py-4 shadow-ring">
           <p className="text-pretty">{says}</p>
@@ -114,7 +114,7 @@ export function Gmail({ gmail: { on, away, looked, more, asks, read, connect }, 
       {on && read.length > 0 && (
         <section aria-labelledby="gmail-read">
           <h4 id="gmail-read" className="text-sm font-medium">What I found last</h4>
-          <ul role="list" className="mt-1 divide-y divide-line">
+          <ul role="list" className="lines">
             {read.map((one) => (
               <li key={one.id} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 py-3 text-sm">
                 <span className="min-w-0 flex-1 basis-64"><span className="block text-pretty">{one.says}</span><span className="block text-xs text-quiet" suppressHydrationWarning>{dayWords(one.at)}</span></span>

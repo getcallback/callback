@@ -155,7 +155,7 @@ const FROM = { profile: "From your profile", cv: "From your CV", letter: "Your l
 
 export function Row({ id, label, value, note, doubts, caution, action }: { id?: string; label: string; value?: string; note?: string; doubts?: ApplyQuestion["doubts"]; caution?: string; action?: React.ReactNode }) {
   return (
-    <li id={id} className="scroll-mt-24 py-4 first:pt-0 last:pb-0">
+    <li id={id} className="scroll-mt-24 py-4">
       <div className="flex items-baseline justify-between gap-6">
         <span className="min-w-0 text-sm font-semibold [overflow-wrap:anywhere]">{label}</span>
         {action}
@@ -172,7 +172,7 @@ export function AnswerRow({ question: q, save }: { question: ApplyQuestion; save
   const [open, setOpen] = useState(false);
   if (open) {
     return (
-      <li className="py-4 first:pt-0 last:pb-0">
+      <li className="py-4">
         <QuestionField question={q} save={save} focus />
         <Button variant="secondary" size="sm" className="mt-3" onClick={() => setOpen(false)}>Done</Button>
       </li>

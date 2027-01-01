@@ -133,7 +133,7 @@ const gmailOf = (root, press) => async (tool, inputs) => {
   } catch (err) {
     if (!err.unconnected) throw err;
     change(root, () => ({ away: true }));
-    throw Object.assign(new Error('Claude cannot reach your Gmail any more. Connect it again, and I go on where I stopped.'), { final: true });
+    throw Object.assign(new Error('Claude cannot reach your Gmail any more. Connect it again.'), { final: true });
   }
 };
 const OPEN = (thread) => ({ threadId: thread, messageFormat: 'PLAIN_TEXT' });
@@ -233,7 +233,7 @@ export async function readGmail(root = getCallbackRoot(), step = () => {}, { pre
     const mail = { id: letter.id, thread: letter.thread, link: letter.link, subject, at: entry.at };
     const { place } = sort(text, { more: { mail } });
     if (place && !place.asks) read.push({ ...entry, n: place.n, says: place.says });
-    else asks.push({ ...entry, says: place?.says ?? `${unnamed(company)} wrote to you, and you applied there for more than one job. Which one is it about?`, choices: theirs.map((one) => ({ n: one.n, title: one.title, company: one.company })), text, mail });
+    else asks.push({ ...entry, says: place?.says ?? `${unnamed(company)} wrote to you. Which job is it about?`, choices: theirs.map((one) => ({ n: one.n, title: one.title, company: one.company })), text, mail });
   }
   change(root, (then) => ({ away: false, looked: later ? then.looked : began.toISOString(), more: later, seen: [...then.seen, ...seen].slice(-KEEP_SEEN), asks: [...asks, ...then.asks], read: [...mine, ...read.reverse(), ...then.read].slice(0, SHOWN * 5) }));
   return { read: read.length + mine.length, asks: load(root).asks.length };

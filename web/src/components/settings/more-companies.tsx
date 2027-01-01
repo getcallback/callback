@@ -30,10 +30,10 @@ function TickList({ title, intro, entries, action, busy: during, url, onDone }: 
     if (data) onDone(data, chosen.length);
   };
   return (
-    <section aria-labelledby={id} className="mb-6">
+    <section aria-labelledby={id}>
       <h3 id={id} className="font-semibold">{title}</h3>
       <p className="text-sm text-quiet">{intro}</p>
-      <ul role="list" className="mt-1 divide-y divide-line">
+      <ul role="list" className="lines">
         {(all ? entries : entries.slice(0, SHOWN)).map(({ name, about }) => (
           <li key={name}>
             <label className="row -mx-3 flex min-h-11 cursor-pointer items-center gap-3">
@@ -55,7 +55,7 @@ function TickList({ title, intro, entries, action, busy: during, url, onDone }: 
 const WRONG: Record<BrokenBoard["kind"], (board: BrokenBoard) => string> = {
   moved: () => "It moved, and I found the new page",
   gone: () => "The page is gone",
-  unreadable: () => "I cannot read this page, so I never check it",
+  unreadable: () => "I cannot read this page",
   other: ({ owner }) => `The page belongs to ${owner}`,
 };
 
@@ -63,7 +63,7 @@ const WRONG: Record<BrokenBoard["kind"], (board: BrokenBoard) => string> = {
 export function BrokenBoards({ boards, onDone }: { boards: BrokenBoard[]; onDone: (search: Search) => void }) {
   if (!boards.length) return null;
   const n = boards.length;
-  return <TickList title={n === 1 ? "One job page needs fixing" : `${n} job pages need fixing`} intro="I use the new page where there is one, and stop checking the others. Deselect any you do not want me to change."
+  return <TickList title={n === 1 ? "One job page needs fixing" : `${n} job pages need fixing`} intro="I use the new page where there is one, and stop checking the others."
     entries={boards.map((board) => ({ name: board.name, about: WRONG[board.kind](board) }))} action={(count) => (count ? `Fix ${count === 1 ? "it" : `these ${count}`}` : "Fix them")} busy="Fixing" url="/api/companies/boards" onDone={onDone} />;
 }
 
@@ -89,11 +89,11 @@ export function NewCompanies({ onDone }: { onDone: (search: Search) => void }) {
     requestAnimationFrame(() => said.current?.focus());
   };
   return (
-    <div className="mt-6">
-      <div ref={said} tabIndex={-1} className="focus:outline-none">{added > 0 && <Note inText kind="good" className="mb-6" title={added === 1 ? "I am watching one more company." : `I am watching ${added} more companies.`} />}</div>
-      {companies.length > 0 && <TickList title="Companies I would add" intro="Each had a job that fits you, and I do not check its own job page yet."
+    <div className="space-y-6">
+      <div ref={said} tabIndex={-1} className="focus:outline-none empty:hidden">{added > 0 && <Note inText kind="good" title={added === 1 ? "I am watching one more company." : `I am watching ${added} more companies.`} />}</div>
+      {companies.length > 0 && <TickList title="Companies I would add" intro="Each had a job that fits you."
         entries={companies.map(({ name, score, jobs }) => ({ name, about: jobs === 1 ? `One job, a ${score.toFixed(1)} match` : `${jobs} jobs, the best a ${score.toFixed(1)} match` }))} action={watch} busy="Adding" url="/api/companies/new" onDone={add} />}
-      {ready.length > 0 && <TickList title="Companies where you know people" intro="I do not look for jobs there yet, and a job is easier to get where someone knows you."
+      {ready.length > 0 && <TickList title="Companies where you know people" intro="I do not look for jobs there yet."
         entries={ready.map(({ name, people }) => ({ name, about: `You know ${people} people there` }))} action={watch} busy="Adding" url="/api/companies/new" onDone={add} />}
       {unknown.length > 0 && <WithoutPage companies={unknown} also={ready.length > 0} />}
     </div>
@@ -105,10 +105,10 @@ function WithoutPage({ companies, also }: { companies: KnownCompany[]; also: boo
   const [all, setAll] = useState(false);
   const id = useId();
   return (
-    <section aria-labelledby={id} className="mb-6">
+    <section aria-labelledby={id}>
       <h3 id={id} className="font-semibold">{also ? "You know people at these too" : "Companies where you know people"}</h3>
-      <p className="text-sm text-quiet">I do not know their job pages. Open one and press Watch, and I look for it.</p>
-      <ul role="list" className="mt-1 divide-y divide-line">
+      <p className="text-sm text-quiet">I do not know their job pages. Open one and press Watch.</p>
+      <ul role="list" className="lines">
         {(all ? companies : companies.slice(0, SHOWN)).map(({ name, people }) => (
           <li key={name}><Link href={`/companies?company=${encodeURIComponent(name)}`} className="row -mx-3 block min-h-11 @sentence:flex @sentence:items-center @sentence:justify-between @sentence:gap-4"><span className="block font-medium">{name}</span><span className="block text-sm text-quiet">You know {people} people there</span></Link></li>
         ))}
@@ -134,8 +134,8 @@ export function LookWider() {
   };
   const found = item?.status === "done" ? Number(item.result?.found ?? 0) : null;
   return (
-    <section aria-label="Look at more companies" className="mb-6">
-      <p>I can also go once through about 15,000 more companies. That is a big download and takes about an hour, and you can use Callback meanwhile.</p>
+    <section aria-label="Look at more companies">
+      <p>I can search 15,000 more companies once. It takes about an hour.</p>
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
         {/* One button for both, so it keeps the focus. */}
         <Button variant="secondary" aria-disabled={stopping || undefined} onClick={stopping ? undefined : live ? stop : async () => setProblem(await askAgent("wider", SUBJECT, "Looking at more companies"))}>{stopping ? "Stopping" : live ? "Stop looking" : "Look at more companies"}</Button>

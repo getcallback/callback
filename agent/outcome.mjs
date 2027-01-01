@@ -57,13 +57,13 @@ export function stageReached(kit, sessions = [], before = []) {
 }
 
 const and = new Intl.ListFormat('en', { type: 'conjunction' });
-/** After a no: what it does and does not say about them, and the best of what is still going, so it never reads as the only one. */
-export function afterNo(stage, applications) {
+/** After a no: the best of what is still going, so it never reads as the only one. '' when nothing is. */
+export function afterNo(applications) {
   // One who called them has a page here, and no application of theirs. One that wrote back talks to them too.
   const at = (...stages) => [...new Set(applications.filter((a) => ((stages.includes(a.stage) && !(a.stage === 'applied' && a.called)) || (stages.includes('interview') && /^responded$/i.test(a.status))) && !/^hired$/i.test(a.status) && !a.doubt && !a.after && !a.scam).map((a) => a.company))];
   const say = (names, one, many) => names.length && `${names.length > 3 ? `${names.length} companies` : and.format(names)} ${names.length === 1 ? one : many}`;
   const still = say(at('offer', 'interview'), 'is still talking to you', 'are still talking to you') || say(at('applied'), 'has your application', 'have your application') || say(at('ready'), 'is ready for you to send', 'are ready for you to send');
-  return `${stage === STAGES[0] ? 'They never spoke to you, so it says little about how you would do the job.' : 'They liked what you sent, so your CV did its work.'}${still ? ` ${still}.` : ''}`;
+  return still ? `${still}.` : '';
 }
 
 /** What is left for them after a no. A job that both had signed may still bind the company. `before`: the statuses it had, the newest last. */

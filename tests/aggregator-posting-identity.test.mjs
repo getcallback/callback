@@ -44,7 +44,7 @@ const cases = [
 ];
 
 function mergePair(url, incoming) {
-  const root = mkdtempSync(join(tmpdir(), 'posting-identity-8844-'));
+  const root = mkdtempSync(join(tmpdir(), 'posting-identity-'));
   const additions = join(root, 'additions');
   const tracker = join(root, 'data', 'applications.md');
   mkdirSync(additions);

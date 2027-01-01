@@ -28,7 +28,7 @@ function useTold(name: string) {
 }
 
 /** Tell the agent about a real interview, on a page of its own. */
-export const RealForm = (props: Props) => <Pane title="Tell me how it went" facts={<span className="letters">I will find the gaps, write stronger answers and tell you what comes next.</span>}><HowItWent {...props} /></Pane>;
+export const RealForm = (props: Props) => <Pane title="Tell me how it went" facts={<span className="letters">I find the gaps and write stronger answers.</span>}><HowItWent {...props} /></Pane>;
 
 const ASK = "How did it go, and what did they say?";
 /** The one question after an interview: by voice, from memory or as a pasted transcript. */

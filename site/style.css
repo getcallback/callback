@@ -1,8 +1,8 @@
 /* The app's own colours (web/src/app/globals.css). docs/DESIGN.md says what each is for. */
 :root {
   color-scheme: light dark;
-  --canvas: #f3f3f3; --page: #ffffff; --ink: #1c1c1e; --quiet: #5e5e62; --accent: #0f5f47; --careful: #80560a; --problem: #ad3528;
-  --line: rgb(0 0 0 / 0.1); --fill: rgb(0 0 0 / 0.05); --fill-strong: rgb(0 0 0 / 0.1);
+  --canvas: #f1efec; --page: #ffffff; --ink: #1e1c1a; --quiet: #625e59; --accent: #0f5f47; --careful: #80560a; --problem: #ad3528;
+  --line: rgb(60 50 30 / 0.13); --fill: rgb(60 50 30 / 0.06); --fill-strong: rgb(60 50 30 / 0.11);
   --action: #143d30; --action-hover: #1f5443; --action-ink: #ffffff;
   --picked: var(--page); /* lighter than what it lies in, by day and by night */
   --ring: 0 0 0 1px rgb(0 0 0 / 0.07), 0 1px 2px rgb(0 0 0 / 0.05);
@@ -10,6 +10,7 @@
   --edge: min(1.25rem, 6vw); --pad: min(1.25rem, 6vw); --between: 5rem;
   --side: max(var(--edge), env(safe-area-inset-left), env(safe-area-inset-right)); /* a phone on its side has its camera there */
   --room: 75rem; --gap: 4.5rem;
+  --voice: ui-serif, "New York", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; /* what the agent says in large letters, as in the app */
   --quick: 160ms; --travel: 420ms; /* an answer to a press, and something that goes to another place */
   --spring: linear(0, 0.056 4%, 0.182 8%, 0.335 12%, 0.487 16%, 0.624 20%, 0.762 25%, 0.863 30%, 0.932 35%, 0.975 40%, 0.999 45%, 1.011 50%, 1.015 55%, 1.015 60%, 1.009 70%, 1.004 80%, 1.001 90%, 1);
 }
@@ -18,8 +19,8 @@
 @font-face { font-family: Barlow; font-weight: 600; font-display: swap; src: url(fonts/barlow-600.woff2) format("woff2"); }
 @media screen and (prefers-color-scheme: dark) {
   :root {
-    --canvas: #161616; --page: #1f1f1f; --ink: #f2f2f2; --quiet: #a9a9ad; --accent: #8fd3b6; --careful: #e0b66a; --problem: #f2937f;
-    --line: rgb(255 255 255 / 0.1); --fill: rgb(255 255 255 / 0.07); --fill-strong: rgb(255 255 255 / 0.13);
+    --canvas: #141312; --page: #1f1d1c; --ink: #f3f0eb; --quiet: #aca7a0; --accent: #8fd3b6; --careful: #e0b66a; --problem: #f2937f;
+    --line: rgb(255 248 236 / 0.11); --fill: rgb(255 248 236 / 0.07); --fill-strong: rgb(255 248 236 / 0.13);
     --action: #dff3ea; --action-hover: #ffffff; --action-ink: #0c2b20;
     --ring: 0 0 0 1px rgb(255 255 255 / 0.1);
     --float: 0 0 0 1px rgb(255 255 255 / 0.1), 0 24px 64px -24px rgb(0 0 0 / 0.8);
@@ -38,8 +39,9 @@ body {
   letter-spacing: -0.01em; -webkit-font-smoothing: antialiased; overflow-wrap: break-word;
 }
 h1, h2, h3 { font-weight: 600; text-wrap: balance; }
-h1, .start h2 { font-size: min(13.3vw, clamp(3.25rem, 2rem + 4.2vw, 5.75rem)); line-height: 1; letter-spacing: -0.045em; } /* the page ends as large as it begins */
-h2 { font-size: min(10vw, clamp(1.75rem, 1.4rem + 1.2vw, 2.5rem)); line-height: 1.12; letter-spacing: -0.03em; }
+h1, .start h2 { font-size: min(13.3vw, clamp(3.25rem, 2rem + 4.2vw, 5.75rem)); line-height: 1.02; letter-spacing: -0.035em; } /* the page ends as large as it begins */
+h1, h2 { font-family: var(--voice); }
+h2 { font-size: min(10vw, clamp(1.75rem, 1.4rem + 1.2vw, 2.5rem)); line-height: 1.14; letter-spacing: -0.022em; }
 h3 { font-size: 1.1875rem; line-height: 1.35; letter-spacing: -0.016em; }
 p, blockquote, .promises li, .steps li, .map dt, .map dd, .out dd { text-wrap: pretty; } /* no last word alone */
 p, dd, blockquote, .steps li { max-width: 31em; } /* about 70 letters */
@@ -65,7 +67,6 @@ main > * + * { margin-top: var(--between); }
 .hero { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; padding-top: 1.5rem; }
 .lead { font-size: 1.1875rem; line-height: 1.48; letter-spacing: -0.015em; }
 .price { margin-top: 0.875rem; font-size: 0.9375rem; line-height: 1.47; color: var(--quiet); max-width: 35em; text-wrap: balance; } /* as wide as the text above it */
-.price b { color: var(--ink); }
 .on-phone code { display: block; margin-top: 0.25rem; }
 .on-phone p { margin-top: 0.75rem; }
 .first { margin-top: 1rem; }
@@ -202,7 +203,7 @@ textarea:focus-visible { outline: none; }
 /* A question somebody has, the answer in a few words, and what proves it. */
 h2 span { display: block; color: var(--quiet); }
 .words { margin-top: 1.25rem; }
-.words > p + p, blockquote p + p { margin-top: 1rem; }
+.words > p + p { margin-top: 1rem; }
 .words p > a:last-child { display: inline-block; } /* it goes to the next line in one piece */
 .words > h2 + p { margin-top: 1.25rem; }
 p.words { text-wrap: balance; }
@@ -288,7 +289,6 @@ summary::before { content: ""; position: absolute; left: 0.125rem; width: 0.4rem
 .short { display: grid; gap: 3rem; }
 .short h2 { font-size: 1.25rem; line-height: 1.25; letter-spacing: -0.02em; }
 .short p { margin-top: 0.75rem; font-size: 1rem; line-height: 1.5; }
-.short blockquote { margin: 0; }
 .more details { border-top: 1px solid var(--line); }
 .more details:last-child { border-bottom: 1px solid var(--line); }
 .more summary { width: auto; padding-block: 0.8125rem; }
@@ -304,7 +304,6 @@ summary::before { content: ""; position: absolute; left: 0.125rem; width: 0.4rem
 .also { padding-top: 1.5rem; border-top: 1px solid var(--line); }
 .care dt { margin-top: 0.75rem; font-size: 0.9375rem; color: var(--quiet); }
 .care dd { max-width: none; }
-.friend .small { margin-top: 0.25rem; }
 .friend blockquote { margin-block: 0.75rem 1.25rem; font-size: 1rem; line-height: 1.5; }
 
 footer a { white-space: nowrap; }

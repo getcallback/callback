@@ -13,14 +13,14 @@ test("what I finished for them is news until they open it, and what I did by mys
   const weighed = (result) => newsIn([done("evaluate", { result: { report: "3", ...result } })], now)[0].say;
   assert.deepEqual([weighed({ score: 4.2, was: 3.8 }), weighed({ score: 4, was: 4 }), weighed({ score: 4.2, was: null })], ["I weighed the job at Lumen Labs again, and it went from 3.8 to 4.2.", "I weighed the job at Lumen Labs again, and it stays at 4.0.", "I studied the job at Lumen Labs."]);
   assert.equal(newsIn([{ ...added, result: { job: "abc", name: "ML Engineer at Lumen Labs" } }], now)[0].say, "I read the job you added: ML Engineer at Lumen Labs.");
-  assert.match(newsIn([done("cv", { subject: "0123456789ab", result: { kept: true } })], now)[0].say, /did not read better, so the one you had stays/);
+  assert.match(newsIn([done("cv", { subject: "0123456789ab", result: { kept: true } })], now)[0].say, /^Your CV for .+ stays\. The new one did not read better\.$/);
   const [none, some] = [[], [{}]].map((lines) => newsIn([done("lines", { result: { lines } })], now)[0]);
   assert.deepEqual([/no new line/.test(none.say), some.href], [true, "/you/talk"]);
   const alert = (result) => { const [{ say, href }] = newsIn([done("alert", { subject: "0123456789ab", result })], now); return [say, href]; };
-  assert.deepEqual(alert({ jobs: 9, added: 2 }), ["I read your job alert. It names 9 jobs, and 2 are new on your list.", "/jobs/alerts"]);
-  assert.match(alert({ jobs: 0, added: 0 })[0], /found no jobs in it/);
+  assert.deepEqual(alert({ jobs: 9, added: 2 }), ["I read your job alert: 9 jobs, 2 new.", "/jobs/alerts"]);
+  assert.match(alert({ jobs: 0, added: 0 })[0], /found no jobs in the email/);
   const saved = (result) => newsIn([done("mail", { subject: "folder", label: "Read the emails you saved", result })], now).map(({ say, href }) => [say, href]);
-  assert.deepEqual([saved({ read: 3, asks: 0 }), saved({}), saved({ read: 3, asks: 2 })], [[], [], [["2 emails you saved wait for you to say where they belong.", "/settings#emails"]]], "what I read in their folder is news only when it needs them");
+  assert.deepEqual([saved({ read: 3, asks: 0 }), saved({}), saved({ read: 3, asks: 2 })], [[], [], [["Tell me where 2 emails you saved belong.", "/settings#emails"]]], "what I read in their folder is news only when it needs them");
   const mine = (result) => newsIn([done("prepare", { label: "Lumen Labs: application", input: { auto: true }, result: { report: "3", ...result } })], now).map(({ say, why, href }) => [say, why, href]);
   assert.deepEqual([mine({}), mine({ stopped: true }), mine({ stopped: true, why: "They want ten years." })], [[], [], [["I looked closer at Lumen Labs, and it is no clear yes any more.", "They want ten years.", "/applications/3"]]], "an application I stopped by myself is news when Today had called the job a good one");
   assert.deepEqual(newsIn([added, { ...plan, seen: true }], now).map(({ key }) => key), ["add--x"]);
@@ -65,8 +65,8 @@ test("a job whose preparation stopped stands on Today once", () => {
 
 test("before the first application is there, its page counts right and never says I am at it while I wait for Claude", () => {
   const [kite, sol] = ["Kite", "Sol"].map((company) => ({ company, status: "running" }));
-  assert.deepEqual(firstsWords([kite]), { title: "I am getting your first application ready.", why: "Kite. It is here once its CV and letter are done." });
-  assert.deepEqual(firstsWords([kite, { ...sol, status: "waiting", error: "x" }]), { title: "I am getting your first applications ready.", why: "Kite, Sol. Each one is here once its CV and letter are done." });
+  assert.deepEqual(firstsWords([kite]), { title: "I am getting your first application ready.", why: "Kite." });
+  assert.deepEqual(firstsWords([kite, { ...sol, status: "waiting", error: "x" }]), { title: "I am getting your first applications ready.", why: "Kite, Sol." });
   assert.deepEqual(firstsWords([{ ...kite, status: "waiting", error: "Your Claude plan is used up until 6 pm." }]), { title: "Your first application waits for Claude.", why: "Your Claude plan is used up until 6 pm. I continue by myself when it is back." });
 });
 

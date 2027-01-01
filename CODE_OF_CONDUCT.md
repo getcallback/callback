@@ -1,9 +1,9 @@
 # How we treat each other here
 
-Most people who come here are looking for work, or helping somebody who is. That is a hard time, so be kind and be exact.
+Be kind and be exact.
 
 - Say what you saw and what you would change. Speak about the code and the words, not about the person.
-- Nobody is mocked for a question, their English, their CV or how long they have been looking.
+- Nobody is mocked for a question, their English, their CV or a long search.
 - No insults, no harassment, and nothing about anybody's private life. Never post another person's CV, pay or messages.
 - The issues are not a place to sell something or to recruit.
 

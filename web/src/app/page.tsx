@@ -42,7 +42,7 @@ const HEADINGS = { new: "New and worth your time", best: "Best jobs you have not
 const ABOUT_NO_COMPANY: Record<string, Row["sign"]> = { friend: "person", "follow-ups": "messages" };
 
 /** With no job to show, whoever has met me is never asked to start again. */
-const NONE_YET = { title: "I have not found a job for you yet.", why: "Add a place or a kind of work, and I find more.", button: "Change what I look for", href: "/you#want" };
+const NONE_YET = { title: "I have not found a job for you yet.", why: "Add a place or a kind of work.", button: "Change what I look for", href: "/you#want" };
 
 const LOOKING = { title: "I am looking for your first jobs.", why: "They show up here as I read them.", button: "See how far I am", href: "/activity" };
 
@@ -81,6 +81,8 @@ export default async function TodayPage() {
   /** The note above says already that Claude is away, and when I go on. */
   const said = Boolean(stuck && /used up|paused my own/.test(stuck.title) && next.why.startsWith(stuck.title));
   const papers = step.kind === "ready" ? await papersFor(next.href) : null;
+  /** The company it is about, whose logo stands beside the words when there is no paper to show. */
+  const about = next === step && !ABOUT_NO_COMPANY[step.kind] && step.company !== "?" && step.company;
   // Other people wait for an answer, and what I finished for them does not. It is read here and not in the browser, so nothing moves once the page is there.
   const { days, later } = byDay<Row & { kind: string }>([
     ...waiting.map((item) => ({ key: item.kind + item.href, kind: item.kind, title: item.company, href: item.href, button: item.button, ...(ABOUT_NO_COMPANY[item.kind] ? { sign: ABOUT_NO_COMPANY[item.kind] } : { tile: item.company }), about: item.about, day: item.day,
@@ -99,7 +101,7 @@ export default async function TodayPage() {
   return (
     <div className="page-edge page-top pb-24">
       <KeepPlace />
-      <div className="max-w-page">
+      <div className="mx-auto max-w-page">
         <div className="mb-3 flex min-h-8 flex-wrap items-center justify-between gap-x-6 gap-y-2">
           <p className="text-sm text-quiet">{now.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}</p>
           {sent && <Link href="/applications?wrote" className={buttonVariants({ size: "sm", variant: "secondary" })}>Paste what a company wrote</Link>}
@@ -112,24 +114,28 @@ export default async function TodayPage() {
         )}
         <div className="space-y-4">
           <Stuck note={stuck} written={written} claude={claude} full={cannotSave(callbackRoot())} said={Boolean(stuck && step.why.startsWith(stuck.title))} />
-          <section aria-label="Next" className={cn("panel relative overflow-hidden bg-canvas @two/page:flex @two/page:items-center", papers && "@two/page:min-h-panel")}>
+          <section aria-label="Next" className={cn("panel relative overflow-hidden @two/page:flex @two/page:items-center", papers && "@two/page:min-h-panel")}>
             <div className="relative z-10 min-w-0 max-w-reading flex-1">
               <h1 className="text-balance break-words text-3xl font-semibold @max-reading:text-2xl">{next.title.replace(/(\d) ([ap]m)\b/g, "$1\u00a0$2")}</h1>
-              {!said && <p className="mt-3 text-pretty text-lg text-quiet">{next.why}</p>}
+              {!said && next.why && <p className="mt-3 text-pretty text-lg text-quiet">{next.why}</p>}
               {next.button && <MainLink href={next.href}>{next.button}</MainLink>}
             </div>
-            {papers && <Papers cv={papers.cv} letter={papers.letter} />}
+            {papers ? <Papers cv={papers.cv} letter={papers.letter} /> : about && <Tile name={about} className="ml-auto hidden size-24 rounded-3xl text-3xl @two/page:grid" />}
           </section>
         </div>
-        <div className="mt-5 divide-y divide-line">
-          {days.map(({ day, name, date, rows, more }) => (
-            <Part key={day} name={name} date={date}>
-              <Rows rows={rows} />
-              {more.length > 0 && <details suppressHydrationWarning><summary className="text-sm">{more.length} more that wait{more.length === 1 && "s"} for you</summary><Rows rows={more} /></details>}
-            </Part>
-          ))}
+        <div className="mt-4 space-y-4">
+          {days.length > 0 && (
+            <div className="lines">
+              {days.map(({ day, name, date, rows, more }) => (
+                <Part key={day} name={name} date={date}>
+                  <Rows rows={rows} />
+                  {more.length > 0 && <details suppressHydrationWarning><summary className="text-sm">{more.length} more</summary><Rows rows={more} /></details>}
+                </Part>
+              ))}
+            </div>
+          )}
           {(unread.length > 0 || aside) && (
-            <div className="space-y-3 py-5">
+            <div className="space-y-4">
               {unread.map(({ title, lines, button }) => (
                 <Note key={title} title={title} action={button && <Link href="/settings#copy" className={buttonVariants({ size: "sm", variant: "secondary" })}>{button}</Link>}>{lines.map((line, i) => <p key={i} className="mt-1 break-words">{line}</p>)}</Note>
               ))}
@@ -137,7 +143,7 @@ export default async function TodayPage() {
             </div>
           )}
           {permit && (
-            <Part name="Your work permit" words>
+            <Part name="Your work permit" words alone>
               <p className="pt-1 font-medium">{permit.title}</p>
               {permit.pace && <p className="mt-1 text-pretty">{permit.pace.aim}</p>}
               <p className="mt-2 text-pretty text-sm text-quiet">{permit.pace?.why} {permit.why} <Link href="/you#visa" className="link whitespace-nowrap">Change the day</Link></p>
@@ -146,8 +152,8 @@ export default async function TodayPage() {
           <Questions questions={questions} onToday />
           {exercise && !none && <Exercise exercise={exercise} />}
           {can && (
-            <details open={Boolean(pace) || (permit?.pace?.behind && jobs.length > 0)} suppressHydrationWarning>
-              <summary className="py-5 text-sm"><span className="grid gap-x-6 gap-y-1 @two/page:-ml-5 @two/page:grid-cols-names"><h2 className="font-semibold @two/page:pl-5"><span className="@two/page:whitespace-nowrap">When you have time</span></h2><span className="text-pretty text-quiet">{pace ?? can}</span></span></summary>
+            <details className="frame" open={Boolean(pace) || (permit?.pace?.behind && jobs.length > 0)} suppressHydrationWarning>
+              <summary className="py-4 text-sm"><span className="grid gap-x-6 gap-y-1 @two/page:-ml-5 @two/page:grid-cols-names"><h2 className="font-semibold @two/page:pl-5"><span className="@two/page:whitespace-nowrap">When you have time</span></h2><span className="text-pretty text-quiet">{pace ?? can}</span></span></summary>
               <div className="space-y-6 pb-5">
                 {later.length > 0 && (
                   <div>
@@ -161,7 +167,7 @@ export default async function TodayPage() {
                       <h3 id="best-jobs" className="text-sm font-semibold">{HEADINGS[kind]}</h3>
                       {all.words && <Link href={all.href} className="link-alone -my-2 shrink-0 text-sm">{all.words}</Link>}
                     </div>
-                    {kind === "near" && <p className="mt-1 text-pretty text-sm text-quiet">{list.length === 1 ? "This one scores" : "These score"} a little under 4.0. Have a look if the reason is fine for you.</p>}
+                    {kind === "near" && <p className="mt-1 text-pretty text-sm text-quiet">{list.length === 1 ? "This one scores" : "These score"} a little under 4.0.</p>}
                     <ul role="list" className="-mx-3 mt-1">
                       {jobs.map(({ job, href, todo }) => { const says = job.read && reasonsOf(job, { short: true }); return (
                         <li key={href}>
@@ -173,7 +179,7 @@ export default async function TodayPage() {
                                 <Fit score={job.score} className="shrink-0 text-sm" />
                               </span>
                               <span className="flex flex-wrap justify-between gap-x-6 text-xs text-quiet">
-                                <span className="min-w-0 flex-1 basis-40 truncate">{job.company}, {job.place}</span>
+                                <span className="min-w-0 flex-1 basis-40">{job.company}, {job.place}</span>
                                 {job.closing ? <span className="font-medium text-careful">{job.closing}</span> : job.trust.verdict === "check" ? <Trust verdict="check" /> : <span>{job.words}</span>}
                               </span>
                               {says?.why && <span className="mt-1 block max-w-reading text-pretty text-sm">{says.why}</span>}
@@ -194,7 +200,7 @@ export default async function TodayPage() {
             </details>
           )}
         </div>
-        <section aria-label="The end of today" className="space-y-2 border-line pt-6 text-sm text-quiet not-empty:border-t">
+        <section aria-label="The end of today" className="mt-10 space-y-2 text-sm text-quiet">
           {!NOTHING_TO_DO.test(step.kind) && !works.some(isMaking) && <p className="text-lg font-semibold text-ink">That is all for today.</p>}
           {signed ? <Looking {...signed} said={signed.keeps && step.kind === "signed"} /> : pause ? step.kind !== "quiet" && <p>You are on a break until {longDay(pause.until)}. <Link href="/settings#morning" className="link">Change the day</Link></p>
             : !none && !jobs.length && kind !== "top" && (open > 0 || closest > 0 || next.href !== NONE_YET.href) && <p>{open ? <>{open === 1 ? "1 job is" : `${open} jobs are`} on <Link href="/jobs" className="link">Jobs</Link>, for later.</> : <>{next.href !== NONE_YET.href && "I have no strong match right now. "}{closest > 0 && <>Some come close. <Link href="/jobs" className="link">See the closest</Link></>}</>}</p>}

@@ -56,7 +56,7 @@ test('an offer with a visa: nobody is told a day to resign before the visa is th
     assert.match(next.why, /If that takes longer than 29 January, ask Brindle for a later start\./);
   }
   const { careful } = settling('1', 'Brindle', root);
-  assert.match(careful[0].what, /^You told me that you need a visa to work in Germany\./);
+  assert.match(careful[0].what, /^You need a visa to work in Germany\./);
   assert.deepEqual([paperIds('new'), paperIds('old').includes('letters')], [['ids', 'check', 'exit'], true], 'what Germany asks for, and what is about the job in India');
   assert.match(settling('1', 'Brindle', root).papers.find(({ id }) => id === 'check').why, /relieving letters/, 'their papers come from the jobs they had');
 
@@ -493,12 +493,12 @@ test('a year later: the CV is asked about once, the old job gets its end, and no
   wakeWork(root, { start });
   assert.deepEqual(listWork(root).map(({ kind }) => kind), ['lines'], 'their own words are kept, and the post is not');
   const [ask, ...more] = asks();
-  assert.deepEqual([ask.what, ask.choices[0].say, ask.choices[0].href, more], ['You have worked at Brindle since April 2027, and your CV does not say so. Shall we add it before I write the next one?', 'Add it', '/you/work', []]);
+  assert.deepEqual([ask.what, ask.why, ask.choices[0].say, ask.choices[0].href, more], ['Shall we add Brindle to your CV?', 'You have worked there since April 2027, and your CV does not say so.', 'Add it', '/you/work', []]);
 
   // They add it. Then the job before it still says "Now".
   put('data/cv-approved.json', { candidate: { name: 'Tara Quill' }, experience: [{ company: 'Brindle', role: 'AI Engineer', dates: 'Apr 2027 - Now', bullets: [] }, OLD_JOB] });
   const [ended, ...rest] = asks();
-  assert.match(ended.what, /^Your CV says that you still work at Kitebird Labs\./);
+  assert.equal(ended.what, 'When was your last day at Kitebird Labs?');
   assert.deepEqual([rest, ended.choices.map(({ say }) => say)], [[], ['Friday 16 April', 'I still work there']]);
   const before = [read('cv.md'), read('config/profile.yml')];
   questionsNow({ applications: list(), jobs: [] }, root);
@@ -532,6 +532,6 @@ test('their resignation comes with a word about an offer to stay', () => {
   person();
   on('2027-01-07');
   offer('1', 'Brindle', { start_on: '2027-04-19' });
-  assert.match(settling('1', 'Brindle', root).letters.find(({ id }) => id === 'resign').note, /They may offer you more to stay\..*give no answer in the room\.$/);
+  assert.match(settling('1', 'Brindle', root).letters.find(({ id }) => id === 'resign').note, /They may offer more to stay\. Give no answer in the room\.$/);
   assert.ok(loadKit('1', root));
 });

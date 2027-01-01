@@ -5,7 +5,7 @@ import type { Door, Look, Question, Stopped, View } from "./types";
 export const some = (n: number, one: string, more: string) => `${n.toLocaleString("en-IN")} ${n === 1 ? one : more}`;
 
 /** What stays of the work that stopped. Nothing, when the reason I stopped says it already. */
-export const kept = (what: string, { message, final }: Stopped) => (/ is saved\b/.test(message) ? null : `${what} is saved${final ? "" : ", and I continue from there"}.`);
+export const kept = (what: string, { message }: Stopped) => (/ is saved\b/.test(message) ? null : `${what} is saved.`);
 
 /** When nothing has moved for a while, that is said too, and it is all I can say. */
 const waiting = ({ quiet }: Look) => {
@@ -17,9 +17,9 @@ const waiting = ({ quiet }: Look) => {
 export function doing(look: Look): string {
   const { stage, boards, now } = look;
   const at = now && `${now.title} at ${now.company}`;
-  const words = stage === "search" ? boards && [boards.done > 0 && `I have checked ${boards.done.toLocaleString("en-IN")} of ${some(boards.all, "job board", "job boards")}${boards.seen ? `, with ${some(boards.seen, "job", "jobs")} of every kind on them` : ""}.`,
-      boards.done === boards.all && "Now I am picking out the ones that fit by title and place.", boards.mb > 0 && boards.done < boards.all && `The biggest is a download, and ${boards.mb} MB of it is here.`].filter(Boolean).join(" ")
-    : stage === "research" ? now && `I am reading what the web says about ${now.company}.`
+  const words = stage === "search" ? boards && [boards.done > 0 && `I have checked ${boards.done.toLocaleString("en-IN")} of ${some(boards.all, "job board", "job boards")}.`,
+      boards.done === boards.all && "Now I pick the jobs that fit.", boards.mb > 0 && boards.done < boards.all && `${boards.mb} MB of the biggest job board is here.`].filter(Boolean).join(" ")
+    : stage === "research" ? now && `I am reading about ${now.company}.`
     : at && `I am reading ${at} now.`;
   return [words, stage === "found" || stage === "ready" ? "" : waiting(look)].filter(Boolean).join(" ");
 }
@@ -29,12 +29,11 @@ export function progress(look: Look): string | null {
   const { stage, found, read, good, stopped } = look;
   if (!stage) return null;
   if (stopped) return stopped.limit ? stopped.message : "My first search stopped early. I look again when you are done here.";
-  const so_far = stage === "search" ? "I am going through employers’ own job boards."
-    : !found ? "I found no job yet that fits by title and place. I look further when you are done here."
-    : stage === "choose" ? `I found ${some(found, "job", "jobs")} that fit by title and place, and I am choosing which to read.`
-    : !read ? `I found ${some(found, "job", "jobs")} that fit by title and place, and I am reading the best of them.`
+  return stage === "search" ? "I have started looking for jobs."
+    : !found ? "I found no job yet that fits. I look further when you are done here."
+    : stage === "choose" ? `I found ${some(found, "job", "jobs")} that may fit, and I am choosing which to read.`
+    : !read ? `I found ${some(found, "job", "jobs")} that may fit, and I am reading the best.`
     : `I have read ${some(read, "post", "posts")} so far${good ? `, and ${some(good, "looks", "look")} worth your time` : ""}.`;
-  return `I have started looking. ${so_far}`;
 }
 
 type Asked = Pick<Question, "id"> & Partial<Pick<Question, "known" | "within" | "follows" | "page" | "answered">>;

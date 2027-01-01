@@ -313,10 +313,10 @@ test('once a job is studied, its reasons, its catch, its place and its questions
   assert.deepEqual([job.score, job.estimate], [4.4, '₹35 to 48.5 lakh for this level']);
   const { top_reason, top_worry, must_have, missing, ask_first } = job.read;
   assert.deepEqual([job.place, top_reason, top_worry, must_have, missing, ask_first], ['Canada or United States', 'They need Python, and you ran a service in it.', 'It is a lead role, one step above yours.', ['Python'], ['You have no Go.'], ['Who does it report to?']]);
-  assert.deepEqual(job.rescored, { why: top_worry, words: 'I gave this 4.7 when I had read only the post, and I give it 4.4 after I studied it.' });
+  assert.deepEqual(job.rescored, { why: top_worry, words: 'I gave this 4.7 from the post alone, and 4.4 after I studied it.' });
   assert.equal(loadApplications(root, { today: '2026-01-05', jobs: [job] })[0].rescored, job.rescored);
   saveKit('001', (kit) => ({ evaluation: { ...kit.evaluation, before: { score: 3.9, fit: { ...fit, level: 1 }, dealbreakers: [] } } }), root);
-  assert.match(loadJobs(root, { now: new Date('2026-01-05T12:00') })[0].rescored.words, /^I gave this 3\.9 the last time I studied it, and I give it 4\.4 now\.$/);
+  assert.match(loadJobs(root, { now: new Date('2026-01-05T12:00') })[0].rescored.words, /^I gave this 3\.9 the last time I studied it, and 4\.4 now\.$/);
   saveKit('001', (kit) => ({ evaluation: { ...kit.evaluation, fit: { ...kit.evaluation.fit, company: 2.5 }, fit_why: { ...kit.evaluation.fit_why, company: 'People who work there give it 2.5 of 5.' } } }), root);
   assert.equal(loadJobs(root, { now: new Date('2026-01-05T12:00') })[0].read.top_worry, 'People who work there give it 2.5 of 5. It is a lead role, one step above yours.', 'a poor employer is said however little it weighs');
 });

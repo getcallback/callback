@@ -199,7 +199,7 @@ export function planProblem(made, names, source) {
 export async function planLearning(step = () => {}, root = getCallbackRoot()) {
   step('Counting what the jobs ask for');
   const { gaps } = readGaps(root);
-  if (!gaps.length) throw new Error('No skill is missing from more than one job that fits you, and no company named one in its no, so there is nothing to plan yet.');
+  if (!gaps.length) throw new Error('There is nothing to plan yet: no skill is missing from more than one job that fits you, and no company named one.');
   step('Finding free courses and a project for each');
   const about = [profileSections(['Your Target Roles', 'Your Cross-cutting Advantage'], root), knownOf(root)].join('\n\n');
   const prompt = gaps.map((gap) => `## ${gap.skill}${gap.jobs.length ? `: ${gap.jobs.length} jobs` : ''}\n${gap.no ? `- ${whoHires(gap.no.company)} said no to them and wrote: "${gap.no.words}"\n` : ''}${gap.jobs.slice(0, 8).map((job) => `- ${job.title}, ${whoHires(job.company)}: ${job.words}`).join('\n')}`).join('\n\n');
@@ -550,7 +550,7 @@ const OTHERS = 8;
  */
 export async function githubWork(link, cv, fetchFn = fetch) {
   const user = normalizeGithubUser(link);
-  if (!user) throw new Error('The GitHub link on your CV is not a profile. Change it under How employers reach you.');
+  if (!user) throw new Error('The GitHub link on your CV is not a profile. Change it under Contact details.');
   const get = async (url, accept = 'application/vnd.github+json') => {
     const res = await fetchFn(`${GITHUB}${url}`, { headers: { Accept: accept, 'User-Agent': DEFAULT_USER_AGENT }, signal: AbortSignal.timeout(15_000) });
     if (res.status === 403 || res.status === 429) throw new Error('GitHub allows 60 looks an hour and they are used up. Try again in an hour.');

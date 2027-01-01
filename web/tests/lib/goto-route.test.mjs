@@ -40,7 +40,7 @@ test("the made-up search", async (t) => {
 
   await t.test("what they told me is found, and the least they would take is named but never shown", () => {
     assert.ok(first("notice period").includes("fact /you#want"));
-    const least = items.find(({ name }) => name === "Lowest you would take");
+    const least = items.find(({ name }) => name === "Lowest pay");
     assert.equal(least.more, "No employer sees this");
     assert.ok(!/\d/.test(least.more));
   });

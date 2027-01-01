@@ -12,7 +12,7 @@ import { acquireDirLock, releaseOrWarn } from '../engine/lib/dir-lock.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { contentLines, findField, parseStories, splitStoryBlocks, STORY_FIELDS } from '../engine/lib/story-bank.mjs';
 import { isBooked, loadApplications, stillAhead, wentQuiet } from './applications.mjs';
-import { pickExercise, RULE, sameQuestion, weakSpots } from './exercise.mjs';
+import { pickExercise, sameQuestion, weakSpots } from './exercise.mjs';
 import { flat, saysNothing } from './grounding.mjs';
 import { loadPost } from './job-reads.mjs';
 import { loadLibrary, turnedDown } from './library.mjs';
@@ -258,7 +258,7 @@ export function roundsFor({ target = null, track = null }, root) {
     const round = { ...about, panel: panelFor(target ?? {}, id), turned_down: turnedDown({ round: id, company: target?.company }, library) };
     return round.code ? { ...round, language: languageFor(round, theirs), languages: languagesFor(round) } : round;
   };
-  const start = target?.offer ? { id: 'pay', why: 'They made you an offer, so this is the talk that is left.' } : carry && !booked ? { id: carry.round, why: 'You stopped partway through it.' } : startWith(likely, { booked, unnamed: target?.unnamed, wrote: target?.they_wrote, held: held.map((round) => round.id), practised });
+  const start = target?.offer ? { id: 'pay', why: 'They made you an offer.' } : carry && !booked ? { id: carry.round, why: 'You stopped partway through it.' } : startWith(likely, { booked, unnamed: target?.unnamed, wrote: target?.they_wrote, held: held.map((round) => round.id), practised });
   return {
     track: who.track, level: who.level, likely: likely.map((round) => ({ ...round, ...show(round.id) })), others: Object.keys(ROUNDS).filter((id) => !likely.some((round) => round.id === id)).map(show),
     start, carry_on: carry?.round === start.id ? carry.id : null,
@@ -290,7 +290,7 @@ export function exerciseNow(applications, root, day = localToday()) {
   return {
     id, n, round, spot: spot?.what ?? null, minutes,
     title: spot?.what ?? (place ? `${name}, for ${place}` : name),
-    why: id ? 'You stopped in the middle of it. I kept your place.' : spot ? `${lastTime(spot, who)} ${RULE}` : `${why} ${code ? 'You write code and say what you are thinking.' : `About ${questions} questions, spoken or typed.`}`,
+    why: id ? 'You stopped in the middle of it.' : spot ? lastTime(spot, who) : `${why} ${code ? 'You write code and say what you are thinking.' : `About ${questions} questions.`}`,
   };
 }
 

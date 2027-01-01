@@ -113,13 +113,13 @@ test('a no after both had signed does not say that nothing is left to do', () =>
   assert.equal(leftToDo([]), 'You have nothing to do here.');
 });
 
-test('after a no I say what it means and who is still in play, and never make it up', () => {
+test('after a no I say who is still in play, and never make it up', () => {
   const at = (company, stage, more) => ({ company, stage, status: '', ...more });
-  assert.equal(afterNo('No call yet', []), 'They never spoke to you, so it says little about how you would do the job.');
-  assert.equal(afterNo('Their test', [at('Kite', 'interview'), at('Sol', 'applied'), at('Orbit', 'applied'), at('Doubt Co', 'ready', { doubt: true }), at('Second Co', 'ready', { after: {} }), at('Old Co', 'closed'), at('Fake Co', 'interview', { scam: 'They ask for money.' })]),
-    'They liked what you sent, so your CV did its work. Kite is still talking to you.');
-  assert.match(afterNo('Their test', [at('Kite', 'applied', { called: true }), at('Sol', 'applied')]), /\. Sol has your application\.$/, 'who only called them has none');
-  assert.match(afterNo('Their test', [at('Kite', 'interview'), at('Sol', 'applied', { status: 'Responded' })]), /Kite and Sol are still talking to you\.$/, 'one that wrote back talks to them too');
+  assert.equal(afterNo([]), '', 'nothing is, so nothing is said');
+  assert.equal(afterNo([at('Kite', 'interview'), at('Sol', 'applied'), at('Orbit', 'applied'), at('Doubt Co', 'ready', { doubt: true }), at('Second Co', 'ready', { after: {} }), at('Old Co', 'closed'), at('Fake Co', 'interview', { scam: 'They ask for money.' })]),
+    'Kite is still talking to you.');
+  assert.equal(afterNo([at('Kite', 'applied', { called: true }), at('Sol', 'applied')]), 'Sol has your application.', 'who only called them has none');
+  assert.match(afterNo([at('Kite', 'interview'), at('Sol', 'applied', { status: 'Responded' })]), /Kite and Sol are still talking to you\.$/, 'one that wrote back talks to them too');
   assert.deepEqual([false, true].map((offered) => reasonsFor('Discarded', offered).includes('They never answered')), [true, false]);
-  assert.match(afterNo('The first call', ['A', 'B', 'C', 'D'].map((company) => at(company, 'ready'))), /4 companies are ready for you to send\.$/);
+  assert.match(afterNo(['A', 'B', 'C', 'D'].map((company) => at(company, 'ready'))), /4 companies are ready for you to send\.$/);
 });
