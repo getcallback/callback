@@ -18,6 +18,7 @@ import { namesPay } from '../web/src/lib/money.mjs';
 import { afterHello, asMessage, dayIn, daysIn, greeting, languageOf, saysIn } from '../web/src/lib/their-language.mjs';
 import { approvedCv, forbiddenPhrases, hidePrivatePay, keepsPay, neverSay, noticeWords, privatePay, profileSections, TEMPLATE, voice, whatTheyEarn, whyLooking } from './person.mjs';
 import { didThere, knownOf, theirWords } from './told.mjs';
+import { lastMonth } from './settle.mjs';
 import { countriesOf, dayWords, invitations, onWeekend, workingDayBy } from './timeline.mjs';
 
 const PROMPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'prompts', 'message.md');
@@ -241,7 +242,8 @@ export async function writeMessage({ job, post = '', purpose, channel, person = 
       ...[`${subject ?? ''}\n${invitation ?? ''}\n${body}`].flatMap((all) => [bannedPhrase(all, [...forbiddenPhrases(), ...TEMPLATE]), guessedPronoun(all, `${facts} ${prompt}`), untrue(all, known)]),
     ),
   });
-  const body = plainPauses(written.body);
+  // The prompt knows one gap for pay, and somebody whose last job has ended earns nothing now.
+  const body = plainPauses(written.body).replaceAll(`[${PAY_NOW}`, lastMonth(approvedCv()) ? '[what you earned last' : `[${PAY_NOW}`);
   const payNow = hush && !talk && [...(job.wants ?? []), ...received.split('\n').flatMap(sentences)].some((ask) => asksPresentPay(ask.replace(PAYSLIPS, '')));
   const left_out = [...(payNow ? [PAY_NOW] : []), ...(written.left_out ?? []).filter((one) => !(hush && asksPresentPay(one))).map(plainPauses)];
   const keeps = purpose === 'thank_you' ? gapsFor((job.promised ?? []).filter(({ done }) => !done), body) : [];
