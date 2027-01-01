@@ -255,7 +255,7 @@ export function factsOf(m) {
   const aboutPay = answers.pay?.skipped || !answers.pay?.read?.goal ? '' : answers.pay.said ?? '';
   const payWords = moneyIn(aboutPay, homeCurrency(base)).filter((one) => one.sign || one.unit).length > ['goal', 'floor', 'current'].filter((key) => answers.pay?.read?.[key]).length ? aboutPay : '';
   // How long they need, or from when they can start. Their own words come before what the CV says.
-  const when = first('start', (a) => a.left || typeof a.notice === 'number' || a.start) ?? { start: intro?.start, notice: intro?.notice };
+  const when = first('start', (a) => a.left || typeof a.notice === 'number' || a.start) ?? { start: intro?.start, notice: intro?.notice, left: !intro?.employer && Boolean(answers['next:leaving']?.picked?.includes(ENDED)) };
   const left = Boolean(when.left) || when.notice === 0; // no job to leave, so no notice either
   return {
     contact, country, years: details.years ?? intro?.years ?? null, doctorate: intro?.doctorate ?? null,

@@ -428,6 +428,14 @@ test('somebody without a job is asked when they can start in one line of the pag
   assert.deepEqual([roomFor({ intro: between }), roomFor({ intro: { ...between, start: 'June 2027' } })], [2, 2], 'it takes no page');
   await saveAnswer({ rows: [{ id: 'next:level', picked: ['The same level'], said: '' }, { id: 'start', picked: ['0'], said: '' }] }, root);
   assert.deepEqual([factsOf(loadMeeting(root)).notice, row().words], [0, 'Now']);
+  const why = (...picked) => saveAnswer({ rows: [{ id: 'next:leaving', picked, said: '' }] }, root);
+  await change(() => ({ answers: {} }), root);
+  await why('I want to grow');
+  assert.deepEqual([factsOf(loadMeeting(root)).notice, row().known], [null, false]);
+  await why('My job ended');
+  assert.deepEqual([factsOf(loadMeeting(root)).notice, row().known, row().words], [0, true, 'Now'], 'a form that asks for their notice period gets an answer, and the last page shows it');
+  await saveAnswer({ id: 'start', picked: ['90'] }, root);
+  assert.equal(factsOf(loadMeeting(root)).notice, 90, 'what they say of it themselves comes first');
   await change(() => ({ answers: {}, intro: { ...between, start: '4 January 2027' } }), root);
   assert.deepEqual([row().known, row().words], [true, '4 January 2027']);
 });
