@@ -420,7 +420,7 @@ const NOT_ALONE = new RegExp(String.raw`\b(?:involved|participated|helped|assist
 const FOR_A_TEAM = /\b(?:allow(?:s|ed|ing)?|lets?|letting|enabl(?:e[sd]|ing)|(?<!\b(?:responsible|work(?:s|ed|ing)?|intern(?:ed|ing|ship)?|engineers?|developers?|analysts?|leads?|led|consult(?:s|ed|ing|ants?)?|contract(?:s|ed|ing|ors?)?|freelanc(?:e[ds]?|ers?|ing)) )for) (?:an?|the|our|their) (?:\p{L}+ ){1,3}teams?\b/gu;
 /** Only of what they made themselves: who tested a search for a team did not make it faster. */
 /** What was made: the "route planner" of "wrote the route planner in Python". */
-const whatWas = (verbs, line) => line.match(new RegExp(`^[-*\\s]*(?:i )?(?:${verbs}) (?:(?:an?|the|our|their) )?([\\p{L}\\d -]+?)(?= (?:in|on|for|that|which|with|using|to|of|and|from|by)\\b|[.,;:(]|$)`, 'u'))?.[1];
+const whatWas = (verbs, line) => line.match(new RegExp(`^[-*\\s]*(?:i )?(?:${verbs}) (?:(?:an?|the|our|their) )?([\\p{L}\\d -]+?)(?= (?:in|on|over|for|that|which|with|using|to|of|and|from|by)\\b|[.,;:(]|$)`, 'u'))?.[1];
 const MADE_FOR = /^[-*\s]*(?:i )?(?:built|developed|created|made|implemented|wrote|rewrote|designed|automated|shipped|launched)\b/;
 const withoutUsers = (line) => { if (!MADE_FOR.test(line)) return line; const rest = line.replace(FOR_A_TEAM, ' '); return rest === line ? line : rest.replace(/(?<!\b(?:part|members?|one|rest) )\bof the team\b/gu, ' '); };
 
@@ -468,8 +468,15 @@ const THEN_IT_ENDED = /\bi (?:changed|fixed|rewrote|added|removed|replaced|moved
 const asQuoted = (text) => flat(stripMarkup(text));
 
 const IN_CHARGE_OF = '(?:was )?(?:responsible for|in charge of)';
-/** "Responsible for the booking page" says that they owned it. "Responsible for tests of the booking page" says that of the tests alone, so what they owned is named whole. */
-const ownedIt = (line, from) => { const [mine, theirs] = [whatWas('owned', line), whatWas(IN_CHARGE_OF, from)]; return Boolean(mine) && [mine, `${mine} used`].includes(theirs); };
+/**
+ * "Responsible for the booking page" says that they owned it. "Responsible for tests of the booking page" says that of the tests alone, so what they owned is named whole.
+ * "The unlock flow over Bluetooth" is "the Bluetooth unlock flow" too. "Owned the booking page and the shop" says more than their line, when that has no shop.
+ */
+const ownedIt = (line, from) => {
+  const [mine, theirs] = [whatWas('owned', line), whatWas(IN_CHARGE_OF, from)];
+  const also = line.match(/(?:,| and|,? as well as) (?:the|an?|our) ([\p{L}\d -]+?)(?= (?:in|on|for|of|from|by|with|used)\b|[.,;:(]|$)/u)?.[1];
+  return Boolean(mine && theirs) && !(also && !from.includes(also)) && ([mine, `${mine} used`].includes(theirs) || (mine.endsWith(` ${theirs}`) && inHistory(mine.slice(0, -theirs.length).trim().split(' '), from)));
+};
 
 /** Whoever ran an A/B test tested, compared and measured. */
 const TRIED = /^(?:tested|compared|measured)$/;
@@ -498,7 +505,9 @@ export function unprovenVerbs({ line = '', sourceLine = '', added = [] }, own) {
   const partOf = /^contributed to\b/.test(plain(line)) && /^[-*\s]*(?:i )?(?:was )?(?:worked (?:on|with)|helped|assisted|supported|involved|participated|responsible for|in charge of|tasked with)\b|[,;(] ?(?:participated|involved|helped|assisted|supported)\)?\.?$/.test(from ?? '');
   const taken = shared.length && !shared.every((word) => plain(line).includes(word) || (partOf && /^(?:involved|participated|helped|assisted|supported|worked (?:on|with))$/.test(word)));
   // "Contributed to 3 projects, fixed bugs and did code reviews" joins two lines of theirs. The rest of it has verbs of its own, which are looked at below.
-  if (!from || (!next && !tookPart && taken) || saysMore(partOf ? line.split(/[,;]\s/)[0] : line, from)) return added;
+  // "Owned the unlock flow in the rider app for electric scooters" says where, in words that stand elsewhere in their history.
+  const placed = () => String(added) === 'owned' && ownedIt(plain(line), from) && inHistory((plain(line).match(/\p{L}{4,}/gu) ?? []).filter((word) => word !== 'owned' && !CARRIES.has(word)), own);
+  if (!from || (!next && !tookPart && taken) || (saysMore(partOf ? line.split(/[,;]\s/)[0] : line, from) && !placed())) return added;
   // "62% to 90% exact match" may be a range. Another line of theirs about the same work, their approved CV included, can say that it went from one to the other.
   const way = direction(plain(line), from) ?? own.filter((other) => !NOT_ALONE.test(withoutUsers(plain(other))) && sharedWords(line, other, added) >= 2).map((other) => direction(plain(line), plain(other))).find(Boolean);
   // "Responsible for development of the booking app" says that they developed it, and so does "Development of the booking app" at the start of a line. "Support in the development of" it does not.

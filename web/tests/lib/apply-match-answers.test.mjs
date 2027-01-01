@@ -575,3 +575,9 @@ test("an empty box for a page of theirs is told from a question", () => {
   assert.deepEqual(["Middle Name", "Preferred first name", "Suffix", "LinkedIn Profile"].filter((label) => !open(label) || needed(label)), [], "nobody is asked for a middle name while the form does not ask for it");
   assert.deepEqual(["First Name", "Name of your manager", "Second language", "What suffix do you use in Python?"].filter(open), []);
 });
+
+test("a profile with two phone numbers gives a form the first one, also beside a box for the code", () => {
+  const profile = { candidate: { full_name: "Ada Test", phone: "+91 90000 00001 / 90000 00002" }, location: { country: "India" } };
+  const given = (...labels) => matchFields({ fields: labels.map((label, id) => ({ id, type: "text", label, required: true, options: [] })), kit: null, profile }).map(({ value }) => value);
+  assert.deepEqual([given("Phone"), given("Country code", "Mobile number")], [["+91 90000 00001"], ["+91", "90000 00001"]]);
+});

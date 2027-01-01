@@ -5,7 +5,7 @@ import { loadYaml } from "../../../engine/lib/yaml-document.mjs";
 import { buildPortals, normalizeAnswers } from "../../../engine/onboard-write.mjs";
 import { buildTitleFilter } from "../../../engine/title-keywords.mjs";
 import { homeCurrency, readPay, sayMoney } from "../../src/lib/money.mjs";
-import { alsoSays, answersFor, companiesIn, contactFrom, isEmail, isLinkedIn, localTitles, looser, notesFor, placeName, readForm, spacedPhone, tidyLink, TRACKS } from "../../src/lib/you/start.mjs";
+import { alsoSays, answersFor, companiesIn, contactFrom, isEmail, isLinkedIn, localTitles, looser, notesFor, onePhone, placeName, readForm, spacedPhone, tidyLink, TRACKS } from "../../src/lib/you/start.mjs";
 import { changeNote, readNotes } from "../../src/lib/you/notes.mjs";
 
 const form = { name: "Asha Example", email: "asha@example.com", country: "India", cities: ["Pune", "Pune"], remote: true, tracks: ["ai", "backend"], years: "4", goal: "40 LPA", floor: "30 LPA", rules: ["No regular night shifts"] };
@@ -194,6 +194,13 @@ test("one job that is posted under several names is looked for by all of them", 
   for (const [typed, titles] of Object.entries(posted)) assert.deepEqual([typed, ...titles].filter((title) => !finds(typed)(title)), [], typed);
   const other = { "Technical Product Manager": "Product Manager, Growth", "AI Tech Lead": "Technical Lead, Plant", "Tech Lead": "Martech Lead", "Business Analyst": "Business Consulting Risk Analyst", "Technical Support Engineer": "Tunnel Engineer, Construction Support", "Staff Engineer": "Staff Piping Engineer" };
   for (const [typed, title] of Object.entries(other)) assert.equal(finds(typed)(title), false, `${typed} is not ${title}`);
+});
+
+test("of two phone numbers the first is taken, and one number with a slash in it stays whole", () => {
+  const two = { "+91 90000 00001 / 90000 00002": "+91 90000 00001", "9000000001, 9000000002": "9000000001", "90000 00001 (M) | 080 4000 0001 (R)": "90000 00001", "9123 4567 or 8123 4567": "9123 4567" };
+  for (const [both, first] of Object.entries(two)) assert.equal(onePhone(both), first);
+  for (const one of ["0171 / 23456789", "+49 (0)33203 / 12345678", "+49 1512 0004170", "(416) 555-0142", "416 555 0142, ext. 12345678", "90000 00001/2", ""]) assert.equal(onePhone(one), one);
+  assert.equal(contactFrom("**Phone:** +91 90000 00001 / 90000 00002\n").phone, "+91 90000 00001");
 });
 
 test("ten figures of a phone number in a row get spaces, and any other number stays", () => {

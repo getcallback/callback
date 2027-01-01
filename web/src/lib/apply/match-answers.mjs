@@ -18,7 +18,7 @@ import { dialAnswer, dialFields, phoneAnswer, phoneParts } from "./phone.mjs";
 import { isLetterLabel, isResumeLabel } from "./resume-label.mjs";
 import { asksAddress, asksPresentPay, asksToAgree, isSensitiveQuestion, sensitiveCategory } from "./sensitive-questions.mjs";
 import { asksNotice, namesAnother, namesPlace, noticeAnswer, officeAnswer, othersIn, payAnswer } from "./told-once.mjs";
-import { isDay } from "../you/start.mjs";
+import { isDay, onePhone } from "../you/start.mjs";
 
 /** Lever's place box carries its own menu's messages in its label, and forms mark required fields with a star. */
 const plainLabel = (label) => String(label ?? "").replace(/\s*No location found\. Try entering a different location.*$/i, "").replace(/^[\s*\u2731]+|([\s*\u2731]|\(required\))+$/gi, "").trim();
@@ -95,7 +95,7 @@ function profileFacts(profile) {
     { name: "Last name", asks: ASKS.last, value: rest.join(" ") },
     { name: "Full name", asks: ASKS.full, value: name },
     { name: "Email", asks: ASKS.email, value: words(candidate?.email) },
-    { name: "Phone", asks: ASKS.phone, value: words(candidate?.phone) },
+    { name: "Phone", asks: ASKS.phone, value: onePhone(words(candidate?.phone)) },
     { name: "Location", asks: ASKS.location, value: words(candidate?.location) },
     { name: "City", asks: ASKS.city, value: city },
     { name: "Country", asks: ASKS.country, value: words(location?.country) },

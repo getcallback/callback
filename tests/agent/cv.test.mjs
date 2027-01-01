@@ -549,6 +549,13 @@ test('"Responsible for" makes "Owned" and "Contributed to" true, of all that the
   for (const [line, i] of [['Built the parcel dashboard used by 1,200 depot staff every day', 0], ['Owned the dashboard used by 1,200 depot staff', 0], ['Owned the billing API', 2], ['Owned the yearly recovery exercise', 3], ['Owned the billing API', 4]]) assert.deepEqual(left(line, i), [line.split(' ')[0].toLowerCase()], line);
 });
 
+test('"Owned" may say where the work stands, in words from the rest of their history, and never that they owned more', () => {
+  const own = ['- Responsible for the unlock flow over Bluetooth', '- Responsible for support via chat', '- Responsible for the tests in the billing API', '**Rider App** (Kotlin): an app for renting electric scooters'];
+  const left = (line, i) => unprovenVerbs({ line, sourceLine: own[i].slice(2), added: ['owned'] }, own).length;
+  for (const [line, i] of [['Owned the **unlock flow over Bluetooth** in the rider app for renting electric scooters', 0], ['Owned the Bluetooth unlock flow in the rider app', 0], ['Owned the billing API tests', 2]]) assert.equal(left(line, i), 0, line);
+  for (const [line, i] of [['Owned the unlock flow and the rider app', 0], ['Owned the unlock flow over Bluetooth, the rider app and the payment service', 0], ['Owned the unlock flow over Bluetooth for three insurance companies', 0], ['Owned support via chat and email', 1], ['Owned the billing API', 2]]) assert.equal(left(line, i), 1, line);
+});
+
 test('"Development of the booking app" says that they developed it, and nothing about what stands beside it', () => {
   const left = (from, line, verb) => unprovenVerbs({ line, sourceLine: from, added: [verb] }, [`- ${from}`]).length;
   for (const [from, line, verb] of [['Development of the booking app in React', 'Developed the booking app in React', 'developed'], ['Introduction of a component library, used by 4 teams', 'Introduced a component library, used by 4 teams', 'introduced'],
