@@ -33,6 +33,8 @@ export const under = (pay, other, country) => { const [a, b] = [pay, other].map(
 const figure = (amount, currency, covers) => `${sayMoney(amount, currency)}${covers === "fixed" ? " fixed" : ""}`;
 /** They wrote something else where I need an amount, and it is no question to me either. @param {string} said */
 export const noFigure = (said) => said.trim() !== "" && !/\d/.test(inDigits(said)) && !/[?\uff1f]|^\s*(?:what|how|which|is|are|do|does)\b/i.test(said);
+/** "I do not know, whatever is normal" and "as per company norms" ask me what is usual, so they get a figure to tap and no error. @param {string} said */
+export const leavesPayToMe = (said) => noFigure(said) && /\b(?:(?:do ?n['’]?t|do not|not|never) (?:really |exactly )?(?:know|sure)|(?:un|not) ?sure|no (?:idea|clue)|dunno|normal|usual|standards?|norms?|market|industry|average|whatever|negotiable|up to you|you (?:decide|choose|suggest|tell me|think)|weiß (?:ich )?nicht|keine ahnung|üblich\w*)/iu.test(said);
 /** Is this a pay I can go by, tapped or typed? @param {string[]} picked @param {string} said */
 export const namesPay = (picked, said) => picked.length > 0 || (said.trim() !== "" && !noFigure(said));
 export const NO_FIGURE = "I need a figure here, such as 45 LPA or 95,000. Leave it empty if you do not know yet.";

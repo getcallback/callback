@@ -424,6 +424,7 @@ test('somebody without a job is asked when they can start in one line of the pag
   assert.deepEqual([row().page.id, row().options.map(({ name }) => name), Boolean(row().box), row().optional], ['next', ['Now', 'In 1 month', 'In 3 months'], true, undefined]);
   const comesBack = (one) => viewMeeting(one).questions.find(({ id }) => id === 'next:leaving').options.some(({ value }) => value === 'I am coming back to work');
   assert.deepEqual([comesBack(root), comesBack(await meeting(t, { intro: noQuestions }))], [true, false], 'after years away none of the other reasons is true');
+  assert.deepEqual(viewMeeting(root).questions.find(({ id }) => id === 'next:leaving').options.slice(0, 3).map(({ value }) => value), ['My job ended', 'I am coming back to work', 'I want to grow'], 'what is likely stands first, and nothing is ticked for them');
   assert.deepEqual([roomFor({ intro: between }), roomFor({ intro: { ...between, start: 'June 2027' } })], [2, 2], 'it takes no page');
   await saveAnswer({ rows: [{ id: 'next:level', picked: ['The same level'], said: '' }, { id: 'start', picked: ['0'], said: '' }] }, root);
   assert.deepEqual([factsOf(loadMeeting(root)).notice, row().words], [0, 'Now']);

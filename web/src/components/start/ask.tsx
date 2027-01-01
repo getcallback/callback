@@ -8,7 +8,7 @@ import { Press } from "@/components/ui/press";
 import { cn } from "@/lib/cn";
 import { useCommand } from "@/lib/use-command";
 import { useDraft } from "@/lib/use-draft";
-import { aboutGoal, LOWEST_WHY, lowestPicks, namesPay, noFigure, payIn } from "@/lib/you/asked-pay.mjs";
+import { aboutGoal, leavesPayToMe, LOWEST_WHY, lowestPicks, namesPay, noFigure, payIn } from "@/lib/you/asked-pay.mjs";
 import type { Act } from "./first-meeting";
 import { notADay } from "./looking";
 import { Foot, InView, once } from "./room";
@@ -104,7 +104,7 @@ export function Ask({ q, lowest, busy, button, alone, notes, onAnswer, onSkip, c
     setHalf(cut);
     const pay = q.id === "start" ? notADay(said) : "";
     setMixed(pay);
-    const loose = isPay && !picked.length && noFigure(said);
+    const loose = isPay && !picked.length && noFigure(said) && !(q.id === "pay" && leavesPayToMe(said));
     setVague(loose);
     if (cut || pay || loose) return;
     if (given) void send({ picked, said, ...(hasDay(q, picked[0]) && { ends }), ...(lowest && { lowest: { picked: tapped, said: typed, asked: lowest.ask, from: leastFrom } }) });
