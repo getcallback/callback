@@ -669,6 +669,11 @@ title_filter:
 #   # The monthly "Ask HN: Who is hiring?" thread
 #   - name: Hacker News "Who is hiring?"
 #     provider: hackernews
+#
+#   # Jobs that Y Combinator startups post on Hacker News
+#   - name: "Hacker News: jobs at Y Combinator startups"
+#     provider: hackernews
+#     startups: true
 
 job_boards: []
 

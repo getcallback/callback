@@ -97,6 +97,13 @@ sources:
     quality: 4
     read: { provider: hackernews }
 
+  # Its open API asks for no login: https://github.com/HackerNews/API, read on 2027-01-01.
+  - name: "Hacker News: jobs at Y Combinator startups"
+    for: Jobs that startups of Y Combinator post on Hacker News. One that is only on the site of Y Combinator stays a link for the person to open.
+    every: 1
+    quality: 4
+    read: { provider: hackernews, startups: true }
+
   - name: Himalayas
     for: Remote jobs open to people where you live, from the site's public API. Its date is the last update, never the first posting.
     every: 1
@@ -167,11 +174,12 @@ refused:
   - { name: Notion Sites, hosts: [notion.site, notion.so, app.notion.com], why: 'The terms of Notion forbid any robot or other automatic device that collects information from it.' }
   # Investor boards of Accel, Antler, General Catalyst, Khosla, Insight and 3one4.
   - { name: Getro, provider: getro, hosts: [getro.com, jobs.accel.com, careers.antler.co, jobs.generalcatalyst.com, jobs.khoslaventures.com, jobs.insightpartners.com, jobs.3one4capital.com], why: 'robots.txt on api.getro.com closes every address, and the terms forbid crawling by hand or by machine. Read the companies on their own boards.' }
-  # Investor boards of Peak XV, Lightspeed, Sequoia, a16z, Bessemer and Chiratae.
-  - { name: Consider, provider: consider, hosts: [consider.com, careers.peakxv.com, jobs.lsvp.com, jobs.sequoiacap.com, jobs.a16z.com, jobs.bvp.com, careers.chiratae.com], why: 'Terms, 1.5 (l): no robot or other automated means without written permission. Read the companies on their own boards.' }
+  # Investor boards of Peak XV, Lightspeed, Sequoia, Bessemer and Chiratae.
+  - { name: Consider, provider: consider, hosts: [consider.com, careers.peakxv.com, jobs.lsvp.com, jobs.sequoiacap.com, jobs.bvp.com, careers.chiratae.com], why: 'Terms, 1.5 (l): no robot or other automated means without written permission. Read the companies on their own boards.' }
+  - { name: a16z, hosts: [jobs.a16z.com], why: 'Its terms of use: nothing on its site may be used without written consent. Read on 2027-01-01. Its companies are read on their own boards and in the a16z network, which is offered to programs.' }
   - { name: Instahyre, provider: instahyre, hosts: [instahyre.com], why: Its terms forbid software that crawls or copies the site. }
   - { name: Wellfound, provider: wellfound, hosts: [wellfound.com, angel.co], why: Its terms forbid automated collection. }
-  - { name: Y Combinator, provider: ycombinator, hosts: [ycombinator.com, workatastartup.com], except: [news.ycombinator.com], why: The terms of its job pages forbid robots and scraping. Hacker News is open. }
+  - { name: Y Combinator, provider: ycombinator, hosts: [ycombinator.com, workatastartup.com], except: [news.ycombinator.com], why: The terms of its job pages forbid robots and scraping. Its startups are read from Hacker News and from their own boards. }
   - { name: Welcome to the Jungle, provider: wttj, hosts: [welcometothejungle.com], why: Its terms forbid robots. }
   - { name: Remotive, provider: remotive, hosts: [remotive.com], why: robots.txt closes /api and its terms forbid automated reading. }
   - { name: TurboHire, provider: turbohire, hosts: [turbohire.co], why: 'robots.txt closes the whole site. Flipkart, Navi and others use it.' }
