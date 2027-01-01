@@ -8,7 +8,7 @@ import { aboutCheck, beforeNotice } from '../web/src/lib/offers.mjs';
 import { isPaused, whenBack } from '../web/src/lib/when-back.mjs';
 import { worthSaying } from '../web/src/lib/work-result.mjs';
 import { isDay, longDate } from '../web/src/lib/you/start.mjs';
-import { DO_TEST, FIRST, KEEP_PROMISE, lapsed, longPast, nextStep, openOffers, stillAhead, wentQuiet, WRITE as BUTTON } from './applications.mjs';
+import { closestOf, DO_TEST, FIRST, KEEP_PROMISE, lapsed, longPast, nextStep, openOffers, stillAhead, wentQuiet, WRITE as BUTTON } from './applications.mjs';
 import { OLD_AFTER_DAYS } from './trust.mjs';
 import { lastCopy, weeklyCopies } from './backup.mjs';
 import { friendStep, shortName } from './circle.mjs';
@@ -205,6 +205,8 @@ export function today({ applications, jobs, looks = null, daily = true, now = Da
   /** The last day to apply, when it is near enough to say. */
   const closesOn = (a) => (!a.closing || a.late ? null : { 'Closes today': day, 'Closes tomorrow': tomorrow }[a.closing] ?? jobs.find((job) => job.ids.includes(a.job_id))?.read?.closes_on ?? null);
   for (const a of send) (lastCall(a) ? closes : steps).push(step('ready', a.closing ? `The job at ${a.company} ${a.closing.replace('C', 'c')}.` : a.weak ? `Your application to ${a.company} needs a little more from you.` : `Your application to ${a.company} is ready.`, a.asked?.back ? `${a.asked.name ?? 'The one you wrote to'} answered. Send your reply before you apply for ${a.title}.` : a.weak ? `It is written, but as it is now I think they would say no. See what is missing, or send it as it is.` : `The job is ${a.title}. ${a.write_first ? `${a.write_first.known ? `You know ${a.write_first.name} there, so ask them first.` : `Write to ${a.write_first.name} there first${a.write_first.written ? ', with the note I wrote' : ''}.`} Then check what I wrote, and apply.` : 'Check what I wrote, then apply.'}${a.unanswered ? ` ${count(a.unanswered, 'question is', 'questions are')} for you.` : ''}`, a.next, `/applications/${a.n}${a.asked?.back ? '#follow-up' : a.weak ? '#cv' : ''}`, a.company, a.write_first ? `${a.title}, after a note to ${a.write_first.name}` : a.title, a.closing, closesOn(a)));
+  const closest = closestOf(applications);
+  if (closest) steps.push(step('ready', `${closest.company} comes closest so far.`, `The job is ${closest.title}. It is no clear yes, but no job I studied fits you better yet, so I wrote your application. You decide.`, 'Read it and decide', `/applications/${closest.n}`, closest.company, closest.title, closest.closing, closesOn(closest)));
   // After its last day a job is gone, so one that closes today or tomorrow comes right after the interviews that cannot wait either.
   steps.splice(cannotWait, 0, ...closes.sort((a, b) => a.closing.localeCompare(b.closing)));
   for (const a of hopes) steps.push(step('asked', `You wrote to ${a.asked.name ?? `someone at ${a.company}`} ${a.asked.when}.`, `Give them until ${a.asked.until}, then apply for ${a.title}. Some companies only count a referral that comes first.`, 'See the application', `/applications/${a.n}`, a.company, a.next, a.closing));
@@ -267,7 +269,7 @@ export function today({ applications, jobs, looks = null, daily = true, now = Da
   const near = /^(quiet|friend)$/.test(next.kind) && !best.length && !ready.length ? onePerCompany(jobs.filter((job) => comesClose(job) && !unmoved(job))).slice(0, ON_SCREEN).map((job) => ({ job, href: `/jobs?job=${job.id}`, todo: null })) : [];
   return {
     next, waiting: steps.slice(1).filter((entry) => !ready.some((row) => row.href === entry.href)),
-    list: ready.length ? ready.slice(0, ON_SCREEN) : near.length ? near : list, list_is: ready.length ? 'ready' : near.length ? 'near' : best.length && !best.some(below) ? 'top' : best.length && !list.length ? 'rest' : fresh.length >= 3 ? 'new' : 'best', ready: send.length,
+    list: ready.length ? ready.slice(0, ON_SCREEN) : near.length ? near : list, list_is: ready.length ? 'ready' : near.length ? 'near' : best.length && !best.some(below) ? 'top' : best.length && !list.length ? 'rest' : fresh.length >= 3 ? 'new' : 'best', ready: send.length + Number(Boolean(closest)),
   };
 }
 

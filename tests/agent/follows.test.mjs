@@ -10,13 +10,15 @@ process.env.CALLBACK_ROOT = root;
 const { makeDemo } = await import('../../agent/demo.mjs');
 await makeDemo(root, { pdfs: false });
 const { localToday } = await import('../../engine/lib/local-today.mjs');
-const { loadApplications } = await import('../../agent/applications.mjs');
+const { applicationsNow, loadApplications } = await import('../../agent/applications.mjs');
 const { dueMessages, look } = await import('../../agent/follows.mjs');
 const { loadKit, saveKit } = await import('../../agent/kits.mjs');
 const { reasonsFor } = await import('../../agent/outcome.mjs');
 const { roomToPrepare } = await import('../../agent/prepare-best.mjs');
+const { openQuestions } = await import('../../agent/questions.mjs');
 const { setStatus } = await import('../../agent/status.mjs');
 const { plus } = await import('../../agent/timeline.mjs');
+const { today } = await import('../../agent/today.mjs');
 const { listWork } = await import('../../agent/work.mjs');
 test.after(() => rmSync(root, { recursive: true, force: true }));
 
@@ -138,4 +140,40 @@ test('before the first meeting there is nothing to follow, and nothing goes wron
   const empty = mkdtempSync(path.join(os.tmpdir(), 'callback-follows-new-'));
   t.after(() => rmSync(empty, { recursive: true, force: true }));
   assert.deepEqual([await look(empty, { start, app: true }), said.callCount()], [[], 0]);
+});
+
+test('with nothing to send and nothing out, the closest of the jobs I studied gets its papers, and the next one only when they do not want it', async (t) => {
+  const mine = mkdtempSync(path.join(os.tmpdir(), 'callback-closest-'));
+  t.after(() => { rmSync(mine, { recursive: true, force: true }); process.env.CALLBACK_ROOT = root; });
+  await makeDemo(mine, { pdfs: false });
+  for (const { id } of listWork(mine)) rmSync(path.join(mine, 'data', 'work', `${id}.json`));
+  const rows = loadApplications(mine).filter(({ n }) => n).sort((a, b) => b.date.localeCompare(a.date));
+  const [one, two, no] = rows.map(({ n }) => n);
+  for (const { n } of rows) await setStatus(mine, '--report', n, [one, two, no].includes(n) ? 'Evaluated' : 'SKIP');
+  const list = path.join(mine, 'data', 'applications.md');
+  const study = (n, evaluation) => writeFileSync(list, readFileSync(list, 'utf8').split('\n').map((line) => (line.startsWith(`| ${n} |`) ? line.replace(/[\d.]+\/5/, `${evaluation.score}/5`) : line)).join('\n')) ?? saveKit(n, (kit) => ({ cv: null, letter: null, outcome: undefined, interview_on: undefined, offer: undefined, replies: [], messages: [], evaluation: { ...kit.evaluation, decision: 'Consider', pay_below_floor: false, legitimacy: { tier: 'High Confidence', signals: [], doubt: null }, ...evaluation } }), mine);
+  study(one, { score: 3.6 });
+  study(two, { score: 3.8 });
+  study(no, { score: 3.9, decision: 'Skip' });
+  const closest = async () => { await look(mine, { start }); return listWork(mine).filter(({ kind, status }) => kind === 'prepare' && status === 'queued').map(({ subject, input }) => [subject, input.closest]); };
+  const now = await applicationsNow(mine);
+  const idOf = (n) => now.find((entry) => entry.n === n).job_id;
+  assert.deepEqual(now.filter(({ stage }) => stage === 'looked').map(({ n }) => n).sort(), [one, two, no].sort());
+  assert.deepEqual(await closest(), [[idOf(two), true]]);
+  const done = () => { for (const item of listWork(mine)) writeFileSync(path.join(mine, 'data', 'work', `${item.id}.json`), JSON.stringify({ ...item, status: 'done', endedAt: new Date().toISOString() })); };
+  done();
+  saveKit(two, { cv: { json: 'output/cv.json' }, letter: 'Hello' }, mine);
+  assert.deepEqual(await closest(), [], 'that one waits to be sent');
+  const applications = (await applicationsNow(mine)).filter(({ stage }) => stage !== 'closed'); // the demo's old letters are another matter
+  const asked = (all) => openQuestions({ applications: all, jobs: [] }, mine).find(({ id }) => id === `doubt:${two}`);
+  const { next, ready } = today({ applications, jobs: [] });
+  assert.deepEqual([ready, next.kind, next.title, next.href, asked(applications)], [1, 'ready', `${next.company} comes closest so far.`, `/applications/${two}`, undefined], 'Today begins with it, counts it, and does not ask about it as well');
+  const other = { ...applications.find(({ n }) => n === one), stage: 'applied' };
+  assert.match(asked([...applications.filter(({ n }) => n !== one), other]).why, /^It comes close, and it is no clear yes\. /, 'with something better out it is only a question');
+  await setStatus(mine, '--report', two, 'SKIP');
+  done(); // what else I had begun meanwhile goes first
+  assert.deepEqual(await closest(), [[idOf(one), true]]);
+  done();
+  await setStatus(mine, '--report', one, 'SKIP');
+  assert.deepEqual(await closest(), [], 'and never one I would skip');
 });

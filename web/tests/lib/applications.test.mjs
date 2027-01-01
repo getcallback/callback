@@ -48,6 +48,7 @@ test("the top of an application says one thing, and only calls for the form when
   assert.deepEqual([close.title, close.why, close.act], ["This one comes close. It is no clear yes.", "It uses your React, and frontend is only one part of it.", "doubt"]);
   assert.deepEqual(grouped([entry({ doubt: true, score: 4.2 }), entry({ doubt: true, skip: true, score: 4.2 })]).map(({ id }) => id), ["doubt", "weak"], "the list says what the page says");
   assert.deepEqual(grouped([entry({ doubt: true, score: 3.8 }), entry({ score: 3.8 })]).map(({ id }) => id), ["ready", "weak"], "one they decided to send stays with the ready ones");
+  assert.deepEqual(grouped([entry({ doubt: true, score: 3.8, near: true })]).map(({ id }) => id), ["ready"], "and so does one I wrote because nothing came closer");
   assert.deepEqual(says({ asked: { name: "Noor", back: false, when: "on Friday", until: "Monday", wait: true } }), ["Give Noor until Monday, then apply.", "none"]);
   assert.deepEqual(says({ asked: { name: "Noor", back: false, when: "on Friday", until: "Monday", wait: false } }), ["Your application to Lumen Labs is ready.", "form"], "the job closes before Noor may answer");
   assert.deepEqual(says({ signed_with: "Orbit", late: true }), ["You signed with Orbit.", "none"], "nothing calls for the form any more");
