@@ -138,7 +138,7 @@ test('a company that pays for the notice is asked to write that down, and the la
 test('an offer that depends on a check is no reason to resign before the check is done', () => {
   const at = person({ days: 60, start: '2027-03-06' });
   const text = 'Congratulations!\n- Notice period: 30 days.\n- This offer is subject to satisfactory background verification (education, employment) and submission of documents.\nRegards';
-  const asks = ['Reply with your decision by Saturday', 'Send your acceptance by Friday 22 January, if you want to take the offer', 'Share the email that accepts your resignation within 3 days of accepting', 'Send your last 3 months of payslips'];
+  const asks = ['Reply with your decision by Saturday', 'Reply to the offer by Thursday 21 January', 'Send your acceptance by Friday 22 January, if you want to take the offer', 'Share the email that accepts your resignation within 3 days of accepting', 'Send your last 3 months of payslips'];
   saveKit('7', { offer: { text, promised: [], package: { ...PAY, start_on: '2027-03-06' } }, replies: [{ kind: 'offer', asks, text, at: `${TODAY}T08:00:00Z`, kept: `${TODAY}T08:01:00Z` }], promised: [{ what: 'Tell Sana if your HR allows a buyout', by: '2027-01-05', on: TODAY, done: null }] }, root);
   tracker([7, 'Lumen Labs', 'Hired']);
   const open = at();
@@ -148,7 +148,7 @@ test('an offer that depends on a check is no reason to resign before the check i
   assert.deepEqual([next.title, waiting.map(({ title }) => title)], ['Tell Sana if your HR allows a buyout.', ['Ask Lumen Labs about the check.']]);
   assert.deepEqual([waiting[0].button, waiting[0].href], ['Read the note', '/applications/7#check'], 'the button opens the note about the check, and not the resignation');
   assert.match(open.letters[0].body, /accepts my resignation\. I will send it to you after that/);
-  assert.deepEqual(open.papers.filter(({ id }) => id.startsWith('asked')).map(({ what }) => what), asks.slice(2), 'what they asked for stays, and the answer has been given');
+  assert.deepEqual(open.papers.filter(({ id }) => id.startsWith('asked')).map(({ what }) => what), asks.slice(3), 'what they asked for stays, and the answer has been given');
   // Once they have asked, nobody tells them to ask again the next morning.
   saveSettle('7', { check_asked_on: TODAY, start_on: '2027-04-06' }, root);
   const said = (day) => { const { next: top, waiting: rest } = screenNow({ applications: loadApplications(root, { today: day, followUps: new Map() }), jobs: [], now: Date.parse(`${day}T10:00`) }, root); return [top, ...rest].find(({ title }) => title.includes('the check')); };

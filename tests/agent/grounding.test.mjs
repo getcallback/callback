@@ -281,6 +281,14 @@ test('leading work is not leading people', () => {
   assert.equal(ledNobody(["Managed the team's release notes"], history), null, 'what belongs to a team is no team');
 });
 
+test('a tool of the company in what they want to do there is no tool they claim', () => {
+  const post = 'You will build the Kafka event flows behind our agents.';
+  const doubts = (said) => toCheck(said, 'Built REST services in Java at a bank.', post);
+  assert.deepEqual(doubts('I want to grow on that side of the product, building the Kafka event flows behind your agents.'), []);
+  for (const said of ['I want to bring my Kafka experience to your agents.', 'I can build Kafka event flows.', 'I hope to keep building Kafka event flows.', 'I built Kafka event flows.']) assert.deepEqual(doubts(said), ['Kafka'], said);
+  assert.deepEqual(doubts('I want to build the Terraform modules behind your agents.'), ['Terraform'], 'a tool that nobody named');
+});
+
 test('what they want to do with a figure of the company claims nothing they did', () => {
   assert.equal(borrowedNumber('I want to make booking fast for a person over 60.', 'Built 6 agents'), null);
   assert.match(borrowedNumber('I want to bring my 60 services with me.', 'Built 6 agents'), /number 60/);

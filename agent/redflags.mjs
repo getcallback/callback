@@ -28,7 +28,7 @@ export function warningLevel(signs) {
 }
 
 const nameKey = (company) => normalizeCompany(shortCompany(company ?? ''));
-const realRounds = (company, root) => listSessions(root).filter((session) => session.kind === 'real' && session.told && nameKey(session.job?.company) === nameKey(company)).sort((a, b) => a.date.localeCompare(b.date));
+export const realRounds = (company, root) => listSessions(root).filter((session) => session.kind === 'real' && session.told && nameKey(session.job?.company) === nameKey(company)).sort((a, b) => a.date.localeCompare(b.date));
 
 /** @returns the signs, or null when they never told me about an interview there. */
 export async function lookBack(n, root = getCallbackRoot(), ask = askClaude) {

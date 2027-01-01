@@ -250,7 +250,7 @@ test("a message that was not saved in time says what to do now", () => {
   assert.equal(says("talk"), "They wanted to talk to you on Wed 6 Jan. If you talked, save it. If not, ask them for a new day.");
   assert.equal(says("talk", true), "That day has passed. If you talked, save it. If not, ask them for a new day.");
   assert.match(says("times", true), /^The last time they offered was on Wed 6 Jan\. Ask them for new ones\.$/);
-  assert.match(says("test"), /^Their test was due on Wed 6 Jan\. If you sent it, save this\./);
+  assert.match(says("test"), /^Their test was due on Wed 6 Jan\. If you did it, save this\./);
 });
 
 test("a sender is read at once, however long and odd it is", () => {

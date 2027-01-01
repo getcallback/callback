@@ -29,7 +29,7 @@ const { answerQuestion, openQuestions, questionsNow, takeBack } = await import('
 const { answerReply, interviewCalendar, keepReply, keepReview, keptPromise, moveTest, setInterview, undoReply } = await import('../../agent/reply.mjs');
 const { stageReached } = await import('../../agent/outcome.mjs');
 const { setStatus } = await import('../../agent/status.mjs');
-const { declineTest, sentTest, takeTest } = await import('../../agent/test-task.mjs');
+const { addTest, declineTest, sentTest, takeTest } = await import('../../agent/test-task.mjs');
 const { today } = await import('../../agent/today.mjs');
 
 const on = (day) => at(day).toLocaleDateString('en-CA');
@@ -162,7 +162,7 @@ test('a message that was never saved does not speak of its day as if it was stil
   saveKit(x.n, { replies: [{ at: new Date().toISOString(), kind: 'interview', meaning: 'They offer times.', asks: [], interview: { on: null, times: [{ on: on(61), at: '10:00' }, { on: on(62), at: '10:00' }] } }] }, root);
   assert.match(await why(), /^The last time they offered was yesterday\./);
   saveKit(x.n, { replies: [{ at: new Date().toISOString(), kind: 'test', meaning: 'A test.', asks: [], interview: null, test: { what: 'A small search box', on: on(62) } }] }, root);
-  assert.match(await why(), /^Their test was due yesterday\. If you sent it, save this\./);
+  assert.match(await why(), /^Their test was due yesterday\. If you did it, save this\./);
 });
 
 test('a talk late in the evening goes on after midnight, and what to practise for it goes when it is over', async () => {
@@ -351,6 +351,12 @@ test('a test after an offer stands beside it, what is due first comes first, and
   await sentTest(x.n, root);
   await x.says('X made you an offer.');
   assert.equal(loadKit(x.n, root).test.what, 'Do an online security test.');
+});
+
+test('a test on a test site is kept as well, although nothing is handed in', async () => {
+  const x = await company('Kestrel Maps');
+  await addTest(x.n, { ...task(2), what: 'Take a 90 minute test on HackerRank.', hand_in: 'online', on: on(2), starts: null }, root);
+  assert.equal((await applicationsNow(root)).find(({ n }) => n === x.n).test.what, 'Take a 90 minute test on HackerRank.');
 });
 
 test('once they have answered the offer and sent the test in, the company has to write', async () => {

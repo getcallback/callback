@@ -8,7 +8,7 @@ import { writeAsk } from '../../agent/ask.mjs';
 import { onPage, plainSkills, toSettle, untrue } from '../../agent/claims.mjs';
 import { emptyCompany } from '../../agent/companies.mjs';
 import { firstCv } from '../../agent/grow.mjs';
-import { unknownName } from '../../agent/grounding.mjs';
+import { otherPay, unknownName } from '../../agent/grounding.mjs';
 import { claimsWithoutProof } from '../../agent/letter.mjs';
 import { writeMessage } from '../../agent/message.mjs';
 import { loadAsks, saveConnections } from '../../agent/network.mjs';
@@ -73,6 +73,7 @@ test('a degree, a title, a promotion, a certificate or a clearance that is not t
   ]);
   shown('teacher', ['I have a computer science degree.', 'As tech lead I built the timetable screen.', 'I was named teacher of the year.', 'I published a book about teaching.']);
   shown('returner', ['I hold a certificate in network security.']);
+  assert.deepEqual(toSettle('The offer asks me to leave my original degree certificate with you.', as('returner')), [], 'a paper of theirs is no certificate they passed');
 });
 
 test('a loose word, somebody else and a "no" in their history are no proof', () => {
@@ -331,6 +332,10 @@ test('a change of the company is no claim about them, and "they now take 4 hours
   const both = async (said) => [toSettle(said, about), await claimsWithoutProof(said, { kit: { company: 'Quarrystone', title: 'Engineer', place: 'Pune' }, post })];
   for (const said of ['Quarrystone cut fraud by half for 1,200 shops.', 'Cutting fraud by half for 1,200 shops is hard.', 'You want refunds in 1 hour, not in 5 days, and I cut ours from 3 days to 4 hours.', 'Refunds used to take three days. They now take four hours.', 'I more than doubled test coverage.', 'I own a budget of €1.8 million a year.']) assert.deepEqual(await both(said), [[], []], said);
   for (const [said, claim] of [['Refunds used to take three days. They now take 40 minutes.', 'They now take 40 minutes'], ['I cut fraud by half.'], ['I tripled test coverage.'], ['I own a budget of $1.8 million a year.']]) assert.deepEqual(await both(said), [[claim ?? said.slice(0, -1)], [claim ?? said.slice(0, -1)]], said);
+  // A recruiter asks "Expected CTC?", and the answer is a line of its own. It is what they ask for, and no amount of their work.
+  const asks = { ...about, own: `${own}\n- When they press for a number, say: ₹20 lakh fixed.` };
+  for (const said of ['Please change this to 3 days in the letter.', 'Expected CTC: ₹20 lakh fixed a year.', 'My expected pay is ₹20 lakh fixed a year.', 'Salary expectation: ₹20 lakh fixed.']) assert.deepEqual(toSettle(said, asks), [], said);
+  assert.match(otherPay('Expected CTC: ₹40 lakh fixed a year.', '₹20 lakh fixed'), /₹40 lakh/, 'a figure that is not theirs is refused');
 });
 
 test('a tool of another project is shown to them, and a language is theirs when what they built with is written in it', () => {

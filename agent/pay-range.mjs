@@ -179,6 +179,9 @@ export function wishes(root) {
 }
 
 const FAR_UP = 0.75;
+/** What the company said that it pays, in the notes of a talk: "Budget is 18 to 22 lakh fixed". Their own range is another thing. */
+export const budgetIn = (told) => sentences(told).find((said) => /(?<!\b(?:my|your) )\b(?:budget|(?:pay|salary) (?:range|band))\b/i.test(said) && moneyIn(said).length > 0) ?? null;
+
 /**
  * What to say on the call, worked out from what was found and what they want. Nothing here is saved with the job, and
  * `sentence` never holds the least they would take. The post is read again from its words each time, so a misread
@@ -186,9 +189,9 @@ const FAR_UP = 0.75;
  */
 export function payTalk(kit, root = getCallbackRoot(), secret = privatePay(root), { ours, goal, floor, wantsFixed } = wishes(root)) {
   const found = kit?.pay_range ?? null;
-  const read = (words) => readPay(words, { home: paidIn(kit.evaluation) ?? ours, prefer: wantsFixed ? 'fixed' : 'total' });
+  const read = (words) => readPay(words, { home: paidIn(kit?.evaluation) ?? ours, prefer: wantsFixed ? 'fixed' : 'total' });
   // What the company said on the phone counts before its post: it is newer, and said to them. All of one call is read together, or a bonus that they named first would be the pay.
-  const heard = kit?.replies?.flatMap(({ call, kept, scam, facts }) => (call && kept && !scam ? [facts.filter(({ about }) => about === 'pay').map(({ says }) => says.replace(/\.$/, '')).join('. ')] : [])).map(read).find((pay) => pay?.low);
+  const heard = kit?.replies?.flatMap(({ call, kept, scam, facts }) => (call && kept && !scam ? [facts.filter(({ about }) => about === 'pay').map(({ says }) => says.replace(/\.$/, '')).join('. ')] : [])).map(read).concat(read(kit?.review?.budget ?? '')).find((pay) => pay?.low);
   const said = heard ?? (found?.post_says ? readPay(found.post_says.words, { home: paidIn(kit.evaluation), day: found.post_says.day, prefer: wantsFixed ? 'fixed' : 'total' }) : null);
   const post = said?.low ? said : null;
   // Two places, two currencies: pay is said in the one the job is paid in.
@@ -235,7 +238,7 @@ export function payTalk(kit, root = getCallbackRoot(), secret = privatePay(root)
     too_far: wanted.length && !year ? (post ? 'post' : 'goal') : null,
     warn: top && inOurs && floor && (post?.most ?? top) < floor.low ? 'under' : top && least > top ? 'over' : null,
     known: post ? { low: one && market ? Math.min(post.low, market.low) : post.low, high: top, from: heard ? 'heard' : 'post', say: sayPay(per === 'year' ? [post.low, post.high] : post.said, currency, per) }
-      : market ? { low: market.low, high: top, from: market.who, say: sayPay([market.low, market.high], currency, 'year') } : null,
+      : market ? { low: market.low, high: top, from: market.who, say: `${sayPay([market.low, market.high], currency, 'year')}${!fixed && figures.some(({ covers }) => covers === 'total') ? ', everything together' : ''}` } : null,
   };
 }
 

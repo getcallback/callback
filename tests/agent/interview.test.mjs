@@ -962,7 +962,7 @@ test('a talk they had before the day I knew is over once they say so, and its th
   const [day, later] = [localToday(), localToday(new Date(Date.now() + 7 * 86_400_000))];
   const ahead = { on: later, at: '11:00', starts: new Date(Date.now() + 7 * 86_400_000).toISOString(), minutes: 45, round: 'projects', round_name: 'Your projects', with: ['Mina Rao'], notes: [], link: null };
   const promised = [{ what: 'Send the link to your demo', by: null }];
-  const review = { on: day, hear_by: null, thank_you: ['Name the story they liked.'], promised };
+  const review = { on: day, hear_by: null, thank_you: ['Name the story they liked.'], budget: 'The budget is 40 lakh.', promised };
   const now = async () => (await applicationsNow(root)).find(({ n }) => n === '7');
   const start = () => { saveKit('7', { company: 'Lumen Labs', title: 'Engineer', interview_on: later, interview: ahead, messages: [], review: undefined, promised: undefined }, root); planAhead('7', root); };
   start();
@@ -975,6 +975,7 @@ test('a talk they had before the day I knew is over once they say so, and its th
   assert.deepEqual([(await now()).next, loadTarget('7', root).day, loadTarget('7', root).booked, loadSession(planId('7'), root).date], ['Thank them', null, null, day], 'nothing announces it, and no practice is asked for');
   assert.equal((await look(root, { start() {} })).includes('message 7'), false, 'the thank-you waits for what comes out of the talk');
   assert.equal(await keepReview('7', review, root), true);
+  assert.equal(loadKit('7', root).review.budget, 'The budget is 40 lakh.');
   assert.deepEqual(listWork(root).filter(({ kind }) => kind === 'message').map(({ subject, input }) => [subject, input.purpose, input.channel]), [['7', 'thank_you', 'Email']]);
   const says = [];
   await writeMessage({ job: loadKit('7', root), purpose: 'thank_you', channel: 'Email', ask: async ({ check }) => { const body = (end) => ({ subject: 'Thank you', note: null, body: `Hello Mina,\n\nThank you for the talk today.${end}\n\nTara` }); says.push(check(body(''), 0), check(body('\n\nHere is the demo: [link to the demo].'), 0)); return body(''); } });

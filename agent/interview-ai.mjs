@@ -21,6 +21,7 @@ import { loadLibrary, reported, turnedDown } from './library.mjs';
 import { inHand } from './offer.mjs';
 import { lessons } from './outcome.mjs';
 import { forbiddenPhrases, hidePrivatePay, noticeWords, privatePay, profileSections, readProfile } from './person.mjs';
+import { budgetIn } from './pay-range.mjs';
 import { keepReview } from './reply.mjs';
 import { tellable } from './research.mjs';
 import { asksAbout, panelFor, roundFor, TRACKS, whoseTurn } from './rounds.mjs';
@@ -119,7 +120,7 @@ const paperOf = (session, root) => {
 };
 
 /** What an interviewer has of them: the page this company received, or their whole history when no page was written for a job. */
-const onPaper = (target, root) => (target?.cv ? `<cv_for_this_job>\nThe page this company received from them.\n\n${target.cv}\n</cv_for_this_job>` : `<their_history>\n${aboutTheir(root)}\n</their_history>`);
+const onPaper = (target, root) => (target?.cv ? `<cv_for_this_job>\nThe CV this company received from them.\n\n${target.cv}\n</cv_for_this_job>` : `<their_history>\n${aboutTheir(root)}\n</their_history>`);
 
 /** What one real interview showed. What to bring up next time is for them, so the interviewer does not hear it. */
 const showed = ({ round, job, date, debrief }) => [
@@ -579,7 +580,7 @@ export function debriefReal(id, root, ask = askClaude, start = startWorker) {
       check: (made, attempt) => checkReal(made, { told: session.told, date: session.date, sources: `${proven(root)} ${session.told} ${openFigures(session, root)}`, given: known, backed, own: ownFor(made), job, forbidden: forbiddenPhrases(root) }, attempt) ?? problems(...made.questions.map((q) => givesAway(says(q.better), session.told, root, onPay(session, q.question)))),
     });
     const thank_you = debrief.thank_you?.map((point) => onlyTheirs(point, ownFor(debrief)));
-    if (session.job.n && await keepReview(session.job.n, { on: session.date, hear_by: debrief.hear_by, thank_you, pay: debrief.pay && theirAsk(debrief.pay, session.told) ? debrief.pay : null, promised: debrief.promised }, root)) start(root);
+    if (session.job.n && await keepReview(session.job.n, { on: session.date, hear_by: debrief.hear_by, thank_you, pay: debrief.pay && theirAsk(debrief.pay, session.told) ? debrief.pay : null, budget: budgetIn(session.told), promised: debrief.promised }, root)) start(root);
     return () => ({ debrief: { ...debrief, thank_you, questions: debrief.questions.map((q) => ({ ...q, better: q.build || !q.better ? null : spoken(q.better, { given: backed, question: q.question, job }) })), new_story: onlyTold(debrief.new_story, known) } });
   }, root);
 }

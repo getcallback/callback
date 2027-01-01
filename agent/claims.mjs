@@ -35,6 +35,8 @@ const DENIED = /\b(?:no|not(?! only)|never|without|neither|nor|cannot|rather tha
 const HOLDS = '(?:hold|holds|holding|have|has|had|earned|completed|finished|got|did|doing|received|my|am|(?<!\\bwork(?:ed|ing)? )with)';
 const SOMEBODY = '(?:students?|candidates?|colleagues?|researchers?|interns?|graduates?|holders?|engineers?|scientists?|friends?|managers?|mentors?|people|someone|teams?|levels?)';
 const ONE_OF_THEM = '(?:engineer|developer|programmer|designer|scientist|analyst|tester|hire|employee)';
+/** A paper that a company asks for: "my original degree certificate" claims no certificate of its own. */
+const PAPER = '(?:degree|original|experience|relieving|birth|salary|tax)';
 const COMPUTER_PART = '(?:tls|ssl|client|root|server|renew\\w*|rotat\\w*|expir\\w*)';
 /** What nobody has unless a line of their history says so. `named`: there can be several, so another one than theirs is shown. `sure`: whether a history without it settles it. */
 const HOLDINGS = [
@@ -44,7 +46,7 @@ const HOLDINGS = [
   { what: 'a promotion', ways: [/\bpromot(?:ed|ion)\b/i], sure: () => true, says: /\bI (?:was|got|have been|had been|am being)(?: \p{L}+){0,2}? promoted\b|^\W*promoted (?:to|after|twice|within|early|from)\b(?! (?:production|staging|live))|\bmy (?:\p{L}+ )?promotion\b|\b(?:earned|received|got|won) an? (?:\p{L}+ )?promotion\b/iu },
   { what: 'a security clearance', ways: [/\bclearance\b|\b(?:sc|dv|security)[- ](?:cleared|vetted)\b/i], sure: () => true, says: /(?<!\b(?:eligible|apply|applying|need|willing|ready|get|through|pass)\b[^.;]{0,60})\b(?:security|sc|dv|nato|secret|government) (?:clearance|cleared|vetted)\b|\b(?:active|current|valid) clearance\b/i },
   { what: 'a certificate', named: true, ways: [new RegExp(`(?<!\\b${COMPUTER_PART} )\\bcertif|\\blicen[cs]ed\\b`, 'i')], sure: (_, said) => /certified/i.test(said),
-    says: new RegExp(`\\b(?:am|was|been|as|became|got) (?:an? |now |also |fully )*(?:[\\p{L}\\d-]+ ){0,2}?certified\\b|^\\W*certified\\b|\\b(?:hold|holds|have|has|earned|passed|completed|got|received|my|with)\\b(?![^.;]{0,60}\\b${COMPUTER_PART}\\b)[^.;]{0,40}\\bcertificat(?:e|es|ion|ions)\\b`, 'iu') },
+    says: new RegExp(`\\b(?:am|was|been|as|became|got) (?:an? |now |also |fully )*(?:[\\p{L}\\d-]+ ){0,2}?certified\\b|^\\W*certified\\b|\\b(?:hold|holds|have|has|earned|passed|completed|got|received|my|with)\\b(?![^.;]{0,60}\\b${COMPUTER_PART}\\b)[^.;]{0,40}(?<!\\b${PAPER} )\\bcertificat(?:e|es|ion|ions)\\b`, 'iu') },
   { what: 'being the first or the only one', ways: [new RegExp(`\\b(?:first|only|sole|founding)\\b[^.;]{0,30}\\b${ONE_OF_THEM}\\b|\\bfounding\\b`, 'i')], says: new RegExp(`\\b(?:am|was|been|became|as) (?:the|their|its) (?:very )?(?:first|only|sole) (?:[\\p{L}-]+ ){0,2}?${ONE_OF_THEM}\\b`, 'iu') },
   { says: /\bI\b(?:(?!\byour\b)[^.;]){0,80}\b(published|founded|co-?founded|internships?|patents?|books?|conferences?|budgets?|startup)\b/i }, // what a history would say, had it happened
 ];
@@ -291,10 +293,12 @@ function movedTool(part, { lines, parts, projects, given }) {
 /** "I own a budget of €1.8 million" is said of now, and is as much a claim as "I had". */
 const HAS_NOW = /\bI (?:(?:now|also|currently|still) )?(?:own|run|lead|manage|hold|handle|am responsible for)\b/;
 export const saysOfWork = (sentence) => saysTheyDid(sentence) || HAS_NOW.test(sentence);
+/** "Expected CTC: ₹20 lakh fixed" is what they ask for, and no amount of their work. That it is their own figure is for the rules about pay. */
+const ASKS_FOR = /\b(?:expected|expecting|desired|asking|target)\b[^.;:\n]{0,20}\b(?:ctc|pay|salary|compensation|package)\b|\b(?:ctc|pay|salary|compensation|package) expect(?:ed|ations?)\b/i;
 /** A change or an amount of their work that their history gives otherwise. In a sentence about the company it is the company's. `before`: the sentence in front, which says of what "it now takes 4 hours" is. */
 function otherChange(sentence, { given, changes, theirs, company }, before) {
   const mine = given === null ? '' : partsOf(sentence).join(', ');
-  if (!mine || (!saysOfWork(mine) && /\b(?:I|you|yours?)\b/i.test(mine))) return false;
+  if (!mine || ASKS_FOR.test(mine) || (!saysOfWork(mine) && /\b(?:I|you|yours?|please)\b/i.test(mine))) return false;
   if ((!speaksOfThem(mine) || READ.test(mine)) && ((company && new RegExp(called(company), 'u').test(mine)) || theirs(mine))) return false;
   const found = changes(mine, `${before} ${sentence}`);
   return found === 'turned' ? 'it turns the change round. Say it from what it was to what it is now, as their history does' : Boolean(found);

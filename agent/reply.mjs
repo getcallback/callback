@@ -72,7 +72,7 @@ const REPLY_SCHEMA = shape({
     ...WHEN, date: maybe('YYYY-MM-DD, only once one time is set. Null when they offer several or ask the engineer to choose. For an interview to record alone, the last day for it'),
     off: { type: 'boolean', description: 'They take a call off that was set before, or have to move it, and name no new time yet' },
     was: maybe('YYYY-MM-DD. The day of the call they take off, when the message names it'),
-    times: { ...list(8, shape({ date: text('YYYY-MM-DD'), time: text('HH:MM, 24 hours') })), description: 'Every start time they offer when the engineer can choose from several, in their time zone. Empty when one time is set, when they name only a part of a day, and when they send a page to choose on' },
+    times: { ...list(8, shape({ date: text('YYYY-MM-DD'), time: text('HH:MM, 24 hours'), until: maybe('HH:MM, 24 hours. The end, when they name a stretch to choose a time in, such as "tomorrow between 3 and 5 PM". Null for one start time') })), description: 'Every start time they offer when the engineer can choose from several, in their time zone, and every stretch of one day they can choose a time in. Empty when one time is set, also one with its end such as "3:00 PM to 4:00 PM", when they name only a part of a day such as "Tuesday morning" or only days, when a stretch has no end such as "after 4 PM", and when they send a page to choose on' },
     minutes: { type: ['integer', 'null'] }, round: { enum: [...Object.keys(ROUNDS).filter((round) => round !== 'full'), null], description: `The closest kind of round, or null when the message gives no clue. ${Object.entries(ROUNDS).filter(([id]) => id !== 'full').map(([id, { name }]) => `${id}: ${name}`).join('. ')}` }, with: { type: 'array', maxItems: 5, items: text('The name of a person who will be there, as written. An AI that asks the questions is none') },
     roles: { type: 'array', maxItems: 5, items: text('The job of one person from the company who will be there, copied exactly from the message, such as "Engineering Manager". Never a name'), description: 'Who will be there by their jobs, also when the message gives no names. Empty when it does not say what they do' },
     does: { ...list(5, shape({ who: text('One name from `with`'), what: text('What the message says that this person does at the company, copied exactly, such as "Talent Partner" or "leads the data team"') })), description: 'One entry for each person in `with` whose job the message names, also under their name at its end' },
@@ -80,7 +80,7 @@ const REPLY_SCHEMA = shape({
     to_ask: { ...list(2, text('One short question to the company, such as "Which editor do we use?"')), description: 'What the engineer has to know to get ready for it and the message leaves open, such as which projects to bring, where they write the code, or whether they may look things up. The answer to the company asks it, so leave out what can wait for the talk, and pay. Empty when the message says enough' },
     says: { ...list(6, text('One sentence, copied exactly')), description: 'Each sentence that says what will happen in it or what to get ready for it, in their order. None about pay, and none that only gives the day or the place. Empty when the message does not say' },
   }),
-  test: orNull('A task or online test to do alone, also beside a call in the same message. Questions to answer on video are an interview, and no test. Null when the message only speaks of one they sent before', { what: text('What they have to do, in one sentence'), ...WHEN, hand_in: { enum: ['link', 'file', 'video', null], description: 'What they send back, when it is said' } }),
+  test: orNull('A task or online test to do alone, also beside a call in the same message. Questions to answer on video are an interview, and no test. Null when the message only speaks of one they sent before', { what: text('What they have to do, in one sentence'), ...WHEN, hand_in: { enum: ['link', 'file', 'video', 'online', null], description: 'What they send back, when it is said. online: nothing, because they do it on a test site, such as HackerRank or Codility' } }),
   hear_by: maybe('YYYY-MM-DD. The last day by which the company says it will write again'),
   answer_by: maybe('YYYY-MM-DD. The last day by which they want the engineer to answer an offer'),
   answer_at: maybe('HH:MM, 24 hours. The hour of that day, only when the message names one'),
@@ -114,7 +114,7 @@ const NOON = /noon|midday|midi|mittag|mediod[ií]a|mezzogiorno/i;
 export function checkReply(data, said, call = false) {
   const offered = data.interview?.times ?? [];
   const days = [data.interview?.date, ...offered.map(({ date }) => date), data.interview?.was, data.test?.date, data.test_comes, data.hear_by, data.answer_by, data.permit_by?.date, data.start_on?.date].filter(Boolean);
-  const times = [data.interview?.time, ...offered.map(({ time }) => time), data.test?.time, data.answer_at].filter(Boolean);
+  const times = [data.interview?.time, ...offered.flatMap(({ time, until }) => [time, until]), data.test?.time, data.answer_at].filter(Boolean);
   const zones = [data.interview?.zone, data.test?.zone].filter(Boolean);
   const [source, unsaid] = call ? ['notes', [...(data.facts ?? []).map(({ quote }) => quote), data.when, data.told_pay]] : ['message', []];
   const people = [...(data.interview?.with ?? []), ...(data.interview?.roles ?? []), ...(data.interview?.does ?? []).flatMap(({ who, what }) => [who, what]), data.signed, data.elsewhere].find((name) => name && inventedQuote([name], said));
@@ -204,8 +204,15 @@ export function momentOf({ date, time, zone }, lastMinute = false) {
   return onThisClock({ at: time ?? null, starts: new Date(wallToInstant({ y, mo, d, h, mi, s: 0 }, said)).toISOString(), zone: said, there: null });
 }
 
+/** "Between 3 and 5 PM" as the starts to pick from: each half hour that leaves room for the talk, and fewer when that would be more than eight buttons. */
+function startsIn(times, minutes) {
+  const clock = (at) => { const [h, m] = at.split(':').map(Number); return h * 60 + m; };
+  const every = (step) => times.flatMap(({ date, time, until }) => Array.from({ length: until ? Math.max(1, Math.floor((clock(until) - (minutes ?? 30) - clock(time)) / step) + 1) : 1 }, (_, i) => clock(time) + i * step)
+    .map((at) => ({ date, time: `${String(Math.floor(at / 60)).padStart(2, '0')}:${String(at % 60).padStart(2, '0')}` })));
+  return [30, 60, 120, 240].map(every).find((starts) => starts.length <= 8) ?? every(1440);
+}
 /** The times they offer that are still ahead, each in the user's own time and in the company's words. */
-const offeredTimes = ({ times = [], zone = null } = {}, today) => times.map((time) => ({ ...momentOf({ ...time, zone }), theirs: `${dayWords(time.date)} at ${time.time}${zoneOf(zone) !== zoneOf() ? ` ${placeOf(zone)} time` : ''}` })).filter(({ on }) => on >= today);
+const offeredTimes = ({ times = [], zone = null, minutes = null } = {}, today) => startsIn(times, minutes).map((time) => ({ ...momentOf({ ...time, zone }), theirs: `${dayWords(time.date)} at ${time.time}${zoneOf(zone) !== zoneOf() ? ` ${placeOf(zone)} time` : ''}` })).filter(({ on }) => on >= today);
 
 /** The time they picked, in the language of this answer. */
 const timeIn = ({ body }, picked) => daysIn(picked, languageOf(body));
@@ -467,11 +474,12 @@ function stillToDo(before, found, on) {
  * Keep what going over a real interview showed: the day they promised to write by, what the thank-you should carry, the pay they named, and what the person promised them. True when I write the thank-you now: there is none yet, or the one from before the interview still has a gap where the talk belongs.
  * @param {{ on: string, hear_by: string | null, thank_you: string[], pay?: string | null, promised?: { what: string, by: string | null }[] }} read `on`: the day of the interview
  */
-export async function keepReview(n, { on, hear_by, thank_you, pay, promised = [] }, root = getCallbackRoot()) {
+export async function keepReview(n, { on, hear_by, thank_you, pay, budget, promised = [] }, root = getCallbackRoot()) {
   const kit = loadKit(n, root);
   // What they said in an earlier talk stands until they name another figure.
-  const said = pay ?? (kit?.review?.on < on ? kit.review.pay : null);
-  const review = { on, thank_you, ...(said && { pay: said }) };
+  const before = kit?.review?.on < on ? kit.review : null;
+  const [said, pays] = [pay ?? before?.pay, budget ?? before?.budget];
+  const review = { on, thank_you, ...(said && { pay: said }), ...(pays && { budget: pays }) };
   const row = rowOf(n, root);
   if (!row) return false;
   // It stands until they have kept it, also once the next interview is set.

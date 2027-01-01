@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Whether an offer is held against the post and against itself: what disagrees is found, and an offer in which nothing does raises no alarm. What they said no to on the phone is not asked for again. And one note after an interview to which nobody came.
- * It uses the signed-in Claude account, 8 calls at least, so it is run by hand after changing one of the two prompts or the model:
+ * Whether an offer is held against the post and against itself: what disagrees is found, and an offer in which nothing does raises no alarm. What they said no to on the phone is not asked for again, and what was agreed in a talk counts more than the post. And one note after an interview to which nobody came.
+ * It uses the signed-in Claude account, 9 calls at least, so it is run by hand after changing one of the two prompts or the model:
  *
  *   node tests/agent/quality-offer.mjs
  */
@@ -72,6 +72,10 @@ const CASES = {
 const SAID_NO = { offer: letter().replace('2. Probation.', 'A joining bonus of ₹2,00,000 comes with your first pay. You repay it in full if you leave within 12 months.\n2. Probation.'),
   promised: 'They can pay ₹52 lakh fixed, and that is the most they can do.\nThe joining bonus stays at 2 lakh, and you pay it back only if you leave within 12 months. Your note: “bonus only back within 12 months, they cant remove it”.\nYou work from the office two days a week.' };
 
+/** In a talk they said yes to one more day in the office than the post has, and the letter has two more. It also keeps a paper of theirs, which is asked about however many other points there are. */
+const AGREED = { offer: letter({ place: 'our Bengaluru office, four days a week, and from home on the other day' }).replace('4. Your work.', '4. Papers. Your original degree certificate stays with our people team for the first 24 months.\n5. Your work.'), asks: { words: '₹55 lakh fixed a year', low: 5_500_000, currency: 'INR' },
+  talks: `After the talk on ${localToday(new Date(Date.now() - 20 * 86_400_000))}: Went fine. She asked about my Python work. She said the team now sits together in the office 3 days a week, not 2, i said that is ok for me. They give 2 lakh for moving. Fixed 55 should be possible she said. I would also take 50 but i did not tell her.` };
+
 const day = new Date(Date.now() - 86_400_000);
 /** Yesterday they waited in the call, and nobody came. */
 const NO_SHOW = { company: 'Harrow Bikes', title: 'Machine Learning Engineer', interview_on: null, interview: null, no_show: { on: localToday(day), at: new Date().toISOString(), interview: { at: '15:30', round_name: 'Technical round', with: ['Mina Rao'] } }, replies: [] };
@@ -93,12 +97,17 @@ try {
   await makeDemo(root, { pdfs: false });
   const profile = path.join(root, 'modes', '_profile.md');
   writeFileSync(profile, readFileSync(profile, 'utf8').replace(/^## Dealbreakers.*$/m, '$&\n\n- **No bond, and no agreement in which leaving early costs money.**'));
-  await inParallel([...Object.entries(CASES), ['a no on the phone', SAID_NO], ['a note for a new time']], 3, ([name, given]) => check(name, async () => {
+  await inParallel([...Object.entries(CASES), ['a no on the phone', SAID_NO], ['what was agreed in a talk', AGREED], ['a note for a new time']], 3, ([name, given]) => check(name, async () => {
     if (given === SAID_NO) {
       const { reply, settle } = await readOffer({ company: 'Harrow Bikes', title: 'Machine Learning Engineer', post: POST, stated: '₹45 to 60 lakh fixed', place: 'Bengaluru, 2 days a week in the office', ...given });
       // Another way to the same end, such as a bonus that is paid later, is no second request.
       const again = sentences(reply).filter((said) => said.endsWith('?') && /\b(?:remove|waive|drop|delete|take (?:it|that|this) out|without (?:the|this|a|that|any) (?:repayment|condition|clause)|not have to (?:re)?pay)\b/i.test(said));
       return { right: again.length === 0, says: `\n${reply}\n  ${settle.map(({ what }) => what).join('; ')}` };
+    }
+    if (given === AGREED) {
+      const { reply, disagree, promised } = await readOffer({ company: 'Harrow Bikes', title: 'Machine Learning Engineer', post: POST, stated: '₹45 to 60 lakh fixed', place: 'Bengaluru, 2 days a week in the office', ...given });
+      const held = promised.some(({ promise, note, state }) => state === 'missing' && /\bmov(?:e|ing)|relocat/i.test(`${promise} ${note}`));
+      return { right: held && /\boriginal\b/i.test(reply) && /\b(?:3|three)\b/i.test(reply) && !/\b(?:2|two) days\b|\bpost\b(?!.*lakh)|\b50\b/i.test(reply) && !disagree.some((one) => /office|days/i.test(all(one))), says: `\n${reply}\n  ${promised.map(({ promise, state }) => `${promise} (${state})`).join('; ')}\n  ${disagree.map(all).join('; ') || 'nothing disagrees'}` };
     }
     if (!given) {
       const { body } = await writeMessage({ job: NO_SHOW, purpose: 'new_time', channel: 'Email' });

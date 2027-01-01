@@ -6,7 +6,7 @@ import test from 'node:test';
 
 const root = mkdtempSync(path.join(os.tmpdir(), 'callback-pay-'));
 process.env.CALLBACK_ROOT = root;
-const { findPay, payAside, payTalk } = await import('../../agent/pay-range.mjs');
+const { budgetIn, findPay, payAside, payTalk } = await import('../../agent/pay-range.mjs');
 const { loadKit, saveKit } = await import('../../agent/kits.mjs');
 const { jobId, saveRead } = await import('../../agent/job-reads.mjs');
 const { leakedPay } = await import('../../agent/grounding.mjs');
@@ -84,6 +84,10 @@ test('what they said about pay on a call is read as one, so a bonus named first 
   const talk = payTalk(saveKit('3', { pay_range: null, replies: [{ call: true, kept: true, facts: [{ about: 'pay', says: 'Variable pay is 10%, ₹4 lakh a year.' }, { about: 'pay', says: 'The fixed pay is ₹36 lakh a year.' }] }] }, root), root);
   assert.match(talk.post.say, /36 lakh/);
   assert.doesNotMatch(talk.post.say, /^₹4 lakh/);
+  const notes = 'It went ok. Budget is 32 to 36 lakh fixed plus 10 percent variable. He asked about Kafka.';
+  assert.match(payTalk(saveKit('3', { pay_range: null, replies: [], review: { on: '2027-01-05', budget: budgetIn(notes) } }, root), root).known.say, /32 to 36 lakh/, 'also what they told me after an interview');
+  assert.equal(budgetIn('He asked what my salary range is, i said 32 to 36 lakh.'), null);
+  saveKit('3', { review: undefined }, root);
   saveKit('3', { replies: [] }, root);
 });
 
@@ -115,6 +119,7 @@ test('a line over the reply says where the known pay comes from, and only when t
   assert.equal(aside('₹50 lakh', 'Hello Noor,\n\nThursday 7 January at 11:00 works for me.'), null, 'a day is no pay');
   const similar = { ...entry({ who: 'similar', url: 'https://c.example/survey', low: 4.5e6, high: 5.8e6, covers: 'unclear' }), site: 'c.example' };
   assert.equal(aside(null, reply('₹70 lakh'), { on: '2026-12-31', place: 'Bengaluru', currency: 'INR', post_says: null, figures: [similar], links: [], must_tell: null }), '₹70 lakh fixed is more than similar jobs pay: ₹45 to 58 lakh a year.');
+  assert.match(aside(null, reply('₹40 lakh'), { on: '2026-12-31', place: 'Bengaluru', currency: 'INR', post_says: null, figures: [{ ...similar, covers: 'total' }], links: [], must_tell: null }), /: ₹45 to 58 lakh a year, everything together\.$/, 'what they ask for is fixed pay alone');
 });
 
 test('fixed and everything together are never mixed', async () => {
