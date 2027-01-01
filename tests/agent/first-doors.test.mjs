@@ -202,7 +202,7 @@ test('a job at the company they dream of is read too when they named it after I 
 });
 
 test('when nothing of the first look fits, the full search begins their first application by itself: one that fits, or else the closest', async (t) => {
-  for (const [found, chosen] of [[{ Umbra: 3.8, Lumen: 4.2, Acme: 3.2 }, 'Lumen'], [{ Umbra: 3.6, Lumen: 3.8, Acme: 3.2 }, 'Lumen'], [{ Acme: 3.2 }, null]]) {
+  for (const [found, chosen, breaks] of [[{ Umbra: 3.8, Lumen: 4.2, Acme: 3.2 }, 'Lumen'], [{ Umbra: 3.6, Lumen: 3.8, Acme: 3.2 }, 'Lumen'], [{ Umbra: 3.6, Lumen: 3.8, Acme: 3.2 }, 'Lumen', true], [{ Acme: 3.2 }, null]]) {
     const root = folder(t);
     await begin({ text: CV }, root, nobody);
     await read(root, { agreed: '2026-12-24T10:01:00Z' });
@@ -212,7 +212,7 @@ test('when nothing of the first look fits, the full search begins their first ap
     const did = [];
     const work = async ({ kind, subject, input }) => {
       if (/^(?:first|find|prepare)$/.test(kind)) did.push(kind);
-      if (kind === 'first') await firstJob(nobody, root, { script: async (name) => { if (name === 'engine/scan.mjs') writeWhole(path.join(root, 'data', 'first-look', 'data', 'pipeline.md'), ''); }, pick: async () => [], research: async () => {}, start: nobody, again: input?.auto });
+      if (kind === 'first') await firstJob((said) => { if (breaks && input?.auto && said.startsWith('Getting')) throw new Error('I was cut off.'); }, root, { script: async (name) => { if (name === 'engine/scan.mjs') writeWhole(path.join(root, 'data', 'first-look', 'data', 'pipeline.md'), ''); }, pick: async () => [], research: async () => {}, start: nobody, again: input?.auto });
       if (kind === 'find') saveRead({ id: jobId(urlOf('Shut')), url: urlOf('Shut'), company: 'Shut', title: 'ML Engineer', state: 'unread' }, root);
       if (kind === 'find') for (const [company, score] of Object.entries(found)) {
         const [url, now] = [urlOf(company), new Date().toISOString()];
@@ -227,9 +227,15 @@ test('when nothing of the first look fits, the full search begins their first ap
       saveKit(n, { evaluation: { score, decision: score >= 4 ? 'Apply' : 'Consider', gaps: [], legitimacy: { tier: 'High Confidence', signals: [], doubt: null } }, ...(written && { cv: { json: 'output/cv.json' }, letter: 'Hello' }) }, root);
       return { report: n, ...(!written && { stopped: true }) };
     };
-    await runQueue(work, root, { idleMs: 1, then: () => follow(root, { start: nobody }) });
+    const go = () => runQueue(work, root, { idleMs: 1, then: () => follow(root, { start: nobody }) });
+    await go();
+    if (breaks) { // their "Try again" goes on from there
+      assert.deepEqual(listWork(root).filter(({ status }) => status === 'failed').map(({ kind }) => kind), ['first']);
+      addWork({ kind: 'first', subject: 'first job' }, root);
+      await go();
+    }
     const { first } = loadMeeting(root);
-    assert.deepEqual([first.ready, first.id], chosen ? [true, jobId(urlOf(chosen))] : [false, first.id], JSON.stringify(first));
+    assert.deepEqual([first?.ready, first?.id], chosen ? [true, jobId(urlOf(chosen))] : [false, first.id], JSON.stringify(first));
     assert.deepEqual([did.slice(0, 3), did.filter((kind) => kind === 'find').length], [chosen ? ['first', 'find', 'first'] : ['first', 'find'], 1], 'and nothing is looked for twice');
     assert.deepEqual([viewLook(root).read, viewLook(root).unread], [Object.keys(found).length, 1], 'one I could not read is not among those I read, and the page can say so');
   }

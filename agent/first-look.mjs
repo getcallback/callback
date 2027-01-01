@@ -179,7 +179,7 @@ async function lookOnce(want, root, step, { script = runIn(lookDir(root), root),
   const kept = goesOn ? [] : stillHolds(last, want, dir);
   if (!goesOn) {
     clearLook(dir);
-    stage(root, 'search', { for: want });
+    stage(root, 'search', { for: want, again: false });
     step('Going through employers’ own job boards');
     await writeSetup(dir, m, setup.want);
     await readTheirs(root, step, add);
@@ -438,12 +438,13 @@ export function toTry(root, years, again = false) {
   return best.filter(({ company }, i) => best.findIndex((job) => job.company === company) === i);
 }
 
-/** Get one application ready, then start the full search whatever happened. `parts.again`: that search is through, and the first one had nothing that fits (the rule `first` in follows.mjs). So I get one ready from what it found, and look no further. */
+/** Get one application ready, then start the full search whatever happened. `parts.again`: that search is through, and the first one had nothing that fits (the rule `first` in follows.mjs). So I get one ready from what it found, and look no further. Their "Try again" after that goes the same way. */
 export async function firstJob(step = () => {}, root = getCallbackRoot(), parts = {}) {
+  parts = { ...parts, again: parts.again || readJson(progressFile(root))?.again };
   try {
     if (parts.again) {
       await change(() => ({ first: null }), root); // the page shows again how far I am
-      stage(root, 'again');
+      stage(root, 'again', { again: true });
     } else await look(step, root, parts);
     for (const { id, kind, status } of listWork(root)) if (kind === 'look' && status === 'failed') removeWork(id, root); // done now, so Today has nothing to say about it
     const { years } = factsOf(loadMeeting(root));

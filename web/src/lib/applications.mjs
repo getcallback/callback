@@ -1,6 +1,7 @@
 /** What the list of applications and the top of one say: one thing to do at a time, the most pressing first. */
 import { isGerman } from "./apply/around-letter.mjs";
 import { dayWords, lastDay, midSentence, onDay } from "./interviews/words.mjs";
+import { oneStop } from "./typeset.mjs";
 import { whenBack } from "./when-back.mjs";
 
 /** @typedef {import("./agent/types").Application} Application */
@@ -140,8 +141,8 @@ export function namedIn(text) {
 /** What they chose, once the search rests: a new company, or to stay where they work (`keeps`). @param {{ company: string, keeps?: boolean }} job */
 export const chosen = ({ company, keeps = false }) => (keeps ? `You are staying at ${company}` : `You signed with ${company}`);
 
-/** "What ? wrote" as "What the company wrote", and "?, AI Engineer" as "AI Engineer": "?" stands for an employer that the post does not name. @param {string} text */
-export const unnamed = (text) => (text === "?" ? "Company not named" : text).replace(/^\?, /, "").replace(/^\?(?=[ '’])/, "The company").replace(/ \?(?=[ .,?'’”]|$)/g, " the company");
+/** "What ? wrote" as "What the company wrote", and "?, AI Engineer" as "AI Engineer": "?" stands for an employer that the post does not name. And "Mock Ltd.." as "Mock Ltd.". @param {string} text */
+export const unnamed = (text) => oneStop(text === "?" ? "Company not named" : text).replace(/^\?, /, "").replace(/^\?(?=[ '’])/, "The company").replace(/ \?(?=[ .,?'’”]|$)/g, " the company");
 
 /** What the page of an application is called, and the line under it: the job until it is sent, and from then on the company. @param {Pick<Application, "stage" | "status" | "company" | "title">} entry @returns {[string, string]} */
 export const namesOf = ({ stage, status, company, title }) => (/^(ready|looked)$/.test(stage) || /^(skip|evaluated)$/i.test(status) || company === "?" ? [title, unnamed(company)] : [company, title]);
