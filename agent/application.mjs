@@ -150,7 +150,7 @@ const systemWith = (about, letter = true) => `${letter ? readFileSync(PROMPT, 'u
 const payNote = (evaluation) => {
   const { target_range: goal, currency } = readProfile().compensation ?? {};
   const pay = evaluation?.pay;
-  if (pay?.more) return `This job may pay more than the ${goal} you planned to ask for. I found ${pay.more}.`;
+  if (pay?.more) return `This job may pay more than the ${goal} you planned to ask for. I found: ${pay.more}.`;
   const says = pay?.stated && `Their post says ${pay.stated.replace(/\.$/, '')}, and you`;
   if (says && goal && underMinimum(pay.stated, { minimum: goal, currency })) return `${says} planned to ask for ${goal}. Say what you would ask for here.`;
   const [there, wanted] = [readPay(pay?.stated, { home: paidIn(evaluation) })?.currency ?? paidIn(evaluation), theirPay(goal, currency)?.currency];

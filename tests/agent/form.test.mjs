@@ -252,7 +252,7 @@ test('a question about pay is left to them when the job pays more than they plan
   mkdirSync(path.join(root, 'config'));
   writeFileSync(path.join(root, 'config', 'profile.yml'), 'compensation:\n  target_range: ₹6 lakh\n  currency: INR\n');
   const answered = (more, question = 'Expected CTC') => writeAnswers({ kit: { company: 'Acme', title: 'Engineer', letter: '', evaluation: { pay: { more } } }, post: '', questions: [{ question, options: [] }], ask: async () => ({ answers: [{ question: 'x', answer: '₹6 lakh', needs_you: false }] }) });
-  assert.deepEqual(await answered('about ₹22 LPA fixed'), [{ question: 'Expected CTC', options: [], answer: '', needs_you: true, note: 'This job may pay more than the ₹6 lakh you planned to ask for. I found about ₹22 LPA fixed.' }]);
+  assert.deepEqual(await answered('about ₹22 LPA fixed'), [{ question: 'Expected CTC', options: [], answer: '', needs_you: true, note: 'This job may pay more than the ₹6 lakh you planned to ask for. I found: about ₹22 LPA fixed.' }]);
   assert.equal((await answered('₹22 LPA', 'Current CTC'))[0].note, undefined, 'what they earn now does not depend on the job');
   assert.equal((await answered(null))[0].answer, '₹6 lakh', 'their own figure stays theirs');
   assert.deepEqual(['₹22 lakh for an SDE 2 there', '₹22 to 40 lakh for a Data Engineer there, a different role', '₹22 lakh, from another job title'].map((pay) => aboveGoal(pay)), [true, false, false], 'pay for other work says nothing about this job');
