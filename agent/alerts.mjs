@@ -181,9 +181,9 @@ export async function sayInMorning(root, { text, place }, { show, running = show
 
 /** The words may begin with a company's name, which a stranger wrote. After `--` they are only words, never an option that runs something. */
 export const alertArgs = (text) => ['-e', 'on run argv', '-e', 'display notification (item 1 of argv) with title "Callback"', '-e', 'end run', '--', text];
-/** The program of Callback's own window, when it is there and was made from this version in this folder. An older one does not know `--notify`, and would open its window. */
-export const ourApp = (file = appFile) => {
-  const made = readText(path.join(file, 'Contents', 'Info.plist'));
+/** The program of Callback's own window, when it is there and was made from this version in this folder. An older one does not know `--notify`, and would open its window. Only a Mac has one. */
+export const ourApp = (file = MAC ? appFile : null) => {
+  const made = file && readText(path.join(file, 'Contents', 'Info.plist'));
   return made && made === plist(made.match(/<key>CallbackPort<\/key><string>(\d+)</)?.[1]) ? path.join(file, 'Contents', 'MacOS', 'Callback') : null;
 };
 /** What our own window ends with when they said no to alerts (desktop/Alerts.swift). */
@@ -201,10 +201,10 @@ export async function showAlert(text, place, kind = place.startsWith('/interview
   if (ended !== 0) await run('osascript', alertArgs(text));
 }
 
-/** For Settings: the last alert was refused, and it still would be. */
-export async function areRefused(root, { ask = () => notify(ourApp() ?? '') } = {}) {
+/** For Settings: the last alert was refused, and it still would be. While an update runs, the window is of the version before, and nobody can be asked. */
+export async function areRefused(root, { app = ourApp(), ask = app && (() => notify(app)) } = {}) {
   if (!load(root).failed?.refused) return false;
-  if (await ask() === REFUSED) return true;
+  if (!ask || await ask() === REFUSED) return true;
   change(root, () => ({ failed: undefined }));
   return false;
 }

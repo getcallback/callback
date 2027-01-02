@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import { landed, useRouter } from "@/lib/use-router";
 import { useGone } from "@/components/job-list/use-work";
-import { useAccountSays } from "@/components/shell/account-status";
+import { useAccountSays, useUpdateSays } from "@/components/shell/account-status";
 import { useWorkSays } from "@/components/shell/work-status";
 import { accentOn } from "@/lib/accent.mjs";
 import { say } from "@/lib/keep-focus";
@@ -86,8 +86,8 @@ export function MacWindow() {
   const commands = useCommands();
   useEffect(() => tell("commands", { commands: commands.map(({ id, title, key, main }) => ({ id, title, key, main })) }), [commands]);
 
-  const [work, account, gone] = [useWorkSays(), useAccountSays(), useGone()];
-  const says = JSON.stringify(gone ? [{ line: STOPPED }] : [...work.map(({ href, title, line, runs }) => ({ href, title, line, runs })), ...(account ? [{ href: "/settings#claude", line: account }] : [])]);
+  const [work, account, update, gone] = [useWorkSays(), useAccountSays(), useUpdateSays(), useGone()];
+  const says = JSON.stringify(gone ? [{ line: STOPPED }] : [...work.map(({ href, title, line, runs }) => ({ href, title, line, runs })), ...(update ? [update] : []), ...(account ? [{ href: "/settings#claude", line: account }] : [])]);
   useEffect(() => tell("says", { says: JSON.parse(says) }), [says]);
   useEffect(() => { if (gone) say(STOPPED); }, [gone]);
 

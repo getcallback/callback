@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { dayName, dayOf, daysDone } from "@/components/activity/run-days.mjs";
 import { Done } from "@/components/applications/done";
 import { Papers } from "@/components/applications/papers";
 import { offersVisa } from "@/components/job-list/job-row";
-import type { Came } from "@/components/settings/update";
+import { type Came, UpdateButton } from "@/components/settings/update";
 import { byDay, waitsWords } from "@/components/today/by-day.mjs";
 import { Exercise } from "@/components/today/exercise";
 import { Looking } from "@/components/today/looking";
@@ -66,7 +67,7 @@ async function lastDone() {
 export default async function TodayPage() {
   // Someone new starts with the first meeting. There is nothing to show them here before it.
   if (readUser() === null) redirect("/start");
-  const [{ reasonsOf }, { next: first, waiting: others, list, list_is: kind, ready, open, fresh, closest, sent, questions, away, aside, stuck, written, unread, signed, pause, permit, exercise, newer, copy, naukri, pace }, { listWork, cannotSave }, claude, done, came] = await Promise.all([agent<ReasonsModule>("why-here"), readToday(), work(), claudeNow(), lastDone(), agent<{ whatCame(): Came | null }>("update").then(({ whatCame }) => whatCame())]);
+  const [{ reasonsOf }, { next: first, waiting: others, list, list_is: kind, ready, open, fresh, closest, sent, questions, away, aside, stuck, written, unread, signed, pause, permit, exercise, newer, copy, naukri, pace }, { listWork, cannotSave }, claude, done, [came, button]] = await Promise.all([agent<ReasonsModule>("why-here"), readToday(), work(), claudeNow(), lastDone(), agent<{ whatCame(): Came | null; canUpdate(host: string | null): boolean }>("update").then(async ({ whatCame, canUpdate }) => [whatCame(), canUpdate((await headers()).get("host"))] as const)]);
   const now = new Date();
   const today = dayOf(now);
   const none = first.href === "/start";
@@ -207,7 +208,7 @@ export default async function TodayPage() {
           {!none && <p>{done} <Link href="/activity" className="link whitespace-nowrap">See all activity</Link></p>}
           {copy && <Note title={copy.title} action={<Link href="/settings#copy" className={buttonVariants({ size: "sm", variant: "secondary" })}>Save a copy</Link>}>{copy.why}</Note>}
           {came?.ok && !came.back && <p>Callback is now version {came.to}. <a href={`https://github.com/getcallback/callback/releases/tag/v${came.to}`} target="_blank" rel="noreferrer" className="link">See what is new</a></p>}
-          {newer && <p>Version {newer} of Callback is out. <Link href="/settings#update" className="link">Update it</Link></p>}
+          {newer && (button ? <Note title={`Version ${newer} of Callback is out.`} action={<UpdateButton small>Update now</UpdateButton>}>It takes a minute or two. I copy your files first.</Note> : <p>Version {newer} of Callback is out. <Link href="/settings#update" className="link">Update it</Link></p>)}
           {naukri && <p className="text-pretty">{naukri.says} <a href={naukri.open} target="_blank" rel="noreferrer" className="link">Open my profile</a>, or read <a href={naukri.source} target="_blank" rel="noreferrer" className="link">their page on this</a>.</p>}
         </section>
       </div>

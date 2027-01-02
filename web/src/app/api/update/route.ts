@@ -1,14 +1,19 @@
 import { NextResponse } from "next/server";
 import { agent } from "@/lib/agent/server";
 import { openForms } from "@/lib/apply/run";
+import { callbackRoot } from "@/lib/callback";
 import { readJsonObject } from "@/lib/json-body";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** Get the newest version, or with `back` the one from before it. This app stops meanwhile, so the answer is the page of another program, which says how far it is and leads back. */
+/** With `look`, ask whether there is a newer version. Otherwise get the newest, or with `back` the one from before it: this app stops meanwhile, so the answer is the page of another program, which says how far it is and leads back. */
 export async function POST(req: Request) {
-  const body = await readJsonObject<{ back?: unknown }>(req);
+  const body = await readJsonObject<{ back?: unknown; look?: unknown }>(req);
+  if (body?.look === true) {
+    const { askNewest, newerVersion } = await agent<{ askNewest(root: string, how: { again: true }): Promise<boolean>; newerVersion(root: string): string | null }>("newest");
+    return (await askNewest(callbackRoot(), { again: true })) ? NextResponse.json({ newer: newerVersion(callbackRoot()) }) : NextResponse.json({ error: "I got no answer. Check your internet connection, then try again." }, { status: 502 });
+  }
   const host = req.headers.get("host");
   try {
     const { canUpdate, startUpdate } = await agent<{ canUpdate(host: string | null): boolean; startUpdate(app: string, back: boolean): Promise<string> }>("update");

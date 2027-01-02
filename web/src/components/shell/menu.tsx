@@ -11,7 +11,7 @@ import { CALL, IN_REACH, MENU, SETTINGS, isHere } from "@/lib/nav-destinations.m
 import { brokeOff, isAt, nameOf, worthSaying } from "@/lib/work-result.mjs";
 import { cn } from "@/lib/cn";
 import { Wordmark } from "@/components/shell/wordmark";
-import { AccountStatus, useAccountSays } from "@/components/shell/account-status";
+import { AccountStatus, useAccountSays, useUpdateSays } from "@/components/shell/account-status";
 import { WorkStatus } from "@/components/shell/work-status";
 import { GotoField } from "@/components/goto/goto-field";
 import { openGoto } from "@/components/goto/open";
@@ -100,7 +100,7 @@ export function Menu({ drawn }: { drawn: boolean }) {
     if (link && !event.metaKey && !event.ctrlKey && !event.shiftKey) press(link.pathname);
   };
   const mark = blocked || gone || brokeOff(work).length ? MARKS.stopped : news.length && path !== "/" ? MARKS.ready : work.some((item) => item.status === "running") ? MARKS.working : null;
-  const says = useAccountSays();
+  const [says, update] = [useAccountSays(), useUpdateSays()];
   const more = useRef<HTMLDialogElement>(null);
   const router = useRouter();
   // Back shows the page as it was. The agent may have changed it since, so read it again. Not in the same moment, or the page waits for what is read.
@@ -142,7 +142,7 @@ export function Menu({ drawn }: { drawn: boolean }) {
         <div className="mt-auto space-y-1 pb-3 pt-6 strip:max-words:pt-3 strip:low:space-y-0 strip:low:pb-1 strip:low:pt-1">
           <div className="space-y-1 max-words:hidden"><WorkStatus /><AccountStatus /></div>
           {/* The strip has no room for a sentence, so a press opens it. */}
-          {(mark || says) && <button type="button" aria-haspopup="dialog" aria-label={mark ? `News, ${mark.say}` : says!} onClick={() => more.current?.showModal()} className={cn(PLACE, LOOK(false), "w-full words:hidden")}><Mark {...(mark ?? MARKS.stopped)} className="size-3" />News</button>}
+          {(mark || says || update) && <button type="button" aria-haspopup="dialog" aria-label={mark ? `News, ${mark.say}` : says ?? update!.title} onClick={() => more.current?.showModal()} className={cn(PLACE, LOOK(false), "w-full words:hidden")}><Mark {...(mark ?? (says ? MARKS.stopped : MARKS.ready))} className="size-3" />News</button>}
           <Tab {...CALL} at={at} label={<><span className="max-words:hidden">{CALL.label}</span><span className="words:hidden">Call</span></>} name={CALL.label} />
           <Tab {...SETTINGS} at={at} />
         </div>

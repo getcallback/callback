@@ -64,6 +64,8 @@ const say = (line = '') => console.log(line);
 /** For the log. A full disk must not end a run that still has the old version to put back. */
 const toLog = (text) => { try { appendFileSync(LOG, text); } catch { /* what the person has to do is on the screen */ } };
 
+const versionHere = () => JSON.parse(readFileSync(path.join(HERE, 'package.json'), 'utf8')).version;
+
 let state = setupState();
 function remember(facts) {
   state = { ...state, ...facts };
@@ -478,7 +480,7 @@ async function keepCopy() {
   try {
     const { copyBeforeUpdate } = await import('./engine/lib/copy-before-update.mjs');
     const { folder, left } = copyBeforeUpdate(await personalFolder(), COPIES, git('describe', '--tags', '--always').trim());
-    if (folder) say(`  ✓ A copy of your files from today is in ${short(folder)}`);
+    if (folder) say('  ✓ Copied your files');
     if (left.length) say(`  These are not in a copy: ${left.join(', ')}`);
   } catch (err) {
     say(`Before an update I copy your files, and that did not work: ${err.message}`);
@@ -514,7 +516,7 @@ async function take(version, before, name, flag) {
 async function getPrevious() {
   const [here, previous] = [git('rev-parse', 'HEAD').trim(), state.previous];
   if (!previous || previous === here || git('cat-file', '-e', `${previous}^{commit}`) === null) throw new Stop('I know of no version from before this one, so I changed nothing.');
-  const { version } = JSON.parse(readFileSync(path.join(HERE, 'package.json'), 'utf8'));
+  const version = versionHere();
   await take(previous, here, 'The version from before', '--back');
   remember({ left: version });
   say('  ✓ Got the version you had before');
@@ -549,7 +551,8 @@ async function install() {
   if (asked && !(Number.isInteger(Number(asked)) && asked >= 1 && asked <= 65535)) throw new Stop(`PORT is set to “${asked}”, and it has to be a number from 1 to 65535, such as: ${withPort(PORT)}`);
   if (has('--update') || has('--back')) {
     const [wasRunning, had] = [running(), loginEntry()];
-    const pages = [...MENU, SETTINGS].map(({ href }) => href);
+    // Until 1.12.1, Settings could not open beside a window of another version, and that must not keep anybody from going back.
+    const pages = [...MENU, ...(has('--back') ? [] : [SETTINGS])].map(({ href }) => href);
     // The one that starts at login writes no number down, so the port says whether it runs.
     const bad = await whoAnswers(`http://127.0.0.1:${state.port ?? PORT}`, HERE) === 'ours' ? await failing(pages, mine) : pages;
     remember({ worked: pages.filter((page) => !bad.includes(page)) });
@@ -565,7 +568,7 @@ async function install() {
     if (atLogin() === 'ours') service('restart');
     else if (wasRunning) { await stopRunning(); startHere(); }
     if (!existsSync(path.join(HERE, 'web', '.next', 'BUILD_ID'))) say('\nCallback is not installed yet.'); // a first install that stopped, and the same line once more
-    else say(wasNewer ? '\nThe update did not finish, so Callback is back on the version you had, and works as it did before.' : '\nI put everything back as it was before.');
+    else say(wasNewer ? `\nYou still have version ${versionHere()}, and nothing is lost.` : '\nI put everything back as it was before.');
     return;
   }
   const notes = [];
@@ -645,8 +648,12 @@ async function install() {
     if (cut || tries === 60) throw new Stop(cut ? 'Stopped.' : `Callback is built but it did not start. ${whatToDo(logged(login === 'ours' && !dry ? path.join(mine, 'data', 'web-service.log') : path.join(OURS, 'server.log')))}`);
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
-  const broken = leave ? [] : await failing(state.worked ?? [], mine);
-  if (broken.length) throw new Stop(`This version cannot show ${broken.join(' and ')}, and the one before it can. Report it at https://github.com/getcallback/callback/issues, and try again when there is a newer one.`);
+  // Looked at twice, because a page can trip once while everything starts.
+  const broken = leave ? [] : await failing(await failing(state.worked ?? [], mine), mine);
+  if (broken.length) {
+    const said = logged(path.join(mine, 'data', 'work', 'app.log')).trim().split('\n').slice(-broken.length).map((line) => line.replace(/^\d\S+ /, ''));
+    throw new Stop(`Version ${versionHere()} does not work here, so I did not keep it. This did not open: ${[...MENU, SETTINGS].filter(({ href }) => broken.includes(href)).map(({ label }) => label).join(', ')}.\nTell us at ${REPORT} and paste this:\n\n  ${forReport(said.join('\n')).join('\n  ')}`);
+  }
   const { before } = state;
   remember({ before: null, spent: true, worked: null, ...(before && { previous: before }) });
   try { dropKept(); } catch (err) { toLog(`\n${err.stack}\n`); } // the new version works, so a file that is still locked waits for the next run
@@ -674,10 +681,11 @@ async function install() {
   // Behind a button, the page they wait on leads them back. Only a window that is open has to make room for the one of this version.
   if (!dry && (!BY_BUTTON || (wantsApp && spawnSync('pgrep', ['-f', path.join(appFile, 'Contents', 'MacOS')]).status === 0))) open(address, wantsApp);
 
+  if (before) say(`\nCallback is now version ${versionHere()}.${MAC && !BY_BUTTON && !state.left ? ' Next time, press Update now in Callback.' : ''}`);
   say(`\nCallback is open: ${address}`);
   if (!existsSync(path.join(mine, 'cv.md'))) say('It starts with your CV.');
-  if (wantsApp) say(`The app is in ${MAC ? 'the Applications folder of your user folder' : WIN ? 'the Start menu' : 'your list of apps'}.`);
-  else if (login !== 'ours') say(`After a restart, open it again with: ${AGAIN}`);
+  if (wantsApp && !before) say(`The app is in ${MAC ? 'the Applications folder of your user folder' : WIN ? 'the Start menu' : 'your list of apps'}.`);
+  else if (!wantsApp && login !== 'ours') say(`After a restart, open it again with: ${AGAIN}`);
   for (const note of notes) say(`\n${note}`);
 }
 
@@ -782,7 +790,7 @@ async function main() {
     process.exitCode = spawnSync(process.execPath, [SELF, ...args], { stdio: 'inherit' }).status ?? 1;
     return;
   }
-  say(state.port ? `\nChecking Callback in ${short(HERE)}\n` : `\nSetting up Callback. It takes a few minutes.\n`);
+  say(!state.port ? '\nSetting up Callback. It takes a few minutes.\n' : has('--update') ? '\nUpdating Callback. It takes a minute or two.\n' : has('--back') ? '\nGoing back to the version before. It takes a minute or two.\n' : `\nChecking Callback in ${short(HERE)}\n`);
   remember({ by: process.pid });
   await install().catch((err) => {
     putBack();

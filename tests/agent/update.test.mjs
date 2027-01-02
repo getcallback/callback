@@ -18,17 +18,18 @@ const UNIX = { skip: process.platform === 'win32' && 'the button is on a Mac onl
 const until = async (is) => { for (let tries = 0; tries < 400; tries += 1) { const now = await is(); if (now) return now; await new Promise((go) => setTimeout(go, 50)); } return assert.fail(`never came: ${is}`); };
 
 test('the page says what setup.mjs is at, and why it stopped, without a command to type', () => {
-  const begun = '\nChecking Callback in ~/callback\n\n';
-  const got = `${begun}  ✓ A copy of your files from today is in ~/callback/.callback/copies/v1\n  ✓ Got the newest version\n`;
+  const begun = '\nUpdating Callback. It takes a minute or two.\n\n';
+  const got = `${begun}  ✓ Copied your files\n  ✓ Got the newest version\n`;
   const building = `${got}    Getting the parts Callback is built from, a few seconds\n  ✓ Got the parts  9s\n    Getting the rest and building the app, about a minute\n`;
   assert.deepEqual([begun, got, building, `${building}  ✓ Built the app  61s\n`].map((log) => doingIn(log)), ['Getting the new version', 'Getting the new version', 'Getting the rest and building the app', 'Starting Callback again']);
   assert.equal(doingIn(begun, true), 'Getting the version from before');
 
   const line = installLine('--update');
-  const back = '\nThe update did not finish, so Callback is back on the version you had, and works as it did before.\n';
+  const back = '\nYou still have version 1.0.0, and nothing is lost.\n';
   assert.equal(reasonIn(`${building}  ✗ Getting the rest and building the app\n\n${whatToDo('ENOSPC', line)}\n${back}`), 'The disk is full. Free up about 2 GB, then press the button again.');
   assert.equal(reasonIn(`${begun}\nI could not reach the place new versions come from. ${online(line, {})}\n`).split('\n')[0], 'I could not reach the place new versions come from. When your connection is back, press the button again.');
   assert.match(reasonIn(`${building}  ✗ Building\n\n${whatToDo('', line)}\n${back}`), /^Press the button again\.\nIf it stops here again, tell us at https:/);
+  assert.match(reasonIn(`${building}  ✗ Building\n\n${whatToDo('npm broke\n  code: 1', line)}\n${back}`), /^Press the button again\.\n[^]*paste the lines below[^]*npm broke\n {4}code: 1$/, 'the lines to paste are not taken for steps');
   assert.equal(reasonIn(`${begun}Before an update I copy your files, and that did not work: no room\n\nI changed nothing.\n`), 'Before an update I copy your files, and that did not work: no room\nI changed nothing.');
   assert.match(reasonIn(`${building}TypeError: x is undefined\n    at take (file:///home/tara/callback/setup.mjs:1:1)\n`), /^It stopped before the end\. The reason is at the end of /);
 });

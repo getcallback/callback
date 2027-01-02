@@ -15,7 +15,7 @@ import { Leaves } from "./leaves";
 import { Look } from "./look";
 import { Morning, type Schedule } from "./morning";
 import { Report } from "./report";
-import { type Came, CameOfIt, UpdateButton } from "./update";
+import { type Came, CameOfIt, LookForOne, UpdateButton } from "./update";
 import { NoSearch } from "./want";
 import { Watching } from "./watching";
 
@@ -83,8 +83,8 @@ export function SettingsScreen({ search: loaded, schedule, refused, signed, brok
           <Block id="update" title={newer ? `Version ${newer} is out` : "Updates"}>
             {came && <CameOfIt came={came} />}
             {button ? <div className="space-y-4">
-              <p>{newer ? "It takes a few minutes. I copy your files first." : `You have version ${version}.`}</p>
-              {newer && <UpdateButton>Update now</UpdateButton>}
+              {(newer || !came) && <p>{newer ? "It takes a minute or two. I copy your files first." : `You have version ${version}.`}</p>}
+              {newer ? <UpdateButton>Update now</UpdateButton> : <LookForOne />}
             </div> : <p>{!newer && `You have version ${version}. `}A new version comes with one command in {lines.place}. I copy your files first.</p>}
             <Typed open={Boolean(newer && !button)} title="Show the command">
               <Command>{lines.update}</Command>

@@ -48,8 +48,8 @@ export async function GET(req?: Request) {
   keepClaude({ installed: body.installed, old: body.old, signedIn: now.email !== null });
   // It is for the first meeting only, so it goes when that is over.
   const fable = body.fable && now.email && !(await agent<{ isSettled(root: string): boolean }>("first-meeting")).isSettled(root) ? { on: fableOn(root) } : null;
-  const [{ shareOn }, { callsToday }] = await Promise.all([planLeft(), agent<{ callsToday(root: string): { all: number; jobs: number } }>("claude-calls")]);
-  return NextResponse.json({ ...body, ...now, fable, share: { on: shareOn(root) }, today: callsToday(root), limits: now.email && body.limits, accounts: accounts.map((a) => ({ ...a, active: a.dir === active })), by_hand: byHand(await findClaude(), active) });
+  const [{ shareOn }, { callsToday }, { newsOfVersion }] = await Promise.all([planLeft(), agent<{ callsToday(root: string): { all: number; jobs: number } }>("claude-calls"), agent<{ newsOfVersion(root: string): string | null }>("newest")]);
+  return NextResponse.json({ ...body, ...now, newer: newsOfVersion(root), fable, share: { on: shareOn(root) }, today: callsToday(root), limits: now.email && body.limits, accounts: accounts.map((a) => ({ ...a, active: a.dir === active })), by_hand: byHand(await findClaude(), active) });
 }
 
 /** Another sign-in is in use, so what I know of the last one is old, and work that waited for Claude goes on. */
