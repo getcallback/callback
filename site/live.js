@@ -205,11 +205,12 @@ function todo(S) {
 function today(S) {
   const [title, why, act = ""] = todo(S);
   const first = FIRST.filter((id) => !S.no.includes(id) && id !== (S.m > 2 ? S.mine : best(S))); // the panel above speaks of that one
+  const about = [JOBS[S.m < 3 ? best(S) : S.mine]?.co, "Brindle"].find((co) => co && title.includes(co));
   return `<div class="live-view live-today" data-k="today" data-g="today">
   <p class="live-date" data-m="date-${S.m > 4 ? S.m : 1}">${DAYS[S.m]}</p>
-  <section class="live-panel" data-m="panel"><h3 tabindex="-1">${title}</h3><p>${why}</p>${act}</section>
-  ${first.length ? `<div class="live-head" data-m="head-new"><h4>${S.m < 5 ? "New and worth your time" : "Best jobs you have not started"}</h4><a href="#live-jobs" data-do="see jobs">See all jobs</a></div>
-  <ul class="live-list" data-list>${first.map((id) => row(S, id, "", JOBS[id].here)).join("")}</ul>` : ""}
+  <section class="live-panel" data-m="panel"><h3 tabindex="-1">${title}</h3><p>${why}</p>${act}${about ? tile(about) : ""}</section>
+  ${first.length ? `<section class="live-part"><div class="live-head" data-m="head-new"><h4>${S.m < 5 ? "New and worth your time" : "Best jobs you have not started"}</h4><a href="#live-jobs" data-do="see jobs">See all jobs</a></div>
+  <ul class="live-list" data-list>${first.map((id) => row(S, id, "", JOBS[id].here)).join("")}</ul></section>` : ""}
 </div>`;
 }
 
@@ -231,8 +232,8 @@ function detail(S) {
   const good = JOBS[id], no = S.no.includes(id);
   return `<article class="live-job" data-k="job-${id}" data-g="detail">
   ${button(`${icon("arrow-left")}Jobs`, "close", "live-quiet live-back")}
-  <header ${k("top")}>${tile(job.co)}<div><h3 tabindex="-1">${job.title}</h3><p>${job.co}, ${job.place}</p><p class="live-meta">${job.pay ? `<span>${job.pay}</span>` : ""}<span>${job.when}</span>${good ? `<span class="live-good">${icon("badge-check")}Verified</span>` : ""}</p></div>${good || !job.fake ? `<p class="live-mark"><b>${job.score}</b><span>${job.says}</span></p>` : ""}</header>
-  <div class="live-acts" ${k("acts")}>${no ? button("Take it back", `back ${id}`) : good ? go("Get my application ready", `prepare ${id}`) + button("See the post", "post") + button("Not for me", `no ${id}`, "live-quiet") : button("Not for me", `no ${id}`) + button("See the post", "post", "live-quiet")}</div>
+  <header ${k("top")}>${tile(job.co)}<div><h3 tabindex="-1">${job.title}</h3><p>${job.co}, ${job.place}</p><p class="live-meta">${job.pay ? `<span>${job.pay}</span>` : ""}<span>${job.when}</span>${good ? `<span class="live-good">${icon("badge-check")}Verified</span>` : ""}${button("See the post", "post", "live-link")}</p></div>${good || !job.fake ? `<p class="live-mark"><b>${job.score}</b><span>${job.says}</span></p>` : ""}</header>
+  <div class="live-acts" ${k("acts")}>${no ? button("Take it back", `back ${id}`) : good ? go("Get my application ready", `prepare ${id}`) + button("Not for me", `no ${id}`, "live-quiet") : button("Not for me", `no ${id}`)}</div>
   ${good ? `<dl class="live-panel live-two" ${k("fit")}><div><dt>Why it fits</dt><dd>${job.why}</dd></div><div><dt class="live-careful">Why it may not fit</dt><dd>${job.but}</dd></div></dl>`
     : `<section class="live-panel live-warn" ${k("fit")}><h4>${job.fake ? icon("triangle-alert") : ""}${job.warn}</h4><p>${job.because}</p></section>`}
   ${S.post || !good ? `<section class="live-post" ${k("post")}><h4>What they wrote</h4><blockquote>${job.post}</blockquote></section>`

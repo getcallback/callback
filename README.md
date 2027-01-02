@@ -4,7 +4,9 @@
 
 <p align="center"><strong>A talent agent for software and AI engineers.</strong><br>It finds the jobs worth your time and gets each application ready. You press Submit.</p>
 
-<p align="center"><img src="site/img/demo.gif" width="800" height="500" alt="Half a minute of Callback at work: what is worth their time this morning, a good job with its score and its catch, a post to skip because it looks fake, an application that is ready, and an offer explained. Every name in it is made up."></p>
+<p align="center"><a href="https://getcallback.xyz"><strong>Try it in your browser</strong></a> &nbsp;&nbsp; <a href="#install-it">Install it</a> &nbsp;&nbsp; <a href="docs/WHAT_IT_DOES.md">Everything it does</a></p>
+
+<p align="center"><img src="site/img/demo.gif" width="800" height="563" alt="Half a minute of Callback at work: what is worth their time this morning, a good job with its score and its catch, a post to skip because it looks fake, an application that is ready, and an offer explained. Every name in it is made up."></p>
 
 <p align="center" id="install-it">Free and open source. Needs a <a href="https://claude.com/pricing">paid Claude plan</a>.</p>
 
@@ -20,15 +22,7 @@ curl -fsSL https://raw.githubusercontent.com/getcallback/callback/main/install.s
 irm https://raw.githubusercontent.com/getcallback/callback/main/install.ps1 | iex
 ```
 
-[What it installs](docs/INSTALL.md). Or [try it in your browser](https://getcallback.xyz) first.
-
-## Why I built this
-
-Athletes and actors have agents. Most engineers do not. When close friends of mine were looking for work, I built them one.
-
-<div align="left">
-        <p><a href="https://github.com/rajdeepmondaldotcom">Rajdeep Mondal</a></p>
-</div>
+[What it installs](docs/INSTALL.md).
 
 ## What it does by itself
 
@@ -55,12 +49,10 @@ It also fills in the employer's form, practises the interview with you, and read
 
 ## What you need
 
-- **A paid Claude plan**, from $20 a month. Callback thinks with Claude Code, signed in as you. The free plan does not work, and nor does another AI. Anthropic does not endorse Callback, and whether it fits their rules is theirs to say. [More on that](docs/INSTALL.md#what-you-need).
+- **A paid Claude plan**, from $20 a month. Callback thinks with Claude Code, signed in as you. The free plan does not work, and nor does another AI. Callback is not affiliated with Anthropic, and whether it fits their rules is theirs to say. [More on that](docs/INSTALL.md#what-you-need).
 - **macOS 14 or newer, Windows 10 or 11, or Linux**, and 2 GB of disk.
 
-It works in any country, and knows the most employers in India.
-
-Callback is new, and nobody has reported a result yet. On Windows and Linux it passes the same tests, and nobody has used it there by hand. Gmail has only been tried with a made-up mailbox.
+It works in any country, and knows the most employers in India. It is made for the Mac first, and passes the same tests on Windows and Linux. Gmail is in beta.
 
 ## What leaves your computer
 
@@ -86,4 +78,5 @@ On a Mac, Callback says when a new version is out, and **Update now** gets it. A
 
 Something does not work? [Open an issue](https://github.com/getcallback/callback/issues), without your CV, names or pay. Questions go to [Discussions](https://github.com/getcallback/callback/discussions). And when a company calls back, [tell the next person what helped](https://github.com/getcallback/callback/issues/new?template=callback.yml).
 
+Made by [Rajdeep Mondal](https://www.rajdeepmondal.com/).
 [MIT licence](LICENSE). [Credits](CREDITS.md).

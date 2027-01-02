@@ -229,7 +229,9 @@ test('every picture on the website has its size, so nothing jumps, and a chat ca
 test('the website speaks as Callback does: no contraction, no long dash, and only one name', () => {
   const words = text(page.split('<body>')[1].replace(/ – (?=Now|\w{3} \d{4})/g, ' ')); // the dates on the paper are written as a CV writes them
   assert.doesNotMatch(words, /\b\w+n't\b|\b(?:I|you|we|they)'(?:m|re|ve|ll|d)\b|\b(?:it|that|there|what|here)'s\b|[—–]/i);
-  assert.equal(page.match(/^ {8}<p><a href="https:\/\/github\.com\/[\w-]+">[^<]+<\/a><\/p>$/gm)?.length, 1, 'the check before a push looks for this line');
+  // Whoever holds the copyright is named nowhere without a link to their own page, which LICENSE has too.
+  const [, owner, home] = read('LICENSE').match(/^Copyright \(c\) \d{4} (.+?)(?: \((https:.+)\))?$/m);
+  for (const file of ['site/index.html', 'README.md', 'package.json']) for (const line of read(file).split('\n')) if (line.includes(owner)) assert.ok(home && line.includes(home), `${file}: ${line}`);
   assert.doesNotMatch(page.replaceAll('tara@example.com', ''), /[\w.]+@[\w.]+\.\w+|mailto:(?!\?)|tel:/);
 });
 
