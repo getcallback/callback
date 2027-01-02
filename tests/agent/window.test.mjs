@@ -60,6 +60,7 @@ test('an alert goes through our own window only when that was made from this ver
   const app = path.join(mkdtempSync(path.join(tmpdir(), 'app-')), 'Callback.app');
   t.after(() => rmSync(path.dirname(app), { recursive: true, force: true }));
   assert.equal(ourApp(app), null, 'the window was never built');
+  assert.equal(ourApp(null), null, 'and on Linux and Windows there is none');
   mkdirSync(path.join(app, 'Contents'), { recursive: true });
   writeFileSync(path.join(app, 'Contents', 'Info.plist'), plist('3210').replace(/(<key>CFBundleShortVersionString<\/key><string>)[^<]+/, '$11.7.9'));
   assert.equal(ourApp(app), null, 'an older one would open its window instead');

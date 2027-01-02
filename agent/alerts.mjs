@@ -181,9 +181,9 @@ export async function sayInMorning(root, { text, place }, { show, running = show
 
 /** The words may begin with a company's name, which a stranger wrote. After `--` they are only words, never an option that runs something. */
 export const alertArgs = (text) => ['-e', 'on run argv', '-e', 'display notification (item 1 of argv) with title "Callback"', '-e', 'end run', '--', text];
-/** The program of Callback's own window, when it is there and was made from this version in this folder. An older one does not know `--notify`, and would open its window. */
-export const ourApp = (file = appFile) => {
-  const made = readText(path.join(file, 'Contents', 'Info.plist'));
+/** The program of Callback's own window, when it is there and was made from this version in this folder. An older one does not know `--notify`, and would open its window. Only a Mac has one. */
+export const ourApp = (file = MAC ? appFile : null) => {
+  const made = file && readText(path.join(file, 'Contents', 'Info.plist'));
   return made && made === plist(made.match(/<key>CallbackPort<\/key><string>(\d+)</)?.[1]) ? path.join(file, 'Contents', 'MacOS', 'Callback') : null;
 };
 /** What our own window ends with when they said no to alerts (desktop/Alerts.swift). */
