@@ -367,7 +367,7 @@ export const ListLines = ({ children }: { children: React.ReactNode }) => <div c
 export function ListLine({ href, label, count, away, onGo }: { href: string; label: string; count: number; away?: boolean; onGo?: () => void }) {
   const [look, says] = ["row flex min-h-10 items-center gap-2 text-sm finger:min-h-11", <>
     <span className="min-w-0 flex-1 font-medium">{label}</span>
-    <span className="tabular-nums text-quiet">{count.toLocaleString("en-IN")}</span>
+    <span className="text-quiet">{count.toLocaleString("en-IN")}</span>
     <ChevronRight aria-hidden className="size-4 shrink-0 text-quiet" />
   </>];
   return <li>{away ? <Link href={href} className={look}>{says}</Link> : <ListLink href={href} onGo={() => { places.delete(label); onGo?.(); }} className={look}>{says}</ListLink>}</li>;

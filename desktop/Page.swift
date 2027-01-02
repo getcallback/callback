@@ -23,9 +23,10 @@ func accent(_ look: NSAppearance? = nil) -> NSColor? {
 func hex(_ color: NSColor) -> String { "#" + [color.redComponent, color.greenComponent, color.blueComponent].map { String(format: "%02x", Int(($0 * 255).rounded())) }.joined() }
 
 /// The words come half a second late, because most of the time Callback has answered by then.
+private let letters = Bundle.main.url(forResource: "font", withExtension: "css").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
 let waiting = """
-<!doctype html><meta charset=utf-8><style>:root{color-scheme:light dark}html{height:100%;background:light-dark(#f9f8f5,#171614);color:light-dark(#1e1c1a,#f3f0eb);font:600 22px -apple-system}
-body{height:100%;margin:0;display:grid;place-content:center;text-align:center;animation:late 0s .5s both}@keyframes late{from{visibility:hidden}}small{display:block;margin-top:8px;font:13px -apple-system;color:light-dark(#625e59,#aca7a0)}</style>
+<!doctype html><meta charset=utf-8><style>\(letters):root{color-scheme:light dark}html{height:100%;background:light-dark(#f9f8f5,#171614);color:light-dark(#1e1c1a,#f3f0eb);font:600 22px "Barlow Screen",-apple-system}
+body{height:100%;margin:0;display:grid;place-content:center;text-align:center;animation:late 0s .5s both}@keyframes late{from{visibility:hidden}}small{display:block;margin-top:8px;font:400 13px "Barlow Screen",-apple-system;color:light-dark(#625e59,#aca7a0)}</style>
 <body>Starting Callback<small>The first start after an update takes about a minute.</small>
 """
 /// The line that repairs it. desktop/build.mjs puts it here.

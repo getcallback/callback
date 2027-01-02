@@ -53,7 +53,7 @@ export function PayPart({ n, company, talk, named }: { n: string; company: strin
       {wrong}
       {told}
       {sentence && <div>
-        {say && !said && <p className="text-3xl font-semibold tabular-nums">{say}</p>}
+        {say && !said && <p className="text-3xl font-semibold">{say}</p>}
         <p className="mt-3 text-lg leading-relaxed">&ldquo;{sentence}&rdquo;</p>
         <Copy text={sentence} what="what to say about pay" />
       </div>}
@@ -65,8 +65,8 @@ export function PayPart({ n, company, talk, named }: { n: string; company: strin
       {warn === "over" && !tooFar && !said && <Note title={`You ask for more than ${post?.heard ? "they named" : post?.say ? "the post says" : "anything I found"}.`}>You can still ask for it. Have a reason ready{post?.heard ? "" : ", and ask for their budget first"}.</Note>}
       {(fixed || total) && (
         <dl className="grid gap-x-6 gap-y-4 @sentence:grid-cols-2">
-          {fixed && <div><dt className="text-xs text-quiet">{currency === "INR" ? "Fixed, a year" : "Base salary, a year"}</dt><dd className="font-medium tabular-nums">{sayMoney(fixed.low, currency!, fixed.high)}</dd></div>}
-          {total && <div><dt className="text-xs text-quiet">{figures.some(({ covers }) => covers === "total") ? "Everything together, a year" : "A year, and they do not say what it covers"}</dt><dd className="font-medium tabular-nums">{sayMoney(total.low, currency!, total.high)}</dd></div>}
+          {fixed && <div><dt className="text-xs text-quiet">{currency === "INR" ? "Fixed, a year" : "Base salary, a year"}</dt><dd className="font-medium">{sayMoney(fixed.low, currency!, fixed.high)}</dd></div>}
+          {total && <div><dt className="text-xs text-quiet">{figures.some(({ covers }) => covers === "total") ? "Everything together, a year" : "A year, and they do not say what it covers"}</dt><dd className="font-medium">{sayMoney(total.low, currency!, total.high)}</dd></div>}
         </dl>
       )}
       {nowLine && <div><h3 className="font-semibold">If they ask what you earn now</h3><p className="mt-1">&ldquo;{nowLine}&rdquo;</p><Copy text={nowLine} what="what to say about what you earn now" /><p className="mt-3">If you earn well for this kind of work, saying so can raise the offer or cost you the talk. I never write it.</p></div>}
@@ -89,7 +89,7 @@ function Found({ figure: { what, low, high, currency, covers, url, site, reports
   return (
     <li className="grid gap-x-6 gap-y-1 @sentence:grid-cols-ends">
       <span className="min-w-0 break-words">{what}</span>
-      <span className="font-medium tabular-nums @sentence:text-right">{sayMoney(low, currency, high)}{kind && ` ${kind}`}</span>
+      <span className="font-medium @sentence:text-right">{sayMoney(low, currency, high)}{kind && ` ${kind}`}</span>
       <span className="text-quiet @sentence:col-span-2"><Site href={url}>{site}</Site>{reports ? `, ${reports} ${reports === 1 ? "report" : "reports"}` : ""}{when ? `, ${when}` : ", no date given"}</span>
     </li>
   );

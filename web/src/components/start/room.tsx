@@ -30,7 +30,7 @@ export function Room({ first, paper, lies, after, children }: { /** Above both. 
 export const Place = ({ nth, busy, onBack }: { nth: string; busy?: boolean; onBack?: () => void }) => (
   <div className={cn("mb-3 flex min-h-8 items-center gap-1 text-sm text-quiet", onBack && "-ml-3")}>
     {onBack && <Button size="sm" variant="ghost" disabled={busy} onClick={onBack}>Back</Button>}
-    <span className="tabular-nums">{nth}</span>
+    <span>{nth}</span>
   </div>
 );
 

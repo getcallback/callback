@@ -14,11 +14,15 @@
   --edge: min(1.25rem, 6vw); --pad: min(1.25rem, 6vw); --between: 5rem;
   --side: max(var(--edge), env(safe-area-inset-left), env(safe-area-inset-right)); /* a phone on its side has its camera there */
   --room: 75rem; --gap: 4.5rem;
-  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; /* San Francisco, as in the app. It spaces its own letters up to the size of a title */
+  --font: "Barlow Screen", Arial, sans-serif; /* as in the app. Arial, until it is there, is as wide, so nothing moves */
   --quick: 160ms; --travel: 420ms; /* an answer to a press, and something that goes to another place */
   --spring: linear(0, 0.056 4%, 0.182 8%, 0.335 12%, 0.487 16%, 0.624 20%, 0.762 25%, 0.863 30%, 0.932 35%, 0.975 40%, 0.999 45%, 1.011 50%, 1.015 55%, 1.015 60%, 1.009 70%, 1.004 80%, 1.001 90%, 1);
 }
-/* The letters of the CV, and only on paper. Their licence lies beside them. */
+/* Barlow, cut for a screen (templates/fonts/screen.py). Its licence lies beside it. */
+@font-face { font-family: "Barlow Screen"; font-weight: 400; font-display: swap; src: url(fonts/barlow-screen-400.woff2) format("woff2"); }
+@font-face { font-family: "Barlow Screen"; font-weight: 500; font-display: swap; src: url(fonts/barlow-screen-500.woff2) format("woff2"); }
+@font-face { font-family: "Barlow Screen"; font-weight: 600; font-display: swap; src: url(fonts/barlow-screen-600.woff2) format("woff2"); }
+/* Barlow as it is printed, for the CV and the letter. */
 @font-face { font-family: Barlow; font-weight: 400; font-display: swap; src: url(fonts/barlow-400.woff2) format("woff2"); }
 @font-face { font-family: Barlow; font-weight: 600; font-display: swap; src: url(fonts/barlow-600.woff2) format("woff2"); }
 @media screen and (prefers-color-scheme: dark) {
@@ -97,7 +101,7 @@ label input[type="radio"] { position: absolute; opacity: 0; }
   section:has(.tabs [value="linux"]:checked) .for:not(.linux) { display: none; }
 }
 .command { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.75rem 0.75rem 0.75rem 1.125rem; background: var(--page); border-radius: 14px; box-shadow: var(--ring); }
-code { font: 0.875rem/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; user-select: all; }
+code { font: 400 0.9375rem/1.5 var(--font); user-select: all; }
 .command code { flex: 1 1 24.5rem; min-width: 0; padding-block: 0.375rem; }
 code span { white-space: nowrap; }
 .on-computer .small { margin-top: 0.75rem; }
@@ -130,7 +134,7 @@ textarea:focus-visible { outline: none; }
 
 /* One day on a line that can be dragged. Each moment says what I do and what Tara sees, and all of them keep the room of the longest, so nothing under them moves. Without a script they are a list. */
 .hours { margin-top: 1.75rem; }
-.hours p { display: flex; justify-content: space-between; max-width: none; font-size: 0.875rem; line-height: 1.4; color: var(--quiet); font-variant-numeric: tabular-nums; }
+.hours p { display: flex; justify-content: space-between; max-width: none; font-size: 0.875rem; line-height: 1.4; color: var(--quiet); }
 .hours span { display: grid; justify-content: center; width: 1.75rem; padding-block: 0.25rem; white-space: nowrap; cursor: pointer; } /* as wide as the knob, so each hour stands under its place */
 .hours span:first-child { justify-content: start; }
 .hours span:last-child { justify-content: end; }
@@ -167,7 +171,7 @@ textarea:focus-visible { outline: none; }
 .posts { display: grid; column-gap: 2.5rem; }
 .posts li { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 0.75rem; padding: 0.5rem 0 0.5625rem 1.125rem; border-top: 1px solid var(--line); font-size: 0.9375rem; line-height: 1.4; }
 .posts li::before { content: ""; position: absolute; left: 0; top: 0.8125rem; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--accent); }
-.posts .pay { font-size: 0.875rem; font-variant-numeric: tabular-nums; text-align: right; }
+.posts .pay { font-size: 0.875rem; text-align: right; }
 .posts .where, .posts .why { grid-column: 1 / -1; font-size: 0.875rem; line-height: 1.4; color: var(--quiet); }
 .posts .why, .posts .gone .where { display: none; }
 .posts .gone .why { display: block; }

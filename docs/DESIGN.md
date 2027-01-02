@@ -79,12 +79,13 @@ The same thing looks the same everywhere, so use the part that is there:
 
 ## Type
 
-Two fonts, and nothing else.
+One font, Barlow, and nothing else: in the app, in the window around it, on the website and on paper.
 
-- **San Francisco** is the app and the website: the one that every Mac, iPhone and iPad has. It is never a file of ours, because Apple's licence does not let anybody ship it, so Windows and Linux show their own system font. Name it `-apple-system, BlinkMacSystemFont`, both: Chrome knows only the second.
-- It spaces its own letters, other at each size. So nothing sets `letter-spacing`, except the two sizes of the website that are larger than any in the app. Titles, from 24px on, are semibold, and nothing is bolder.
-- **Barlow** is paper: a CV and a letter, in the PDF, in the editor and as a small picture (`as-a-cv`). It is never a setting. What it lacks is made of its own shapes (`templates/fonts/letters.py`). Only a script that it does not have, such as Chinese or Arabic, comes from the computer.
-- Numbers that line up use `tabular-nums`. Code has the system's own font for code.
+- **Barlow Screen** is for everything that is read on a screen. It is Barlow 4% larger, with more room between words, capitals in the middle of a line, and a "₹" (`templates/fonts/screen.py` makes it, and says why). In the window on a Mac, `desktop/Font.swift` gives it to what macOS draws: the sidebar, the title, the menus.
+- **Barlow** is for paper: a CV and a letter, in the PDF, in the editor and as a small picture (`as-a-cv`). It is never a setting.
+- What Barlow lacks is made of its own shapes (`templates/fonts/letters.py`). Only a script that it does not have, such as Chinese or Arabic, comes from the computer.
+- Titles, from 24px on, are semibold, and nothing is bolder. Nothing sets `letter-spacing`, except the two sizes of the website that are larger than any in the app.
+- Numbers that run while somebody looks, and amounts under each other, use `tabular-nums`. Nothing else does: it tears "11" apart. Only code that somebody writes or reads in an interview has the system's own font for code, because its columns have to stand under each other.
 
 The CV has one template. Everything else in it can be changed, each size within the limits a reader can still read.
 

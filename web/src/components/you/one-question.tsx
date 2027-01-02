@@ -31,7 +31,7 @@ export function OneQuestion({ q, place, first, moved, level, busy, error, act, o
     <div className="animate-settle">
       <div className="mb-3 flex min-h-8 items-center gap-1 text-sm text-quiet">
         {onBack && <Button size="sm" variant="ghost" className="-ml-3" disabled={busy} onClick={onBack}>Back</Button>}
-        <span className="tabular-nums">{place}</span>
+        <span>{place}</span>
       </div>
       <Title level={level}>{q.ask}</Title>
       {q.quote && <p className="mt-3 border-l-2 border-line pl-4 text-pretty text-quiet">{q.quote}</p>}

@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
+import { preload } from "react-dom";
 import { AppShell } from "@/components/app-shell";
 import { RouteProgressHost } from "@/components/route-progress-host";
 import { FollowTheme } from "@/components/theme";
@@ -30,6 +31,8 @@ const THEME_SCRIPT = `(function(){try{var t=localStorage.getItem('callback:theme
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const inWindow = isWindow((await headers()).get("user-agent"));
+  // The same addresses as in globals.css, or a font is loaded twice.
+  for (const weight of [400, 500, 600]) preload(`/api/cv-page/fonts/barlow-screen-${weight}.woff2?1`, { as: "font", type: "font/woff2", crossOrigin: "anonymous" });
   return (
     <html lang="en" data-window={inWindow ? "mac" : undefined} suppressHydrationWarning>
       <body className="font-sans">

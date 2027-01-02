@@ -12,6 +12,7 @@ import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { barlow } from '../engine/lib/barlow.mjs';
 import { flagValue, validateFlags } from '../engine/lib/cli-flags.mjs';
 import { renameSyncWithRetry } from '../engine/lib/rename-retry.mjs';
 import { stoppedPage } from './open.mjs';
@@ -52,6 +53,8 @@ try {
   mkdirSync(path.join(contents, 'Resources'));
   writeFileSync(path.join(contents, 'Info.plist'), plist(port));
   writeFileSync(path.join(contents, 'Resources', 'stopped.html'), stoppedPage());
+  writeFileSync(path.join(contents, 'Resources', 'font.css'), barlow());
+  for (const weight of [400, 500, 600]) cpSync(path.join(HERE, '..', 'templates', 'fonts', `barlow-screen-${weight}.woff2`), path.join(contents, 'Resources', `barlow-screen-${weight}.woff2`));
   await drawIcon(work);
   cpSync(path.join(work, 'Callback.icns'), path.join(contents, 'Resources', 'Callback.icns'));
   const code = readdirSync(HERE).filter((name) => name.endsWith('.swift')).map((name) => path.join(HERE, name));

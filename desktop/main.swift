@@ -4,6 +4,7 @@ import Cocoa
 
 if CommandLine.arguments.dropFirst().first == "--notify" { Alerts.send(CommandLine.arguments.dropFirst(2)) }
 
+Barlow.wear()
 let app = App()
 NSApplication.shared.delegate = app
 NSApp.setActivationPolicy(.regular)
