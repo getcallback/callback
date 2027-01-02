@@ -943,7 +943,7 @@ test('a new version that cannot show a page the one before it could is not kept'
   put('.callback/setup.json', JSON.stringify({ before: worked, worked: ['/', '/jobs'] }));
   const bad = install('--updated');
   assert.notEqual(bad.status, 0);
-  assert.match(bad.stderr, /does not work here, so I did not keep it\. This did not open: Jobs\.\nTell us at https:.+\nand paste this:\n\n {2}TypeError\n/);
+  assert.match(bad.stderr, /does not work here, so I did not keep it\. This did not open: Jobs\.\nTell us at https:\S+ and paste this:\n\n {2}TypeError\n/);
   assert.deepEqual([state().before, state().previous], [worked, undefined], 'what called it can put the version before back');
 
   rmSync(path.join(app, '.callback', 'before'), { recursive: true }); // as what called it does

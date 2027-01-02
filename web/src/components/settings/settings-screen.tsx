@@ -83,7 +83,7 @@ export function SettingsScreen({ search: loaded, schedule, refused, signed, brok
           <Block id="update" title={newer ? `Version ${newer} is out` : "Updates"}>
             {came && <CameOfIt came={came} />}
             {button ? <div className="space-y-4">
-              <p>{newer ? "It takes a minute or two. I copy your files first." : `You have version ${version}.`}</p>
+              {(newer || !came) && <p>{newer ? "It takes a minute or two. I copy your files first." : `You have version ${version}.`}</p>}
               {newer ? <UpdateButton>Update now</UpdateButton> : <LookForOne />}
             </div> : <p>{!newer && `You have version ${version}. `}A new version comes with one command in {lines.place}. I copy your files first.</p>}
             <Typed open={Boolean(newer && !button)} title="Show the command">

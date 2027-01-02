@@ -652,7 +652,7 @@ async function install() {
   const broken = leave ? [] : await failing(await failing(state.worked ?? [], mine), mine);
   if (broken.length) {
     const said = logged(path.join(mine, 'data', 'work', 'app.log')).trim().split('\n').slice(-broken.length).map((line) => line.replace(/^\d\S+ /, ''));
-    throw new Stop(`Version ${versionHere()} does not work here, so I did not keep it. This did not open: ${[...MENU, SETTINGS].filter(({ href }) => broken.includes(href)).map(({ label }) => label).join(', ')}.\nTell us at ${REPORT}\nand paste this:\n\n  ${forReport(said.join('\n')).join('\n  ')}`);
+    throw new Stop(`Version ${versionHere()} does not work here, so I did not keep it. This did not open: ${[...MENU, SETTINGS].filter(({ href }) => broken.includes(href)).map(({ label }) => label).join(', ')}.\nTell us at ${REPORT} and paste this:\n\n  ${forReport(said.join('\n')).join('\n  ')}`);
   }
   const { before } = state;
   remember({ before: null, spent: true, worked: null, ...(before && { previous: before }) });
