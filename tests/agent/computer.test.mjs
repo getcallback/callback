@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -78,6 +78,14 @@ test('an entry in the list of programs starts the right files, whatever is in th
   const entry = desktopEntry(['/home/a b/no$de', '/opt/100%/open.mjs']);
   assert.match(entry, /^Exec="\/home\/a b\/no\\\\\$de" "\/opt\/100%%\/open\.mjs"$/m);
   assert.match(entry, /^Terminal=false$/m);
+});
+
+test('a program that has only just begun is known by its name', { skip: process.platform === 'win32' }, (t) => {
+  for (let i = 0; i < 50; i += 1) {
+    const child = spawn('sleep', ['20']);
+    t.after(() => child.kill());
+    assert.match(commandLine(child.pid), /sleep 20/);
+  }
 });
 
 test('a program that runs apart goes on by itself, and is known by what it was started with', async (t) => {
