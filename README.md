@@ -78,4 +78,5 @@ On a Mac, Callback says when a new version is out, and **Update now** gets it. A
 
 Something does not work? [Open an issue](https://github.com/getcallback/callback/issues), without your CV, names or pay. Questions go to [Discussions](https://github.com/getcallback/callback/discussions). And when a company calls back, [tell the next person what helped](https://github.com/getcallback/callback/issues/new?template=callback.yml).
 
+Made by [Rajdeep Mondal](https://www.rajdeepmondal.com/).
 [MIT licence](LICENSE). [Credits](CREDITS.md).
