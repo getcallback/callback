@@ -96,7 +96,7 @@ export function Plan({ view, act, busy, error, nth, onNext, onJob, onBack }: { v
   /** Nothing else here needs them, so the jobs are what this page is about. */
   const [alone] = useState(front && !incomplete && !noPhone && !view.unsaid && !behind && !door?.problem);
   const looking = progress(look);
-  const button = more ? "Next" : alone ? "Get my first application ready" : "Yes, get my first application ready";
+  const button = more ? "Next" : "Get my first application ready";
   const keys = useCommand(open === null && !writing && !going && !pending && !behind && { id: "open", title: button, main: true, run: () => go() });
   const phone = (hint?: string) => field("phone", "Phone (optional)", facts.contact.phone, (value) => ({ contact: { phone: value } }), { type: "tel", autoComplete: "tel", hint });
   const who = (
@@ -144,7 +144,7 @@ export function Plan({ view, act, busy, error, nth, onNext, onJob, onBack }: { v
     <>
       {/* Not off while something saves: leaving a field saves it, and this press is what leaves it. */}
       <Place nth={waits ? "" : nth} busy={going} onBack={onBack} />
-      <Title key={String(waits)}>{waits ? "I am reading your answer" : alone ? "Would you take any of these?" : "Is all of this right?"}</Title>
+      <Title key={String(waits)}>{waits ? "I am reading your answer" : alone ? "Would you take any of these?" : "Check this before I start"}</Title>
       {behind && (behind.working ? <Note title="I am correcting your CV." className="mt-6" />
         : <Note kind={behind.problem?.limit ? "plain" : "problem"} title="Your correction is not in your CV yet." className="mt-6" action={!behind.problem?.final && <Button size="sm" variant="secondary" disabled={busy} onClick={() => act({ do: "retry" })}>{behind.problem?.limit ? "Try now" : "Try again"}</Button>}>
           {behind.problem?.message}{!behind.problem?.limit && " Change your CV below, or continue without it."}

@@ -14,9 +14,9 @@ export function Tile({ name, className }: { name: string; className?: string }) 
   const key = logoKey(name);
   const file = Object.hasOwn(logos, key) ? logos[key] : null;
   const frame = cn("grid size-10 shrink-0 select-none place-items-center overflow-hidden rounded-lg text-sm font-semibold", className);
-  if (!file) return <span aria-hidden className={cn(frame, "bg-soft text-quiet shadow-[inset_0_0_0_1px_var(--line)]")}>{name.match(/[\p{L}\p{N}]/u)?.[0]?.toUpperCase() ?? "?"}</span>;
+  if (!file) return <span aria-hidden className={cn(frame, "bg-key text-quiet shadow-ring")}>{name.match(/[\p{L}\p{N}]/u)?.[0]?.toUpperCase() ?? "?"}</span>;
   return (
-    <span aria-hidden className={cn(frame, "relative bg-white after:absolute after:inset-0 after:rounded-[inherit] after:shadow-[inset_0_0_0_1px_rgb(18_40_32/0.1)]")}>
+    <span aria-hidden className={cn(frame, "relative bg-white shadow-ring after:absolute after:inset-0 after:rounded-[inherit] after:shadow-[inset_0_0_0_1px_rgb(18_40_32/0.06)]")}>
       {/* eslint-disable-next-line @next/next/no-img-element -- a small local file, already the right size */}
       <img src={`/api/logo/${encodeURIComponent(file)}`} alt="" loading="lazy" decoding="async" className="size-full object-contain" />
     </span>

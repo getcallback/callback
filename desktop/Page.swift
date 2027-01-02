@@ -8,8 +8,8 @@ private func shade(_ light: Int, _ dark: Int) -> NSColor {
   }
 }
 /// `--page`, `--canvas`, `--line` and `--accent` of web/src/app/globals.css. The line is drawn over the two.
-let ground = shade(0xffffff, 0x1a1918)
-let canvas = shade(0xf1efec, 0x242220)
+let ground = shade(0xf9f8f5, 0x171614)
+let canvas = shade(0xefece7, 0x22201e)
 private let line = shade(0xdedbd6, 0x383532)
 let evergreen = shade(0x0f5f47, 0x8fd3b6)
 
@@ -24,7 +24,7 @@ func hex(_ color: NSColor) -> String { "#" + [color.redComponent, color.greenCom
 
 /// The words come half a second late, because most of the time Callback has answered by then.
 let waiting = """
-<!doctype html><meta charset=utf-8><style>:root{color-scheme:light dark}html{height:100%;background:light-dark(#fff,#1a1918);color:light-dark(#1e1c1a,#f3f0eb);font:500 22px ui-serif}
+<!doctype html><meta charset=utf-8><style>:root{color-scheme:light dark}html{height:100%;background:light-dark(#f9f8f5,#171614);color:light-dark(#1e1c1a,#f3f0eb);font:500 22px ui-serif}
 body{height:100%;margin:0;display:grid;place-content:center;text-align:center;animation:late 0s .5s both}@keyframes late{from{visibility:hidden}}small{display:block;margin-top:8px;font:13px -apple-system;color:light-dark(#625e59,#aca7a0)}</style>
 <body>Starting Callback<small>The first start after an update takes about a minute.</small>
 """

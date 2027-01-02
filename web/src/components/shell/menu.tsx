@@ -22,7 +22,7 @@ import { isGone, markSeen, useBlocked, useGone, useNews, useWork } from "@/compo
 
 /** One place in the menu: its sign beside its name, and in the strip of a narrow window above it. The choice moves at once, as in every list, so nothing here fades. */
 const PLACE = "flex min-h-9 items-center gap-3 rounded-lg px-2 text-sm finger:min-h-11 max-strip:min-h-14 max-strip:gap-4 max-strip:px-3 max-strip:text-lg strip:max-words:min-h-12 strip:max-words:flex-col strip:max-words:justify-center strip:max-words:gap-1 strip:max-words:px-0 strip:max-words:text-2xs strip:low:min-h-10 strip:low:finger:min-h-11";
-const LOOK = (here: boolean) => (here ? "bg-fill-strong font-semibold text-ink [&_svg]:text-link" : "font-medium text-quiet hover:bg-fill hover:text-ink active:bg-fill-strong active:text-ink");
+const LOOK = (here: boolean) => (here ? "bg-pick font-semibold text-ink shadow-pick [&_svg]:text-link" : "font-medium text-quiet hover:bg-fill hover:text-ink active:bg-fill-strong active:text-ink");
 
 /** `at`: the page they are on or have pressed. */
 function Tab({ href, label, name, at }: { href: string; label: React.ReactNode; name?: string; at: string }) {
@@ -160,7 +160,7 @@ export function Menu({ drawn }: { drawn: boolean }) {
       <dialog
         ref={more} aria-label="More"
         onClick={(event) => { go(event); if (event.target === more.current || (event.target as Element).closest("a")) more.current?.close(); }}
-        className="from-below mx-0 mb-0 mt-auto w-screen max-w-none rounded-t-3xl bg-page text-ink shadow-float backdrop:bg-black/40 strip:mb-3 strip:ml-[5.75rem] strip:w-64 strip:rounded-2xl strip:bg-raised strip:backdrop:bg-transparent words:hidden"
+        className="from-below mx-0 mb-0 mt-auto w-screen max-w-none rounded-t-3xl bg-raised text-ink shadow-float backdrop:bg-black/40 strip:mb-3 strip:ml-[5.75rem] strip:w-64 strip:rounded-2xl strip:bg-raised strip:backdrop:bg-transparent words:hidden"
       >
         <div className="space-y-1 px-3 pt-3 strip:pb-3">
           <WorkStatus />

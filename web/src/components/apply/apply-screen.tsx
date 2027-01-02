@@ -106,7 +106,7 @@ function Main({ label, busy, onClick }: { label: string; busy: boolean; onClick:
   return <Button disabled={busy} aria-keyshortcuts={keys} onClick={() => void onClick()}>{label}</Button>;
 }
 /** What they can press stands at the same place in every step, and stays in view beside the form or over a long list. */
-const Foot = ({ children }: { children: React.ReactNode }) => <div className="foot mt-6 flex flex-wrap items-center gap-x-4 gap-y-2">{children}</div>;
+const Foot = ({ children }: { children: React.ReactNode }) => <div className="foot-text mt-6 flex flex-wrap items-center gap-x-4 gap-y-2">{children}</div>;
 
 const Body = ({ children, className }: { children: React.ReactNode; className?: string }) => <div className={cn("page-edge pb-24 pt-10", className)}><div className="mx-auto max-w-reading [&>section+details]:mt-10">{children}</div></div>;
 
@@ -244,7 +244,7 @@ export function ApplyScreen({ application, says }: { application: Application; /
         <Body key="fill" className="pb-0">
           {alert}
           <Steps className="mt-0 text-sm" stopped={false} steps={going.map((q, nth) => ({ words: <GoesIn question={q} />, done: isIn(q) ? true : nth === last + 1 ? false : null }))} />
-          <div className="foot mt-6"><p className="flex min-h-10 items-center text-sm font-medium">{going.length > 0 && `${done} of ${going.length === 1 ? "1 answer is" : `${going.length} answers are`} in. `}You can leave this page.</p></div>
+          <div className="foot-text mt-6"><p className="flex min-h-10 items-center text-sm font-medium">{going.length > 0 && `${done} of ${going.length === 1 ? "1 answer is" : `${going.length} answers are`} in. `}You can leave this page.</p></div>
         </Body>
       </>
     );

@@ -25,8 +25,7 @@ const ALLOWED = {
   "components/interviews/round-pane.tsx": ["A row is wider than its text.", "w-[calc(100%+1.5rem)]"],
   "components/corrections/wrong.tsx": ["Starts where the text does, not where its button did.", "w-[calc(100%-1rem)]"],
   "components/ui/tile.tsx": ["The ring over a logo has the corner of the logo.", "rounded-[inherit]"],
-  "components/ui/button.tsx": ["Gives a little when pressed.", "scale-[0.98]"],
-  "components/start/ask.tsx": ["Gives a little when pressed.", "scale-[0.98]"],
+  "components/start/steps.tsx": ["The line between two steps, from the middle of one tick to the next.", "left-[0.625rem] top-[1lh]"],
   // Three columns, or two that share the room in their own way.
   "components/applications/call-screen.tsx": ["However long their notes are, the button under them stays in sight.", "max-h-[50dvh]"],
   "components/applications/job-part.tsx": ["What they ask for, the proof, and the answer.", "grid-cols-[13rem_minmax(0,1fr)_auto]"],

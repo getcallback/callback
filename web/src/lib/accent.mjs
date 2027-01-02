@@ -17,11 +17,11 @@ function away(color, from, to, least) {
 }
 
 const [WHITE, BLACK, INK] = ["#ffffff", "#000000", "#1c1c1e"];
-/** The page in globals.css. */
-const PAGE = { light: WHITE, dark: "#1f1f1f" };
+/** `canvas` in the light and `raised` in the dark, in globals.css: what stands out there stands out on every ground. */
+const GROUND = { light: "#efece7", dark: "#2e2c2a" };
 
 /** @param {string} color @param {boolean} dark @returns {{ chosen: string, ink: string, focus: string }} */
 export function accentOn(color, dark) {
   const ink = contrast(color, WHITE) >= 2.5 ? WHITE : INK;
-  return { chosen: away(color, ink, ink === WHITE ? BLACK : WHITE, 4.5), ink, focus: dark ? away(color, PAGE.dark, WHITE, 3) : away(color, PAGE.light, BLACK, 3) };
+  return { chosen: away(color, ink, ink === WHITE ? BLACK : WHITE, 4.5), ink, focus: dark ? away(color, GROUND.dark, WHITE, 3) : away(color, GROUND.light, BLACK, 3) };
 }

@@ -3,7 +3,7 @@
 /** @param {number} n @param {string} one @param {string} [many] */
 const count = (n, one, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 
-/** @typedef {{ read?: number, researched?: number, studied?: number, cvs?: number, letters?: number, messages?: number, practised?: number }} Finished */
+/** @typedef {{ read?: number, researched?: number, studied?: number, studied_at?: string[], cvs?: number, letters?: number, messages?: number, practised?: number }} Finished */
 
 const list = new Intl.ListFormat("en", { type: "conjunction" });
 
@@ -37,13 +37,16 @@ export function howLong(ms) {
   return [count(hours, "hour"), minutes % 60 ? count(minutes % 60, "minute") : ""].filter(Boolean).join(" ");
 }
 
+/** One or two are named. More would be a list in a list. @param {number} studied @param {string[]} at */
+const studiedWords = (studied, at) => (studied > 2 || at.length < studied ? `read ${studied === 1 ? "one job" : count(studied, "job")} closely` : `studied the ${studied === 1 ? "job" : "jobs"} at ${[...new Set(at)].join(" and ")}`);
+
 /** @param {Finished} finished */
-function didWords({ read, researched, studied, cvs, letters, messages, practised }) {
+function didWords({ read, researched, studied, studied_at = [], cvs, letters, messages, practised }) {
   const wrote = [cvs && count(cvs, "CV"), letters && count(letters, "letter")].filter(Boolean).join(" and ");
   const sentence = list.format(/** @type {string[]} */ ([
     read && `read ${count(read, "job")}`,
     researched && `researched ${count(researched, "company", "companies")}`,
-    studied && (studied === 1 ? "read one job closely" : `read ${count(studied, "job")} closely`),
+    studied && studiedWords(studied, studied_at),
     wrote && `wrote ${wrote}`,
     messages && `drafted ${count(messages, "message")}`,
     practised && `practised with you ${practised === 1 ? "once" : `${practised} times`}`,

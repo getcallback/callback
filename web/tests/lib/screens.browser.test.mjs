@@ -733,12 +733,25 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     assert.ok(why < fits && against < 400, "all three are in sight at once");
     assert.equal(await job.getByText(/^You know /).count(), 1, "whom they know is said once");
     await job.getByText("Everything it demands is proven.").waitFor();
+    const [shut, atOnce, later] = await job.locator("details", { hasText: "Why 4.8" }).evaluate(async (fold) => {
+      const high = () => fold.getBoundingClientRect().height;
+      const all = [high()];
+      fold.open = true;
+      all.push(high());
+      await new Promise((done) => { setTimeout(done, 400); });
+      all.push(high());
+      fold.open = false;
+      return all;
+    });
+    assert.ok(shut < atOnce && atOnce === later, `what I open for them is there at once: ${shut}, ${atOnce}, ${later}`);
     await job.getByText("Why 4.8", { exact: true }).focus();
     await page.keyboard.press("Enter");
+    await job.locator("details[open] dt").first().waitFor();
     assert.deepEqual(await job.locator("details[open] dt").allInnerTexts(), ["The work", "Your skills", "The level", "The place", "The company"]);
     job = await open("Birchwell");
     for (const fact of ["Ends after 26 weeks", "Weekends"]) await job.getByText(fact, { exact: true }).waitFor();
     await job.getByText("Why 4.4", { exact: true }).click();
+    await job.locator("details[open] dt").first().waitFor();
     const said = await job.locator("details[open]").innerText();
     assert.match(said, /The company\s+Not known yet\. \S[\s\S]*It ends after 26 weeks, which takes 0\.5 off\./);
     assert.doesNotMatch(said, /\d\.\d\d|%/);
@@ -1157,7 +1170,7 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
       await page.getByRole("button", { name: "Next", exact: true }).click();
       await page.getByText("Pick at least one, or skip it.").waitFor();
       await page.getByRole("button", { name: "Skip", exact: true }).click();
-      await page.getByRole("heading", { name: "Is all of this right?" }).waitFor();
+      await page.getByRole("heading", { name: "Check this before I start" }).waitFor();
       assert.deepEqual([await page.getByLabel("Phone (optional)").isVisible(), await page.getByLabel("Name", { exact: true }).isVisible(), await page.getByText("Left open", { exact: true }).first().isVisible()], [true, false, false]);
       await page.getByText("questions you left open").click();
       await page.locator('[data-row="next:level"]').click();

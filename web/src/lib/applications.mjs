@@ -246,10 +246,11 @@ export function doubtsOnce(claims) {
   return claims.filter((doubt) => typeof doubt !== "string" || !claims.some((other) => wordsOf(other).length > wordsOf(doubt).length && wordsOf(other).includes(wordsOf(doubt))));
 }
 
-/** The CV, the letter and the answers I wrote, and what to do with them. @param {Kit | null} kit */
-function written(kit) {
+/** The CV, the letter and the answers I wrote, and what to do with them. @param {Kit | null} kit @param {string | null} first who is asked before the form is opened */
+function written(kit, first) {
   const check = [kit?.cv?.new_wording, kit?.letter_doubts, ...(kit?.answers ?? []).map((answer) => answer.doubts)].flatMap((claims) => doubtsOnce(claims ?? [])).length;
-  if (check) return `${check === 1 ? "One thing in it is" : `${check} things in it are`} not clear from Your work. Check ${check === 1 ? "it" : "them"} below, then open their form.`;
+  if (check) return `${check === 1 ? "One thing in it is" : `${check} things in it are`} not clear from Your work. Check ${check === 1 ? "it" : "them"} below, then ${first ? `ask ${first}` : "open their form"}.`;
+  if (first) return `Ask ${first} before you open their form.`;
   if (kit?.letter === "") return `${kit.letter_unasked ? "Their form has no place for a letter. " : ""}Read the CV, then open their form.`;
   return "Read the CV and the letter, then open their form.";
 }
@@ -257,10 +258,10 @@ function written(kit) {
 /**
  * Before it is sent: what stands at the top, and which button calls.
  * `form` open theirs, `first` see the other application, `post` see the post, `back` read their reply to someone there, `prepare` get it ready, `again` try once more, `stuck` asking again is not likely to help, so see the post or let it go, `cv` write another CV, `choose` apply or skip, `skip` let it go, `doubt` let it go or send it all the same, `better` see what the CV still needs, `none` nothing to press.
- * @param {{ application: Application, kit: Kit | null, ready: boolean, step?: string | null, weighing?: boolean, asks?: boolean, away?: string | null, failed?: string | null, final?: boolean }} it `step`: what I am doing on it now, "" before I have begun. `weighing`: I weigh it again with what they told me. `asks`: a question for them above can change what I think of it. `away`: why it waits for Claude. `failed`: why I stopped.
+ * @param {{ application: Application, kit: Kit | null, ready: boolean, step?: string | null, weighing?: boolean, asks?: boolean, away?: string | null, failed?: string | null, final?: boolean, first?: string | null }} it `first`: who is asked before the form is opened. `step`: what I am doing on it now, "" before I have begun. `weighing`: I weigh it again with what they told me. `asks`: a question for them above can change what I think of it. `away`: why it waits for Claude. `failed`: why I stopped.
  * @returns {{ title: string, why: string, act: "form" | "first" | "post" | "back" | "prepare" | "again" | "stuck" | "cv" | "add" | "choose" | "skip" | "doubt" | "better" | "none", ask?: string }} `ask`: `why` is a question for the employer
  */
-export function beforeApplying({ application, kit, ready, step = null, weighing = false, asks = false, away = null, failed = null, final = false }) {
+export function beforeApplying({ application, kit, ready, step = null, weighing = false, asks = false, away = null, failed = null, final = false, first = null }) {
   const { company, score, late, late_why: lateWhy, after, found, doubt, check, maybe, question, asked } = application;
   const untrue = kit?.cv?.untrue ?? [];
   if (application.signed_with && step === null) return { title: `${chosen({ company: application.signed_with, keeps: application.staying })}.`, why: `Nothing to do here.${kit?.cv || kit?.letter ? " What I wrote stays." : ""}`, act: "none" };
@@ -292,7 +293,7 @@ export function beforeApplying({ application, kit, ready, step = null, weighing 
   if (asked?.back) return { title: `${asked.name ?? "The one you wrote to there"} answered.`, why: "Send your reply before you apply. Some companies only count a referral that comes first.", act: "back" };
   if (asked?.wait) return { title: `Give ${asked.name ?? "them"} until ${asked.until}, then apply.`, why: `You wrote to ${asked.name ?? "someone there"} ${asked.when}. Some companies only count a referral that comes first.`, act: "none" };
   if (application.weak) return { title: `Your application to ${company} needs a little more from you.`, why: "As it is now, I think they would say no. See what is missing, or send it as it is.", act: "better" };
-  return { title: `Your application to ${company} is ready.`, why: written(kit), act: "form" };
+  return { title: `Your application to ${company} is ready.`, why: written(kit, first), act: "form" };
 }
 
 /** The days in which I still offer a first note to somebody there, as the agent counts them (`GIVE_THEM` in agent/network.mjs). @param {string} applied @param {string} today */

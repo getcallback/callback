@@ -110,7 +110,7 @@ export function Goto({ inWindow }: { inWindow: boolean }) {
         onClose={() => void Promise.allSettled(dialog.current!.getAnimations().map(({ finished }) => finished)).then(() => { if (!dialog.current?.open) setStart(null); })} // what is in it goes with it, and they can have opened it again
         onClick={(event) => { if (event.target === dialog.current) close(); }}
         onKeyDown={(event) => { if (letterOn(event) === "k" && (isMac() ? event.metaKey : event.ctrlKey)) { event.preventDefault(); close(); } }}
-        className="mx-auto mb-auto mt-3 max-h-[80dvh] w-11/12 max-w-sentence overflow-hidden rounded-3xl bg-page p-0 text-ink shadow-float backdrop:bg-black/40 strip:mt-24 low:mt-3 open:flex"
+        className="mx-auto mb-auto mt-3 max-h-[80dvh] w-11/12 max-w-sentence overflow-hidden rounded-3xl bg-raised p-0 text-ink shadow-float backdrop:bg-black/40 strip:mt-24 low:mt-3 open:flex"
       >
         {start && <div key={times} className="@container min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">{start.given
           ? <GivenView key={start.given.text ?? start.given.file!.name} given={start.given} onBack={() => setStart({})} onGo={go} />
@@ -165,7 +165,7 @@ function Finder({ start, here, inWindow, onGiven, onLeave, onClose }: { start: s
   const row = (item: Item, number: number) => <Row key={`${item.kind} ${item.id} ${item.name}`} item={item} id={`goto-${number}`} on={number === chosen} mac={mac} keys={item.kind === "place" ? keyOf(item.key) : item.key} onPoint={() => setAt(number)} onPick={() => { if (item.kind === "command") { onClose(); runCommand(item.id); } else { keepOpened(item.id); onLeave(); } }} />;
   return (
     <>
-      <div className="sticky top-0 z-10 flex items-center gap-3 border-b border-line bg-page py-2 pl-5 pr-3">
+      <div className="sticky top-0 z-10 flex items-center gap-3 border-b border-line bg-raised py-2 pl-5 pr-3">
         <Search aria-hidden className="size-5 shrink-0 text-quiet" />
         <input
           ref={field} autoFocus role="combobox" aria-label="Go to, or paste anything" aria-expanded={rows.length > 0 || look} aria-controls="goto-rows" aria-autocomplete="list" aria-activedescendant={rows.length || look ? `goto-${look ? 0 : chosen}` : undefined}

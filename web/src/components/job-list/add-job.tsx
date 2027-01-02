@@ -155,7 +155,7 @@ export function AddJob({ newHere }: { newHere: boolean }) {
       onClose={() => { if (location.hash.startsWith(OPENS)) history.replaceState(history.state, "", location.pathname + location.search); setShown(false); if (given && !words.trim()) reset(); }}
       // It gets smaller when the adding starts, so the second press of an impatient hand lands beside it.
       onClick={(event) => { if ((event.target === dialog.current && !running) || (event.target as Element).closest('a[href^="/"]')) dialog.current?.close(); }}
-      className="m-auto max-strip:mt-3 w-11/12 max-w-sentence rounded-3xl bg-page p-0 text-ink shadow-float backdrop:bg-black/40"
+      className="m-auto max-strip:mt-3 w-11/12 max-w-sentence rounded-3xl bg-raised p-0 text-ink shadow-float backdrop:bg-black/40"
     >
       <form
         onSubmit={submit} className="space-y-4 p-5 strip:p-6"

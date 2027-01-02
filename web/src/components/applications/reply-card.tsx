@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { askAgent, refresh, useWorkItem } from "@/components/job-list/use-work";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Actions, Button, buttonVariants } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
 import { sends } from "@/components/ui/press";
@@ -161,11 +161,9 @@ export function ReplyCard({ n, company, keeps, reply, passed, clash, times, stat
         <Field label="What is wrong"><Input value={wrong} onChange={(event) => setWrong(event.target.value)} autoFocus placeholder="The call is on Thursday, not Tuesday" /></Field>
         <Field label={reply.call ? "Your notes" : unnamed(`What ${company} wrote`)} hint={reply.call ? "If something is missing, add it here." : "If part of it is missing, paste it again."}><Textarea mic={Boolean(reply.call)} value={text} onChange={(event) => setText(event.target.value)} required className="field-sizing-content max-h-64 min-h-24" /></Field>
         {failed && <Note kind="problem" title={failed} />}
-        <div className="flex flex-wrap items-center gap-2">
+        <Actions quiet={<><Button variant="ghost" onClick={() => setFixing(false)}>Go back</Button><Button variant="ghost" onClick={drop}>Remove it</Button></>}>
           <Button type="submit" variant="primary">Read it again</Button>
-          <Button variant="ghost" onClick={() => setFixing(false)}>Go back</Button>
-          <Button variant="ghost" onClick={drop}>Remove it</Button>
-        </div>
+        </Actions>
       </form>
     </Band>
   );
@@ -197,16 +195,17 @@ export function ReplyCard({ n, company, keeps, reply, passed, clash, times, stat
       )}
       {failed && <Note kind="problem" title={failed} />}
       <div>
-        <div className="flex flex-wrap items-center gap-2">
+        <Actions quiet={<>
+          {set && !times && !changing && <Button variant="ghost" onClick={() => setChanging(true)}>{set.on ? reply.interview && reply.test ? "Change the day you meet" : "Change the day" : "Set the day"}</Button>}
+          {reply.scam || reply.unsure ? <NotTheirs n={n} company={company} reply={reply} variant="ghost" saving={saving} onDone={onDone} onProblem={setProblem} />
+            : <Button variant="ghost" disabled={saving} onClick={() => setFixing(true)}>Tell me what is wrong</Button>}
+        </>}>
           {reply.elsewhere && <Button variant="primary" disabled={saving} onClick={takeAlong}>{`Take my notes to ${reply.elsewhere}`}</Button>}
           {times ? <Button variant={times.length ? "ghost" : "primary"} disabled={saving} onClick={() => keep({ none: true })}>{saving ? "Saving" : times.length ? "None of these work" : "Ask for other times"}</Button>
             : start ? <><Button variant="primary" disabled={saving} onClick={() => keep({ start: true })}>{saving ? "Saving" : "Save this first day"}</Button><Button variant="ghost" disabled={saving} onClick={() => keep()}>{first ? `Leave it at ${longDay(first)}` : "Leave the day open"}</Button></>
             : <Button variant={reply.elsewhere ? "ghost" : "primary"} disabled={saving} onClick={() => keep()}>{saving ? "Saving" : calendar ? "Save it and add it to my calendar" : reply.unsure ? "It is a no" : reply.answer && !reply.call && (reply.kind !== "offer" || onlyPromises(reply.text)) ? "Save it and see my reply" : "Save it"}</Button>}
           {passed?.what === "talk" && !changing && <Button variant="secondary" disabled={saving} onClick={() => keep({ none: true })}>Ask for a new day</Button>}
-          {set && !times && !changing && <Button variant="ghost" onClick={() => setChanging(true)}>{set.on ? reply.interview && reply.test ? "Change the day you meet" : "Change the day" : "Set the day"}</Button>}
-          {reply.scam || reply.unsure ? <NotTheirs n={n} company={company} reply={reply} variant="ghost" saving={saving} onDone={onDone} onProblem={setProblem} />
-            : <Button variant="ghost" disabled={saving} onClick={() => setFixing(true)}>Tell me what is wrong</Button>}
-        </div>
+        </Actions>
         <p className="mt-3 text-sm text-quiet">{!times && !reply.answer && moves ? `This then says “${moves}”. ` : ""}{reply.call ? "From your notes:" : "They wrote"} &ldquo;{start ? start.quote : reply.quote}&rdquo;</p>
       </div>
     </Band>

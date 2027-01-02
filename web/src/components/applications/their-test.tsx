@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "@/lib/use-router";
 import { askAgent, useWorkItem } from "@/components/job-list/use-work";
 import { Points } from "@/components/interviews/pane";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Actions, Button, buttonVariants } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
 import { sends } from "@/components/ui/press";
@@ -88,14 +88,12 @@ export function TestPart({ application, kit, test, main, beside }: { application
   const band = (
       <Band title={dated ? `The test from ${company} is ${application.test!.hours_left! < 0 ? "" : "due "}${due}.` : `${company} sent you a test.`} why={(application.test?.hours_left ?? 0) < 0 ? `${LATE_TEST} ${test.what}` : test.what}>
         {wrong && <Note kind="problem" title={wrong} />}
-        {moving ? <Longer n={n} day={test.on} onDone={() => setMoving(false)} /> : <div className="flex flex-wrap items-center gap-2">
+        {moving ? <Longer n={n} day={test.on} onDone={() => setMoving(false)} /> : <Actions quiet={<><Button ref={longer} variant="ghost" onClick={() => setMoving(true)}>{dated ? "They gave me more time" : "Set the day"}</Button><NoTest n={n} /></>}>
           {!test.plan && <Button variant={look("plan")} disabled={busy} onClick={plan}>{busy ? "Planning it" : "Plan it with me"}</Button>}
           {next === "check" && <a href="#check" className={buttonVariants({ variant: look("check") })}>Check my finished work</a>}
           {online && <Link href={`/interviews?application=${n}&round=test`} className={buttonVariants({ variant: look("practise") })}>Practise for it</Link>}
           <Button variant={look("send")} onClick={sent}>{online ? "I did it" : "I sent it"}</Button>
-          <Button ref={longer} variant="ghost" onClick={() => setMoving(true)}>{dated ? "They gave me more time" : "Set the day"}</Button>
-          <NoTest n={n} />
-        </div>}
+        </Actions>}
       </Band>
   );
   return (

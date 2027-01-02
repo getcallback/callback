@@ -8,7 +8,7 @@ export const asRead = (cv: string) => cv.replace(/^# (CV -- )?/m, "## ").replace
 /** The desk that a sheet of paper lies on. `under`: a line about it. */
 export const Desk = ({ under, className, children }: { under?: React.ReactNode; className?: string; children: React.ReactNode }) => (
   <div className={cn("self-start", className)}>
-    <div className="rounded-3xl bg-canvas p-6"><div className="overflow-hidden rounded-paper bg-white shadow-paper">{children}</div></div>
+    <div className="overflow-hidden rounded-3xl bg-canvas p-6"><div className="overflow-hidden rounded-paper bg-white shadow-paper">{children}</div></div>
     {under && <p className="mt-3 break-words px-6 text-center text-xs text-quiet">{under}</p>}
   </div>
 );
@@ -18,7 +18,7 @@ export const Picture = ({ src, label }: { src: string | null; label: string }) =
 
 /** Words as they lie on an A4 page, drawn small. They are there to be recognised, and what is beside them says the same, so nothing in them can be reached. `plain`: what somebody pasted, as it is. */
 export const Text = ({ plain, children }: { plain?: boolean; children: string }) => (
-  <div inert aria-hidden className="aspect-[210/297] overflow-hidden text-[#1d1d1f] [&_*]:max-w-none! [&_*]:text-inherit!">
+  <div inert aria-hidden className="aspect-[210/297] overflow-hidden text-[#1d1d1f] [mask-image:linear-gradient(black_85%,transparent)] [&_*]:max-w-none! [&_*]:text-inherit!">
     <div style={{ zoom: 0.42 }} className="p-12">{plain ? <p className="whitespace-pre-line break-words text-sm">{children}</p> : <Prose>{children}</Prose>}</div>
   </div>
 );

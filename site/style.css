@@ -1,11 +1,15 @@
 /* The app's own colours (web/src/app/globals.css). docs/DESIGN.md says what each is for. */
 :root {
   color-scheme: light dark;
-  --canvas: #f1efec; --page: #ffffff; --ink: #1e1c1a; --quiet: #625e59; --accent: #0f5f47; --careful: #80560a; --problem: #ad3528;
+  --canvas: #efece7; --page: #ffffff; --ink: #1e1c1a; --quiet: #625e59; --accent: #0f5f47; --careful: #80560a; --problem: #ad3528;
   --line: rgb(60 50 30 / 0.13); --fill: rgb(60 50 30 / 0.06); --fill-strong: rgb(60 50 30 / 0.11);
   --action: #143d30; --action-hover: #1f5443; --action-ink: #ffffff;
   --picked: var(--page); /* lighter than what it lies in, by day and by night */
-  --ring: 0 0 0 1px rgb(0 0 0 / 0.07), 0 1px 2px rgb(0 0 0 / 0.05);
+  /* One light, from above, as in the app. */
+  --ring: 0 0 0 1px rgb(60 50 30 / 0.09), 0 1px 2px rgb(60 50 30 / 0.06), 0 10px 24px -16px rgb(60 50 30 / 0.22);
+  --key: #ffffff; --key-hover: #fdfcfb; --key-up: 0 0 0 1px rgb(60 50 30 / 0.13), 0 1px 0 rgb(60 50 30 / 0.16), 0 2px 4px -1px rgb(60 50 30 / 0.08);
+  --go-light: linear-gradient(rgb(255 255 255 / 0.13), rgb(255 255 255 / 0) 70%);
+  --go-up: inset 0 1px 0 rgb(255 255 255 / 0.18), inset 0 -1px 0 rgb(0 0 0 / 0.22), 0 1px 2px rgb(20 61 48 / 0.35), 0 8px 16px -10px rgb(20 61 48 / 0.6);
   --float: 0 0 0 1px rgb(0 0 0 / 0.07), 0 24px 64px -24px rgb(0 0 0 / 0.28);
   --edge: min(1.25rem, 6vw); --pad: min(1.25rem, 6vw); --between: 5rem;
   --side: max(var(--edge), env(safe-area-inset-left), env(safe-area-inset-right)); /* a phone on its side has its camera there */
@@ -22,7 +26,10 @@
     --canvas: #141312; --page: #1f1d1c; --ink: #f3f0eb; --quiet: #aca7a0; --accent: #8fd3b6; --careful: #e0b66a; --problem: #f2937f;
     --line: rgb(255 248 236 / 0.11); --fill: rgb(255 248 236 / 0.07); --fill-strong: rgb(255 248 236 / 0.13);
     --action: #dff3ea; --action-hover: #ffffff; --action-ink: #0c2b20;
-    --ring: 0 0 0 1px rgb(255 255 255 / 0.1);
+    --ring: inset 0 1px 0 rgb(255 248 236 / 0.05), 0 0 0 1px rgb(255 248 236 / 0.1), 0 12px 24px -14px rgb(0 0 0 / 0.6);
+    --key: #34312e; --key-hover: #3d3a36; --key-up: inset 0 1px 0 rgb(255 248 236 / 0.12), 0 0 0 1px rgb(0 0 0 / 0.45), 0 1px 0 1px rgb(0 0 0 / 0.3), 0 2px 4px rgb(0 0 0 / 0.25);
+    --go-light: linear-gradient(rgb(255 255 255 / 0.5), rgb(255 255 255 / 0) 70%);
+    --go-up: inset 0 1px 0 rgb(255 255 255 / 0.7), 0 0 0 1px rgb(0 0 0 / 0.3), 0 1px 2px rgb(0 0 0 / 0.5), 0 8px 18px -10px rgb(143 211 182 / 0.45);
     --float: 0 0 0 1px rgb(255 255 255 / 0.1), 0 24px 64px -24px rgb(0 0 0 / 0.8);
     --picked: var(--fill-strong);
   }
@@ -94,13 +101,13 @@ code { font: 0.875rem/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; l
 .command code { flex: 1 1 24.5rem; min-width: 0; padding-block: 0.375rem; }
 code span { white-space: nowrap; }
 .on-computer .small { margin-top: 0.75rem; }
-button, .button { min-height: 2.75rem; padding: 0.5rem 1rem; border: 0; border-radius: 10px; background: var(--action); color: var(--action-ink); font: inherit; font-size: 0.9375rem; font-weight: 500; cursor: pointer; }
+button, .button { min-height: 2.75rem; padding: 0.5rem 1rem; border: 0; border-radius: 10px; background: var(--go-light) var(--action); box-shadow: var(--go-up); color: var(--action-ink); font: inherit; font-size: 0.9375rem; font-weight: 500; cursor: pointer; }
 .button { display: inline-grid; place-items: center; text-align: center; text-decoration: none; }
 .command button { min-width: 5.25rem; }
-@media (hover: hover) { /* a finger would leave it standing */ button:hover, .button:hover { background: var(--action-hover); } }
+@media (hover: hover) { /* a finger would leave it standing */ button:hover, .button:hover { background-color: var(--action-hover); } }
 button:active, .button:active { transform: scale(0.98); }
-button.quiet { background: var(--fill); color: var(--ink); }
-@media (hover: hover) { button.quiet:hover { background: var(--fill-strong); } }
+button.quiet { background: var(--key); box-shadow: var(--key-up); color: var(--ink); }
+@media (hover: hover) { button.quiet:hover { background: var(--key-hover); } }
 button:disabled { cursor: default; opacity: 0.5; transform: none; }
 button[hidden] { display: none; }
 @media (scripting: none) { button:not(#submit), .hours, .wish, .most, .tries, .try { display: none; } }
@@ -189,14 +196,14 @@ textarea:focus-visible { outline: none; }
 .ranks li:not(:first-child) p { color: var(--quiet); }
 
 /* The one promise that nobody else makes, so it gets a room of its own, in the evergreen of the app by day and by night. */
-.never { --accent: #ffffff; padding-block: min(5rem, 14vw); background: #143d30; color: #ffffff; text-align: center; }
+.never { --accent: #ffffff; padding-block: min(5rem, 14vw); background: radial-gradient(75% 110% at 22% -25%, rgb(200 236 218 / 0.13), rgb(200 236 218 / 0) 100%), linear-gradient(#164434, #113528); color: #ffffff; text-align: center; }
 .never .wrap { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; }
 .never h2 span { color: #a9d9c4; }
 .never strong { display: block; margin-top: 0.12em; font-size: min(29vw, clamp(6.5rem, 21vw, 15rem)); font-weight: 600; line-height: 0.95; letter-spacing: -0.055em; }
 .never p { margin-top: 1.5rem; color: #cfe6dc; }
-.never #submit { min-width: min(11.8em, 100%); min-height: 4rem; margin-top: 2rem; padding-inline: min(2rem, 6vw); border-radius: 16px; background: #ffffff; color: #143d30; font-size: 1.25rem; font-weight: 600; }
+.never #submit { min-width: min(11.8em, 100%); min-height: 4rem; margin-top: 2rem; padding-inline: min(2rem, 6vw); border-radius: 16px; background: #ffffff; box-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 16px 28px -16px rgb(0 0 0 / 0.6); color: #143d30; font-size: 1.25rem; font-weight: 600; }
 .never .answer { min-height: 1.4em; margin-top: 1rem; font-size: 1.1875rem; line-height: 1.4; color: #ffffff; }
-.never .quiet { margin-top: 1rem; background: rgb(255 255 255 / 0.14); color: #ffffff; }
+.never .quiet { margin-top: 1rem; background: rgb(255 255 255 / 0.14); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16); color: #ffffff; }
 .never a { color: inherit; }
 @media (hover: hover) { .never #submit:hover { background: #dff3ea; } .never .quiet:hover { background: rgb(255 255 255 / 0.22); } }
 

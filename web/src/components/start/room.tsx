@@ -41,7 +41,7 @@ export const once = (event: React.MouseEvent) => { if (event.detail > 1) { event
 export const Foot = ({ children }: { children: React.ReactNode }) => (
   <>
     <div aria-hidden className="min-h-6 flex-1" />
-    <div onClickCapture={once} className="foot flex flex-wrap items-center gap-2">{children}</div>
+    <div onClickCapture={once} className="foot-text flex flex-wrap items-center gap-2">{children}</div>
   </>
 );
 

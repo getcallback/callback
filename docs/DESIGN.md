@@ -18,11 +18,12 @@ The surfaces are warm greys, close to paper, and there is one deep green, Evergr
 |---|---|
 | `canvas`, `page` | The menu, and the desk that paper lies on; the page you read on |
 | `soft`, `raised` | A frame on the page; a menu or dialog above it |
-| `fill`, `fill-strong` | A field, a quiet button, a row under the pointer; the chosen row |
+| `key`, `pick` | A quiet button; what is chosen: a place in the menu, a row of a list |
+| `fill`, `fill-strong` | A search field, the ground of a few views, a row under the pointer; the same while it is pressed |
 | `ink`, `quiet` | Text; less important text |
 | `accent`, `wash` | Links, the chosen filter and Verified where a job is read; the tint behind a chosen filter |
 | `action`, `action-ink` | The one main button |
-| `chosen`, `chosen-ink` | The chosen row of a list while the keyboard is on it. Without the keyboard it is `fill-strong` |
+| `chosen`, `chosen-ink` | The chosen row of a list while the keyboard is on it. Without the keyboard it is `pick` |
 | `line`, `edge` | A rule between things; the edge of a tick box |
 | `careful`, `problem` | Check first; went wrong. Always with a word, never colour alone |
 | `code-word`, `code-value` | In the code editor only: the language's own words; strings and numbers |
@@ -61,7 +62,19 @@ The same thing looks the same everywhere, so use the part that is there:
 
 - What sits inside is never rounder than what holds it.
 - On a Mac the page is a sheet with round corners on the ground of the window, 8px from its edges. In a browser one hairline stands between the menu and the page. One stands between a list and what is open.
-- Depth is a thin ring and a faint shadow (`shadow-ring`). Only menus and dialogs float (`shadow-float`). Only paper looks like paper (`shadow-paper`), and it lies on `canvas`, never on white. A CV sheet appears once its words are drawn.
+- **There is one light, and it comes from above.** What lies on the page catches it at its top edge and throws a small shadow down. So depth says what a thing is for:
+
+| Shadow | For |
+|---|---|
+| `lift` (in `frame`, `rows`, `lines`), `shadow-ring` | A frame on the page, and the sign of a company |
+| `shadow-key`, `shadow-down` | A quiet button stands up like a key, and goes down by 1px when it is pressed |
+| `shadow-go` | The one main button, with the light on its top (`lit`) |
+| `shadow-pick` | What is chosen lies on top, like the sheet it opens |
+| `shadow-well` | Where something is typed or chosen lies a little deeper |
+| `shadow-float` | Menus and dialogs, and nothing else |
+| `shadow-paper` | Paper. It lies on `canvas`, never on white. A CV sheet appears once its words are drawn |
+
+  Never a second light, a coloured one, or one that moves. With more contrast asked for, lines do all of this.
 - Space separates first, a frame holds what belongs together, and a line parts its rows. A frame is never there for its own sake, and never in a grid.
 
 ## Type
@@ -121,15 +134,15 @@ A list beside what it opens is `PickList`, and nothing else. It brings the keys 
 
 ## Under the pointer
 
-- Everything that can be pressed answers: a row fills, a quiet button deepens, a link gets its line, and a button gives slightly when pressed (`row`, `press`, `link`). Nothing that cannot be pressed changes.
+- Everything that can be pressed answers: a row fills, a link gets its line, and a button goes down when it is pressed (`row`, `press`, `link`). Nothing that cannot be pressed changes.
 - It answers on the way down, before any work: what has a ground turns a shade deeper (`answers`, which `row` and `press` have), and words without one step back (`dims`). Beside its page, a row is chosen then too, when it is pressed with a mouse.
 - Where a press brings the next question to the same place, the second click of a double click answers nothing (`once`, in the first meeting).
 - What they did shows first and is saved after. When it did not save, it goes back and says so. The words of a button change only for a wait that is longer than a blink, and keep their room (`AsWide`).
-- While I work on something longer, a dot breathes before the words that say how far I am (`at-work`). They can always leave.
+- While I work on something longer, a dot breathes before the words that say how far I am (`at-work`). When it takes minutes, its parts stand there in order (`Steps`): what is done with a tick, the one I am at, and what comes after. They can always leave.
 - The whole of a thing reacts, up to its edge, and nothing moves out from under the pointer.
 - Movement only when something changes because of the user.
-- **A choice does not move.** The chosen row, the place in the menu and the page beside the list change in the same moment, as on a Mac.
-- **What goes or comes does**, for 140 to 240ms: the rows close the gap of the one that left (`Glide` in `PickList`), "Go to" comes forward, and where there is room for one pane, what a row opens comes from the right and the list from the left. Nothing moves at the first look at a page, or when a list is narrowed or put in another order.
+- **A choice does not move.** The chosen row, the place in the menu and the page beside the list change in the same moment, as on a Mac. Only the key under a few views slides to the next one (`Tabs`), and the view does not wait for it.
+- **What goes or comes does**, for 140 to 240ms: the rows close the gap of the one that left (`Glide` in `PickList`), "Go to" comes forward, a fold unrolls, a tick draws itself when a part is done while they look on, and where there is room for one pane, what a row opens comes from the right and the list from the left. Nothing moves at the first look at a page, or when a list is narrowed or put in another order.
 - **Nothing grey for less than a moment.** What a row opens is read ahead when it is pressed, and when it stands beside the open one (`readAhead`). A shape shows after 200ms (`late`).
 
 ## What I do alone, and what I ask
@@ -167,7 +180,7 @@ What I learn from what they do, I propose as one rule in one sentence, after the
 
 ## Never
 
-Gradients, glow, glass, sparkles, emoji. Cards in grids. Big-number boxes. Small capital labels. Coloured pills. An icon beside every line. Arrows on links that stay in the app. Details joined with middle dots. A chat box as the answer to everything. Things fading in as they load. Made-up numbers.
+Gradients that are not the one light, glow, glass, sparkles, emoji. Cards in grids. Big-number boxes. Small capital labels. Coloured pills. An icon beside every line. Arrows on links that stay in the app. Details joined with middle dots. A chat box as the answer to everything. Things fading in as they load. Made-up numbers.
 
 ## Words
 

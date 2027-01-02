@@ -7,6 +7,10 @@ test("each day says what was finished, newest first", () => {
     { day: "2026-01-05", did: "I read 3 jobs and wrote 1 CV and 1 letter." },
     { day: "2026-01-03", did: "I read 2 jobs closely." },
   ]);
+  const studied = (finished) => daysDone({ "2026-01-03": finished })[0].did;
+  assert.deepEqual([studied({ studied: 1, studied_at: ["Larkfield"] }), studied({ studied: 2, studied_at: ["Larkfield", "Tidewater"], messages: 1 }), studied({ studied: 2, studied_at: ["Larkfield", "Larkfield"] })],
+    ["I studied the job at Larkfield.", "I studied the jobs at Larkfield and Tidewater and drafted 1 message.", "I studied the jobs at Larkfield."]);
+  assert.deepEqual([studied({ studied: 2, studied_at: ["Larkfield"] }), studied({ studied: 1 })], ["I read 2 jobs closely.", "I read one job closely."], "one without a name is not left out");
   assert.deepEqual(daysDone({}), []);
 });
 

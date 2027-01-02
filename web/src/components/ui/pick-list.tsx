@@ -53,7 +53,7 @@ const Item = memo(function Item({ row, at, of, on, stop, hrefOf, draw }: Item<{ 
   return (
     <li aria-setsize={of} aria-posinset={at}>
       {/* A link, so that a screen reader has it among its links and it can be opened in a window of its own. Tab stops at one of them only. */}
-      <a href={hrefOf(row.id)} data-row={row.id} tabIndex={stop ? 0 : -1} aria-current={on ? "true" : undefined} className={cn("row flex gap-3 px-3 py-2", on && "@max-two/page:not-hover:bg-transparent")}>{draw(row)}</a>
+      <a href={hrefOf(row.id)} data-row={row.id} tabIndex={stop ? 0 : -1} aria-current={on ? "true" : undefined} className={cn("row flex gap-3 px-3 py-2", on && "@max-two/page:not-hover:bg-transparent @max-two/page:not-hover:shadow-none")}>{draw(row)}</a>
     </li>
   );
 }, (was, now) => (["row", "at", "of", "on", "stop", "state"] as const).every((part) => was[part] === now[part])) as <Row>(props: Item<Row>) => React.ReactNode;
@@ -270,7 +270,7 @@ export function PickList<Row extends { id: string; name?: string; company?: stri
     <div className={TWO_PANES}>
       <div className={cn("@container flex min-h-0 flex-col @two/page:border-r @two/page:border-line", open ? "@max-two/page:hidden" : turns && "@max-two/page:comes-back")}>
         <div onKeyDown={fromSearch} className="page-top px-5 pb-3">{head}</div>
-        <div ref={list} onScroll={(event) => places.set(label, event.currentTarget.scrollTop)} className="relative min-h-0 flex-1 scroll-py-1 overflow-y-auto px-2 pb-4 [overflow-anchor:none]">
+        <div ref={list} onScroll={({ currentTarget: at }) => { places.set(label, at.scrollTop); at.toggleAttribute("data-scrolled", at.scrollTop > 0); }} className="relative min-h-0 flex-1 scroll-pt-4 scroll-pb-1 overflow-y-auto data-scrolled:[mask-image:linear-gradient(transparent,black_1rem)] px-2 pb-4 [overflow-anchor:none]">
           <Glide of={`${label} ${asked} ${whole}`} rows={rows.map(({ id }) => id).join()} list={list} />
           {empty && !rows.length && <div ref={none} className="px-3 py-10">{empty}</div>}
           <div

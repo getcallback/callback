@@ -201,7 +201,7 @@ export default async function TodayPage() {
           )}
         </div>
         <section aria-label="The end of today" className="mt-10 space-y-2 text-sm text-quiet">
-          {!NOTHING_TO_DO.test(step.kind) && !works.some(isMaking) && <p className="text-lg font-semibold text-ink">That is all for today.</p>}
+          {!NOTHING_TO_DO.test(step.kind) && !works.some(isMaking) && <p className="text-lg font-semibold text-ink">Nothing else for today.</p>}
           {signed ? <Looking {...signed} said={signed.keeps && step.kind === "signed"} /> : pause ? step.kind !== "quiet" && <p>You are on a break until {longDay(pause.until)}. <Link href="/settings#morning" className="link">Change the day</Link></p>
             : !none && !jobs.length && kind !== "top" && (open > 0 || closest > 0 || next.href !== NONE_YET.href) && <p>{open ? <>{open === 1 ? "1 job is" : `${open} jobs are`} on <Link href="/jobs" className="link">Jobs</Link>, for later.</> : <>{next.href !== NONE_YET.href && "I have no strong match right now. "}{closest > 0 && <>Some come close. <Link href="/jobs" className="link">See the closest</Link></>}</>}</p>}
           {!none && <p>{done} <Link href="/activity" className="link whitespace-nowrap">See all activity</Link></p>}
