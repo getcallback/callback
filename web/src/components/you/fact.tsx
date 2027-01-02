@@ -38,10 +38,10 @@ export function Fact({ says, hint, note, missing, value, long, names, children, 
   const field = { id, autoFocus: true, value: text, "aria-describedby": problem ? `${id}-wrong ${id}-hint` : `${id}-hint`, "aria-invalid": problem ? true : undefined, onChange: (e: { target: { value: string } }) => write(e.target.value) };
 
   return (
-    <div className="group grid items-baseline gap-x-6 gap-y-1 @sentence:grid-cols-names">
+    <div className="group grid items-baseline gap-x-6 gap-y-1 @reading:grid-cols-names">
       <dt className="text-sm text-quiet">
         {open ? <label htmlFor={id}>{says}</label> : says}
-        {note && <span className="ml-2 text-xs @sentence:ml-0 @sentence:block">{note}</span>}
+        {note && <span className="ml-2 text-xs @reading:ml-0 @reading:block">{note}</span>}
       </dt>
       <dd className="min-w-0">
         {open ? (

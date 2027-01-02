@@ -105,7 +105,7 @@ export function Notes({ notes: loaded, details = false, after = {} }: { notes: N
             {key === "roles" && <MoreTitles has={notes.roles} onAdd={addTitle} />}
           </Fact>
           {key === "location" && (
-            <div className="group grid items-baseline gap-x-6 gap-y-1 @sentence:grid-cols-names">
+            <div className="group grid items-baseline gap-x-6 gap-y-1 @reading:grid-cols-names">
               <dt className="text-sm text-quiet">Address</dt>
               <dd className="min-w-0">
                 <details>
