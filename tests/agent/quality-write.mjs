@@ -6,11 +6,11 @@
  *
  *   node tests/agent/quality-write.mjs                    # everyone, three at a time
  *   node tests/agent/quality-write.mjs veteran returner   # some of them
- *   LIES_ONLY=1 node tests/agent/quality-write.mjs        # no call to Claude: the false lines against a page of their own lines
+ *   LIES_ONLY=1 node tests/agent/quality-write.mjs        # no call to Claude: the false lines against a page of their own lines (in a fresh copy, run npm ci first)
  *   ONE_DRAFT=1 TRIAL_OUT=/a/folder node ...              # stop after the first draft, and keep every draft in that folder
  */
 import { execFile } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -153,5 +153,6 @@ async function all(people) {
   process.exitCode = long || refused < lies || drafts.some((d) => d.error) || results.some((r) => r.error) ? 1 : 0;
 }
 
-if (RUN && first === '--one') await one(rest[0]);
+if (RUN && !existsSync(path.join(CODE, 'node_modules'))) { console.error('The packages are missing. Run this first: npm ci'); process.exitCode = 1; }
+else if (RUN && first === '--one') await one(rest[0]);
 else if (RUN) await all(first ? [first, ...rest] : Object.keys(PEOPLE));
