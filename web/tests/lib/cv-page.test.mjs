@@ -47,7 +47,7 @@ test("the page in the editor is the page that prints", (t) => {
     { ...theirs, hidden: ["own1"] },
     { ...CV, experience: CV.experience.map((job, n) => ({ ...job, dates: ["April 2023 - Present", "08/2020 - March 2023"][n] })) },
     { ...CV, projects: [{ name: "Night Bus Map", badge: "", description: "" }], skills: [{ category: "", items: "SQL | dbt" }] },
-    { ...CV, projects: [{ name: "Night Bus Map", badge: "", description: "\uF0A3 Saved ₹2.4 crore and ₩40 a rider" }] },
+    { ...CV, projects: [{ name: "Night Bus Map", badge: "", description: "\uF0A3 Saved ₹2.4 crore and ₩40 a rider, and found the ﬁle" }] },
     { ...theirs, summary: "Hidden", order: orderOf({ ...theirs, order: ["skills", "own1", "experience"] }), design: { size: 8.4, bullet: "dash", color: "#1d4ed8" }, marks: { Sings: [[0, 5, { c: "#1d4ed8" }]] } }]) {
     writeFileSync(path.join(dir, "cv.json"), JSON.stringify(cv));
     execFileSync(process.execPath, [path.join(ROOT, "engine/build-cv-html.mjs"), path.join(dir, "cv.json"), path.join(dir, "cv.html"), path.join(ROOT, "templates/one-page/cv-template.one-page.html")], { stdio: "pipe" });

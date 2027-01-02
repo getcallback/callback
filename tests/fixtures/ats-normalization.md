@@ -30,6 +30,7 @@ Some characters in the sample lines are invisible: the zero-width space sits bet
 | Euro sign | U+20AC | €90k base | EUR 90k base | `euro` |
 | Pound sign | U+00A3 | £70k base | GBP 70k base | `pound` |
 | Icon of another font | U+F095 |  +1 555 0100 | +1 555 0100 | `icon` |
+| Two letters as one sign | U+FB01 (also U+FB00 to U+FB06) | Cut the ﬁle size by half | Cut the file size by half | `ligature` |
 | Sign of money that the font lacks | U+20B9 (also ₩ ₫ ₱ ₴ ₪ ฿ ₵ ₸ ₾ ₡ ৳ ₦) | Saved ₹2.4 crore a year | Saved INR 2.4 crore a year | `money-sign` |
 | Markdown bold | `**...**` | **Led** the team | <strong>Led</strong> the team | `markdown-bold` |
 | Markdown italic | `_..._` | Shipped _Game Title_ on time | Shipped <em>Game Title</em> on time | `markdown-italic` |

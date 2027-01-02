@@ -31,10 +31,9 @@
   /* The window decides only about the menu: a bar at the foot, then a strip of signs at the left, then the menu with words. */
   --breakpoint-*: initial; --breakpoint-strip: 40rem; --breakpoint-words: 80rem;
 
-  /* On a Mac or an iPhone this is SF Pro itself, with its own optical sizes. */
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  /* What the agent says in large letters. In the window and in Safari this is New York, and elsewhere the best book face of that computer. */
-  --font-voice: ui-serif, "New York", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  /* San Francisco, the one on their Mac or iPhone. Apple does not let anybody ship it. Chrome knows it only by the second name.
+     It spaces its own letters, other at each size, so no size below sets a letter-spacing. */
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 
   /* One rhythm: docs/DESIGN.md has the table and says what each step is for. Tailwind's own steps are taken away first, so a class
      from outside this set draws nothing, and tests/lib/rhythm.test.mjs names the file it is in. */
@@ -44,25 +43,21 @@
   --text-2xs--line-height: 1.2;
   --text-xs: 0.8125rem;
   --text-xs--line-height: 1.4;
-  --text-xs--letter-spacing: -0.002em;
   --text-sm: 0.9375rem;
   --text-sm--line-height: 1.47;
-  --text-sm--letter-spacing: -0.007em;
   --text-base: 1rem;
   --text-base--line-height: 1.55;
-  --text-base--letter-spacing: -0.01em;
   --text-lg: 1.1875rem;
   --text-lg--line-height: 1.4;
-  --text-lg--letter-spacing: -0.016em;
   --text-xl: 1.5rem;
   --text-xl--line-height: 1.25;
-  --text-xl--letter-spacing: -0.022em;
+  --text-xl--font-weight: 600;
   --text-2xl: min(1.75rem, 14vw); /* with very large letters "Companies" still fits on the narrowest phone */
   --text-2xl--line-height: 1.18;
-  --text-2xl--letter-spacing: -0.024em;
+  --text-2xl--font-weight: 600;
   --text-3xl: 2.625rem;
   --text-3xl--line-height: 1.08;
-  --text-3xl--letter-spacing: -0.032em;
+  --text-3xl--font-weight: 600;
   --leading-relaxed: 1.55;
   --font-weight-normal: 400; --font-weight-medium: 500; --font-weight-semibold: 600;
 
@@ -172,7 +167,6 @@ body {
   color: var(--ink);
   font-size: 1rem;
   line-height: 1.55;
-  letter-spacing: -0.01em;
   padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); /* a phone on its side has its camera there */
   overflow-wrap: break-word; /* one very long word wraps instead of pushing the page sideways */
   -webkit-font-smoothing: antialiased;
@@ -332,12 +326,15 @@ h1, h2, h3 { text-wrap-style: balance; } /* only the style: the short form would
   }
   :has(> .buttons > .text-quiet) { padding-bottom: 10rem; }
 }
+/* A CV is in Barlow, on screen as in its PDF, and nothing else is. */
+@font-face { font-family: Barlow; font-weight: 400; src: url("/api/cv-page/fonts/barlow-400.woff2?3") format("woff2"); }
+@font-face { font-family: Barlow; font-weight: 600; src: url("/api/cv-page/fonts/barlow-600.woff2?3") format("woff2"); }
+@utility as-a-cv { font-family: Barlow, sans-serif; }
 /* Code, in a page or in the editor. */
 @utility code {
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
   font-size: var(--text-xs);
   line-height: 1.5rem;
-  letter-spacing: 0;
 }
 
 /* The page fills all the menu leaves, with one hairline between them. What is in it goes by this room and not by the window. */
@@ -350,8 +347,6 @@ h1, h2, h3 { text-wrap-style: balance; } /* only the style: the short form would
 /* With larger letters all five places still fit beside each other, and the mark on the last one stays inside. */
 nav.bar { overflow-x: clip; }
 nav.bar > * { font-size: min(var(--text-xs), 4.1vw); }
-/* Large letters are the voice of the agent, in the face of a book. All that is smaller is the app. */
-:is(.text-xl, .text-2xl, .text-3xl) { font-family: var(--font-voice); font-weight: 500; letter-spacing: -0.012em; }
 @layer base {
   /* What opens: a mark at the left edge, and its words after it. */
   summary { position: relative; list-style: none; padding-block: 0.5rem; padding-left: 1.25rem; align-content: center; }
@@ -449,7 +444,7 @@ details:has(> summary:is(:hover, :focus-visible))::details-content { transition-
 /* Markdown the agent wrote: evaluations, research and interview plans. */
 .prose { max-width: var(--container-reading); overflow-wrap: break-word; }
 .prose > :first-child { margin-top: 0; }
-.prose :is(h1, h2) { font-size: var(--text-lg); font-weight: 600; line-height: 1.4; letter-spacing: -0.016em; margin: 2.5rem 0 0.75rem; }
+.prose :is(h1, h2) { font-size: var(--text-lg); font-weight: 600; line-height: 1.4; margin: 2.5rem 0 0.75rem; }
 .prose :is(h3, h4) { font-size: 1rem; font-weight: 600; margin: 1.5rem 0 0.25rem; }
 .prose :is(p, ul, ol) { margin: 0.75rem 0; }
 .prose :is(h3, h4) + * { margin-top: 0; }

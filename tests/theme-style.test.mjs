@@ -16,10 +16,10 @@ try {
   const t = styleTokensFrom({ accent_color: '#2563eb', secondary_color: '#111827', tag_color: '#0e7490', tag_bg: '#ecfeff', tag_border: '#a5f3fc', font_family: 'Outfit, sans-serif', font_size: '10pt', margin: '0.5in', job_break_inside: 'avoid', project_break_inside: 'avoid', nope: 'x', font_weight: 700 });
   if (t['--accent-color'] === '#2563eb' && t['--secondary-color'] === '#111827'
       && t['--tag-color'] === '#0e7490' && t['--tag-bg'] === '#ecfeff' && t['--tag-border'] === '#a5f3fc'
-      && t['--font-family'] === 'Outfit, sans-serif' && t['--font-size'] === '10pt' && t['--page-margin'] === '0.5in'
+      && !('--font-family' in t) && t['--font-size'] === '10pt' && t['--page-margin'] === '0.5in'
       && t['--job-break-inside'] === 'avoid' && t['--project-break-inside'] === 'avoid'
-      && !('--font-weight' in t) && Object.keys(t).length === 10) {
-    pass('styleTokensFrom maps the 10 recognized keys and ignores unknown/non-string');
+      && !('--font-weight' in t) && Object.keys(t).length === 9) {
+    pass('styleTokensFrom maps the 9 recognized keys and ignores the font, unknown/non-string');
   } else {
     fail(`styleTokensFrom => ${JSON.stringify(t)}`);
   }
@@ -324,31 +324,17 @@ try {
     }
   }
 
-  // Arabic cannot lead with var(--font-family): its Latin default has Arabic glyphs and would displace
-  // Segoe UI and Tahoma. It reads --font-family-override, declared only when the profile sets font_family.
+  // Arabic does not read var(--font-family): the faces after Barlow there have Arabic glyphs and would displace
+  // Segoe UI and Tahoma.
   {
-    const arStack = "'Segoe UI', Tahoma, Arial, sans-serif";
-    const withFont = buildThemeStyleBlock({ '--font-family': 'Amiri, serif', '--font-size': '10pt' });
-    const noFont = buildThemeStyleBlock({ '--accent-color': '#2563eb' });
-    const droppedFont = buildThemeStyleBlock({ '--font-family': 'x; } body{display:none}', '--font-size': '10pt' });
-    if (withFont.includes('--font-family: Amiri, serif;') && withFont.includes('--font-family-override: Amiri, serif;')
-        && !noFont.includes('--font-family-override') && !droppedFont.includes('--font-family-override')) {
-      pass('buildThemeStyleBlock declares --font-family-override only when a font_family survives sanitizing');
-    } else {
-      fail(`--font-family-override: withFont=${withFont} noFont=${noFont} droppedFont=${droppedFont}`);
-    }
-
     const src = readFileSync(join(ROOT, 'templates/cv-template.html'), 'utf-8');
     const body = src.match(/html\[lang="ar"\]\s+body\s*\{[^}]*\}/s)?.[0] || '';
     const headings = src.match(/html\[lang="ar"\]\s+\.header h1,[\s\S]*?\{[^}]*\}/)?.[0] || '';
-    const wants = (s) => s.includes(`font-family: var(--font-family-override, 'Segoe UI'), ${arStack};`);
-    const resolvedNoOverride = (s) => s.match(/font-family:\s*([^;]+);/)?.[1]
-      .replace(/var\(--font-family-override,\s*('[^']+')\)/, '$1');
-    const unchanged = resolvedNoOverride(body) === `'Segoe UI', ${arStack}` && resolvedNoOverride(headings) === `'Segoe UI', ${arStack}`;
-    if (wants(body) && wants(headings) && unchanged) {
-      pass('Arabic block lets the profile font lead via --font-family-override and keeps its shipped stack without one');
+    const wants = (s) => s.includes("font-family: Barlow, 'Segoe UI', Tahoma, Arial, sans-serif;");
+    if (wants(body) && wants(headings)) {
+      pass('Arabic block has Barlow for the Latin words and its own stack for the Arabic ones');
     } else {
-      fail(`Arabic theme contract: body=${wants(body)} headings=${wants(headings)} unchanged=${unchanged}`);
+      fail(`Arabic theme contract: body=${wants(body)} headings=${wants(headings)}`);
     }
   }
 

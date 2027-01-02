@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>{{NAME}} — CV</title>
 <style>
+  @font-face { font-family: Barlow; font-weight: 400; src: url('./fonts/barlow-400.woff2') format('woff2'); }
+  @font-face { font-family: Barlow; font-weight: 500; src: url('./fonts/barlow-500.woff2') format('woff2'); }
+  @font-face { font-family: Barlow; font-weight: 600; src: url('./fonts/barlow-600.woff2') format('woff2'); }
+  @font-face { font-family: Barlow; font-weight: 700; src: url('./fonts/barlow-700.woff2') format('woff2'); }
+  @font-face { font-family: Barlow; font-weight: 800; src: url('./fonts/barlow-800.woff2') format('woff2'); }
+
   /* Themeable tokens: overridable via config/profile.yml `style:`, which
      the PDF pipeline injects as a later :root block. Defaults below reproduce the
      original hardcoded values, so a profile without a `style:` block is unchanged. */
@@ -14,7 +20,7 @@
     --tag-color: hsl(187, 74%, 28%);
     --tag-bg: hsl(187, 40%, 95%);
     --tag-border: hsl(187, 40%, 88%);
-    --font-family: "Liberation Sans", 'Helvetica Neue', Arial, 'DejaVu Sans', 'Arial Unicode MS', sans-serif;
+    --font-family: Barlow, "Liberation Sans", 'Helvetica Neue', Arial, 'DejaVu Sans', 'Arial Unicode MS', sans-serif;
     --font-size: 11px;
     /* Matches generate-pdf.mjs's PDF_PAGE_MARGIN — the actual PDF page margin
        comes from the later @page rule injectPrintPageCss appends (which reads
@@ -33,17 +39,10 @@
   }
   @page { margin: var(--page-margin); }
 
-  /* ATS-safe typography (#font-extraction fix):
-     Variable woff2 fonts render with
-     glyph advances that make PDF text extractors inject spurious spaces inside
-     words (e.g. "SUM M ARY", "Germ any") — which corrupts ATS keyword parsing.
-     This template's job is clean machine-readable parsing, so we use a standard
-     static system sans stack instead. Arial Unicode MS is last among the named
-     faces. Headless Chromium embeds that face for Han text. Naming Hiragino,
-     PingFang, or Noto does not embed them, and 山 and 田 are then stored as
-     Kangxi radicals. Verified clean via pypdf text extraction.
-     The lang="ja" rules reuse this Latin base stack (with a CJK fallback added);
-     the lang="ar" rules below intentionally define their own Arabic stack. */
+  /* Barlow is bundled as static files, one per weight: a variable font makes PDF text extractors put spaces inside
+     words ("SUM M ARY"), which corrupts ATS keyword parsing. Arial Unicode MS is last among the named faces. Headless
+     Chromium embeds that face for Han text. Naming Hiragino, PingFang, or Noto does not embed them, and 山 and 田 are
+     then stored as Kangxi radicals. The lang="ja" rules reuse this base stack with a CJK fallback added. */
 
   * {
     margin: 0;
@@ -67,8 +66,10 @@
 
   body {
     font-family: var(--font-family);
+    text-rendering: geometricPrecision; /* without it, Linux Chromium rounds letter widths and the PDF text splits words */
     font-size: var(--font-size);
     line-height: 1.5;
+    word-spacing: 0.03em; /* the space of Barlow is so narrow that some PDF readers join the words */
     color: #1a1a2e;
     background: #ffffff;
     padding: 0;
@@ -550,16 +551,12 @@
   }
 
   /* === RTL (Arabic) Support ===
-     The profile's font_family leads when set, through --font-family-override,
-     which theme-style.mjs declares only then. Not var(--font-family) as in the
-     CJK blocks: that always resolves, and its Latin default (Arial, DejaVu
-     Sans, Arial Unicode MS) carries Arabic glyphs, so it would displace
-     Segoe UI / Tahoma for every Arabic CV. With no override, the fallback
-     'Segoe UI' repeats the first face, so the stack is the one shipped before. */
+     Barlow has no Arabic letters. Not var(--font-family) as in the CJK blocks: after Barlow it has Arial, DejaVu Sans
+     and Arial Unicode MS, which carry Arabic glyphs and would displace Segoe UI and Tahoma. */
   html[lang="ar"] body {
     direction: rtl;
     text-align: right;
-    font-family: var(--font-family-override, 'Segoe UI'), 'Segoe UI', Tahoma, Arial, sans-serif;
+    font-family: Barlow, 'Segoe UI', Tahoma, Arial, sans-serif;
   }
 
   html[lang="ar"] .header h1,
@@ -569,7 +566,7 @@
   html[lang="ar"] .project-title,
   html[lang="ar"] .competency-tag,
   html[lang="ar"] .skill-category {
-    font-family: var(--font-family-override, 'Segoe UI'), 'Segoe UI', Tahoma, Arial, sans-serif;
+    font-family: Barlow, 'Segoe UI', Tahoma, Arial, sans-serif;
   }
 
   html[lang="ar"] .header-gradient {

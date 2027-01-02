@@ -72,8 +72,21 @@ try {
       }
     };
 
+    // Barlow and nothing else, also for the signs it did not have (templates/fonts/letters.py), in both designs, with each mark before a line, and in a letter.
+    const facesIn = (pdf) => [...new Set([...pdf.toString('latin1').matchAll(/\/BaseFont \/(?:[A-Z]{6}\+)?([^\s/>]+)/g)].map(([, face]) => face))];
+    const SIGNS = 'Kept **p99 ≤ 40 μs** and ≥ 99.9% up (≈ 2× the old one, ≠ the plan), CO₂ and x₁ in Zürich, Łódź and Huế, a 24‑hour job ± 5%, ½ of 3² §4 †, 10⁶ rows, C₆H₁₂O₆, a ﬁle';
+    for (const [name, template, design] of [['one-page', TEMPLATE, { bullet: 'square' }], ['one-page with dashes', TEMPLATE, { bullet: 'dash' }], ['plain', join(ROOT, 'templates', 'cv-template.html')]]) {
+      writeFileSync(input, JSON.stringify({ ...PAYLOAD, design, experience: [{ ...PAYLOAD.experience[0], bullets: [SIGNS, BULLET] }] }));
+      execFileSync(NODE, ['engine/build-cv-html.mjs', input, output, template], { cwd: ROOT, stdio: 'pipe' });
+      const faces = facesIn((await render(normalizeTextForATS(readFileSync(output, 'utf-8')).html, 'a4')).pdf);
+      check(faces.length > 1 && faces.every((face) => face.startsWith('Barlow')), `${name}: the PDF has Barlow and no other font`, faces);
+    }
+    const lettered = facesIn((await render(normalizeTextForATS(letterHtml({ company: 'Pine Lab', title: 'Engineer', letter: SIGNS.replaceAll('*', '') }, { full_name: 'Jane Smith', email: 'jane@example.com' })).html, 'a4')).pdf);
+    check(lettered.length > 0 && lettered.every((face) => face.startsWith('Barlow')), 'letter: the PDF has Barlow and no other font', lettered);
+
     for (const format of ['letter', 'a4']) {
       const cv = await render(built, format);
+      check(facesIn(cv.pdf).every((face) => face.startsWith('Barlow')), `${format}: the PDF has Barlow and no other font`, facesIn(cv.pdf));
       check(cv.fonts === 5, `${format}: all five Barlow weights load`, cv.fonts);
       check(cv.pages === 1 && cv.fill > 0.89, `${format}: 10 bullets and 4 projects fill one page`, { pages: cv.pages, fill: cv.fill });
       check(cv.problems.length === 0, `${format}: a clean CV gets no line warnings`, cv.problems);

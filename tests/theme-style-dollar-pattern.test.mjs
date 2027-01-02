@@ -14,9 +14,9 @@ for (const [label, value] of [
   ['$` (everything before the match)', 'Fira$`Sans'],
   ['$$ (an escaped dollar)', 'Fira$$Sans'],
 ]) {
-  const out = injectThemeStyle(HTML, styleTokensFrom({ font_family: value }));
+  const out = injectThemeStyle(HTML, styleTokensFrom({ accent_color: value }));
   const head = out.split('</head>')[0];
-  const declared = (head.match(/--font-family:\s*([^;]*)/) || [])[1];
+  const declared = (head.match(/--accent-color:\s*([^;]*)/) || [])[1];
 
   if (!/BODY-SENTINEL/.test(head)) {
     pass(`${label} does not splice document content into <head>`);

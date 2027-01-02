@@ -23,7 +23,7 @@ const whole = (text) => (text.length > 40 ? text : `<span style="white-space:now
 /** The words with the characters that a PDF reader gets wrong made plain. */
 export const asPrinted = (text) => withCodes(text)
     .replace(/\u2014/g, "-").replace(OTHER_DASH, "-").replace(/[\u201C-\u201F]/g, '"').replace(/[\u2018-\u201B]/g, "'")
-    .replace(/\u2026/g, "...").replace(/[\u200B-\u200D\u2060\uFEFF]|[\uE000-\uF8FF] ?/g, "").replace(/\u00A0/g, " ")
+    .replace(/\u2026/g, "...").replace(/[\u200B-\u200D\u2060\uFEFF]|[\uE000-\uF8FF] ?/g, "").replace(/\u00A0/g, " ").replace(/[\uFB00-\uFB06]/g, (m) => m.normalize("NFKC"))
     .replace(/\s*\u2192\s*/g, " to ").replace(/\s*\u2190\s*/g, " from ").replace(/\s*[\u2191\u2193]\s*/g, " ")
     .replace(/\s*\u00B7\s*/g, (m, at, all) => (m === "\u00B7" && /l/i.test(all[at - 1] ?? "") && /l/i.test(all[at + 1] ?? "") ? m : " | "))
     .replace(/\s*\u2022\s*/g, " | ").replace(/\u20AC/g, "EUR ").replace(/\u00A3/g, "GBP ");

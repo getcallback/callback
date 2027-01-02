@@ -20,9 +20,9 @@
   text-align: start;
   & p, & dd, & blockquote, & li { max-width: none; }
   & ul, & ol { list-style: none; padding: 0; }
-  & h3, & h4 { font-size: inherit; line-height: inherit; letter-spacing: inherit; font-weight: 600; }
+  & h3, & h4 { font-size: inherit; line-height: inherit; font-weight: 600; }
   & h3:focus { outline: 0; }
-  & button { font: inherit; letter-spacing: inherit; text-rendering: inherit; color: inherit; background: none; border: 0; padding: 0; min-height: 0; border-radius: 0; text-align: start; cursor: default; box-shadow: none; transition: none; }
+  & button { font: inherit; text-rendering: inherit; color: inherit; background: none; border: 0; padding: 0; min-height: 0; border-radius: 0; text-align: start; cursor: default; box-shadow: none; transition: none; }
   & fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
   & small { font-size: inherit; }
   & [data-m] { transform-origin: 0 0; }
@@ -34,11 +34,11 @@
 
 /* What I say, above the window. Time passes up here. */
 .live-try { font-weight: 600; }
-.live-say { position: relative; z-index: 2; min-height: 3.75rem; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; padding-bottom: 0.875rem; font-size: 1.1875rem; line-height: 1.4; letter-spacing: -0.016em; text-wrap: balance; }
+.live-say { position: relative; z-index: 2; min-height: 3.75rem; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; padding-bottom: 0.875rem; font-size: 1.1875rem; line-height: 1.4; text-wrap: balance; }
 
 /* The window. Its ground is a part of its own, so it can grow while the words only travel. */
 .live-stage { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); container: live-stage / inline-size; }
-.live-win { position: relative; container: live-win / inline-size; font-size: 0.875rem; line-height: 1.43; letter-spacing: -0.006em; border-radius: 1.5rem; outline: 0; }
+.live-win { position: relative; container: live-win / inline-size; font-size: 0.875rem; line-height: 1.43; border-radius: 1.5rem; outline: 0; }
 .live-glass { position: absolute; inset: 0; border-radius: inherit; background: var(--live-side); box-shadow: var(--live-shadow); }
 .live-app { position: relative; height: 100%; display: grid; grid-template: "nav bar" 3.25rem "nav main" minmax(39.25rem, auto) / 13.25rem minmax(0, 1fr); }
 .live-lights {
@@ -64,7 +64,6 @@
   & .live-i { color: var(--accent); }
 }
 .live-main { grid-area: main; position: relative; min-width: 0; margin: 0 0.5rem 0.5rem; border-radius: 1rem; background: var(--live-page); box-shadow: 0 0 0 1px var(--line); } /* the page is a sheet in its window */
-.live-show :is(h3:not(.live-aside-h), .live-question, .live-verdict, .live-end h4) { font-family: var(--voice); letter-spacing: -0.012em; }
 .live-ghosts { position: absolute; inset: 0; pointer-events: none; .live-stage > & { z-index: 2; } & > * { list-style: none; } }
 .live-fly { border-radius: 0.75rem; background: var(--page); box-shadow: var(--live-paper); & .live-row { margin-inline: 0; } }
 .live-view { position: relative; height: 100%; }
@@ -98,7 +97,7 @@
   &[aria-current] { background: var(--live-pick); box-shadow: var(--live-pick-up); }
   & b { font-weight: 500; }
 }
-.live-who { min-width: 0; display: grid; & > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } & span { font-size: 0.75rem; color: var(--quiet); } }
+.live-who { min-width: 0; display: grid; & > * { text-wrap: pretty; } & span { font-size: 0.75rem; line-height: 1.35; color: var(--quiet); } }
 .live-score { font-weight: 600; font-variant-numeric: tabular-nums; text-align: end; align-self: start; & small { display: block; font-size: 0.75rem; font-weight: 400; color: var(--quiet); } & em { font-style: normal; font-weight: 500; font-size: 0.8125rem; color: var(--problem); } }
 .live-fold {
   .live-show & { display: flex; align-items: center; gap: 0.375rem; width: calc(100% + 1.25rem); margin-inline: -0.625rem; padding: 0 0.625rem; min-height: 2.25rem; border-radius: 0.75rem; font-weight: 500; }
@@ -112,7 +111,7 @@
 .live-today {
   padding: 0.75rem 2.25rem 1.5rem 1.5rem;
   & .live-date { color: var(--quiet); font-size: 0.8125rem; }
-  & .live-panel { margin-top: 0.625rem; padding: 1.75rem; & h3 { font-size: 1.5rem; line-height: 1.2; letter-spacing: -0.02em; } & p { max-width: 33rem; margin-top: 0.375rem; font-size: 1rem; color: var(--quiet); } & .live-b { margin-top: 1.25rem; } }
+  & .live-panel { margin-top: 0.625rem; padding: 1.75rem; & h3 { font-size: 1.5rem; line-height: 1.2; } & p { max-width: 33rem; margin-top: 0.375rem; font-size: 1rem; color: var(--quiet); } & .live-b { margin-top: 1.25rem; } }
   & .live-list { margin-top: 0.5rem; }
   & .live-row { grid-template-columns: auto minmax(0, 4fr) minmax(0, 5fr) auto; }
   & .live-row > :not(.live-tile) { align-self: baseline; }
@@ -128,7 +127,7 @@
   padding: 1.25rem 2.25rem 1.5rem; border-inline-start: 1px solid var(--line);
   & header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 1rem; }
   & header .live-tile { width: 2.75rem; height: 2.75rem; border-radius: 0.75rem; font-size: 1rem; }
-  & h3 { font-size: 1.375rem; line-height: 1.2; letter-spacing: -0.018em; }
+  & h3 { font-size: 1.375rem; line-height: 1.2; }
   & header p { margin-top: 0.125rem; }
   & .live-meta { display: flex; flex-wrap: wrap; gap: 0 0.875rem; font-size: 0.8125rem; color: var(--quiet); & span { display: inline-flex; align-items: center; gap: 0.25rem; } & .live-good { color: var(--accent); } }
   & .live-acts { margin: 1.25rem 0 1.5rem; }
@@ -150,7 +149,7 @@
   --live-teal: #007272; --live-air: 0.13em;
   position: absolute; inset: 1.25rem 0 auto; width: calc(var(--live-row) + 5.5em); max-width: calc(100% - 1.5rem); min-height: 100%; margin-inline: auto; padding: 1.5rem 2.75em; background: #fff; color: #111318; border-radius: 3px 3px 0 0; box-shadow: var(--live-paper);
   /* A row has the same number of letters at every width, as on paper, so every line ends where it ends. */
-  --live-row: 40em; text-rendering: geometricPrecision; font: 400 clamp(0.625rem, calc((100cqw - 2.5rem) / 45.5), 0.8125rem)/1.36 Barlow, "Helvetica Neue", Arial, sans-serif; letter-spacing: 0;
+  --live-row: 40em; text-rendering: geometricPrecision; font: 400 clamp(0.625rem, calc((100cqw - 2.5rem) / 45.5), 0.8125rem)/1.36 Barlow, "Helvetica Neue", Arial, sans-serif;
   & b { font-weight: 600; }
   & .live-name { font-size: 2.1em; font-weight: 600; line-height: 1.1; letter-spacing: -0.01em; }
   & .live-role { color: var(--live-teal); font-weight: 600; font-size: 1.08em; }
@@ -171,11 +170,11 @@
   & u { text-decoration: none; &::after { content: ""; position: absolute; inset: auto 0 -0.05em; height: 2px; background: #ad3528; opacity: 0; transition: opacity var(--quick, 160ms); } }
   & .live-false u { color: #ad3528; &::after { opacity: 1; } }
 }
-.live-strip { text-rendering: geometricPrecision; position: relative; z-index: 1; display: block; width: fit-content; padding: 0.3em 0.7em; border-radius: 2px; background: #fff; color: #111318; box-shadow: var(--live-strip); font: 400 0.8125rem/1.36 Barlow, "Helvetica Neue", Arial, sans-serif; letter-spacing: 0; & b { font-weight: 600; } }
+.live-strip { text-rendering: geometricPrecision; position: relative; z-index: 1; display: block; width: fit-content; padding: 0.3em 0.7em; border-radius: 2px; background: #fff; color: #111318; box-shadow: var(--live-strip); font: 400 0.8125rem/1.36 Barlow, "Helvetica Neue", Arial, sans-serif; & b { font-weight: 600; } }
 .live-aside { display: flex; flex-direction: column; gap: 1.25rem; padding: 1.25rem 1.5rem 1.5rem; & section { margin: 0; } }
 .live-aside-h { font-size: 1.0625rem; }
 .live-small-p { font-size: 0.8125rem; color: var(--quiet); }
-.live-need-list { margin-top: 0.375rem; & li { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr); gap: 0.375rem; padding: 0.375rem 0; } & b { font-weight: 500; display: block; } & small { display: block; font-size: 0.75rem; color: var(--quiet); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } & small.live-careful { color: var(--careful); } }
+.live-need-list { margin-top: 0.375rem; & li { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr); gap: 0.375rem; padding: 0.375rem 0; } & b { font-weight: 500; display: block; } & small { display: block; font-size: 0.75rem; color: var(--quiet); line-height: 1.35; text-wrap: pretty; } & small.live-careful { color: var(--careful); } }
 .live-tick { position: relative; height: 1.25rem; display: grid; place-items: center; &::before { content: ""; width: 0.875rem; height: 0.875rem; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--line); grid-area: 1 / 1; } &:has(svg)::before { display: none; } & .live-i { grid-area: 1 / 1; color: var(--accent); stroke-width: 2.25; } }
 .live-need-list li:last-child .live-i { color: var(--careful); }
 .live-out { margin-top: 0.375rem; & li { padding: 0.375rem 0; } & small { display: block; margin-top: 0.375rem; font-size: 0.75rem; color: var(--quiet); } }
@@ -183,7 +182,7 @@
 .live-end { margin-top: auto; }
 
 /* Their form, a mail, the phone: what is not part of Callback. */
-.live-title { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 1rem; & .live-tile { width: 2.75rem; height: 2.75rem; border-radius: 0.75rem; font-size: 1rem; } & h3 { font-size: 1.375rem; line-height: 1.25; letter-spacing: -0.018em; text-wrap: balance; } & p { margin-top: 0.125rem; color: var(--quiet); } }
+.live-title { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 1rem; & .live-tile { width: 2.75rem; height: 2.75rem; border-radius: 0.75rem; font-size: 1rem; } & h3 { font-size: 1.375rem; line-height: 1.25; text-wrap: balance; } & p { margin-top: 0.125rem; color: var(--quiet); } }
 .live-form, .live-reply, .live-practice, .live-call, .live-offers, .live-place, .live-empty { display: flex; flex-direction: column; gap: 1.25rem; padding: 1.25rem 2.25rem 1.75rem 1.5rem; }
 .live-stage { --live-come: translateX(-70%); }
 .live-win { z-index: 1; }
@@ -222,25 +221,25 @@
 .live-reply > .live-acts { margin-top: 0.5rem; }
 
 /* Practice, the call, the offers */
-.live-question { .live-show & { font-size: 1.75rem; line-height: 1.2; letter-spacing: -0.022em; } }
+.live-question { .live-show & { font-size: 1.75rem; line-height: 1.2; } }
 .live-date { color: var(--quiet); }
 .live-label { font-size: 0.8125rem; color: var(--quiet); margin-bottom: -0.75rem; }
-.live-show textarea { display: block; width: 100%; padding: 0.625rem 0.875rem; border: 0; border-radius: 0.75rem; background: var(--page); color: var(--ink); box-shadow: inset 0 0 0 1px var(--live-edge); font: inherit; font-size: 1rem; line-height: 1.5; letter-spacing: inherit; resize: none; }
+.live-show textarea { display: block; width: 100%; padding: 0.625rem 0.875rem; border: 0; border-radius: 0.75rem; background: var(--page); color: var(--ink); box-shadow: inset 0 0 0 1px var(--live-edge); font: inherit; font-size: 1rem; line-height: 1.5; resize: none; }
 .live-ways { display: grid; gap: 0.25rem; & button { .live-show & { width: calc(100% + 1.25rem); margin-inline: -0.625rem; padding: 0.5rem 0.625rem; border-radius: 0.75rem; } .live-show &:hover { background: var(--fill); } .live-show &[aria-pressed="true"] { background: var(--live-wash); } } }
-.live-verdict { font-size: 1.375rem; line-height: 1.35; letter-spacing: -0.018em; text-wrap: balance; }
+.live-verdict { font-size: 1.375rem; line-height: 1.35; text-wrap: balance; }
 .live-practice { max-width: 46rem; & section p { font-size: 1rem; line-height: 1.5; } & section .live-small-p { margin-top: 0.75rem; font-size: 0.8125rem; } }
 .live-asks { & ol { list-style: none; } & li { padding: 0.5rem 0; font-size: 0.9375rem; & + li { border-top: 1px solid var(--line); } } & h4 { margin-bottom: 0.125rem; } }
-.live-say-list { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem 2.5rem; & dt { font-size: 0.8125rem; color: var(--quiet); } & dd { margin-top: 0.125rem; font-size: 1.1875rem; line-height: 1.4; letter-spacing: -0.012em; text-wrap: pretty; } }
-.live-offers-h { .live-show & { font-size: 1.375rem; letter-spacing: -0.018em; } }
+.live-say-list { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem 2.5rem; & dt { font-size: 0.8125rem; color: var(--quiet); } & dd { margin-top: 0.125rem; font-size: 1.1875rem; line-height: 1.4; text-wrap: pretty; } }
+.live-offers-h { .live-show & { font-size: 1.375rem; } }
 .live-offers table { width: 100%; border-collapse: collapse; table-layout: fixed; & th, & td { padding: 0.5rem 1rem 0.5rem 0; text-align: start; vertical-align: top; font-weight: 500; } & tbody th { font-weight: 400; color: var(--quiet); } & thead th { font-weight: 600; } & tbody tr { border-top: 1px solid var(--line); } & span { display: inline-block; } & th:first-child, & td:first-child { width: 27%; } }
-.live-sum td > span:first-child { font-size: 1.75rem; line-height: 1.2; letter-spacing: -0.022em; font-weight: 600; font-variant-numeric: tabular-nums; }
+.live-sum td > span:first-child { font-size: 1.75rem; line-height: 1.2; font-weight: 600; font-variant-numeric: tabular-nums; }
 .live-maybe { .live-sum & { display: block; margin: 0.375rem 0 0.125rem; } }
 .live-panel { & h4 { font-size: 1.0625rem; } & .live-acts { margin-top: 1rem; } }
 .live-panel.live-end h4 { font-size: 1.375rem; line-height: 1.25; }
 .live-signed {
   display: grid; place-items: center; text-align: center; color: var(--action-ink);
   & > div { position: relative; max-width: 34rem; padding: 2rem; }
-  & h3 { font-size: 2.75rem; line-height: 1.08; letter-spacing: -0.038em; text-wrap: balance; }
+  & h3 { font-size: 2.75rem; line-height: 1.08; text-wrap: balance; }
   & p { margin: 1rem 0 2rem; font-size: 1.125rem; line-height: 1.5; text-wrap: balance; }
   & .live-acts { justify-content: center; }
   .live-show & .live-last { min-height: 3.25rem; padding: 0 1.75rem; border-radius: 1rem; background: var(--action-ink); color: var(--action); font-size: 1.1875rem; font-weight: 600; &:hover { background: color-mix(in srgb, var(--action-ink) 90%, var(--action)); } }
@@ -253,7 +252,7 @@
 .live-place .live-row { .live-show & { width: calc(100% + 1.25rem); } & .live-i { color: var(--quiet); } }
 .live-empty { & h3 { font-size: 1.375rem; } & p { margin-top: -0.875rem; color: var(--quiet); } & .live-b { align-self: start; } }
 .live-you-list { & > div { display: grid; grid-template-columns: 1fr 2fr; gap: 1rem; padding: 0.75rem 0; border-top: 1px solid var(--line); } & dt { color: var(--quiet); } & dd { font-weight: 500; } & small { display: block; font-weight: 400; color: var(--quiet); } }
-.live-name-h { .live-show & { font-size: 1.75rem; letter-spacing: -0.022em; } }
+.live-name-h { .live-show & { font-size: 1.75rem; } }
 
 /* Go to */
 .live-veil { position: absolute; z-index: 4; inset: 0; border-radius: inherit; background: rgb(0 0 0 / 0.08); }
@@ -387,7 +386,7 @@
   .live-app { grid-template-rows: auto minmax(42.5rem, auto); }
   @container live-win (width < 30rem) { .live-app { grid-template-rows: auto minmax(39rem, auto) auto; } }
   .live-desk { border-radius: 1.5rem 1.5rem 0 0; }
-  .live-big { display: block; .live-show & { font-size: 1.75rem; line-height: 1.2; letter-spacing: -0.022em; margin-bottom: 0.5rem; } }
+  .live-big { display: block; .live-show & { font-size: 1.75rem; line-height: 1.2; margin-bottom: 0.5rem; } }
   .live-their { margin-top: 5.5rem; }
   .live-card { inset-inline: 0.625rem; top: 0.625rem; width: auto; .live-show & .live-b { min-height: 2.75rem; padding-inline: 1.125rem; } }
 }

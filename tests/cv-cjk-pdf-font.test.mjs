@@ -86,8 +86,7 @@ function hanFallbackLast(decl) {
   const first = faces[0];
   return (generic === 'sans-serif' || generic === 'serif')
     && (han === "'Arial Unicode MS'" || han === '"Arial Unicode MS"')
-    // Barlow is the Latin face the one-page template bundles.
-    && (first.includes('Liberation') || first === '"Helvetica"' || first === 'Barlow');
+    && first === 'Barlow';
 }
 
 const templates = listTree(join(ROOT, 'templates'), { match: /\.html$/ });
@@ -165,7 +164,9 @@ const fontFile = FONT_FILES.find((p) => existsSync(p));
 if (!fontFile) {
   warn('Arial Unicode MS is not installed, so the PDF glyph check did not run');
 } else {
-  const decl = readFileSync(join(ROOT, 'templates/cv-template.html'), 'utf8').match(/--font-family:\s*([^;]+);/)[1].trim();
+  const design = readFileSync(join(ROOT, 'templates/cv-template.html'), 'utf8');
+  const decl = design.match(/--font-family:\s*([^;]+);/)[1].trim();
+  const faces = design.match(/@font-face \{[^}]+\}/g).join('');
   let browser;
   try {
     const { chromium } = await import('playwright');
@@ -176,16 +177,15 @@ if (!fontFile) {
     }
     if (browser) {
       const page = await browser.newPage();
-      const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><style>body{font-family:${decl};font-size:11px}</style></head><body><p>Jane Doe worked with 山田.</p></body></html>`;
-      await page.setContent(html);
+      const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><style>${faces}body{font-family:${decl};font-size:11px}</style></head><body><p>Jane Doe worked with 山田.</p></body></html>`;
+      const { inlineLocalFonts } = await import('../engine/generate-pdf.mjs');
+      await page.setContent(await inlineLocalFonts(html));
       const pdf = Buffer.from(await page.pdf({ format: 'Letter', printBackground: true }));
       const raw = pdf.toString('latin1');
       const text = pdfText(pdf);
       const flags = {
         arialUnicode: raw.includes('ArialUnicode'),
-        // Any Latin face from the stack will do: Helvetica Neue on macOS,
-        // Liberation Sans or Arial elsewhere.
-        latinFace: /\/BaseFont \/[A-Z]{6}\+(?:Helvetica|LiberationSans|Arial(?!Unicode)|DejaVuSans)/.test(raw),
+        latinFace: /\/BaseFont \/[A-Z]{6}\+Barlow/.test(raw),
       };
       if (text === 'Jane Doe worked with 山田.' && flags.arialUnicode && flags.latinFace) {
         pass('the PDF text reads "Jane Doe worked with 山田." and still embeds a Latin face');
