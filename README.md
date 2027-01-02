@@ -82,8 +82,8 @@ Read [how it fits together](docs/ARCHITECTURE.md), [which files are yours](docs/
 
 ## Update, remove, ask
 
-Settings has **Update now** on a Mac. Anywhere else, [one command](docs/INSTALL.md#keep-it-or-remove-it) updates or removes it. Your files stay unless you say otherwise.
+On a Mac, Callback says when a new version is out, and **Update now** gets it. Anywhere else, [one command](docs/INSTALL.md#keep-it-or-remove-it) updates or removes it. Your files stay unless you say otherwise.
 
 Something does not work? [Open an issue](https://github.com/getcallback/callback/issues), without your CV, names or pay. Questions go to [Discussions](https://github.com/getcallback/callback/discussions). And when a company calls back, [tell the next person what helped](https://github.com/getcallback/callback/issues/new?template=callback.yml).
 
-[MIT license](LICENSE). [Credits](CREDITS.md).
+[MIT licence](LICENSE). [Credits](CREDITS.md).
