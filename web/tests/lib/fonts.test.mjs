@@ -7,7 +7,7 @@ import { listTree } from "../../../engine/lib/walk-tree.mjs";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const files = [...["web/src", "site", "desktop"].flatMap((dir) => listTree(root + dir, { match: /\.(?:css|html|js|mjs|tsx?|swift)$/ })), `${root}agent/update.mjs`];
-const code = files.map((file) => [file.slice(root.length), readFileSync(file, "utf8")]);
+const code = files.map((file) => [file.slice(root.length).replaceAll("\\", "/"), readFileSync(file, "utf8")]);
 const of = (name) => code.find(([file]) => file === name)[1];
 
 test("no screen of the app, the window or the website names another font", () => {
