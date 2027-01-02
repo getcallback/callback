@@ -17,7 +17,7 @@ function contrast(a, b) {
 
 const READ_ON = {
   ink: ["canvas", "page", "soft", "raised", "wash"], quiet: ["canvas", "page", "soft", "raised", "wash"], accent: ["canvas", "page", "soft", "raised", "wash"],
-  careful: ["canvas", "page", "soft"], problem: ["canvas", "page", "soft"], "action-ink": ["action", "action-hover"],
+  careful: ["canvas", "page", "soft", "raised"], problem: ["canvas", "page", "soft", "raised"], "action-ink": ["action", "action-hover"],
   "code-word": ["page", "soft"], "code-value": ["page", "soft"],
 };
 

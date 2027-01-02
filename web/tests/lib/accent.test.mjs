@@ -9,13 +9,13 @@ const MAC = {
   green: ["#4da033", "#43932a"], blue: ["#0064e1", "#0059d1"], purple: ["#7d2a7e", "#803482"], pink: ["#d93b86", "#c93379"],
 };
 const css = readFileSync(new URL("../../src/app/globals.css", import.meta.url), "utf8");
-const page = (selector) => css.match(new RegExp(`^\\s*${selector} \\{[^}]*--page: (#[0-9a-f]{6})`, "m"))[1];
+const ground = (selector, name) => css.match(new RegExp(`^\\s*${selector} \\{[^}]*--${name}: (#[0-9a-f]{6})`, "m"))[1];
 
 test("with every colour of a Mac the chosen row can be read, and what the keyboard is on can be seen", () => {
   for (const [name, looks] of Object.entries(MAC)) for (const [at, color] of looks.entries()) {
     const { chosen, ink, focus } = accentOn(color, at === 1);
     assert.ok(contrast(chosen, ink) >= 4.5, `${name}: ${contrast(chosen, ink)}`);
-    assert.ok(contrast(focus, page(at ? "\\.dark" : ":root")) >= 3, `${name}: the ring`);
+    for (const on of ["canvas", "page", "soft", "raised"]) assert.ok(contrast(focus, ground(at ? "\\.dark" : ":root", on)) >= 3, `${name}: the ring on ${on}`);
   }
 });
 

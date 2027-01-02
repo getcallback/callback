@@ -4,11 +4,14 @@ import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { useAhead } from "@/components/apply/use-apply";
 import { BackToClaude } from "@/components/settings/claude";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Actions, Button, buttonVariants } from "@/components/ui/button";
 import { ClientNote, Note } from "@/components/ui/note";
+import { Steps } from "@/components/start/steps";
+import { Takes } from "@/components/ui/takes";
 import { showPart } from "@/components/ui/to-part";
 import type { Application, Kit } from "@/lib/agent/types";
 import { beforeApplying, unnamed } from "@/lib/applications.mjs";
+import { prepareSteps } from "@/lib/prepare-steps.mjs";
 import { useCommand } from "@/lib/use-command";
 import { useRouter } from "@/lib/use-router";
 import { whenBack } from "@/lib/when-back.mjs";
@@ -16,17 +19,19 @@ import { youKnow } from "@/lib/you/known-words.mjs";
 import { Copy } from "./words";
 
 /** Before it is sent: where it stands and the one thing to do. `known`: who they know there and have not written to. `mine`: I chose this job, so they can say no to it wherever it stands. */
-export function BeforePart({ application, kit, ready, mine, known, client, step, weighing, asks, away, failed, final, problem, saving, onPrepare, onSkip }: {
-  application: Application; kit: Kit | null; ready: boolean; mine: boolean; known: string[]; client: boolean | "maybe"; step: string | null; weighing: boolean; asks: boolean; away: string | null; failed: string | null; final: boolean; problem: string | null; saving: boolean; onPrepare: () => void; onSkip: () => void;
+export function BeforePart({ application, kit, ready, mine, known, client, step, whole, weighing, asks, away, failed, final, problem, saving, onPrepare, onSkip }: {
+  application: Application; kit: Kit | null; ready: boolean; mine: boolean; known: string[]; client: boolean | "maybe"; step: string | null; /** I make all of it, and not one part again. */ whole: boolean; weighing: boolean; asks: boolean; away: string | null; failed: string | null; final: boolean; problem: string | null; saving: boolean; onPrepare: () => void; onSkip: () => void;
 }) {
   const { n, url, after, asked, unanswered } = application;
-  const { title, why, act, ask } = beforeApplying({ application, kit, ready, step, weighing, asks, away, failed, final });
+  const colleague = client ? null : application.write_first;
+  const { title, why, act, ask } = beforeApplying({ application, kit, ready, step, weighing, asks, away, failed, final, first: colleague?.name });
+  const making = whole && !ready && !kit?.cv?.untrue?.length;
   const cv = `/applications/${n}/cv`;
   const router = useRouter();
   const open = (title: string, href: string) => ({ id: "open", title, run: () => router.push(href) });
   const write = (title: string) => ({ id: "prepare", title, run: onPrepare });
   // Somebody inside comes before the form, and one of the two is the thing to do now.
-  const inside = act === "form" && !client ? application.write_first : null;
+  const inside = act === "form" ? colleague : null;
   const toThem = inside && { title: inside.say, href: inside.written ? "#note" : "#follow-up" };
   useAhead(act === "form" && !toThem ? n : null);
   const command = { form: toThem ? { id: "open", title: toThem.title, run: () => showPart(toThem.href) } : open("Open their form", `/applications/${n}/apply`), first: open("Open that one", `/applications/${after?.n}`), prepare: write("Get my application ready"), choose: write("Get my application ready"), again: write("Try again"), cv: write("Write a new CV") }[act as string];
@@ -66,18 +71,18 @@ export function BeforePart({ application, kit, ready, mine, known, client, step,
     <div className="panel">
       <div role="status">
         <h2 className="text-balance text-xl font-semibold @reading:text-2xl">{unnamed(title)}</h2>
-        <p className="mt-3 text-pretty text-quiet">{why}{act === "form" && unanswered > 0 && <> <a href="#answers" className="link">{unanswered === 1 ? "1 question is" : `${unanswered} questions are`} for you.</a></>}</p>
+        <p className="mt-3 text-pretty text-quiet">{making ? <><Takes seconds={240} /> You can leave this page.</> : why}{act === "form" && unanswered > 0 && <> <a href="#answers" className="link">{unanswered === 1 ? "1 question is" : `${unanswered} questions are`} for you.</a></>}</p>
       </div>
+      {making && <Steps steps={prepareSteps(step, application.company)} stopped={false} />}
       {client && <div className="mt-6"><ClientNote client={client} /></div>}
       {aside && <p className="mt-4 text-pretty text-sm text-quiet">{aside}</p>}
-      <div className="mt-6 flex flex-wrap items-center gap-2 empty:hidden">
+      <Actions className="mt-6" quiet={quietly && <Button variant="ghost" disabled={saving} aria-keyshortcuts={leave} onClick={onSkip}>Not for me</Button>}>
         {main}
         {ready && form}
         {ask && <span className="px-3"><Copy text={ask} label="Copy the question" /></span>}
         {away && !ready && <BackToClaude />}
         {act === "post" && !ready && !working && prepare}
-        {quietly && <Button variant="ghost" disabled={saving} aria-keyshortcuts={leave} onClick={onSkip}>Not for me</Button>}
-      </div>
+      </Actions>
       {problem && <Note kind="problem" title={problem} className="mt-4" />}
     </div>
   );

@@ -106,13 +106,16 @@
   --color-good: var(--accent);
   --color-careful: var(--careful);
   --color-problem: var(--problem);
+  --color-key: var(--key); --color-pick: var(--pick);
+  --color-key-hover: var(--key-hover);
   --shadow-ring: var(--ring);
-  --shadow-float: var(--ring), 0 24px 64px -16px rgb(0 0 0 / 0.35);
+  --shadow-key: var(--key-up); --shadow-down: var(--key-down); --shadow-go: var(--go-up); --shadow-pick: var(--pick-up); --shadow-well: var(--well);
+  --shadow-float: var(--shine), var(--ring), 0 4px 12px -4px rgb(0 0 0 / 0.12), 0 28px 64px -16px rgb(0 0 0 / 0.34);
   --shadow-paper: 0 0 0 1px rgb(0 0 0 / 0.07), 0 2px 4px rgb(0 0 0 / 0.05), 0 20px 40px -16px rgb(0 0 0 / 0.28);
 }
 
 :root {
-  --canvas: #f1efec; --page: #ffffff; --soft: #f9f8f6; --raised: #ffffff;
+  --canvas: #efece7; --page: #f9f8f5; --soft: #ffffff; --raised: #ffffff;
   --fill: rgb(60 50 30 / 0.06); --fill-strong: rgb(60 50 30 / 0.11);
   --ink: #1e1c1a; --quiet: #625e59;
   --accent: #0f5f47; --wash: #e8f2ed;
@@ -121,7 +124,17 @@
   --chosen: #0f5f47; --chosen-ink: #ffffff;
   --careful: #80560a; --problem: #ad3528;
   --code-word: #3b4c92; --code-value: #8a4a1e;
-  --ring: 0 0 0 1px rgb(0 0 0 / 0.07), 0 1px 2px rgb(0 0 0 / 0.05);
+  /* One light, from above. What lies on the page catches it at its top edge and throws its shadow down. A key stands up until it is pressed, and a well, where something is typed or chosen, lies deeper. */
+  --shine: inset 0 1px 0 rgb(255 255 255 / 0.9);
+  --ring: 0 0 0 1px rgb(60 50 30 / 0.09), 0 1px 2px rgb(60 50 30 / 0.06);
+  --lift: 0 1px 1px rgb(60 50 30 / 0.03), 0 10px 24px -16px rgb(60 50 30 / 0.22);
+  --key: #ffffff; --key-hover: #fdfcfb;
+  --key-up: 0 0 0 1px rgb(60 50 30 / 0.13), 0 1px 0 rgb(60 50 30 / 0.16), 0 2px 4px -1px rgb(60 50 30 / 0.08);
+  --key-down: 0 0 0 1px rgb(60 50 30 / 0.16), inset 0 1px 2px rgb(60 50 30 / 0.14);
+  --go-light: linear-gradient(rgb(255 255 255 / 0.13), rgb(255 255 255 / 0) 70%);
+  --go-up: inset 0 1px 0 rgb(255 255 255 / 0.18), inset 0 -1px 0 rgb(0 0 0 / 0.22), 0 1px 2px rgb(20 61 48 / 0.35), 0 8px 16px -10px rgb(20 61 48 / 0.6);
+  --well: inset 0 0 0 1px rgb(60 50 30 / 0.05), inset 0 1px 2px rgb(60 50 30 / 0.08);
+  --pick: #ffffff; --pick-up: 0 0 0 1px rgb(60 50 30 / 0.1), 0 1px 2px rgb(60 50 30 / 0.08), 0 6px 14px -8px rgb(60 50 30 / 0.2);
   color-scheme: light;
   /* Where the foot of the screen begins: on a phone above the menu, and elsewhere at its edge. */
   --floor: 0px;
@@ -131,7 +144,7 @@
 
 @media screen {
   .dark {
-    --canvas: #242220; --page: #1a1918; --soft: #211f1e; --raised: #2e2c2a;
+    --canvas: #22201e; --page: #171614; --soft: #262422; --raised: #2e2c2a;
     --fill: rgb(255 248 236 / 0.07); --fill-strong: rgb(255 248 236 / 0.13);
     --ink: #f3f0eb; --quiet: #aca7a0;
     --accent: #8fd3b6; --wash: #17302a;
@@ -140,7 +153,16 @@
     --chosen: #1d6b52; --chosen-ink: #ffffff;
     --careful: #e0b66a; --problem: #f2937f;
     --code-word: #aab8f0; --code-value: #e3ac83;
-    --ring: 0 0 0 1px rgb(255 255 255 / 0.1);
+    --shine: inset 0 1px 0 rgb(255 248 236 / 0.09);
+    --ring: 0 0 0 1px rgb(255 248 236 / 0.1), 0 1px 2px rgb(0 0 0 / 0.3);
+    --lift: inset 0 1px 0 rgb(255 248 236 / 0.05), 0 12px 24px -14px rgb(0 0 0 / 0.6);
+    --key: #34312e; --key-hover: #3d3a36;
+    --key-up: inset 0 1px 0 rgb(255 248 236 / 0.12), 0 0 0 1px rgb(0 0 0 / 0.45), 0 1px 0 1px rgb(0 0 0 / 0.3), 0 2px 4px rgb(0 0 0 / 0.25);
+    --key-down: 0 0 0 1px rgb(0 0 0 / 0.5), inset 0 1px 3px rgb(0 0 0 / 0.5);
+    --go-light: linear-gradient(rgb(255 255 255 / 0.5), rgb(255 255 255 / 0) 70%);
+    --go-up: inset 0 1px 0 rgb(255 255 255 / 0.7), 0 0 0 1px rgb(0 0 0 / 0.3), 0 1px 2px rgb(0 0 0 / 0.5), 0 8px 18px -10px rgb(143 211 182 / 0.45);
+    --well: inset 0 0 0 1px rgb(255 248 236 / 0.04), inset 0 1px 3px rgb(0 0 0 / 0.35);
+    --pick: #34312e; --pick-up: inset 0 1px 0 rgb(255 248 236 / 0.1), 0 0 0 1px rgb(0 0 0 / 0.3), 0 6px 14px -8px rgb(0 0 0 / 0.7);
     color-scheme: dark;
   }
 }
@@ -160,18 +182,20 @@ h1, h2, h3 { text-wrap-style: balance; } /* only the style: the short form would
 @layer base { p, li, dt, dd, label, summary, .row { text-wrap-style: pretty; } } /* no word stands alone on the last line. In a layer, so that `text-wrap` can switch it off: Safari's engine makes every line short for it */
 ::selection { background: color-mix(in srgb, var(--accent) 22%, transparent); }
 @media (prefers-reduced-motion: reduce) {
-  *, ::before, ::after { transition-duration: 0s !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; }
+  *, ::before, ::after, ::details-content { transition-duration: 0s !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; }
 }
 
 /* What is pressed is a shade deeper from that moment on, whatever its ground, and lets go softly. A browser that does not know `@property` lets go at once. */
 @property --pressed { syntax: "<color>"; inherits: false; initial-value: transparent; }
 @utility answers {
-  background-image: linear-gradient(var(--pressed), var(--pressed));
+  background-image: linear-gradient(var(--pressed), var(--pressed)), var(--lit, linear-gradient(transparent, transparent));
   &:active:not(:disabled, [aria-disabled="true"], :has(:is(a, button):active)) { --pressed: var(--fill-strong); transition-duration: 0s; }
 }
+/* The one main button catches the light at its top. */
+@utility lit { --lit: var(--go-light); }
 /* Anything you can press answers the pointer at once and lets go softly. What is off while something saves fades only when that takes longer than a blink. */
 @utility press {
-  transition: --pressed 160ms ease, scale 160ms ease, opacity 160ms ease var(--later, 0s), background-color var(--in, 160ms) ease, color var(--in, 160ms) ease, border-color var(--in, 160ms) ease, box-shadow var(--in, 160ms) ease;
+  transition: --pressed 160ms ease, scale 160ms ease, translate 120ms ease, opacity 160ms ease var(--later, 0s), background-color var(--in, 160ms) ease, color var(--in, 160ms) ease, border-color var(--in, 160ms) ease, box-shadow var(--in, 160ms) ease;
   @variant hover { --in: 60ms; }
   &[aria-disabled="true"] { --later: 200ms; }
   &:not(input, textarea) { @apply answers; }
@@ -184,10 +208,10 @@ h1, h2, h3 { text-wrap-style: balance; } /* only the style: the short form would
   @apply answers;
   outline-offset: -2px;
   @variant hover { background-color: var(--fill); }
-  &:is([aria-current="true"], [aria-current="location"], [aria-pressed="true"]) { background-color: var(--fill-strong); }
+  &:is([aria-current="true"], [aria-current="location"], [aria-pressed="true"]) { background-color: var(--pick); box-shadow: var(--pick-up); }
   /* Beside what it opened, the chosen row takes the colour while the keyboard is on it, as in every list of a Mac. */
   @container page (width >= 54rem) {
-    &[aria-current="true"]:focus { background-color: var(--chosen); outline-color: transparent; &, & * { color: var(--chosen-ink); } .bg-soft { background: rgb(255 255 255 / 0.16); } }
+    &[aria-current="true"]:focus { background-color: var(--chosen); box-shadow: none; outline-color: transparent; &, & * { color: var(--chosen-ink); } .bg-key { background: rgb(255 255 255 / 0.16); box-shadow: none; } }
   }
 }
 /* Words that can be pressed and have no ground of their own step back while they are. */
@@ -229,6 +253,7 @@ h1, h2, h3 { text-wrap-style: balance; } /* only the style: the short form would
   border: 1px solid var(--line);
   border-radius: var(--radius-2xl);
   background: var(--soft);
+  box-shadow: var(--lift);
   padding-inline: 1.25rem;
 }
 /* A list: one frame, with a line between its rows. Inside another frame it is only the lines. */
@@ -236,7 +261,7 @@ h1, h2, h3 { text-wrap-style: balance; } /* only the style: the short form would
   @apply frame;
   &:not(:first-child) { margin-top: 0.75rem; }
   & > * + * { border-top: 1px solid var(--line); }
-  :is(.frame, .lines, .rows, .panel, .fold) & { margin-top: 0; border: 0; border-radius: 0; background: none; padding-inline: 0; }
+  :is(.frame, .lines, .rows, .panel, .fold) & { margin-top: 0; border: 0; border-radius: 0; background: none; box-shadow: none; padding-inline: 0; }
 }
 /* The same, for rows that are only words. */
 @utility rows {
@@ -249,15 +274,22 @@ h1, h2, h3 { text-wrap-style: balance; } /* only the style: the short form would
   &[open] { padding-bottom: 1.25rem; }
   &:has(+ .fold) { margin-bottom: 0; border-bottom: 0; border-end-start-radius: 0; border-end-end-radius: 0; }
   .fold + & { margin-top: 0; border-start-start-radius: 0; border-start-end-radius: 0; }
-  :is(.frame, .lines, .rows, .panel, .fold) & { border-width: 1px 0 0; border-radius: 0; background: none; padding-inline: 0; }
+  :is(.frame, .lines, .rows, .panel, .fold) & { border-width: 1px 0 0; border-radius: 0; background: none; box-shadow: none; padding-inline: 0; }
 }
-/* The one thing a page is about, on deep Evergreen. Its words and buttons take the colours that are read there. */
+/* The one thing a page is about, on deep Evergreen. Its words and buttons take the colours that are read there, also where the light is strongest: that is the colour behind it. */
 @utility panel {
   --ink: #f6f2ea; --quiet: #bcd0c6; --accent: #a9dcc5; --careful: #ecc988; --problem: #f7b3a3; --line: rgb(246 242 234 / 0.16); --edge: #8fb0a2;
   --fill: rgb(246 242 234 / 0.1); --fill-strong: rgb(246 242 234 / 0.18); --page: #1b4a3b; --soft: #1b4a3b;
   --action: #f6f2ea; --action-hover: #ffffff; --action-ink: #12352a;
+  --key: rgb(246 242 234 / 0.13); --key-hover: rgb(246 242 234 / 0.2);
+  --key-up: inset 0 1px 0 rgb(246 242 234 / 0.16), 0 0 0 1px rgb(0 0 0 / 0.14), 0 1px 2px rgb(0 0 0 / 0.16);
+  --key-down: 0 0 0 1px rgb(0 0 0 / 0.2), inset 0 1px 3px rgb(0 0 0 / 0.3);
+  --go-light: none; --go-up: inset 0 1px 0 #ffffff, 0 1px 2px rgb(0 0 0 / 0.3), 0 10px 20px -12px rgb(0 0 0 / 0.6);
+  --well: inset 0 1px 3px rgb(0 0 0 / 0.22);
+  color-scheme: dark;
   border-radius: var(--radius-3xl);
-  background: #143d30;
+  background: radial-gradient(75% 110% at 22% -25%, rgb(200 236 218 / 0.13), rgb(200 236 218 / 0) 100%), linear-gradient(#164434, #113528) #285545;
+  box-shadow: inset 0 1px 0 rgb(246 242 234 / 0.18), 0 1px 2px rgb(20 61 48 / 0.28), 0 14px 28px -20px rgb(20 61 48 / 0.6);
   color: var(--ink);
   padding: clamp(1.5rem, 4cqi, 2.5rem) clamp(1.25rem, 5cqi, 3rem);
 }
@@ -278,6 +310,12 @@ h1, h2, h3 { text-wrap-style: balance; } /* only the style: the short form would
   padding-block: 0.75rem;
   &::before { content: ""; pointer-events: none; position: absolute; inset: auto 0 100%; height: 1.5rem; background: linear-gradient(to top, var(--page), transparent); }
   @variant low { position: static; }
+}
+/* In a column of text it covers a little more than its width, because the edge of a frame stands outside it. */
+@utility foot-text {
+  @apply foot;
+  box-shadow: -8px 0 var(--page), 8px 0 var(--page);
+  &::before { inset-inline: -8px; }
 }
 /* On a phone, those of a job stay there for as long as there is something to say no to: one row above the menu, with the two lines I say about
    work under way. The rest come at the end. The button the keyboard is on always shows. */
@@ -358,7 +396,8 @@ input[type="checkbox"]:indeterminate::before { scale: 1; clip-path: inset(40% 5%
 
 /* Somebody asked their computer for more contrast: quiet words at 7 to 1 or more, links with their line, and an edge around what is chosen. */
 @media (prefers-contrast: more) {
-  :root { --quiet: #3f3f42; --edge: #3f3f42; --line: rgb(0 0 0 / 0.5); --fill-strong: rgb(0 0 0 / 0.16); --careful: #5f3f05; --problem: #8a2015; }
+  :root { --quiet: #3f3f42; --edge: #3f3f42; --line: rgb(0 0 0 / 0.5); --fill-strong: rgb(0 0 0 / 0.16); --careful: #5f3f05; --problem: #8a2015;
+    --ring: 0 0 0 1px var(--edge); --key-up: 0 0 0 1px var(--edge); --go-light: none; }
   .link { text-decoration-color: currentColor; }
   :is([aria-current]:not([aria-current="false"]), [aria-pressed="true"]) { box-shadow: inset 0 0 0 2px var(--accent); }
 }
@@ -379,6 +418,16 @@ summary::-webkit-details-marker { display: none; }
 summary::before { content: ""; position: absolute; width: 0.45rem; height: 0.45rem; margin: calc((1lh - 0.45rem) / 2) 0 0 -1.25rem; border: solid var(--quiet); border-width: 0 2px 2px 0; rotate: -45deg; transition: rotate 160ms ease, border-color 160ms ease; }
 @media (hover: hover) { summary:hover::before { border-color: var(--ink); } }
 details[open] > summary::before { rotate: 45deg; }
+/* What they press open unrolls where the browser can count up to its height (`interpolate-size`), and comes softly where it cannot. Nothing is cut off once it is open.
+   What I open for them is there at once: I go to a place in it in the same moment, and a place without height cannot be gone to. */
+details::details-content { opacity: 0; transition: opacity 0s ease, content-visibility 0s allow-discrete; }
+details[open]::details-content { opacity: 1; }
+@supports (interpolate-size: allow-keywords) {
+  details { interpolate-size: allow-keywords; }
+  details::details-content { height: 0; overflow: clip; transition: height 0s cubic-bezier(0.2, 0, 0, 1), opacity 0s ease, content-visibility 0s allow-discrete, overflow 0s step-start allow-discrete; }
+  details[open]::details-content { height: auto; overflow: visible; transition-timing-function: cubic-bezier(0.2, 0, 0, 1), ease, ease, step-end; }
+}
+details:has(> summary:is(:hover, :focus-visible))::details-content { transition-duration: 200ms; }
 ::-webkit-search-cancel-button { appearance: none; width: 0.8rem; height: 0.8rem; background: var(--quiet); mask: linear-gradient(45deg, #0000 44%, #000 0 56%, #0000 0), linear-gradient(-45deg, #0000 44%, #000 0 56%, #0000 0); }
 
 /* The thin line along the top while the next page loads. Nearly all of them are there before it shows. */
@@ -446,9 +495,8 @@ html[data-window="mac"] {
   a:is([href^="/api/"], :has(img[src*="/file?picture"])) { -webkit-user-drag: element; }
   :is(select, input:is([type="checkbox"], [type="radio"])) { cursor: default; }
   :is(input, textarea, select):focus-visible { border-color: var(--focus); outline-color: color-mix(in srgb, var(--focus) 25%, transparent); }
-  /* Behind another window nothing asks for them, so the chosen row is grey, as in every list of a Mac. */
-  &[data-behind] .row[aria-current="true"] { background-color: #dcdcdc; &, & * { color: var(--ink); } .bg-soft { background: var(--soft); } }
-  &.dark[data-behind] .row[aria-current="true"] { background-color: #464646; }
+  /* Behind another window nothing asks for them, so the chosen row looks as it does without the keyboard. */
+  &[data-behind] .row[aria-current="true"] { background-color: var(--pick); box-shadow: var(--pick-up); &, & * { color: var(--ink); } .bg-key { background: var(--key); box-shadow: var(--ring); } }
 }
 @layer base { html[data-window="mac"] :focus-visible { outline-color: var(--focus); } }
 
@@ -487,10 +535,13 @@ html[data-window="mac"] {
   }
 }
 
+/* A tick that is drawn when something is done while they look on. */
+@keyframes draw { from { stroke-dashoffset: 1; } }
+.draws { stroke-dasharray: 1; animation: draw 320ms cubic-bezier(0.2, 0.8, 0.2, 1) 80ms both; }
 @keyframes settle { from { opacity: 0; transform: translateY(-0.5rem) scale(0.985); } }
 .moment { animation: settle 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 
 @media print {
-  button, .foot, .buttons, [popover] { display: none; }
+  button, .foot, .foot-text, .buttons, [popover] { display: none; }
   details::details-content { content-visibility: visible; display: block; }
 }

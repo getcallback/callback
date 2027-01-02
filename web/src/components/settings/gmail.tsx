@@ -40,7 +40,7 @@ function Waiting({ page, onConnected, onCancel }: { page: string; onConnected: (
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one wait, from when they opened the page
   }, []);
   return (
-    <div className="space-y-3 rounded-2xl bg-page px-5 py-4 shadow-ring">
+    <div className="space-y-3 rounded-2xl bg-soft px-5 py-4 shadow-ring">
       <ol className="list-decimal space-y-1 pl-5">
         <li>On the page that opened, press <span className="font-medium">Connect</span>.</li>
         <li>Choose your Gmail, and say yes to what Google asks.</li>
@@ -102,7 +102,7 @@ export function Gmail({ gmail: { on, away, looked, more, asks, read, connect }, 
       </p>
       {on && !away && work?.status === "failed" && <Note kind="problem" title="My last look did not work.">{(work.error ?? "It stopped without saying why.").replace(/ Try again\.$/, "")} I look again two hours later.</Note>}
       {asks.map(({ id, says, link, choices }) => (
-        <section key={id} aria-label={says} className="rounded-2xl bg-page px-5 py-4 shadow-ring">
+        <section key={id} aria-label={says} className="rounded-2xl bg-soft px-5 py-4 shadow-ring">
           <p className="text-pretty">{says}</p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             {choices.map(({ n, title }) => <Button key={n} size="sm" variant="secondary" disabled={busy} className="max-w-full whitespace-normal text-left" onClick={() => save({ letter: id, n }, "I am reading it.")}>{title}</Button>)}

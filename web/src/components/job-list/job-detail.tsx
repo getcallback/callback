@@ -11,6 +11,7 @@ import { Head, Reader } from "@/components/ui/head";
 import { ClientNote, Note } from "@/components/ui/note";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PersonLink } from "@/components/ui/person-link";
+import { Steps } from "@/components/start/steps";
 import { Takes } from "@/components/ui/takes";
 import { known, read } from "@/lib/ahead";
 import { WORTH_APPLYING } from "@/lib/applications.mjs";
@@ -19,6 +20,7 @@ import type { AgentJob, Missed, Person, Question, Reasons, ScoreParts } from "@/
 import { dayWords, onDay } from "@/lib/interviews/words.mjs";
 import { send } from "@/components/you/post";
 import { firstName } from "@/lib/their-language.mjs";
+import { prepareSteps } from "@/lib/prepare-steps.mjs";
 import { capital, ended } from "@/lib/typeset.mjs";
 import { useCommand } from "@/lib/use-command";
 import { useOpener } from "@/lib/use-opener";
@@ -141,6 +143,8 @@ export function JobDetail({ row, country, onPass, onKeep, onApplied, unsaved, on
   const undecided = !closed && row.view !== "applied";
   /** The CV and the letter are written. A study alone has neither. */
   const ready = undecided && Boolean(prepared) && (row.ready || (prepare?.status === "done" && !prepare.result?.stopped));
+  /** Part by part, while I write for it. */
+  const making = undecided && !ready && busy && prepareSteps(prepare?.step, row.company);
   const start = undecided && !ready && !busy && !waiting && !(failed && prepare?.final);
   /** I have studied it and have no doubt, so its application only offers the same button again. */
   const studied = start && Boolean(prepared) && !row.held && row.view !== "passed";
@@ -206,13 +210,21 @@ export function JobDetail({ row, country, onPass, onKeep, onApplied, unsaved, on
             ? <Link href={`/companies?company=${encodeURIComponent(row.company)}`} className={buttonVariants({ variant: "ghost" })}>You avoid {row.company}</Link>
             : row.ruled ? <Link href="/you" className={buttonVariants({ variant: "ghost" })}>Your limit: {row.ruled}</Link>
             : <Button variant="secondary" onClick={() => pass(false)}>Bring it back</Button>
-          : leaves && !fakes && <Button variant={leave ? "secondary" : "ghost"} aria-keyshortcuts={keys.pass} onClick={() => pass(true)}>Not for me</Button>}
+          : leaves && !fakes && <Button variant={leave ? "secondary" : "ghost"} className={making ? "@two/page:-ml-4" : undefined} aria-keyshortcuts={keys.pass} onClick={() => pass(true)}>Not for me</Button>}
         {keeps && <Button variant="ghost" onClick={() => keep(true)}>Keep for later</Button>}
         {later && <Button variant={closed ? "secondary" : "ghost"} onClick={() => keep(false)}>{closed ? "Let it go" : "Bring it back"}</Button>}
         {applies && <Button variant="ghost" disabled={saving} onClick={applied}>I applied</Button>}
-        {undecided && !ready && busy && <p className="at-work w-full max-w-none text-sm text-quiet"><span className="font-medium text-ink">{prepare?.step ?? "Starting"}.</span> <Takes seconds={240} />{onNext && <> <button type="button" onClick={onNext} className="link -my-3 py-3">See the next job</button></>}</p>}
+        {/* On a phone the parts may stand out of sight, above what they read. */}
+        {making && <p className="at-work order-first w-full text-sm font-medium @two/page:hidden">{making.find(({ done }) => done === false)!.words}</p>}
       </>}
     >
+      {making && (
+        <section aria-label="What I am doing for it" className="frame py-5">
+          <h3 className="font-semibold">I am getting it ready.</h3>
+          <p className="mt-1 text-sm text-quiet"><Takes seconds={240} />{onNext && <> <button type="button" onClick={onNext} className="link -my-3 py-3">See the next job</button></>}</p>
+          <Steps steps={making} stopped={false} className="mt-4" />
+        </section>
+      )}
       {back && <Note kind="good" title={`This job is back in ${back}.`} />}
       {(unsaved ?? refused) && <Note kind="problem" title={(unsaved ?? refused)!} />}
       {failed && <Note kind="problem" title="I could not finish getting this ready.">{prepare!.error}</Note>}

@@ -134,7 +134,7 @@ function Picker({ list, busy, onRead }: { list: Listing; busy: boolean; onRead: 
       {(list.shut?.length ?? 0) > 0 && <p className="mt-4 text-sm text-quiet">This computer keeps {list.shut!.map(nameOf).join(", ")} closed to me, so I left {list.shut!.length === 1 ? "it" : "them"} out.</p>}
       {list.more && <p className="mt-4 text-sm text-quiet">There is more in this folder than I show. Give me a folder inside it for the rest.</p>}
       {groups.length > 0 && (
-        <div className="foot mt-6">
+        <div className="foot-text mt-6">
           <p className="mb-3 text-sm text-quiet">{on.size > AT_ONCE ? `I read up to ${AT_ONCE} at a time. Deselect ${on.size - AT_ONCE} of them.` : [repositories && "Of a repository, Claude gets the notes, the names of its files and packages, and what you wrote with your changes. It never gets your code.", documents && (repositories ? "Of a document, it gets the text." : "Of a document, Claude gets the text."), !on.size && "Select what I may read."].filter(Boolean).join(" ")}</p>
           <Button disabled={busy || !on.size || on.size > AT_ONCE} onClick={() => onRead([...on])}>{busy ? "Starting" : on.size === 1 ? "Read it" : on.size ? `Read these ${on.size}` : "Read them"}</Button>
         </div>

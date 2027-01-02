@@ -52,7 +52,7 @@ const First = ({ when, children, more }: { when: string; children: React.ReactNo
 );
 /** What else they may ask. */
 const Say = ({ when, children, more }: { when: string; children: React.ReactNode; more?: React.ReactNode }) => (
-  <div className="grid gap-x-4 @field:grid-cols-names">
+  <div className="grid items-baseline gap-x-4 @field:grid-cols-names">
     <dt className="text-sm text-quiet">{when}</dt>
     <dd className="text-wrap text-sm @field:text-base">{children}{more && <span className="block text-xs text-quiet">{more}</span>}</dd>
   </div>
@@ -61,9 +61,9 @@ const Say = ({ when, children, more }: { when: string; children: React.ReactNode
 /** `open`: I do not know who this is. */
 function Real({ signs, open, className }: { signs: string[]; open: boolean; className?: string }) {
   const words = <>
-    <p>A real recruiter never asks you for:</p>
+    <p>Not if they want or offer one of these:</p>
     <ul className="mt-2 list-disc space-y-1 pl-5 marker:text-quiet">{signs.map((sign) => <li key={sign}>{sign}</li>)}</ul>
-    <p className="mt-3 text-wrap">If one of these comes up, hang up. Pay nothing and send nothing. A real one can write to you from an address at the company.</p>
+    <p className="mt-3 text-wrap">Then hang up. Pay nothing and send nothing. A real one can write to you from an address at the company.</p>
   </>;
   return open
     ? <section aria-label="Is it a real recruiter?" className={cn("frame py-4 text-sm", className)}><h2 className="mb-1 text-base font-semibold">Is it a real recruiter?</h2>{words}</section>
@@ -125,7 +125,7 @@ export function CallScreen({ applications, about, pay, notice, why, away, asks, 
           {listed.length > (said ? 1 : 0) && (
             <div role="group" aria-label="Which one is it?" className="flex flex-wrap gap-2">
               {listed.slice(0, SHOWN).map((entry) => <Button key={entry.n} variant={!said || entry === chosen ? "secondary" : "ghost"} aria-pressed={entry === chosen} onClick={() => { setPicked(entry.n); if (!said) setTyped(nameOf(entry)); }} className="h-auto max-w-full whitespace-normal text-left">{said ? unnamed(`${entry.company}, ${entry.title}`) : entry.company}</Button>)}
-              {listed.length > SHOWN && <p className="self-center text-sm text-quiet">And {listed.length - SHOWN} more. Type {said ? "another letter" : "two letters"}.</p>}
+              {said && listed.length > SHOWN && <p className="self-center text-sm text-quiet">And {listed.length - SHOWN} more. Type another letter.</p>}
             </div>
           )}
           {chosen ? <Stands entry={chosen} name={who} /> : said.length > 1 ? <p className="text-lg font-semibold">I do not know {said} yet.</p> : null}

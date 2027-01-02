@@ -31,6 +31,7 @@ test("the top of an application says one thing, and only calls for the form when
   const says = (over, more = {}) => { const { title, act } = beforeApplying({ application: entry(over), kit, ready: true, ...more }); return [title, act]; };
   assert.deepEqual(says(), ["Your application to Lumen Labs is ready.", "form"]);
   assert.equal(beforeApplying({ application: entry({ unanswered: 1 }), kit, ready: true }).why, "Read the CV and the letter, then open their form.");
+  assert.deepEqual([kit, { ...kit, letter_doubts: ["Rust"] }].map((papers) => beforeApplying({ application: entry({}), kit: papers, ready: true, first: "Noor" }).why), ["Ask Noor before you open their form.", "One thing in it is not clear from Your work. Check it below, then ask Noor."], "the line leads where the button leads");
   assert.deepEqual(says({ weak: true }), ["Your application to Lumen Labs needs a little more from you.", "better"], "it is not ready while I think that they would say no");
   assert.equal(beforeApplying({ application: entry({}), kit: { ...kit, letter: "", letter_unasked: true, answers: [{}] }, ready: true }).why, "Their form has no place for a letter. Read the CV, then open their form.");
   const unproven = { ...kit, cv: { new_wording: ["Ran the move to Kafka"] }, answers: [{ doubts: ["Rust"] }, {}] };

@@ -1,6 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useRef, useState } from "react";
+import { ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Field, Textarea } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
@@ -137,7 +138,7 @@ export function BareLines({ cv, onPick }: { cv: Cv; onPick: (path: string) => vo
       <h2 className="px-5 text-base font-semibold">Lines without a number</h2>
       <p className="px-5 text-sm text-quiet">If you know one, open the line and tell me.</p>
       <ul role="list" className="mt-1 px-2">
-        {bare.slice(0, 5).map(({ path, text }) => <li key={path}><button type="button" onClick={() => onPick(path)} className="row block w-full text-left text-sm"><span className="line-clamp-2">{plain(text)}</span></button></li>)}
+        {bare.slice(0, 5).map(({ path, text }) => <li key={path}><button type="button" onClick={() => onPick(path)} className="row flex w-full items-center gap-3 text-left text-sm"><span className="line-clamp-2 flex-1">{plain(text)}</span><ChevronRight aria-hidden className="size-4 shrink-0 text-quiet" /></button></li>)}
       </ul>
     </section>
   );

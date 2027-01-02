@@ -22,11 +22,11 @@ export const viewport: Viewport = {
   // globals.css keeps what is pressed or read clear of a phone's camera and of the line at its foot (env(safe-area-inset-*)).
   viewportFit: "cover",
   // THEME_SCRIPT puts the real theme's color here before the first paint.
-  themeColor: "#f3f3f3",
+  themeColor: "#efece7",
 };
 
 // Before the first paint: the theme, and the same color for the browser's own bars.
-const THEME_SCRIPT = `(function(){try{var t=localStorage.getItem('callback:theme');var s=t==='light'||t==='dark'?t:null;var d=s==='dark'||(!s&&window.matchMedia('(prefers-color-scheme: dark)').matches);if(d)document.documentElement.classList.add('dark');var m=document.querySelector('meta[name="theme-color"]');if(!m){m=document.createElement('meta');m.setAttribute('name','theme-color');document.head.appendChild(m);}m.setAttribute('content',d?'#161616':'#f3f3f3');}catch(e){}})();`;
+const THEME_SCRIPT = `(function(){try{var t=localStorage.getItem('callback:theme');var s=t==='light'||t==='dark'?t:null;var d=s==='dark'||(!s&&window.matchMedia('(prefers-color-scheme: dark)').matches);if(d)document.documentElement.classList.add('dark');var m=document.querySelector('meta[name="theme-color"]');if(!m){m=document.createElement('meta');m.setAttribute('name','theme-color');document.head.appendChild(m);}m.setAttribute('content',d?'#22201e':'#efece7');}catch(e){}})();`;
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const inWindow = isWindow((await headers()).get("user-agent"));

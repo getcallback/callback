@@ -27,7 +27,7 @@ export const LastDay = ({ q, box, value, half, onDay }: { q: Question; box: Reac
 /** An answer that is one tap away. A box in front means more than one can be picked. */
 export function Choice({ on, many, className, children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { on: boolean; many?: boolean }) {
   return (
-    <Press type="button" aria-pressed={on} onClickCapture={once} className={cn("press inline-flex min-h-11 max-w-full items-center gap-3 rounded-xl px-4 py-2 text-left font-medium active:scale-[0.98] aria-disabled:opacity-60", on ? "bg-wash text-link shadow-[inset_0_0_0_1.5px_var(--accent)]" : "bg-fill hover:bg-fill-strong", className)} {...props}>
+    <Press type="button" aria-pressed={on} onClickCapture={once} className={cn("press inline-flex min-h-11 max-w-full items-center gap-3 rounded-xl px-4 py-2 text-left font-medium not-aria-disabled:active:translate-y-px aria-disabled:opacity-60", on ? "bg-wash text-link shadow-[inset_0_0_0_1.5px_var(--accent)]" : "bg-key shadow-key hover:bg-key-hover not-aria-disabled:active:shadow-down", className)} {...props}>
       {many && <span aria-hidden className={cn("grid size-5 shrink-0 place-items-center rounded-sm", on ? "bg-action text-action-ink" : "shadow-[inset_0_0_0_1.5px_var(--edge)]")}>{on && <Check strokeWidth={3} className="size-3" />}</span>}
       <span className="min-w-0 text-pretty">{children}</span>
     </Press>

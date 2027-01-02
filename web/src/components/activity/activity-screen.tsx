@@ -161,8 +161,8 @@ export function ActivityScreen({ loaded, past, full, runs, morning, loadedAt }: 
           <Part name="Did not finish" words>
             {failed.length > 1 && <div className="flex flex-wrap gap-2 pb-1">{retry.length > 1 && <Button size="sm" variant="secondary" onClick={() => again(...retry)}>Try {retry.length === failed.length ? "all " : ""}{retry.length} again</Button>}<Button size="sm" variant="ghost" onClick={() => remove(failed)}>Remove these {failed.length}</Button></div>}
             <Rows items={failed} render={(item) => (
-              <Row key={keyOf(item)} title={nameOf(item)} actions={<>{!item.final ? <Press type="button" className={link} onClick={() => again(item)}>Try again</Press> : resultOf(item) && <Link href={resultOf(item)![0]} className={link}>Open it</Link>}{(item.failed ?? 0) > 1 && <Link href="/settings#report" className={QUIET}>Something is wrong</Link>}<Remove item={item} onRemove={remove} /></>}>
-                <span className="break-words"><Said>{item.error ?? "It stopped without saying why."}</Said></span>
+              <Row key={keyOf(item)} title={<span className="text-lg font-normal">{nameOf(item)}</span>} actions={<>{!item.final ? <Press type="button" className={link} onClick={() => again(item)}>Try again</Press> : resultOf(item) && <Link href={resultOf(item)![0]} className={link}>Open it</Link>}{(item.failed ?? 0) > 1 && <Link href="/settings#report" className={QUIET}>Something is wrong</Link>}<Remove item={item} onRemove={remove} /></>}>
+                <span className="break-words"><Said>{(item.error ?? "It stopped without saying why.").replace(item.final ? "" : / Try again\.$/, "")}</Said></span>
               </Row>
             )} />
           </Part>
@@ -202,7 +202,7 @@ export function ActivityScreen({ loaded, past, full, runs, morning, loadedAt }: 
   );
 }
 
-function Row({ title, actions, children }: { title: string; actions?: React.ReactNode; children?: React.ReactNode }) {
+function Row({ title, actions, children }: { title: React.ReactNode; actions?: React.ReactNode; children?: React.ReactNode }) {
   return (
     <li className="flex flex-wrap items-center justify-between gap-x-6 text-sm">
       <div className="min-w-0 flex-1 basis-64">

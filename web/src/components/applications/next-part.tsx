@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "@/lib/use-router";
 import { askAgent, refresh, useWorkItem } from "@/components/job-list/use-work";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Actions, Button, buttonVariants } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
 import { sends } from "@/components/ui/press";
@@ -139,16 +139,17 @@ function Coming({ application, kit, draft, people, practice, planned, main }: { 
       {call && <Meeting interview={call} />}
       {met && <p className="text-sm text-quiet">You met {new Intl.ListFormat("en").format(met.with) || "them"} {onDay(met.on)}.</p>}
       {changing && <DayForm n={n} day={day ?? ""} at={call?.at ?? ""} onSaved={() => setChanging(false)} />}
-      <div className="flex flex-wrap items-center gap-2">
+      <Actions quiet={<>
+        {!changing && <Button variant="ghost" onClick={() => setChanging(true)}>Change the day</Button>}
+        {!now && tell}
+        {application.may_be_no_show && <NoShow n={n} />}
+      </>}>
         {application.signed_with && no && <SayNo application={{ ...application, out: false }} main={main} />}
         {practise}
         {application.signed_with && !no && <SayNo application={{ ...application, out: false }} main={false} />}
         {now && tell}
         {call?.starts && !application.may_be_no_show && <a href={`/api/applications/${n}/calendar`} className={buttonVariants({ variant: "secondary" })}>Add it to my calendar</a>}
-        {!changing && <Button variant="ghost" onClick={() => setChanging(true)}>Change the day</Button>}
-        {!now && tell}
-        {application.may_be_no_show && <NoShow n={n} />}
-      </div>
+      </Actions>
     </Band>
   );
 }

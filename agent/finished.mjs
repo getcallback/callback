@@ -12,7 +12,7 @@ const ALL = '1970-01-01';
 
 /**
  * `since`: only from this day on, and then only what was written since is opened, because Today asks each time it is shown.
- * @returns {Record<string, { read?: number, researched?: number, studied?: number, cvs?: number, letters?: number, messages?: number, practised?: number }>} by local day, as 2026-12-31
+ * @returns {Record<string, { read?: number, researched?: number, studied?: number, studied_at?: string[], cvs?: number, letters?: number, messages?: number, practised?: number }>} by local day, as 2026-12-31. `studied_at`: the companies of the jobs I studied, as far as I still know them
  */
 export function finishedByDay(root = getCallbackRoot(), { since = ALL } = {}) {
   const days = {};
@@ -24,10 +24,15 @@ export function finishedByDay(root = getCallbackRoot(), { since = ALL } = {}) {
 
   for (const read of loadReads(root).values()) if (read.state === 'read' && !(Date.parse(read.at) < from)) on(read.at, 'read');
   for (const research of saved('data', 'research')) on(research?.at, 'researched');
-  for (const name of names('reports')) add(name.match(/^\d+-.+-(\d{4}-\d\d-\d\d)\.md$/)?.[1] ?? '', 'studied');
   const cvs = new Set(names('output').map((name) => name.match(/^(\d+)-.+-cv-.+-(\d{4}-\d\d-\d\d)\.pdf$/)).filter(Boolean).map(([, n, day]) => `${day} ${n}`));
   for (const cv of cvs) add(cv.slice(0, 10), 'cvs');
-  for (const kit of saved('data', 'applications')) {
+  const kits = saved('data', 'applications');
+  const companies = new Map(kits.map((kit) => [Number(kit?.n), kit?.company === '?' ? null : kit?.company])); // "?" when the post names nobody
+  for (const [, n, day] of names('reports').map((name) => name.match(/^(\d+)-.+-(\d{4}-\d\d-\d\d)\.md$/)).filter(Boolean)) {
+    add(day, 'studied');
+    if (companies.get(Number(n))) (days[day].studied_at ??= []).push(companies.get(Number(n)));
+  }
+  for (const kit of kits) {
     // A letter has no date of its own. It is written right after the CV.
     const day = kit?.letter && kit.cv?.pdf?.match(/(\d{4}-\d\d-\d\d)\.pdf$/)?.[1];
     if (day) add(day, 'letters');

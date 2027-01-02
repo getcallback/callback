@@ -13,7 +13,7 @@ export const noLetters = (event: React.KeyboardEvent) => { if (event.key.length 
 /** A list that waits for what was picked stays where the keyboard is, and takes no other choice until then. */
 const waits = ({ disabled, onChange }: React.SelectHTMLAttributes<HTMLSelectElement>) => ({ "aria-disabled": disabled || undefined, onChange: disabled ? () => {} : onChange });
 
-const control = "press w-full rounded-xl border border-edge bg-page px-3 text-base text-ink placeholder:text-quiet hover:border-quiet focus-visible:border-accent focus-visible:outline-4 focus-visible:outline-offset-0 focus-visible:outline-accent/20 disabled:opacity-60 aria-disabled:opacity-60 aria-invalid:border-problem";
+const control = "press w-full rounded-xl border border-edge bg-soft px-3 text-base text-ink placeholder:text-quiet hover:border-quiet focus-visible:border-accent focus-visible:outline-4 focus-visible:outline-offset-0 focus-visible:outline-accent/20 disabled:opacity-60 aria-disabled:opacity-60 aria-invalid:border-problem";
 
 /** What stands around a control. Its label alone names it: a hint, an error or a button inside the same label would make a name of many lines. */
 const Around = createContext<{ label: string; /** The ids of the label, and of the error and the hint. */ name: string; about?: string; wrong: boolean } | null>(null);
@@ -81,7 +81,7 @@ export function Search({ className, ...props }: React.InputHTMLAttributes<HTMLIn
   return (
     <span className={cn("relative block", className)}>
       <SearchIcon aria-hidden className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-quiet" />
-      <input ref={box} type="search" aria-keyshortcuts={keys} enterKeyHint="search" onKeyDown={(event) => { if (event.key === "Enter" && matchMedia("(pointer: coarse)").matches) event.currentTarget.blur(); }} className="press h-10 w-full rounded-xl bg-fill pl-10 pr-3 text-sm placeholder:text-quiet hover:bg-fill-strong focus:bg-page focus:hover:bg-page focus-visible:outline-4 focus-visible:outline-offset-0 focus-visible:outline-accent/20 focus-visible:shadow-[inset_0_0_0_1px_var(--accent)] finger:h-11" {...props} />
+      <input ref={box} type="search" aria-keyshortcuts={keys} enterKeyHint="search" onKeyDown={(event) => { if (event.key === "Enter" && matchMedia("(pointer: coarse)").matches) event.currentTarget.blur(); }} className="press h-10 w-full rounded-xl bg-fill pl-10 pr-3 text-sm shadow-well placeholder:text-quiet hover:bg-fill-strong focus:bg-soft focus:hover:bg-soft focus-visible:outline-4 focus-visible:outline-offset-0 focus-visible:outline-accent/20 focus-visible:shadow-[inset_0_0_0_1px_var(--accent)] finger:h-11" {...props} />
     </span>
   );
 }
@@ -90,7 +90,7 @@ export function Search({ className, ...props }: React.InputHTMLAttributes<HTMLIn
 export function Filter({ on = false, wide = false, className, disabled, onChange, ...props }: React.SelectHTMLAttributes<HTMLSelectElement> & { on?: boolean; wide?: boolean }) {
   return (
     <span className={cn("relative inline-block min-w-0 max-w-full", on ? "text-link" : wide ? "text-ink" : "text-quiet", className)}>
-      <select className={cn("press field-sizing-content h-8 max-w-full cursor-pointer appearance-none truncate rounded-lg pl-3 pr-8 text-sm font-medium finger:h-11", wide && "h-10 rounded-xl pl-4 pr-8", on ? "bg-wash hover:bg-[color-mix(in_srgb,var(--accent)_12%,var(--wash))]" : wide ? "bg-fill hover:bg-fill-strong" : "hover:bg-fill hover:text-ink")} {...props} {...waits({ disabled, onChange })} />
+      <select className={cn("press field-sizing-content h-8 max-w-full cursor-pointer appearance-none truncate rounded-lg pl-3 pr-8 text-sm font-medium finger:h-11", wide && "h-10 rounded-xl pl-4 pr-8", on ? "bg-wash hover:bg-[color-mix(in_srgb,var(--accent)_12%,var(--wash))]" : wide ? "bg-key shadow-key hover:bg-key-hover" : "hover:bg-fill hover:text-ink")} {...props} {...waits({ disabled, onChange })} />
       <ChevronDown aria-hidden className="pointer-events-none absolute right-2 top-1/2 size-4 -translate-y-1/2" />
     </span>
   );
