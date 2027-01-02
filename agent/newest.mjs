@@ -1,4 +1,4 @@
-/** Whether there is a newer version of Callback. Asked once a day, in the morning or when they ask me to look, and never while a page loads. */
+/** Whether there is a newer version of Callback. Asked once a day, and when they press the button in Settings, and never while a page loads. */
 import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -15,11 +15,12 @@ const fileOf = (root) => path.join(root, 'data', 'newest-version.json');
 /** Nobody is there to type a password, so git must not ask for one. Their git settings can turn https into ssh, which would ask as them, with their key. */
 const askGit = async () => (await promisify(execFile)('git', ['-C', CODE_ROOT, ...RELEASES], { env: { ...process.env, GIT_ALLOW_PROTOCOL: 'https', GIT_ASKPASS: '', GIT_TERMINAL_PROMPT: '0' }, timeout: 20_000, windowsHide: true })).stdout;
 
-/** Without an answer nothing is said and nothing is changed: the next morning asks again. */
-export async function askNewest(root, { ask = askGit, day = localToday() } = {}) {
-  if (readJson(fileOf(root))?.on === day) return;
+/** Without an answer nothing is changed: the next hour asks again. `again`: also when I asked today. @returns whether I know it now */
+export async function askNewest(root, { ask = askGit, day = localToday(), again = false } = {}) {
+  if (!again && readJson(fileOf(root))?.on === day) return true;
   const newest = await ask().then(newestIn, () => null);
   if (newest) writeWhole(fileOf(root), JSON.stringify({ on: day, version: newest.version }));
+  return Boolean(newest);
 }
 
 /** The version that runs now. */

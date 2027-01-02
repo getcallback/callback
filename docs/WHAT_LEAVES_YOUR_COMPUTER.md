@@ -11,7 +11,7 @@ Your CV, jobs, contacts and pay are kept in the Callback folder, which only your
 | Job boards such as Greenhouse, Lever and Ashby, companies' own sites, links you give it, and pages Claude's web search finds | Requests for their pages, in Callback's own name. Himalayas and 4 Day Week also get the country you live in. |
 | `storage.stapply.ai`, GitHub and gov.uk | Requests for public lists: open jobs, companies that hire, and employers that can sponsor a visa. |
 | GitHub | Your username, if you give it, to read your public work. If GitHub's own program is signed in on your computer, your account, only to read what you ask for. |
-| GitHub, once a day | Which version is the newest, with nothing about you in it. |
+| GitHub, once a day or when you ask | Which version is the newest, with nothing about you in it. |
 | Google, Apple or Microsoft, whichever makes your browser | Your voice, only after you press Speak or a microphone, and only when your computer cannot turn it into words itself. In Callback's own window it never leaves your Mac, when that window was made on macOS 26 or later with Apple's newest command line tools. The first time, your browser or your Mac may ask them for the parts it needs for your language. |
 | GitHub, npm, Playwright, nodejs.org and claude.ai | Requests for the parts, only while installing or updating. From claude.ai it is Claude's own installer, only when Claude Code is not there yet and you say yes. |
 

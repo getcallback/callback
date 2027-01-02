@@ -84,8 +84,8 @@ export function doingIn(log, back = false) {
 /** Why it stopped, in the words of setup.mjs. They end in a command to type, and here that is a button. */
 export function reasonIn(log) {
   const lines = log.split('\n');
-  const parts = lines.slice(lines.findLastIndex((line) => /^ {2,4}\S/.test(line)) + 1).join('\n').split('\n\n').map((part) => part.trim())
-    .filter((part) => part && !/^(?:Checking Callback in |The update did not finish, |I put everything back )/.test(part)); // the page says that itself
+  const parts = lines.slice(lines.findLastIndex((line) => /^ {2}[✓✗] /.test(line)) + 1).join('\n').split('\n\n').map((part) => part.trim())
+    .filter((part) => part && !/^(?:Updating Callback\. |Going back to the version before\. |You still have version |I put everything back )/.test(part)); // the page says that itself
   if (!parts.length || /^\s+at /m.test(parts.join('\n'))) return `It stopped before the end. The reason is at the end of ${short(LOG)}.`;
   const typed = ['--update', '--back'].map((flag) => installLine(flag)).join('|').replace(/[\\^$.*+?()[\]{}]/g, '\\$&');
   return parts.join('\n').replace(new RegExp(`(r)un(?: it once more)?: (?:${typed})`, 'gi'), (_, first) => `${first === 'R' ? 'P' : 'p'}ress the button again.`);
@@ -96,7 +96,7 @@ const head = (title) => `<!doctype html><html lang="en"><meta charset="utf-8"><m
 <style>${barlow()}:root{color-scheme:light dark}html{background:light-dark(#fff,#1f1f1f);color:light-dark(#1c1c1e,#f2f2f2);font:16px/1.5 "Barlow Screen",system-ui}main{max-width:36rem;margin:20vh auto 0;padding:0 1.25rem}h1{margin:0;font-size:28px;font-weight:600;line-height:1.25;text-wrap:balance}p{margin:12px 0 0;text-wrap:pretty}.quiet{color:light-dark(#5e5e62,#a9a9ad)}#doing{margin-top:24px;font-weight:600}#time{margin-top:4px;font-size:13px;font-variant-numeric:tabular-nums}
 #doing::before{content:"";display:inline-block;width:8px;height:8px;margin-right:8px;border-radius:50%;background:light-dark(#0f5f47,#8fd3b6);vertical-align:1px;animation:breathe 1.8s ease-in-out infinite}@keyframes breathe{50%{opacity:.35}}@media(prefers-reduced-motion:reduce){#doing::before{animation:none}}</style>`;
 const pageOf = ({ back, began, was }) => `${head(back ? 'Going back to the version before' : 'Getting the new version')}
-<main data-was="${was}" data-began="${Date.parse(began)}"><h1>${back ? 'I am going back to the version before' : 'I am getting the new version'}</h1><p class="quiet">This takes a few minutes. Leave this page open.</p><p id="doing" role="status"></p><p id="time" class="quiet"></p></main>
+<main data-was="${was}" data-began="${Date.parse(began)}"><h1>${back ? 'I am going back to the version before' : 'I am getting the new version'}</h1><p class="quiet">This takes a minute or two. Leave this page open.</p><p id="doing" role="status"></p><p id="time" class="quiet"></p></main>
 <script>
 const { was, began } = document.querySelector('main').dataset;
 document.documentElement.style.colorScheme = new URLSearchParams(location.search).get('look') ?? '';

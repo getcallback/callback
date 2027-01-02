@@ -400,7 +400,7 @@ test('an update that loses the connection, or is cut off, leaves the version tha
   const { status, stdout, stderr } = setup('--update');
   assert.notEqual(status, 0);
   assert.match(stderr, /lost the internet connection.*run: sh .*install\.sh --update$/m);
-  assert.match(stdout, /back on the version you had, and works as it did before\.\n$/);
+  assert.match(stdout, /You still have version 1\.0\.0, and nothing is lost\.\n$/);
   assert.ok(existsSync(path.join(app, '.callback', 'npm')), 'what npm keeps is in this folder');
   same();
 
@@ -417,7 +417,7 @@ test('a full disk, which cannot take the log either, leaves the version that wor
   const { app, release, setup, standIn, env, same } = published(t, OFFICIAL);
   release('2.0.0');
   mkdirSync(path.join(app, '.callback', 'setup.log'), { recursive: true }); // nothing can be written to it
-  assert.match(setup('--update').stdout, /back on the version you had, and works as it did before\.\n$/);
+  assert.match(setup('--update').stdout, /You still have version 1\.0\.0, and nothing is lost\.\n$/);
   same();
 
   // Git fills the disk halfway: one file is gone, one is new, and one is half written. It can write nothing more until the new one is gone. These are its own words.
@@ -554,7 +554,7 @@ test('an update goes on after the public history was replaced, and can still go 
   replaceHistory();
   for (const time of ['first', 'second']) { // the second time, the new history was fetched already
     const { stdout, stderr } = setup('--update');
-    assert.match(stdout, /Got the newest version[\s\S]*back on the version you had/, `${time}: ${stderr}`);
+    assert.match(stdout, /Got the newest version[\s\S]*You still have version 1\.0\.0, and nothing is lost/, `${time}: ${stderr}`);
     same();
   }
 });
@@ -596,7 +596,7 @@ test('going back takes the version from before the last update, and one that doe
   const before = (previous) => writeFileSync(path.join(app, '.callback', 'setup.json'), JSON.stringify({ previous }));
 
   before(noInternet);
-  assert.match(setup('--back').stdout, /Got the version you had before[\s\S]*back on the version you had/);
+  assert.match(setup('--back').stdout, /Got the version you had before[\s\S]*You still have version 1\.0\.0/);
   assert.equal(git('rev-parse', 'HEAD'), newest);
 
   before(good);
@@ -626,7 +626,7 @@ test('an update copies their files first, also when parts are missing and nobody
   delete env.CALLBACK_BY_BUTTON;
   assert.match(setup('--update').stdout, /that did not work: .+\n.*Got the newest version/);
   rmSync(copies);
-  assert.match(setup('--update').stdout, /A copy of your files from today is in .*copies.*\n.*Got the newest version/);
+  assert.match(setup('--update').stdout, /Copied your files\n.*Got the newest version/);
   assert.deepEqual(readdirSync(copies).map((name) => readFileSync(path.join(copies, name, 'cv.md'), 'utf8')), ['# CV of Tara Quill']);
   assert.match(setup('--uninstall', '--dry-run').stdout, /The copies of your files that updates made go too/);
 });
@@ -943,7 +943,7 @@ test('a new version that cannot show a page the one before it could is not kept'
   put('.callback/setup.json', JSON.stringify({ before: worked, worked: ['/', '/jobs'] }));
   const bad = install('--updated');
   assert.notEqual(bad.status, 0);
-  assert.match(bad.stderr, /This version cannot show \/jobs, and the one before it can/);
+  assert.match(bad.stderr, /does not work here, so I did not keep it\. This did not open: Jobs\.\nTell us at https:.+\nand paste this:\n\n {2}TypeError\n/);
   assert.deepEqual([state().before, state().previous], [worked, undefined], 'what called it can put the version before back');
 
   rmSync(path.join(app, '.callback', 'before'), { recursive: true }); // as what called it does
@@ -962,6 +962,8 @@ test('an update first looks at every page, also when Callback starts by itself a
   git('remote', 'set-url', 'origin', '/nowhere/at/all'); // so it ends before anything changes
   setup('--update');
   assert.deepEqual(state().worked, ['/', '/jobs', '/companies', '/applications', '/interviews', '/you', '/settings']);
+  setup('--back');
+  assert.deepEqual(state().worked, ['/', '/jobs', '/companies', '/applications', '/interviews', '/you'], 'an old Settings keeps nobody from going back');
 });
 
 test('a file of the old version that cannot be removed yet does not undo a good update', NOTHING_OPENS, (t) => {
@@ -1060,7 +1062,7 @@ test('an update that is not kept leaves what starts at login as the version befo
   it.env.HTTPS_PROXY = 'http://127.0.0.1:9'; // versions until 1.7 do not start with this name
   it.put('web/server.mjs', readFileSync(path.join(it.app, 'web', 'server.mjs'), 'utf8').replace('(_, answer) => {', "(_, answer) => { mkdirSync(`${process.env.CALLBACK_ROOT}/data/work`, { recursive: true }); appendFileSync(`${process.env.CALLBACK_ROOT}/data/work/app.log`, 'TypeError\\n');").replace(/^/, "import { appendFileSync, mkdirSync } from 'node:fs';\n"));
   it.put('.callback/setup.json', JSON.stringify({ before: it.worked, worked: ['/jobs'] }));
-  assert.match(it.install('--updated').stderr, /This version cannot show \/jobs/);
+  assert.match(it.install('--updated').stderr, /This did not open: Jobs\./);
   assert.deepEqual(argsIn(readFileSync(loaded, 'utf8')).filter((word) => !word.startsWith('PORT=')), had);
 });
 
@@ -1077,7 +1079,7 @@ test('going back to a version that cannot start keeps the proxy at login, althou
   const previous = commit("import { spawnSync } from 'node:child_process';\ndelete process.env.HTTPS_PROXY;\nspawnSync(process.execPath, ['web/scripts/web-service.mjs', 'install']);\nprocess.exit(1);\n");
   commit(real);
   it.put('.callback/setup.json', JSON.stringify({ previous }));
-  assert.match(it.setup('--back').stdout, /works as it did before|as it was before/);
+  assert.match(it.setup('--back').stdout, /nothing is lost|as it was before/);
   assert.deepEqual(argsIn(readFileSync(loaded, 'utf8')), had);
 });
 

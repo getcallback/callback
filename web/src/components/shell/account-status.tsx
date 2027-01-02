@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useAccount } from "./use-account";
 import { LINE } from "./work-status";
 
@@ -19,7 +20,16 @@ export function useAccountSays() {
     : `Claude: ${100 - Math.round(fullest.percent)}% left ${/week/i.test(fullest.label) ? "this week" : "for now"}`;
 }
 
+/** The version of Callback that waits for them. Today has a button for it, and Settings too. */
+export function useUpdateSays() {
+  const [newer, path] = [useAccount()?.newer, usePathname()];
+  return newer && path !== "/" && path !== "/settings" ? { href: "/settings#update", title: `Version ${newer} is out`, line: "Update now" } : null;
+}
+
 export function AccountStatus() {
-  const text = useAccountSays();
-  return text && <Link href="/settings#claude" className={LINE}>{text}</Link>;
+  const [text, update] = [useAccountSays(), useUpdateSays()];
+  return <>
+    {update && <Link href={update.href} className={LINE}><span className="block font-medium text-ink">{update.title}</span>{update.line}</Link>}
+    {text && <Link href="/settings#claude" className={LINE}>{text}</Link>}
+  </>;
 }

@@ -107,6 +107,7 @@ test('an alert that could not be shown is not kept as said, and comes again half
   const refuse = () => { tries += 1; throw Object.assign(new Error('no'), { refused: true }); };
   assert.deepEqual([await told(at('10:00'), { show: refuse }), await told(at('10:01'), { show: refuse }), tries], [[], [], 1]);
   assert.equal(said.mock.callCount(), 1);
+  assert.equal(await areRefused(root, { app: null }), true, 'during an update the window is of the version before, and Settings still opens');
   assert.deepEqual([await areRefused(root, { ask: async () => 3 }), await areRefused(root, { ask: async () => 0 }), await areRefused(root, { ask: () => assert.fail('they allowed it') })], [true, false, false], 'Settings says so until they allow it');
   assert.deepEqual([await told(at('10:02'), { show: refuse }), await told(at('10:33'))], [[], ['Kitebird made you an offer.']]);
   await uninstall(root);

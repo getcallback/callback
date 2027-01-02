@@ -201,10 +201,10 @@ export async function showAlert(text, place, kind = place.startsWith('/interview
   if (ended !== 0) await run('osascript', alertArgs(text));
 }
 
-/** For Settings: the last alert was refused, and it still would be. */
-export async function areRefused(root, { ask = () => notify(ourApp() ?? '') } = {}) {
+/** For Settings: the last alert was refused, and it still would be. While an update runs, the window is of the version before, and nobody can be asked. */
+export async function areRefused(root, { app = ourApp(), ask = app && (() => notify(app)) } = {}) {
   if (!load(root).failed?.refused) return false;
-  if (await ask() === REFUSED) return true;
+  if (!ask || await ask() === REFUSED) return true;
   change(root, () => ({ failed: undefined }));
   return false;
 }

@@ -90,7 +90,8 @@ final class Menus: NSObject {
     let bar = NSMenu()
     bar.items = [
       sub("Callback", [
-        item("About Callback", #selector(App.about), to: app), line(),
+        item("About Callback", #selector(App.about), to: app),
+        item("Check for Updates…", #selector(App.place), to: app, "/settings#update"), line(),
         item("Settings…", #selector(App.place), ",", to: app, "/settings"), line(),
         services, line(),
         item("Hide Callback", #selector(NSApplication.hide), "h"), item("Hide Others", #selector(NSApplication.hideOtherApplications), "h", .option), item("Show All", #selector(NSApplication.unhideAllApplications)), line(),

@@ -48,7 +48,7 @@ Git, Node.js and Claude Code are installed for you if they are missing, after yo
 
 ## Keep it or remove it
 
-On a Mac where Callback starts by itself, Settings has **Update now**, and the way back to the version before. Everywhere else, and when Callback does not open, use these commands.
+On a Mac, Callback says when there is a new version, and **Update now** gets it. Settings also has the way back to the version before. Everywhere else, and when Callback does not open, use these commands.
 
 On a Mac and Linux, in Terminal:
 

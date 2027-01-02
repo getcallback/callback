@@ -27,6 +27,7 @@ test('I ask once a day whether there is a newer version, and without a connectio
   await on('2026-01-05', ANSWER);
   await on('2026-01-05', '');
   assert.equal(asked, 2, 'an answer holds for the day');
+  assert.deepEqual([await askNewest(root, { day: '2026-01-05', again: true, ask: async () => ANSWER }), await askNewest(root, { day: '2026-01-05', again: true, ask: async () => { throw new Error('offline'); } })], [true, false], 'and the button asks again');
   assert.deepEqual(['1.9.0', '1.2', '1.10.0', '1.10.1', '2.0.0'].map((here) => newerVersion(root, here)), ['1.10.0', '1.10.0', null, null, null]);
   await on('2026-01-06');
   assert.equal(newerVersion(root, '1.9.0'), '1.10.0', 'what I knew is still true');
