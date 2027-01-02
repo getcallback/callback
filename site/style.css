@@ -394,6 +394,8 @@ footer { display: grid; gap: 0.5rem; margin-top: var(--between); padding-block: 
   .out dl { grid-template-columns: minmax(0, 14rem) minmax(0, 1fr); gap: 1.25rem 2.5rem; }
   .out dt { margin: 0; }
   .short { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3rem 2.5rem; }
+  .more { display: grid; grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 2.5rem; align-items: start; }
+  .more details:nth-child(5) { border-bottom: 1px solid var(--line); }
 }
 
 /* From 1100 px, a laptop: one line down the middle of the page that every second part begins at. */
@@ -415,9 +417,8 @@ footer { display: grid; gap: 0.5rem; margin-top: var(--between); padding-block: 
   .ask { grid-template-rows: auto 1fr; gap: 1.25rem var(--gap); }
   .ask h2 { grid-column: 1; }
   .ask .proof { grid-area: 1 / 2 / span 2; }
-  .short { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3rem 2.5rem; }
-  .more { display: grid; grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--gap); align-items: start; }
-  .more details:nth-child(5) { border-bottom: 1px solid var(--line); }
+  .short { column-gap: var(--gap); }
+  .more { column-gap: var(--gap); }
 
   .page { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); align-items: start; }
   .page .words p, .job { max-width: 29rem; }
@@ -451,7 +452,7 @@ footer { display: grid; gap: 0.5rem; margin-top: var(--between); padding-block: 
   .promises { grid-template-columns: minmax(0, 1fr); gap: 2rem; align-content: center; margin: 0; font-size: 1.1875rem; }
   .promises li { font-size: inherit; }
   .never strong { font-size: 19rem; }
-  .short { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--gap); }
+  .short { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--gap); }
   .more { grid-column: auto; grid-template-columns: minmax(0, 1fr); }
   .more details:nth-child(5) { border-bottom: 0; }
 }
