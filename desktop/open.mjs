@@ -14,6 +14,7 @@ import { accessSync, constants, existsSync, readFileSync, writeFileSync } from '
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { commandLine, installLine, OURS, PORT, SERVICE, serverPid, setupState, startServer, stopServer, TERMINAL, WIN } from '../engine/lib/computer.mjs';
+import { barlow } from '../engine/lib/barlow.mjs';
 import { validateFlags } from '../engine/lib/cli-flags.mjs';
 import { isMainModule } from '../engine/lib/is-main-module.mjs';
 import { definitionPath, parseRunArgs, SERVICE as NAMES } from '../web/src/lib/web-service.mjs';
@@ -62,7 +63,7 @@ function startCallback(passed) {
 }
 
 /** What a person sees when Callback does not come up. The window on a Mac shows it too. */
-export const stoppedPage = () => `<!doctype html><meta charset="utf-8"><title>Callback</title><style>:root{color-scheme:light dark}body{font:17px/1.5 system-ui;max-width:34rem;margin:20vh auto;padding:0 1rem}code{user-select:all;overflow-wrap:anywhere}</style><h1>Callback did not start</h1><p>Your files are safe. To repair it, paste this line into ${TERMINAL}:</p><p><code>${installLine().replaceAll('&', '&amp;').replaceAll('<', '&lt;')}</code></p>`;
+export const stoppedPage = () => `<!doctype html><meta charset="utf-8"><title>Callback</title><style>${barlow()}:root{color-scheme:light dark}body{font:17px/1.5 "Barlow Screen",system-ui;max-width:34rem;margin:20vh auto;padding:0 1rem}h1{font-weight:600}code{font:inherit}code{user-select:all;overflow-wrap:anywhere}</style><h1>Callback did not start</h1><p>Your files are safe. To repair it, paste this line into ${TERMINAL}:</p><p><code>${installLine().replaceAll('&', '&amp;').replaceAll('<', '&lt;')}</code></p>`;
 
 async function main() {
   const args = process.argv.slice(2);

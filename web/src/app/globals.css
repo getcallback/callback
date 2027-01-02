@@ -31,9 +31,8 @@
   /* The window decides only about the menu: a bar at the foot, then a strip of signs at the left, then the menu with words. */
   --breakpoint-*: initial; --breakpoint-strip: 40rem; --breakpoint-words: 80rem;
 
-  /* San Francisco, the one on their Mac or iPhone. Apple does not let anybody ship it. Chrome knows it only by the second name.
-     It spaces its own letters, other at each size, so no size below sets a letter-spacing. */
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  /* Barlow, cut for a screen: templates/fonts/screen.py. A letter or sign that it lacks comes from the computer. */
+  --font-sans: "Barlow Screen", system-ui, sans-serif;
 
   /* One rhythm: docs/DESIGN.md has the table and says what each step is for. Tailwind's own steps are taken away first, so a class
      from outside this set draws nothing, and tests/lib/rhythm.test.mjs names the file it is in. */
@@ -326,7 +325,11 @@ h1, h2, h3 { text-wrap-style: balance; } /* only the style: the short form would
   }
   :has(> .buttons > .text-quiet) { padding-bottom: 10rem; }
 }
-/* A CV is in Barlow, on screen as in its PDF, and nothing else is. */
+/* layout.tsx asks for these three before the first paint. */
+@font-face { font-family: "Barlow Screen"; font-weight: 400; src: url("/api/cv-page/fonts/barlow-screen-400.woff2?1") format("woff2"); }
+@font-face { font-family: "Barlow Screen"; font-weight: 500; src: url("/api/cv-page/fonts/barlow-screen-500.woff2?1") format("woff2"); }
+@font-face { font-family: "Barlow Screen"; font-weight: 600; src: url("/api/cv-page/fonts/barlow-screen-600.woff2?1") format("woff2"); }
+/* A CV is in Barlow as it is printed, on screen as in its PDF, so that each line ends at the same word. */
 @font-face { font-family: Barlow; font-weight: 400; src: url("/api/cv-page/fonts/barlow-400.woff2?3") format("woff2"); }
 @font-face { font-family: Barlow; font-weight: 600; src: url("/api/cv-page/fonts/barlow-600.woff2?3") format("woff2"); }
 @utility as-a-cv { font-family: Barlow, sans-serif; }

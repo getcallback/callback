@@ -208,11 +208,11 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
       {pasted && !unread && <Note title={unnamed(`${company} has changed the offer since.`)} action={work?.status !== "waiting" && <Button size="sm" variant="secondary" onClick={() => newVersion(asChanged(pasted, offer.text))}>Read the new version</Button>}>{work?.status === "waiting" && "I read the new version first. "}What follows is still about the version before.</Note>}
       <Band title={turn.title} why={askForLetter ? "What they said on the phone is not in their letter yet. Ask for the new letter before you say yes." : turn.why || (asking && !soon && inReply.length > 0 ? notYet(settle.length) : "")}>
         <div>
-          {phone && <p className="text-pretty text-2xl font-semibold tabular-nums">On the phone: {phoneWords(phone)}.</p>}
+          {phone && <p className="text-pretty text-2xl font-semibold">On the phone: {phoneWords(phone)}.</p>}
           {phone?.fixed ? <p className="text-quiet">Not in writing yet. The letter says {letter.fixed ? `${money(letter.fixed, currency)} fixed` : "something else"}{month && `, about ${monthly(month)} a month`}.</p>
             : phone ? <p className="text-quiet">Not in writing yet.{month && ` The letter comes to about ${monthly(month)} a month in your bank.`}</p>
-            : month ? <><p className="text-2xl font-semibold tabular-nums">About {monthly(month)}</p><p className="text-quiet">a month in your bank.{total && ` They call it ${money(total.amount, currency)} a year.`}</p></>
-            : sure ? <><p className="text-2xl font-semibold tabular-nums">{money(sure, currency)}</p><p className="text-quiet">a year that you can count on. {notSalary(figures)}{unsure > 0 && ` Another ${money(unsure, currency)} comes only if they pay all of the variable part.`} {leftOut(figures)}</p></>
+            : month ? <><p className="text-2xl font-semibold">About {monthly(month)}</p><p className="text-quiet">a month in your bank.{total && ` They call it ${money(total.amount, currency)} a year.`}</p></>
+            : sure ? <><p className="text-2xl font-semibold">{money(sure, currency)}</p><p className="text-quiet">a year that you can count on. {notSalary(figures)}{unsure > 0 && ` Another ${money(unsure, currency)} comes only if they pay all of the variable part.`} {leftOut(figures)}</p></>
             : <p className="font-medium">{total ? `They call it ${money(total.amount, currency)} a year. Part of it is not certain, and they do not say how much, so ask them what is fixed.` : "I could not find what it pays in the offer."}</p>}
           {standing && <p className="mt-2 text-pretty">{standing}</p>}
           {short && <p className="mt-2 font-medium text-careful">{short}</p>}

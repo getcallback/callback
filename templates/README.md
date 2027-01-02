@@ -14,7 +14,7 @@ Callback's own files: an update replaces them. Put yours in `data/templates/` (l
 | `voice-dna.template.md` | `agent/first-meeting.mjs` | The start of a person's `voice-dna.md`: how they write |
 | `aggregator-domains.txt` | `engine/url-key.mjs` | Sites that copy jobs from others, so the employer's own post wins |
 | `cv-example.md` | A person | The shape of `cv.md` |
-| `fonts/` | `engine/generate-pdf.mjs`, `web/` | Barlow, the font of the CV |
+| `fonts/` | `engine/generate-pdf.mjs`, `web/`, `desktop/`, `site/` | Barlow, the font of the CV, and the same cut for a screen, for the app and the website |
 
 ## CV designs
 

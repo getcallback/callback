@@ -15,7 +15,7 @@ const FONTS = join(ROOT, 'templates', 'fonts');
 const families = new Set(
   readdirSync(FONTS)
     .filter(f => f.endsWith('.woff2'))
-    .map(f => f.replace(/-(latin(-ext)?|\d+)\.woff2$/, '')),
+    .map(f => f.replace(/(-screen)?-(latin(-ext)?|\d+)\.woff2$/, '')),
 );
 for (const family of families) {
   const license = join(FONTS, `${family}-OFL.txt`);

@@ -12,7 +12,7 @@ export const isThere = (root) => Boolean(statSync(root, { throwIfNoEntry: false 
 const notThere = (root) => `Your files are in ${root}, and I cannot find that folder. If it is on another disk, connect that disk. If you moved it, move it back.`;
 
 /** A whole page, because every page of the app reads that folder. As the one of desktop/open.mjs. @param {string} root */
-export const notTherePage = (root) => `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Your files are not here</title><style>:root{color-scheme:light dark}body{font:17px/1.5 system-ui;max-width:34rem;margin:20vh auto;padding:0 1rem;overflow-wrap:anywhere}</style><h1>Your files are not here</h1><p>${notThere(root).replaceAll("&", "&amp;").replaceAll("<", "&lt;")}</p><p><a href="">Try again</a></p></html>`;
+export const notTherePage = (root) => `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Your files are not here</title><style>${[400, 600].map((weight) => `@font-face{font-family:"Barlow Screen";font-weight:${weight};src:url(/api/cv-page/fonts/barlow-screen-${weight}.woff2?1)}`).join("")}:root{color-scheme:light dark}body{font:17px/1.5 "Barlow Screen",system-ui;max-width:34rem;margin:20vh auto;padding:0 1rem;overflow-wrap:anywhere}h1{font-weight:600}</style><h1>Your files are not here</h1><p>${notThere(root).replaceAll("&", "&amp;").replaceAll("<", "&lt;")}</p><p><a href="">Try again</a></p></html>`;
 
 /** Why nothing can be saved there now, in a sentence for them, or null. @param {string} root */
 export function whyNotSaved(root) {

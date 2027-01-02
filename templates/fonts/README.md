@@ -1,4 +1,4 @@
-# Bundled CV font
+# Barlow, the font of Callback
 
 The CV designs use these files through `@font-face`, and `engine/generate-pdf.mjs` puts them
 inside the page as `data:` URLs, so making a PDF needs no internet.
@@ -9,3 +9,6 @@ SIL Open Font License 1.1. The licence has to travel with the font: `barlow-OFL.
 
 Barlow has few of the letters of Vietnamese, and no "≤", "≥", "≈", "≠", "μ", "CO₂" or "10⁶". `letters.py` added them,
 made of Barlow's own shapes. Run it again after an update of the font, with `fonttools` and `brotli` installed.
+
+`barlow-screen-*.woff2` are for the app, the window on a Mac and the website. `screen.py` makes them from the files above, so run it
+after `letters.py`, and copy them to `site/fonts/`. A test compares the two folders.

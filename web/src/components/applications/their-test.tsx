@@ -128,7 +128,7 @@ function Plan({ plan, online = false }: { plan: NonNullable<NonNullable<Kit["tes
       <section><h3 className="text-lg font-semibold">What wins it</h3><p className="mt-3">{plan.win}</p></section>
       <section>
         <h3 className="text-lg font-semibold">Your plan</h3>
-        <ol role="list" className="rows">{plan.steps.map((step) => <li key={step.do} className="flex items-baseline justify-between gap-6"><span>{step.do}</span><span className="shrink-0 text-sm tabular-nums text-quiet">{hours(step.minutes)}</span></li>)}</ol>
+        <ol role="list" className="rows">{plan.steps.map((step) => <li key={step.do} className="flex items-baseline justify-between gap-6"><span>{step.do}</span><span className="shrink-0 text-sm text-quiet">{hours(step.minutes)}</span></li>)}</ol>
         <p className="mt-1 max-w-none text-right text-sm text-quiet">{hours(plan.steps.reduce((sum, step) => sum + step.minutes, 0))} in all</p>
       </section>
       {plan.explain.length > 0 && <Points title={online ? "What they may ask you about it later" : "Explain in your notes"} items={plan.explain} />}

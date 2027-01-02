@@ -6,7 +6,7 @@ export function Fit({ score, words, className }: { score: number | null; words?:
   if (score === null) return <span className={cn("text-xs", className)}>Not read yet</span>;
   return (
     <span className={cn("inline-flex max-w-full flex-wrap items-baseline gap-x-2", className)}>
-      <span className="font-semibold tabular-nums">{score.toFixed(1)}<span className="sr-only"> out of 5</span></span>
+      <span className="font-semibold">{score.toFixed(1)}<span className="sr-only"> out of 5</span></span>
       {words && <span className="text-sm">{words}</span>}
     </span>
   );

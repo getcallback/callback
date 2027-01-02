@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { saveKit } from '../agent/kits.mjs';
 import { inlineLocalFonts, normalizeTextForATS } from '../engine/generate-pdf.mjs';
+import { barlow } from '../engine/lib/barlow.mjs';
 import { onOneRow, spread } from '../web/src/lib/cv-page/one-row.mjs';
 
 const SITE = path.dirname(fileURLToPath(import.meta.url));
@@ -127,7 +128,7 @@ async function film() {
   // The words are drawn as pictures too, because not every ffmpeg can write.
   const strip = await browser.newPage({ viewport: { width: 800, height: 56 } });
   for (const [i, line] of WORDS.entries()) {
-    await strip.setContent(`<body style="margin:0;background:#143d30;color:#fff;font:600 24px/56px -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;text-align:center">${line}`);
+    await strip.setContent(`<style>${barlow()}</style><body style="margin:0;background:#143d30;color:#fff;font:600 24px/56px 'Barlow Screen',sans-serif;text-align:center">${line}`);
     await strip.screenshot({ path: path.join(frames, `words-${i}.png`) });
   }
   await strip.close();
@@ -160,6 +161,7 @@ try {
   // What a chat app and GitHub show for a link. It leans on the CV that was drawn above.
   const card = await browser.newPage({ viewport: { width: 1280, height: 640 } });
   await card.goto(`file://${path.join(SITE, 'share.html')}`);
+  await card.evaluate(() => document.fonts.ready);
   await card.screenshot({ path: path.join(SITE, 'img', 'share.png') });
 
   // The icon on a phone's home screen: the phone rounds the corners itself.

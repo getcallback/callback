@@ -14,6 +14,7 @@ import { createServer } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stoppedPage } from '../desktop/open.mjs';
+import { barlow } from '../engine/lib/barlow.mjs';
 import { commandLine, installLine, MAC, OURS, PORT, setupState, short, startApart } from '../engine/lib/computer.mjs';
 import { validateFlags } from '../engine/lib/cli-flags.mjs';
 import { isMainModule } from '../engine/lib/is-main-module.mjs';
@@ -92,7 +93,7 @@ export function reasonIn(log) {
 
 /** The colours are those of the window on a Mac (desktop/Page.swift). `look`: light or dark, when they chose one in the app, which has another address and so cannot tell this page. */
 const head = (title) => `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${title} | Callback</title>
-<style>:root{color-scheme:light dark}html{background:light-dark(#fff,#1f1f1f);color:light-dark(#1c1c1e,#f2f2f2);font:16px/1.5 -apple-system,system-ui}main{max-width:36rem;margin:20vh auto 0;padding:0 1.25rem}h1{margin:0;font-size:28px;line-height:1.25;text-wrap:balance}p{margin:12px 0 0;text-wrap:pretty}.quiet{color:light-dark(#5e5e62,#a9a9ad)}#doing{margin-top:24px;font-weight:500}#time{margin-top:4px;font-size:13px;font-variant-numeric:tabular-nums}
+<style>${barlow()}:root{color-scheme:light dark}html{background:light-dark(#fff,#1f1f1f);color:light-dark(#1c1c1e,#f2f2f2);font:16px/1.5 "Barlow Screen",system-ui}main{max-width:36rem;margin:20vh auto 0;padding:0 1.25rem}h1{margin:0;font-size:28px;font-weight:600;line-height:1.25;text-wrap:balance}p{margin:12px 0 0;text-wrap:pretty}.quiet{color:light-dark(#5e5e62,#a9a9ad)}#doing{margin-top:24px;font-weight:600}#time{margin-top:4px;font-size:13px;font-variant-numeric:tabular-nums}
 #doing::before{content:"";display:inline-block;width:8px;height:8px;margin-right:8px;border-radius:50%;background:light-dark(#0f5f47,#8fd3b6);vertical-align:1px;animation:breathe 1.8s ease-in-out infinite}@keyframes breathe{50%{opacity:.35}}@media(prefers-reduced-motion:reduce){#doing::before{animation:none}}</style>`;
 const pageOf = ({ back, began, was }) => `${head(back ? 'Going back to the version before' : 'Getting the new version')}
 <main data-was="${was}" data-began="${Date.parse(began)}"><h1>${back ? 'I am going back to the version before' : 'I am getting the new version'}</h1><p class="quiet">This takes a few minutes. Leave this page open.</p><p id="doing" role="status"></p><p id="time" class="quiet"></p></main>

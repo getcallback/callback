@@ -149,7 +149,7 @@ function PracticeDebriefBody({ debrief: d, before, back }: { debrief: PracticeDe
         <ol role="list" className="rows">
           {d.work_on.map(({ what, how, kind, better }, i) => (
             <li key={what} className="flex items-baseline gap-3">
-              <span className="text-sm tabular-nums">{i + 1}</span>
+              <span className="text-sm">{i + 1}</span>
               <div className="min-w-0 flex-1"><p className="font-semibold"><Coded text={what} /></p>{kind === "never_done" && <p className="text-sm text-quiet">If you have not done this yet, do it once first.</p>}<p><Coded text={how} /></p>{better && <Better title="Say it like this">{better}</Better>}</div>
             </li>
           ))}
@@ -181,7 +181,7 @@ function RealDebriefBody({ debrief: d, job, hints }: { debrief: RealDebrief; job
       <section>
         <Title>Do this next</Title>
         <ol role="list" className="rows">
-          {d.do_next.map((item, i) => <li key={item} className="flex items-baseline gap-3"><span className="text-sm tabular-nums">{i + 1}</span><span>{item}</span></li>)}
+          {d.do_next.map((item, i) => <li key={item} className="flex items-baseline gap-3"><span className="text-sm">{i + 1}</span><span>{item}</span></li>)}
         </ol>
         {d.hear_by && <p className="mt-3 text-sm">They said they would write by {dayWords(d.hear_by)}.</p>}
       </section>
