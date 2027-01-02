@@ -220,6 +220,8 @@ function normalizeTextForATS(html) {
     // A phone or a letter from the icon font of an old CV. No other font has it.
     t = t.replace(/[\uE000-\uF8FF] ?/g, () => { bump('icon', 1); return ''; });
     t = t.replace(/\u00A0/g, () => { bump('nbsp', 1); return ' '; });
+    // One sign for "fi", as a copied PDF has it. A search for "five" would not find the word.
+    t = t.replace(/[\uFB00-\uFB06]/g, (m) => { bump('ligature', 1); return m.normalize('NFKC'); });
     // PDF text extractors often drop arrows.
     t = t.replace(/\s*\u2192\s*/g, () => { bump('right-arrow', 1); return ' to '; });
     t = t.replace(/\s*\u2190\s*/g, () => { bump('left-arrow', 1); return ' from '; });

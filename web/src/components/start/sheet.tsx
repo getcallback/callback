@@ -18,7 +18,7 @@ export const Picture = ({ src, label }: { src: string | null; label: string }) =
 
 /** Words as they lie on an A4 page, drawn small. They are there to be recognised, and what is beside them says the same, so nothing in them can be reached. `plain`: what somebody pasted, as it is. */
 export const Text = ({ plain, children }: { plain?: boolean; children: string }) => (
-  <div inert aria-hidden className="aspect-[210/297] overflow-hidden text-[#1d1d1f] [mask-image:linear-gradient(black_85%,transparent)] [&_*]:max-w-none! [&_*]:text-inherit!">
+  <div inert aria-hidden className="as-a-cv aspect-[210/297] overflow-hidden text-[#1d1d1f] [mask-image:linear-gradient(black_85%,transparent)] [&_*]:max-w-none! [&_*]:text-inherit!">
     <div style={{ zoom: 0.42 }} className="p-12">{plain ? <p className="whitespace-pre-line break-words text-sm">{children}</p> : <Prose>{children}</Prose>}</div>
   </div>
 );

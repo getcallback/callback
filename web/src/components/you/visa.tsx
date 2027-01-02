@@ -64,7 +64,7 @@ export function VisaFacts({ visas: loaded }: { visas: VisaAnswer[] }) {
     if (!more) close();
   };
   return (
-    <div id="visa" className="group grid items-baseline gap-x-6 gap-y-1 @sentence:grid-cols-names">
+    <div id="visa" className="group grid items-baseline gap-x-6 gap-y-1 @reading:grid-cols-names">
       <dt className="text-sm text-quiet">Work permit</dt>
       <dd className="min-w-0">
         <ul role="list" className="space-y-4">

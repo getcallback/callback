@@ -2,7 +2,7 @@
 /**
  * The look and the section order of the CV and the letter, from config/profile.yml: an update writes over the
  * templates, never over that file. The settings become CSS variables that the templates read with a default,
- * so a profile without a `style:` block changes nothing.
+ * so a profile without a `style:` block changes nothing. The font is no setting: a CV is always in Barlow.
  *
  *   style:
  *     accent_color:     "#2563eb"
@@ -10,7 +10,6 @@
  *     tag_color:        "#0e7490"   # text of a competency tag
  *     tag_bg:           "#ecfeff"   # fill of a competency tag and of a project's tech line
  *     tag_border:       "#a5f3fc"
- *     font_family:      "Outfit, Inter, sans-serif"
  *     font_size:        "10pt"
  *     margin:           "0.5in"
  *     job_break_inside: "avoid"
@@ -26,7 +25,6 @@ const STYLE_VAR_MAP = {
   tag_color:        '--tag-color',
   tag_bg:           '--tag-bg',
   tag_border:       '--tag-border',
-  font_family:      '--font-family',
   font_size:        '--font-size',
   margin:           '--page-margin',
   // May a job split across two pages? "avoid" or "auto". An entry longer than a page still splits, after a gap.
@@ -171,13 +169,8 @@ function cvPageBudgetFrom(cv) {
  * @returns {string}
  */
 export function buildThemeStyleBlock(tokens) {
-  const entries = Object.entries(tokens || {})
-    .filter(([, v]) => typeof v === 'string' && v.trim() && !/[;{}<>]/.test(v));
-  // Every template defines --font-family, so a rule cannot see from it whether the person chose a font. This second name
-  // exists only then: the Arabic rule keeps its own fonts and still lets the chosen one lead.
-  const font = entries.find(([cssVar]) => cssVar === '--font-family');
-  if (font) entries.push(['--font-family-override', font[1]]);
-  const decls = entries
+  const decls = Object.entries(tokens || {})
+    .filter(([, v]) => typeof v === 'string' && v.trim() && !/[;{}<>]/.test(v))
     .map(([cssVar, v]) => `${cssVar}: ${v.trim()};`)
     .join(' ');
   if (!decls) return '';
@@ -193,7 +186,7 @@ export function buildThemeStyleBlock(tokens) {
 export function injectThemeStyle(html, tokens) {
   const block = buildThemeStyleBlock(tokens);
   if (!block) return html;
-  // A function, not a string: in a string replacement a `$'` in a font name would paste the rest of the page in here.
+  // A function, not a string: in a string replacement a `$'` in a value would paste the rest of the page in here.
   if (/<\/head>/i.test(html)) return html.replace(/<\/head>/i, () => `${block}\n</head>`);
   return `${block}\n${html}`;
 }

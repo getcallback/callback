@@ -8,7 +8,7 @@ It is the Mail of a job search: places at the left, a list, and what is open. So
 
 **The work is the picture.** What stands out on a screen is something real: a company's own logo, their CV as a sheet of paper, the letter beside it. The app around it stays almost colourless so those can be seen. Nothing decorates.
 
-**One thing is said out loud.** The one thing a page is about lies on deep green, in the serif the agent speaks in. Everything else on that page is quiet.
+**One thing is said out loud.** The one thing a page is about lies on deep green, in the largest letters. Everything else on that page is quiet.
 
 ## Colour
 
@@ -79,7 +79,14 @@ The same thing looks the same everywhere, so use the part that is there:
 
 ## Type
 
-Two voices, both from the system. What the agent says in large letters, from 24px on, is in its serif: New York on a Mac or an iPhone. Everything that is read, listed or pressed is in its sans serif, SF Pro there. Apple's licence keeps its font files out of the app, so never add them. Numbers that line up use `tabular-nums`. The CV has one template and one font, Barlow. Everything inside it can be changed, each size within the limits a reader can still read.
+Two fonts, and nothing else.
+
+- **San Francisco** is the app and the website: the one that every Mac, iPhone and iPad has. It is never a file of ours, because Apple's licence does not let anybody ship it, so Windows and Linux show their own system font. Name it `-apple-system, BlinkMacSystemFont`, both: Chrome knows only the second.
+- It spaces its own letters, other at each size. So nothing sets `letter-spacing`, except the two sizes of the website that are larger than any in the app. Titles, from 24px on, are semibold, and nothing is bolder.
+- **Barlow** is paper: a CV and a letter, in the PDF, in the editor and as a small picture (`as-a-cv`). It is never a setting. What it lacks is made of its own shapes (`templates/fonts/letters.py`). Only a script that it does not have, such as Chinese or Arabic, comes from the computer.
+- Numbers that line up use `tabular-nums`. Code has the system's own font for code.
+
+The CV has one template. Everything else in it can be changed, each size within the limits a reader can still read.
 
 ## Layout
 

@@ -114,7 +114,7 @@ export function CallScreen({ applications, about, pay, notice, why, away, asks, 
   return (
     <div className="page-edge page-top pb-12"><div className="mx-auto max-w-page">
       {/* What they read stands at the left, and what they type at the right. */}
-      <div className="grid gap-x-8 gap-y-4 @sentence/page:grid-cols-ends @beside/page:grid-cols-aside @beside/page:gap-x-12 @beside/page:grid-rows-[auto_auto_1fr] @beside/page:gap-y-5">
+      <div className="grid gap-x-8 gap-y-4 @sentence/page:grid-cols-ends @beside/page:grid-cols-aside @beside/page:grid-rows-[auto_auto_1fr] @beside/page:gap-y-5">
         {/* The toolbar of the window on a Mac has both, so there they take no place, and the company begins at the top. */}
         <div className="in-data-[window=mac]:sr-only">
           <Back href="/applications" label="Applications" />

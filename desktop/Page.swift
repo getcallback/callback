@@ -24,7 +24,7 @@ func hex(_ color: NSColor) -> String { "#" + [color.redComponent, color.greenCom
 
 /// The words come half a second late, because most of the time Callback has answered by then.
 let waiting = """
-<!doctype html><meta charset=utf-8><style>:root{color-scheme:light dark}html{height:100%;background:light-dark(#f9f8f5,#171614);color:light-dark(#1e1c1a,#f3f0eb);font:500 22px ui-serif}
+<!doctype html><meta charset=utf-8><style>:root{color-scheme:light dark}html{height:100%;background:light-dark(#f9f8f5,#171614);color:light-dark(#1e1c1a,#f3f0eb);font:600 22px -apple-system}
 body{height:100%;margin:0;display:grid;place-content:center;text-align:center;animation:late 0s .5s both}@keyframes late{from{visibility:hidden}}small{display:block;margin-top:8px;font:13px -apple-system;color:light-dark(#625e59,#aca7a0)}</style>
 <body>Starting Callback<small>The first start after an update takes about a minute.</small>
 """

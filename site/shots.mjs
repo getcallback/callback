@@ -127,7 +127,7 @@ async function film() {
   // The words are drawn as pictures too, because not every ffmpeg can write.
   const strip = await browser.newPage({ viewport: { width: 800, height: 56 } });
   for (const [i, line] of WORDS.entries()) {
-    await strip.setContent(`<body style="margin:0;background:#143d30;color:#fff;font:600 24px/56px -apple-system,'Segoe UI',sans-serif;text-align:center">${line}`);
+    await strip.setContent(`<body style="margin:0;background:#143d30;color:#fff;font:600 24px/56px -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;text-align:center">${line}`);
     await strip.screenshot({ path: path.join(frames, `words-${i}.png`) });
   }
   await strip.close();

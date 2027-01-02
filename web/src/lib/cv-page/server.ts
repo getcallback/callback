@@ -55,7 +55,7 @@ async function paperStyles(cv: Cv): Promise<string> {
   const { readStyleTokens, injectThemeStyle } = await engine<{ readStyleTokens(): Record<string, string>; injectThemeStyle(html: string, tokens: Record<string, string>): string }>("theme-style");
   const template = injectThemeStyle(fs.readFileSync(path.join(/* turbopackIgnore: true */ resolveCodeRoot(process.cwd(), process.env), TEMPLATE), "utf8"), readStyleTokens());
   return [...template.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(([, css]) => css).join("\n")
-    .replace(/\.\/fonts\/([\w.-]+)/g, "/api/cv-page/fonts/$1?2") // a browser keeps a font for a year, so this counts up when the files change
+    .replace(/\.\/fonts\/([\w.-]+)/g, "/api/cv-page/fonts/$1?3") // a browser keeps a font for a year, so this counts up when the files change
     .replaceAll("{{PAGE_WIDTH}}", cv.page_format === "letter" ? "8.5in" : "210mm");
 }
 

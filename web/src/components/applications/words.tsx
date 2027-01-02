@@ -206,7 +206,7 @@ export function LetterPart({ n, kit, letter, jobId, company, locked, sent, sourc
       {/* While nothing is written its place stays, so the sheet does not jump when they take everything out and start again. */}
       <div className={cn("mb-6 flex items-center gap-6", !text.trim() && "invisible")}><Copy text={text} what="the letter" /><a href={`/api/applications/${n}/file?letter`} target="_blank" rel="noreferrer" className="link-alone text-sm">Open as a PDF</a></div>
       {/* A sheet of paper is white in the dark too, and as long as what is on it. */}
-      <div className={cn("grid", (letter || had) && "aspect-[210/297]")}><Textarea aria-label="Letter" readOnly={locked !== null || sent} value={text} onChange={(e) => change(e.target.value)} onBlur={flush} onKeyDown={onKeyDown} className={`${grow} h-full min-h-64 resize-none rounded-paper border-transparent bg-white px-6 py-8 leading-relaxed text-[#1c1c1e] shadow-paper @reading:px-14 @reading:py-14`} /></div>
+      <div className={cn("grid", (letter || had) && "aspect-[210/297]")}><Textarea aria-label="Letter" readOnly={locked !== null || sent} value={text} onChange={(e) => change(e.target.value)} onBlur={flush} onKeyDown={onKeyDown} className={`${grow} as-a-cv h-full min-h-64 resize-none rounded-paper border-transparent bg-white px-6 py-8 leading-relaxed text-[#1c1c1e] shadow-paper @reading:px-14 @reading:py-14`} /></div>
       <NotSaved of={saved} />
       {!sent && permit && <p className="mt-2 text-sm">{permitAdded(permit, kit.evaluation?.where)} You can take it out here.</p>}
       <Doubts claims={kit.letter_doubts} />

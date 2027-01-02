@@ -63,7 +63,7 @@ export default async function YouPage() {
             places: <VisaFacts key={JSON.stringify(visas)} visas={visas} />,
             rules: <Avoid key={avoided.join()} names={avoided} />,
             strengths: (
-              <div className="group grid items-baseline gap-x-6 gap-y-1 @sentence:grid-cols-names">
+              <div className="group grid items-baseline gap-x-6 gap-y-1 @reading:grid-cols-names">
                 <dt className="text-sm text-quiet">Your history</dt>
                 <dd className="flex min-w-0 items-baseline justify-between gap-6">
                   <p>{unread ? "I cannot read the file it is in." : has.some(Boolean) ? named([has[0] && many(has[0], "job"), has[1] && many(has[1], "project")]) : work.length ? "It is there." : "Nothing yet."}{found && <span className="block text-sm text-quiet">I found more.</span>}</p>

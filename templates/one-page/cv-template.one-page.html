@@ -17,9 +17,8 @@ sections: all
 
      Fit is a content decision: cut the weakest bullet, never the type size.
 
-     Barlow is bundled as STATIC files, one per weight. The variable fonts in
-     templates/fonts/ make PDF extractors insert spaces inside words, which is why the
-     other templates use system fonts; static files do not, and
+     Barlow is bundled as STATIC files, one per weight. Variable
+     fonts make PDF extractors insert spaces inside words; static files do not, and
      tests/one-page-template.test.mjs reads the text back out of a PDF to prove
      it. Ligatures stay off for the same reason ("veriﬁcation"). */
   @font-face { font-family: Barlow; font-weight: 400; src: url('./fonts/barlow-400.woff2') format('woff2'); }
